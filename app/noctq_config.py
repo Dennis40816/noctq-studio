@@ -45,6 +45,7 @@ DEFAULTS = {
     'turbo_lora': '',
     'pose_model': '',
     'pose_control': '',
+    'video_models': {},
     'models': {
         'unet': 'NoctQ_V4_int8_convrot.safetensors',
         'clip': 'qwen3vl_8b_int8_convrot.safetensors',
@@ -145,6 +146,10 @@ class Config:
         self.python = _path(merged['python'], base) if merged['python'] else Path(sys.executable)
         if any(not isinstance(command, str) or not command.strip() for command in merged['start_with']):
             raise ConfigError('start_with must be a list of commands, each a text as you would type it in PowerShell.')
+        self.video_models = merged['video_models']
+        if self.video_models and (set(self.video_models) - {'unet', 'clip', 'clip_free', 'vae', 'sound', 'lora', 'grow'} or not {'unet', 'clip', 'vae', 'sound'} <= set(self.video_models)
+                                  or any(not isinstance(name, str) or not name.strip() for name in self.video_models.values())):
+            raise ConfigError('video_models needs unet, clip, vae and sound, and may have lora, grow and clip_free. Each is the name of a file.')
         self.start_with = [command.strip() for command in merged['start_with']]
         self.tailscale_exe = _path(merged['tailscale_exe'], base) if merged['tailscale_exe'] else None
         self.ollama_exe = _path(merged['ollama_exe'], base) if merged['ollama_exe'] else None
@@ -216,6 +221,7 @@ class Config:
         return {'title': self.title, 'label': self.label, 'environment': self.environment, 'build': self.build,
                 'comfy-url': self.comfy_url, 'large-models': json.dumps([[helper, tag, self.large_names[helper]] for helper, tag in self.large.items()], ensure_ascii=False),
                 'helper-clip': self.helper_clip, 'turbo-lora': self.turbo_lora, 'pictures-at-once': str(self.pictures_at_once),
+                'video': '1' if self.video_models else '',
                 'pose': '1' if self.pose_model and self.pose_control else '',
                 'unet': self.unet, 'clip': self.clip, 'vae': self.vae}
 

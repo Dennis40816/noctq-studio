@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant" class="video-page" data-free="{{free}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,interactive-widget=resizes-content">
+<title>影片</title>
+<meta name="theme-color" content="#0c0c0d">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/board.css?t={{assets}}">
+<link rel="stylesheet" href="/video/video.css?t={{assets}}">
+<script defer src="/video/video.js?t={{assets}}"></script>
+</head>
+<body>
+<header>
+ <a class="icon" href="/" title="回主頁" aria-label="回主頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.200 12 4.500l8 6.700M6 9.800V19.500h4.300v-5h3.400v5H18V9.800"/></svg></a>
+ <h1>影片</h1>
+</header>
+<main>
+ <form id="ask" class="card">
+  <div id="first">
+   <img id="firstShown" alt="開頭的畫面" hidden>
+   <p id="firstNone">選一張圖當開頭。不選也可以，只照文字做。</p>
+   <div class="row">
+    <button type="button" class="icon" id="mine" title="從畫好的圖選" aria-label="從畫好的圖選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></svg></button>
+    <button type="button" class="icon" id="upload" title="上傳照片" aria-label="上傳照片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 15v2.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V15"/></svg></button>
+    <button type="button" class="icon" id="firstOff" title="拿掉這張圖" aria-label="拿掉這張圖" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <input id="file" type="file" accept="image/*" hidden>
+   </div>
+  </div>
+  <label class="block"><strong>影片裡發生什麼</strong><textarea id="words" rows="4" placeholder="例如：她抬頭看煙火，慢慢笑起來，風吹動頭髮。"></textarea></label>
+  <div class="block"><strong id="wayTitle">怎麼做</strong><div class="switch" id="way" role="group" aria-labelledby="wayTitle"><button type="button" data-is="told" aria-pressed="true">照描述</button><button type="button" data-is="lively" aria-pressed="false">活潑</button></div><p class="quiet" id="wayNote"></p></div>
+  <div class="block"><strong id="sizeTitle">大小</strong><div class="switch" id="size" role="group" aria-labelledby="sizeTitle"><button type="button" data-is="draft" aria-pressed="true">試看</button><button type="button" data-is="fast" aria-pressed="false">中</button><button type="button" data-is="tall" aria-pressed="false">800 × 1200</button><button type="button" data-is="large" aria-pressed="false">大</button></div><p class="quiet" id="sizeNote"></p></div>
+  <div class="block" id="readerBox" hidden><strong id="readerTitle">讀描述的模型</strong><div class="switch" id="readBy" role="group" aria-labelledby="readerTitle"><button type="button" data-is="usual" aria-pressed="true">官方版</button><button type="button" data-is="free" aria-pressed="false">去審查版</button></div></div>
+  <p id="problem" class="error" role="alert" hidden></p>
+  <button class="primary" id="go" type="submit">先寫描述</button>
+ </form>
+ <section id="list" aria-label="做過的影片"></section>
+</main>
+<dialog id="pick" aria-labelledby="pickTitle"><header><h2 id="pickTitle">從畫好的圖選</h2><button type="button" class="icon" id="pickClose" title="關閉" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div id="pickGrid"></div><p id="pickNone" class="quiet" hidden>還沒有畫好的圖。</p></dialog>
+</body>
+</html>

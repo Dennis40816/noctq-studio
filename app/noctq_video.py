@@ -1,0 +1,460 @@
+"""Short videos with sound from one picture and one sentence, made by MiniMax H3 in ComfyUI.
+
+The page is /video. It is there only while video_models in the settings file names the files of the model.
+A video has two steps. First the language model of the workbench looks at the picture and writes the long description
+that H3 was trained on. The person sees it, may change it, and then the video is made. The lively way leaves the first step out.
+
+H3 itself never answers with words, so it cannot say that it refuses. Only the first step can, and then the page shows what came back.
+Everything of a video lies in its own folder: videos/<id>/about.json, first.png and video.mp4.
+"""
+import asyncio
+import base64
+import io
+import json
+import logging
+import random
+import re
+import shutil
+import time
+import uuid
+
+from aiohttp import ClientError, ClientSession, web
+from PIL import Image, ImageOps
+
+import noctq_basalt
+import noctq_comfy
+import noctq_helper
+import noctq_stop
+from noctq_comfy import node
+from noctq_config import CONFIG, ROOT
+from noctq_gpu import image_slot, keep_warm, release_memory
+from noctq_reference import flatten
+
+log = logging.getLogger('noctq-board')
+WEB = ROOT / 'board_ui'
+FILES = ('video.css', 'video.js')
+NEEDED = ('unet', 'clip', 'vae', 'sound')
+LIMIT = 3600  # seconds for one video
+RATE = 24  # pictures a second, as the model was trained
+USES = {'model': 'MiniMax H3 · ComfyUI', 'use': '做影片'}
+BUSY = ('writing', 'line', 'drawing')
+# The sides have to be divisible by 32. pixels: about so many, in the shape of the picture. show: what is left after the cut.
+# draft: the small video that a large one begins with. With the same seed the large one moves the same way.
+SIZES = {'draft': {'pixels': 1344 * 768}, 'fast': {'pixels': 864 * 480}, 'tall': {'size': (800, 1216), 'show': (800, 1200)}, 'large': {'pixels': 1344 * 768}}
+SECONDS = (5, 10)
+WAYS = ('told', 'lively')
+KEEP = 120  # seconds that the models stay for the next video, unless somebody else asks for the card
+PARTS = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
+FIRST = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
+SEEN = 'The picture you see is the first frame.'
+UNSEEN = 'There is no picture, so you choose how the first moment looks.'
+SHOWS = 'Say what the picture shows and add nothing to it. Say that all this stays the same through the video.'
+CHOSEN = 'Say that all this stays the same through the video.'
+SYSTEM = """You turn one short wish into the description of a video for the model MiniMax H3. """ + SEEN + """ The wish says what should happen. It may be in any language and very short; you write in English.
+
+Write exactly these three parts, each on one line, with an empty line between them, and nothing else:
+
+integrated_multimodal_description: [Shot 1] ...
+
+overall_soundscape: ...
+
+non_diegetic_music: ...
+
+How to write integrated_multimodal_description, about {words} words:
+1. Begin with the style of the picture in a few words (for example 2D-animated, watercolor, 3D CG, live-action, cinematic), then the framing, then who or what is there, where it is in the frame, its clothes and colors, the place and the light. """ + SHOWS + """
+2. Then tell what happens, in the order of time: how the movement begins, how it goes on, where it ends. The video lasts {seconds} seconds, so choose what fits: one main action, and one small reaction after it. Fill the whole time; nobody freezes.
+3. Name the part of the body or the thing that moves, its direction, how far and how fast. "She raises her right hand to her shoulder and waves twice" is good, "she greets" is not.
+4. Add what moves by itself: hair, cloth, water, leaves, steam, shadows. Only things that are in the picture.
+5. One movement of the camera, as a sentence: type, small or large, slow or fast. For example "The camera pushes in with small amplitude at slow speed toward her face." If the wish says nothing about the camera, choose a calm one that suits the action, or "The camera holds a static shot." when much moves.
+6. One single shot. More shots only when the wish asks for them; then "[Shot 2] At 00:03.500, the camera cuts to ...".
+7. Somebody speaks only when the wish gives the words. Then: the young woman with a soft voice (S1) says: <d>[Chinese] the words, unchanged</d>
+8. Keep every detail of the wish. If the wish asks for something that is not in the picture, say where it comes from and how it gets there.
+
+overall_soundscape: one to three sentences, the sounds of the place and of the movement. No speech and no music here.
+non_diegetic_music: N/A, unless the wish asks for music. Then instruments, tempo and how it changes.
+
+Write only what can be seen or heard. No words such as "beautiful" or "masterpiece", no mood, no meaning, and never say what is absent."""
+
+
+# ---------- words ----------
+def system(seconds, picture=True):
+    text = SYSTEM if picture else SYSTEM.replace(SEEN, UNSEEN).replace(SHOWS, CHOSEN)
+    return text.replace('{seconds}', f'{seconds:g}').replace('{words}', '120 to 200' if seconds <= 6 else '200 to 320')
+
+
+def parts(text):
+    """The three parts, or None when one is missing: then the model answered something else, for example that it will not."""
+    text = re.sub(r'^```\w*|```$', '', text.strip(), flags=re.M)
+    found = re.split(r'^\W*(' + '|'.join(PARTS) + r')\W*?:\s*', text, flags=re.M)
+    got = {found[n]: ' '.join(found[n + 1].split()) for n in range(1, len(found) - 1, 2)}
+    return got if all(got.get(p) for p in PARTS) else None
+
+
+def joined(got):
+    """The parts as the person reads and changes them."""
+    said = got[PARTS[0]]
+    said = said if said.startswith('[Shot 1]') else '[Shot 1] ' + said
+    return '\n\n'.join([f'{PARTS[0]}: {said}', *(f'{p}: {got[p]}' for p in PARTS[1:])])
+
+
+def sent(item):
+    """Exactly what H3 reads. The line about the first picture belongs to the long description only."""
+    text = item['text'].strip()
+    return f'{FIRST}\n\n{text}' if item['picture'] and parts(text) else text
+
+
+# ---------- the video ----------
+def length(seconds):
+    """The model counts in 17 pictures and 5 more."""
+    count = max(5, round(seconds * RATE))
+    return count + (5 - count % 17) % 17
+
+
+def measures(size, picture=None):
+    """((width, height) that is drawn, (width, height) that is kept). picture: the size of the first one."""
+    wish = SIZES[size]
+    if 'size' in wish:
+        return wish['size'], wish['show']
+    ratio = picture[0] / picture[1] if picture else 2 / 3
+    ratio = min(max(ratio, 1 / 2.4), 2.4)
+    width = max(256, round((wish['pixels'] * ratio) ** .5 / 32) * 32)
+    drawn = width, max(256, round(width / ratio / 32) * 32)
+    if size == 'draft':
+        drawn = tuple(half(drawn))
+    return drawn, drawn
+
+
+def half(size):
+    return [max(256, round(side / 64) * 32) for side in size]
+
+
+def in_two(item):
+    """A large video is made small first and then grows. That took 207 seconds in place of 479, and looked the same."""
+    return bool(item['size'] in ('tall', 'large') and CONFIG.video_models.get('grow') and CONFIG.video_models.get('lora'))
+
+
+def graph(item, images=()):
+    """The workflow of ComfyUI for this video. images: the first picture in the input folder, in every size that is drawn."""
+    models = CONFIG.video_models
+    (width, height), show, two = item['drawn'], item['shown'], in_two(item)
+    small = half(item['drawn']) if two else item['drawn']
+    fast = bool(models.get('lora'))
+    model = ['lora', 0] if fast else ['unet', 0]
+
+    def beginning(size, number):
+        first = {'first_frame': [f'image{number}', 0]} if images else {}
+        return node('MiniMaxH3ImageToVideo', clip=['clip', 0], vae=['vae', 0], prompt=sent(item), width=size[0], height=size[1], length=length(item['seconds']), **first)
+    made = {
+        'unet': node('UNETLoader', unet_name=models['unet'], weight_dtype='default'),
+        'clip': node('CLIPLoader', clip_name=models['clip_free'] if item['reader'] == 'free' else models['clip'], type='minimax', device='default'),
+        'vae': node('VAELoader', vae_name=models['vae']),
+        'sound': node('VAELoader', vae_name=models['sound']),
+        'start': beginning(small, 0),
+        'noise': node('RandomNoise', noise_seed=item['seed']),
+        'guide': node('BasicGuider', model=model, conditioning=['start', 0]),
+        'way': node('KSamplerSelect', sampler_name='res_multistep'),
+        'steps': node('BasicScheduler', model=model, scheduler='simple', steps=8 if fast else 20, denoise=1),
+        'draw': node('SamplerCustomAdvanced', noise=['noise', 0], guider=['guide', 0], sampler=['way', 0], sigmas=['steps', 0], latent_image=['start', 1]),
+        'frames': node('VAEDecode', samples=['draw', 0], vae=['vae', 0]),
+        'heard': node('VAEDecodeAudio', samples=['draw', 0], vae=['sound', 0]),
+        'video': node('CreateVideo', images=['frames', 0], fps=RATE, audio=['heard', 0]),
+        'save': node('SaveVideo', video=['video', 0], filename_prefix='noctq-video-' + item['id'], format='auto', codec='auto'),
+    }
+    for number, image in enumerate(images):
+        made[f'image{number}'] = node('LoadImage', image=image)
+    if fast:
+        made['lora'] = node('LoraLoaderModelOnly', model=['unet', 0], lora_name=models['lora'], strength_model=1)
+    if two:  # The sound stays that of the first pass.
+        made.update({
+            'grow': node('LatentUpscaleModelLoader', model_name=models['grow']),
+            'start2': beginning(item['drawn'], 1),
+            'grown': node('MiniMaxH3LatentUpscaleWithModel', model=['grow', 0], samples=['draw', 0], width=width, height=height),
+            'guide2': node('BasicGuider', model=model, conditioning=['start2', 0]),
+            'steps2': node('ManualSigmas', sigmas='0.6316, 0.3158, 0.0'),
+            'noise2': node('RandomNoise', noise_seed=item['seed'] + 1),
+            'draw2': node('SamplerCustomAdvanced', noise=['noise2', 0], guider=['guide2', 0], sampler=['way', 0], sigmas=['steps2', 0], latent_image=['grown', 0])})
+        made['frames']['inputs']['samples'] = ['draw2', 0]
+    if tuple(show) != (width, height):  # What is too much goes away evenly.
+        made['cut'] = node('ImageCrop', image=['frames', 0], width=show[0], height=show[1], x=(width - show[0]) // 2, y=(height - show[1]) // 2)
+        made['video']['inputs']['images'] = ['cut', 0]
+    return made
+
+
+def files(outputs):
+    """The videos that the last node wrote. ComfyUI has given this list several names."""
+    return [row for rows in (outputs.get('save') or {}).values() if isinstance(rows, list) for row in rows if isinstance(row, dict) and str(row.get('filename', '')).endswith('.mp4')]
+
+
+def reader(name):
+    """The language model that writes: the one of the page, or a large one of Basalt when it chose none."""
+    if name:
+        return noctq_helper.chosen(name)
+    return next((helper for helper, tag in CONFIG.large.items() if tag in noctq_basalt.MODELS), noctq_helper.BUILT_IN)
+
+
+class Videos:
+    def __init__(self, board):
+        self.board, self.folder = board, CONFIG.data_dir / 'videos'
+        self.items, self.tasks, self.handles = {}, {}, {}
+        self.after = None  # The last picture that ComfyUI drew when a video left its models there.
+        self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
+        self.load()
+
+    def load(self):
+        for about in self.folder.glob('*/about.json'):
+            try:
+                item = json.loads(about.read_text('utf-8'))
+                self.items[item['id']] = item
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                log.warning('A video cannot be read: %s', exc)
+                continue
+            if item['state'] in BUSY:
+                self.say(item, state='failed', error='工作台中途重新啟動，這支沒有做完。請再做一次。')
+
+    def busy(self):
+        return any(not task.done() for task in self.tasks.values())
+
+    def place(self, item):
+        return self.folder / item['id']
+
+    def say(self, item, **news):
+        """Tell the page, and keep what must be there after a restart."""
+        item.update(news)
+        if set(news) - {'step', 'steps', 'note'}:
+            place = self.place(item)
+            place.mkdir(parents=True, exist_ok=True)
+            fresh = place / 'about.new'
+            fresh.write_text(json.dumps(item, ensure_ascii=False, indent=1), 'utf-8')
+            fresh.replace(place / 'about.json')
+
+    def start(self, item, work):
+        """work runs beside the page. Whatever goes wrong is told in the item."""
+        async def run():
+            handle = self.handles[item['id']] = noctq_stop.Generation(item['id'])
+            noctq_stop.current.set(handle)
+            try:
+                await work(item)
+            except (asyncio.CancelledError, noctq_stop.Stopped):
+                if not noctq_stop.closing.is_set():
+                    self.say(item, state='stopped', note='')
+            except noctq_stop.Detached:
+                pass  # The next start tells it, see load().
+            except Exception as exc:
+                self.say(item, state='failed', error=self.board.plain_error(exc), note='')
+            finally:
+                self.handles.pop(item['id'], None)
+        self.tasks[item['id']] = asyncio.create_task(run())
+
+    async def write(self, item):
+        self.say(item, state='writing', error='', note='', began=time.time())
+        png = await asyncio.to_thread(noctq_helper.smaller, self.place(item) / 'first.png', 1) if item['picture'] else None
+        wish = f"The wish: {item['words']}\nThe video lasts {item['seconds']:g} seconds."
+        began = time.monotonic()
+        said, whole = await noctq_helper.ask(system(item['seconds'], bool(png)), wish, helper=reader(item['helper']), png=png, tokens=1200, keep=1)
+        got = parts(said) if whole else None
+        self.say(item, state='written' if got else 'odd', text=joined(got) if got else said, wrote=round(time.monotonic() - began))
+
+    async def draw(self, item):
+        self.say(item, state='line', error='', note='', step=0, steps=0)
+        async with self.turn:
+            noctq_stop.check()
+            watch = asyncio.create_task(self.watch(item))
+            try:
+                await asyncio.to_thread(self.make, item)
+            finally:
+                watch.cancel()
+        self.say(item, state='done', note='')
+
+    def make(self, item):
+        """In a thread. The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first."""
+        kept = keep_warm.set(lambda: KEEP)
+        try:
+            with image_slot(noctq_comfy.api, 'image', USES) as (held, _):
+                if not held.warm or self.after != (noctq_comfy._drawn,):
+                    release_memory(noctq_comfy.api)
+                self.after = None
+                self.say(item, state='drawing', began=time.time())
+                images = []
+                if item['picture']:
+                    with Image.open(self.place(item) / 'first.png') as first:
+                        for size in ([half(item['drawn'])] if in_two(item) else []) + [item['drawn']]:
+                            data = io.BytesIO()
+                            ImageOps.fit(first.convert('RGB'), tuple(size), Image.Resampling.LANCZOS).save(data, 'PNG', compress_level=1)
+                            images.append(noctq_comfy.upload(data.getvalue(), item['id'], len(images) + 1))
+                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images), files, limit=LIMIT)
+                self.after = (noctq_comfy._drawn,)
+            row = files(record['outputs'])[0]
+            made = CONFIG.comfy_output / row.get('subfolder', '') / row['filename']
+            shutil.move(made, self.place(item) / 'video.mp4')
+            self.say(item, took=round(seconds), peak=peak)
+        finally:
+            keep_warm.reset(kept)
+            noctq_comfy.clear_staged(item['id'])
+
+    async def watch(self, item):
+        """How far it is. The video never depends on this."""
+        async with ClientSession() as session:
+            while True:
+                try:
+                    async with session.ws_connect(CONFIG.comfy_ws + '/ws?clientId=' + item['id']) as ws:
+                        async for message in ws:
+                            if isinstance(message.data, str):
+                                self.heard(item, json.loads(message.data))
+                except (ClientError, OSError, ValueError, asyncio.TimeoutError):
+                    pass
+                await asyncio.sleep(1)
+
+    def heard(self, item, said):
+        kind, data = said.get('type'), said.get('data') or {}
+        if kind == 'progress' and data.get('node') in ('draw', 'draw2'):
+            self.say(item, step=data['value'], steps=data['max'], note='放大後補細節' if data['node'] == 'draw2' else '')
+        elif kind == 'executing' and data.get('node'):
+            note = {'draw': '', 'draw2': '放大後補細節', 'grown': '正在放大', 'frames': '正在轉成畫面', 'heard': '正在做聲音', 'video': '正在存成影片', 'save': '正在存成影片'}
+            self.say(item, note=note.get(data['node'], '正在載入模型、讀圖片和描述'))
+
+    def shown(self, item):
+        return {**{k: v for k, v in item.items() if k != 'peak'}, 'sent': sent(item) if item['text'] else '',
+                'now': max(0, round(time.time() - item['began'])) if item['state'] in ('writing', 'drawing') else 0}
+
+
+# ---------- the page ----------
+def asked(data):
+    """What the page wants, checked. Returns (item, bytes of the picture or None)."""
+    words = data.get('words')
+    if not isinstance(words, str) or not words.strip():
+        raise ValueError('請先寫一句話，說明影片裡要發生什麼。')
+    size, seconds, way, reads = data.get('size', 'draft'), data.get('seconds', 5), data.get('way', 'told'), data.get('reader', 'usual')
+    if size not in SIZES or seconds not in SECONDS or way not in WAYS or reads not in ('usual', 'free') or reads == 'free' and not CONFIG.video_models.get('clip_free'):
+        raise ValueError('影片的設定不完整，請重新整理頁面再試。')
+    seed = data.get('seed')
+    if seed is not None and (type(seed) is not int or not 0 <= seed < 2 ** 53):
+        raise ValueError('種子要是 0 以上的整數。')
+    picture = data.get('picture')
+    try:
+        raw = base64.b64decode(picture, validate=True) if picture else None
+    except (ValueError, TypeError):
+        raise ValueError('這張圖片讀不出來，請換一張。') from None
+    helper = data.get('helper')
+    noctq_helper.chosen(helper)
+    return {'id': uuid.uuid4().hex, 'at': time.time(), 'words': words.strip(), 'text': words.strip() if way == 'lively' else '', 'way': way, 'size': size, 'seconds': seconds, 'reader': reads,
+            'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}, raw
+
+
+def keep_picture(raw, place):
+    """Returns its size. A photo of a phone is turned as it was held."""
+    try:
+        with Image.open(io.BytesIO(raw), formats=['PNG', 'JPEG', 'WEBP']) as source:
+            picture = flatten(ImageOps.exif_transpose(source))
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise ValueError('這張圖片讀不出來，請換成 PNG、JPG 或 WebP。') from exc
+    place.mkdir(parents=True, exist_ok=True)
+    picture.save(place / 'first.png', compress_level=1)
+    return picture.size
+
+
+def render():
+    source = (WEB / 'video.html').read_text('utf-8')
+    tag = str(max(int((WEB / name).stat().st_mtime) for name in FILES))
+    return source.replace('{{assets}}', tag).replace('{{free}}', '1' if CONFIG.video_models.get('clip_free') else '')
+
+
+def mount_video(app, board):
+    if not CONFIG.video_models:
+        return
+    videos = board.videos = Videos(board)
+
+    def one(req):
+        item = videos.items.get(req.match_info['id'])
+        if item is None:
+            raise web.HTTPNotFound()
+        return item
+
+    async def page(req):
+        return web.Response(text=await asyncio.to_thread(render), content_type='text/html')
+
+    async def part(req):
+        return web.FileResponse(WEB / req.match_info['name'], headers={'Cache-Control': 'no-cache'})
+
+    async def listing(req):
+        return board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
+
+    async def add(req):
+        try:
+            item, raw = asked(await board.body(req))
+            size = await asyncio.to_thread(keep_picture, raw, videos.place(item)) if raw else None
+        except (ValueError, TypeError) as exc:
+            return board.error(400, str(exc))
+        item['drawn'], item['shown'] = map(list, measures(item['size'], size))
+        item['full'] = list(measures('large', size)[0])
+        videos.items[item['id']] = item
+        videos.start(item, videos.draw if item['way'] == 'lively' else videos.write)
+        await asyncio.sleep(0)
+        return board.reply(videos.shown(item))
+
+    async def change(req):
+        """what: write (again), make (with the text of the page), plain (with the own sentence), again (another seed), larger (a draft in full size)."""
+        item = one(req)
+        try:
+            data = await board.body(req)
+        except (ValueError, TypeError):
+            return board.error(400, '內容不完整。')
+        if item['state'] in BUSY:
+            return board.error(409, '這支影片正在做，請先停止。')
+        what, words, text = data.get('what'), data.get('words'), data.get('text')
+        if what not in ('write', 'make', 'plain', 'again', 'larger') or any(v is not None and not isinstance(v, str) for v in (words, text)):
+            return board.error(400, '內容不完整。')
+        if words and words.strip():
+            item['words'] = words.strip()
+        if what == 'make' and text and text.strip():
+            item['text'] = text.strip()
+        if what == 'plain':
+            item['text'] = item['words']
+        if what != 'write' and item['state'] == 'done' or what in ('again', 'larger'):  # The video that is there stays, and this one gets a place of its own.
+            old, item = item, {**item, 'id': uuid.uuid4().hex, 'at': time.time(), 'state': 'new'}
+            for name in ('took', 'peak'):
+                item.pop(name, None)
+            if what == 'again':
+                item['seed'] = random.randrange(2 ** 32)
+            if what == 'larger':
+                item['size'] = 'large'
+                item['drawn'] = item['shown'] = item['full']
+            if item['picture']:
+                videos.place(item).mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(shutil.copyfile, videos.place(old) / 'first.png', videos.place(item) / 'first.png')
+            videos.items[item['id']] = item
+        videos.start(item, videos.write if what == 'write' else videos.draw)
+        await asyncio.sleep(0)
+        return board.reply(videos.shown(item))
+
+    async def stop(req):
+        item = one(req)
+        if handle := videos.handles.get(item['id']):
+            handle.request()
+            if item['state'] != 'drawing':  # Nothing of it is in ComfyUI yet.
+                videos.tasks[item['id']].cancel()
+        return board.reply(videos.shown(item))
+
+    async def delete(req):
+        item = one(req)
+        if item['state'] in BUSY:
+            return board.error(409, '這支影片正在做，請先停止。')
+        await asyncio.to_thread(shutil.rmtree, videos.place(item), True)
+        videos.items.pop(item['id'], None)
+        return board.reply({'ok': True})
+
+    async def file(req):
+        item, name = one(req), req.match_info['file']
+        place = videos.place(item) / name
+        if not place.is_file():
+            raise web.HTTPNotFound()
+        head = {'Content-Disposition': f"attachment; filename=\"noctq-{item['id'][:8]}.mp4\""} if req.query.get('save') == '1' else {}
+        return web.FileResponse(place, headers={'Cache-Control': 'private, max-age=3600', **head})
+
+    async def end(app):
+        for task in videos.tasks.values():
+            task.cancel()
+
+    app.on_shutdown.append(end)
+    app.add_routes([web.get('/video', page), web.get('/video/{name:video\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add),
+                    web.post('/api/videos/{id}', change), web.post('/api/videos/{id}/stop', stop), web.post('/api/videos/{id}/delete', delete),
+                    web.get('/api/videos/{id}/{file:first\\.png|video\\.mp4}', file)])

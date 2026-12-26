@@ -1898,6 +1898,40 @@ const flows = {
     await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // One line, one sheet with five rows, and the rest on one page. Whatever the program could do before is still there: each control is reached with real presses, and its old name leads to it.
+  async film() {
+    // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };
+    const tidy = where => p.run(`(()=>{const w=innerWidth,bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>e.tagName+'#'+e.id+'.'+e.className));
+      const all=[...document.querySelectorAll('button,a,summary,textarea')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect();
+      all.forEach((a,i)=>{const r=box(a);if(w<1000&&r.height<43.5&&!a.closest('.switch'))bad.push('small '+(a.id||a.textContent));all.slice(i+1).forEach(b=>{const s=box(b);if(a.contains(b)||b.contains(a)||a.parentElement===b.parentElement&&a.closest('.switch'))return;const x=Math.max(s.left-r.right,r.left-s.right),y=Math.max(s.top-r.bottom,r.top-s.bottom);if(Math.max(x,y)<7.5)bad.push('close '+(a.id||a.textContent)+' / '+(b.id||b.textContent));});if(a.scrollWidth>a.clientWidth+1&&a.tagName!=='TEXTAREA')bad.push('cut '+(a.id||a.textContent));});
+      return bad;})()`).then(bad => assert.deepEqual(bad, [], where));
+    const sizes = [[390, 844], [412, 836, '130%'], [360, 640], [320, 568], [844, 390], [1366, 768]];
+    await p.phone(390, 844); await p.until(`!!document.querySelector('#homeWays [data-way=video]')`); assert.deepEqual(await p.run(OVERLAPS), []); await look('way');
+    await p.click('#homeWays [data-way=video]'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#wayNote').textContent`);
+    assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA', 'no keyboard by itself');
+    const every = async (name, first) => { for (const [w, h, letters] of sizes) { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');${first ?? 'scrollTo(0,0)'}`); await sleep(120); await tidy(name + ' at ' + w + (letters ? ' large' : '')); await look(`${name}-${w}`); } await p.phone(390, 844); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); };
+    await every('empty');
+    // Without a word nothing begins, and the page says why.
+    await p.click('#go'); await p.until(`!document.querySelector('#problem').hidden`); assert.match(await p.run(text('#problem')), /請先寫一句話/);
+    await p.file('#file', [path.join(folder, 'base.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.type('#words', '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('ready');
+    // The model answers with something else: it is shown, and there are two ways on.
+    await p.click('#go'); await p.until(`!!document.querySelector('.state.odd')`); assert.match(await p.run(text('.card .sent')), /I cannot help/); await every('odd', `document.querySelector('#list').scrollIntoView()`);
+    await p.click('text=直接用我的句子'); await p.until(`!!document.querySelector('.state.done')`); assert.equal(await p.run(`document.querySelector('#list .sent').textContent`), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。');
+    await every('done', `document.querySelector('#list').scrollIntoView()`);
+    await p.click('text=做成大的'); await p.until(`document.querySelectorAll('.state.done').length===2`);
+    // The words are written as they should be. What the person changes is what is sent.
+    await control({film: 'integrated_multimodal_description: [Shot 1] Watercolor style, a girl looks up.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A'});
+    await p.click('#go'); await p.until(`!!document.querySelector('#list textarea')`); await every('written', `document.querySelector('#list').scrollIntoView()`);
+    await p.run(`(()=>{const f=document.querySelector('#list textarea');f.value=f.value.replace('Wind','A soft wind');})()`); await p.click('#list .primary'); await p.until(`document.querySelectorAll('.state.done').length===3`);
+    assert.match(await p.run(`document.querySelector('#list .sent').textContent`), /A soft wind/);
+    // Two presses throw one away.
+    await p.click('#list [aria-label="刪除這支影片"]'); await sleep(300); assert.equal(await p.run(`document.querySelectorAll('#list .card').length`), 3); await p.click('#list [aria-label="刪除這支影片"]'); await p.until(`document.querySelectorAll('#list .card').length===2`);
+    // The choices are there the next time.
+    await p.click('#way [data-is=lively]'); assert.equal(await p.run(text('#go')), '做影片'); await p.run('location.reload()'); await p.until(`document.readyState==='complete'&&document.querySelector('#way [data-is=lively]').getAttribute('aria-pressed')==='true'`);
+    await p.click('#mine'); await p.until(`document.querySelector('#pick').open`); await tidy('the pictures'); await look('pick'); await p.click('#pickClose');
+    p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/status of 400/.test(x))); // The press without a word.
+  },
   async homes() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `homes-${name}.png`)); } }, words = text('#setWords'), odd = `[...document.querySelectorAll('#setRow .chip')].filter(e=>e.checkVisibility()).map(e=>e.textContent)`;
     // Nothing touches the button that starts, and everything in the box begins at one line.

@@ -65,6 +65,9 @@
     "vae": "qwen_image_2.1_vae_bf16.safetensors"
   },
 
+  "_video_models": "The files of MiniMax H3, for the page /video: unet, clip, vae and sound, and if you have them lora (8 steps), grow (makes a large video from a small one) and clip_free (another reader of the words). Empty means that there is no such page.",
+  "video_models": {},
+
   "_gpu_lease_dir": "Every environment that uses the same graphics card must point at the same folder.",
   "gpu_lease_dir": "~/.noctq/gpu",
   "_gpu_admission_mib": "Do not start while other programs use more memory than this. 0 turns the check off.",
