@@ -534,8 +534,10 @@ class BoardFlow(unittest.TestCase):
         more = 'Its fur is thick and orange with a white chest, and low light from the left touches the wet bark.'
         self.main.control(writer=more)
         for body in ({'prompt': long}, {'prompt': long, 'upload': png(picture())}):
-            job = self.main.wait(self.main.submit(expand=True, **body))
+            job = self.main.wait(self.main.submit(expand=True, own_words=True, **body))
             self.assertEqual((job['status'], job['prompt'], job['options']['typed']), ('done', f'{long}. {more}', long), job)
+            anew = self.main.wait(self.main.submit(expand=True, **body))
+            self.assertEqual((anew['status'], anew['prompt'], anew['options']['typed']), ('done', more, long), anew)  # Written anew, the words stay with the job.
 
     def test_details_can_be_read_before_anything_is_drawn(self):
         before = len(self.main.call('/api/jobs')[1]['jobs'])
@@ -550,8 +552,11 @@ class BoardFlow(unittest.TestCase):
             status, again = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})
             self.assertEqual((status, again), (200, {'text': text + more}))
             text = again['text']
-        status, edit = self.main.call('/api/write-preview', {'prompt': '把 pic1 的雪橇換成藍色', 'preset': 'draft', 'upload': png(picture()), 'upload2': png(picture())})
-        self.assertEqual((status, edit['text']), (200, '把 pic1 的雪橇換成藍色\n' + more), edit)  # The words of the person stay in front.
+        words = {'prompt': '把 pic1 的雪橇換成藍色', 'preset': 'draft', 'upload': png(picture()), 'upload2': png(picture())}
+        status, edit = self.main.call('/api/write-preview', words)
+        self.assertEqual((status, edit['text']), (200, more), edit)  # What the writer says is all that is sent,
+        status, edit = self.main.call('/api/write-preview', {**words, 'own_words': True})
+        self.assertEqual((status, edit['text']), (200, '把 pic1 的雪橇換成藍色\n' + more), edit)  # unless the words of the person are to stay in front.
         self.assertEqual(self.main.control()['last_writer']['30']['inputs']['images.image2'], ['52', 0])
         self.assertEqual(len(self.main.call('/api/jobs')[1]['jobs']), before)
         status, same = self.main.call('/api/write-preview', {'prompt': text, 'preset': 'draft', 'more': True})

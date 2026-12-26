@@ -519,12 +519,12 @@ def details_for(opts, prompt, pictures, number=0):
 
 def _details_for(opts, prompt, pictures, number):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
-    detail = opts.get('detail')
+    detail, own = opts.get('detail'), bool(opts.get('own_words'))
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')))
-    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')))
+        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own)
+    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
 
 
 def put_details(opts, prompt, pictures=(), number=0):
@@ -2621,6 +2621,7 @@ def check_request(b):
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
            if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
+        **({'own_words': True} if b.get('own_words') is True and writes else {}),
         # Edits are left out: every picture of such a batch shows the same change.
         **({'vary': True} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes and not has_first else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),

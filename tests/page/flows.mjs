@@ -2163,13 +2163,17 @@ const flows = {
     assert.deepEqual(await p.run('[data.jobs[0].prompt,!!data.jobs[0].options.expanded]'), [first + more, false], 'no second writer');
     // A new long prompt is written out again, because the switch is still on.
     const long = '一位年輕的陶藝師坐在明亮的工作室裡，雙手扶著轉盤上的白色陶碗，身穿深藍色圍裙，頭髮在腦後綁成一束，身後的木架上整齊擺滿大小不同的杯子和花瓶，窗外是一片綠色的庭院。';
+    const whole = '一間明亮的工作室裡，一位年輕的陶藝師坐在轉盤前，雙手扶著白色陶碗，深藍色圍裙沾著幾點陶土，身後的木架擺滿杯子與花瓶，午後的光從庭院斜照進來，在桌面拉出柔和的影子。';
+    await control({writer: whole});
     await p.type('#prompt', long);
     if (!await p.run(shown('#writeDetails'))) await p.click('#writeMenu>summary');
     assert.equal(await p.run(shown('#writeDetails')), true);
     assert.equal(await p.run(`document.querySelector('#writeDetails').checked`), true);
     await p.click('#submit');
     await p.until(finished(2));
-    assert.deepEqual(await p.run('[data.jobs[0].prompt,data.jobs[0].options.typed]'), [long + more, long]);
+    assert.deepEqual(await p.run('[data.jobs[0].prompt,data.jobs[0].options.typed]'), [whole, long], 'written anew: the words of the person are not drawn');
+    await control({writer: more});
+    assert.deepEqual(await p.run(`[keepWords.checked,'own_words' in withLength({}),(keepWords.click(),withLength({}).own_words),(keepWords.click(),keepWords.checked)]`), [false, false, true, false], 'unless the switch is on');
     assert.equal(await p.run('data.jobs[0].options.detail'), 'rich');
     // A pause in the typing is enough: the details are there before the picture is asked for, and nothing in the box changes.
     const asked = async () => (await (await control({})).json()).asked.length, note = text('#shortTextNote');
@@ -2183,7 +2187,7 @@ const flows = {
     await p.until(`${note}==='已經先寫好了'`, 'another shape'); assert.ok(await asked() > ready);
     const count = await asked();
     await p.click('#submit'); await p.until(finished(3));
-    assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], ['一座海邊的燈塔\n' + more, count], 'the picture takes what was written');
+    assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], [more, count], 'the picture takes what was written');
     // Other words need other details, and the switch turns all of it off.
     await p.type('#prompt', '一座山上的燈塔');
     await p.until(`${note}==='已經先寫好了'`);

@@ -733,7 +733,10 @@ const SPAN_ROUND={text:100,seconds:3},SWAP=35;
 const DEFAULTS=2;
 let lengths={new:'400-600',look:'usual',edit:'usual'},typedSpan=false;
 const lengthNow=()=>lengths[writeKind()];
-const withLength=body=>lengthNow()==='usual'?body:{...body,detail:lengthNow()};
+const keepWords=el('keepWords'); // Off: the writer says the whole text anew, and only that is drawn.
+try{keepWords.checked=localStorage.getItem('noctq.keepWords')==='1';}catch{}
+keepWords.onchange=()=>{try{localStorage.setItem('noctq.keepWords',keepWords.checked?'1':'0')}catch{}setButton();planAhead();};
+const withLength=body=>{const sent=keepWords.checked?{...body,own_words:true}:body;return lengthNow()==='usual'?sent:{...sent,detail:lengthNow()};};
 const lengthChanged=()=>{touchComposer();count();save();window.noctqSizeChanged?.();setButton();planAhead();};
 writeLength.onchange=()=>{typedSpan=writeLength.value==='own';lengths[writeKind()]=!typedSpan?writeLength.value:spanOf(lengthNow())?lengthNow():SPAN.first;lengthChanged();};
 for(const box of [writeFew,writeMost])box.onchange=()=>{
@@ -787,7 +790,7 @@ function refreshEdit(){
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
  el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writing=el('writeDetails').checked=writesNow();el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
- el('writeDetails').closest('label').title=long?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
+ el('writeDetails').closest('label').title=long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&!otherHelper()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
@@ -3372,7 +3375,7 @@ el('writePreview').onclick=async()=>{
   // The page adds its own sentences again when the job is sent, so only the new part goes behind the user's words.
   const full=source.trim()&&sent.prompt&&result.text.startsWith(sent.prompt)?source.trim()+result.text.slice(sent.prompt.length):result.text;
   if(full.length>limits.prompt)throw Error('補寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
-  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look,own:source.trim().length});caret();
+  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look,own:full.startsWith(source.trim())?source.trim().length:0});caret();
  }catch(e){err(e.name==='TimeoutError'?'補寫逾時，你的提示詞沒有變更。':reason(e,'補寫沒有完成，你的提示詞沒有變更。'));}
  finally{
   assisting=false;

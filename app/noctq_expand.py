@@ -498,10 +498,12 @@ def frame(aspect):
     return 'square' if width == height else 'wide' if width > height else 'tall'
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0, avoid=''):
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0, avoid='', own=False):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is.
 
     number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time.
+    own: the sentence of the person stands in front of the written text, or behind it only new details are added. Without it the writer
+    says the whole of it anew, and the image model gets only that.
     avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that."""
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '') + ('\n' + AVOIDED.format(avoid) if avoid else '')
@@ -509,8 +511,9 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
 
     def further(done, place=None):  # The first answer took the direction. Later rounds only begin at another part of the picture.
         return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number)
-    if more or not is_short(text):
+    if not is_short(text):
         _long_enough(text, detail, more)
+    if more or own and not is_short(text):
         added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
@@ -518,10 +521,10 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     again = f'\nThe request again: {text}' if way else ''
     answer = _write(text, system, f'{text}\nFrame: {shape}{note}{way}{again}{reminder}', seed, helper, temperature=.6)
     answer = _unstyled(traditional(answer, text), text, style)
-    return _full(_behind(text, answer), detail, further, text)
+    return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
 
     style: another one than the picture has. In its own style the writer sees everything that there is to know."""
@@ -529,14 +532,15 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
 
     def further(done, place=None):
         return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
-    if more or not is_short(text, len(pictures) > 1):
+    if not is_short(text, len(pictures) > 1):
         _long_enough(text, detail, more)
+    if more or own and not is_short(text, len(pictures) > 1):
         added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
     answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + reminder, seed, helper, pictures=pictures, temperature=.4)
     answer = _no_trace(text, _one_pose(text, traditional(answer, text)))
-    return _full(_behind(text, answer), detail, further, text)
+    return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 
 
 POINT_SYSTEM = """\
