@@ -48,15 +48,18 @@ DB = CONFIG.data_dir / 'board-history.sqlite3'
 PLACE = CONFIG.data_dir / 'backup'  # What this computer knows about its backups. Nothing in here is needed to bring one back.
 CHOICES, BOOK, WORK, PASSWORD = 'settings.json', 'stored.json', 'work', 'password.bin'
 # The folders in a backup, in the order in which they are filled: small and precious things first.
-SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, SHARED, PICTURES = KINDS = ('設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '歷史紀錄', '參考圖', '草稿和對話的圖', '圖片')
+# The LoRA files that no style uses come last: they are the largest, and a disk that is full then lacks nothing else.
+SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, SHARED, PICTURES, OTHERS = KINDS = (
+    '設定', '重新安裝清單', '畫風', '訓練', 'LoRA', '歷史紀錄', '參考圖', '草稿和對話的圖', '圖片', '沒選用的 LoRA')
+TWIN = {WEIGHTS: OTHERS, OTHERS: WEIGHTS}  # A file goes from one to the other when a style takes it into use, or lets go of it.
 SEALED, LISTS, README = '私人', '備份清單', '讀我.txt'
-FILES = {WEIGHTS: LORAS, REFERENCES: INBOX, SHARED: shared.FOLDER, PICTURES: OUT}  # These never change.
+FILES = {WEIGHTS: LORAS, OTHERS: LORAS, REFERENCES: INBOX, SHARED: shared.FOLDER, PICTURES: OUT}  # These never change.
 ENDINGS = {REFERENCES: '.png', SHARED: tuple(shared.KINDS), PICTURES: '.png'}
 PACKED = (*ENDINGS,)
 LOCKED = (HISTORY, *PACKED)  # Only with the password, whatever is marked. The words and pictures of a person are in them, and nobody can tell which are private.
 PACK = 64 << 20  # Bytes of pictures in one package. A backup that is stopped loses the work on one of them.
 INDEX = 'index.json'
-ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES, SHARED), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS)}
+ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES, SHARED), 'pictures': (PICTURES,), 'settings': (SETTINGS, MODELS), 'results': (OTHERS,)}
 DATE = re.compile(r'\d{4}-\d\d-\d\d \d{6}(-\d+)?')
 PART = 1 << 20
 LARGE = 1 << 18  # From here on a file is read and written only when nothing else wants the disk.
@@ -66,7 +69,7 @@ ABOUT_FILES = f'''NoctQ 工作台的備份
 這裡的檔案只會增加。工作台不會改掉或刪除任何一個。
 
 畫風、訓練、設定、重新安裝清單：有變動時才多一個 .zip，檔名後面是備份的日期和時間。
-LoRA：內容不會變，所以每個檔案只放一次。
+LoRA、沒選用的 LoRA：內容不會變，所以每個檔案只放一次。
 備份清單：每次備份有哪些檔案，以及它們的 SHA-256。加密的只寫有幾個，不寫名稱。
 私人：加密的 .zip，裡面是歷史紀錄、參考圖、草稿和對話、畫好的圖和私人的畫風。已經放過的圖不會重放，新的圖放在新的檔案。
 這些用的是一般的 AES-256。用 7-Zip 打開，或在這個資料夾的終端機執行 tar.exe -xf 檔名.zip，再輸入密碼。
@@ -352,6 +355,11 @@ def gather(kinds, marks):
         for file in sorted(marks.files):
             if (path := LORAS / file).is_file():
                 found.append(Piece(WEIGHTS, file, marks.lora(file), version(about := path.stat()), about.st_size, path))
+    if OTHERS in kinds and LORAS.is_dir():
+        used = {file.casefold() for file in marks.files}
+        with os.scandir(LORAS) as files:
+            rest = sorted((file.name, file.stat()) for file in files if file.name.lower().endswith('.safetensors') and fair(file.name) and file.name.casefold() not in used and file.is_file())
+        found += [Piece(OTHERS, name, marks.lora(name), version(about), about.st_size, LORAS / name) for name, about in rest]
     if HISTORY in kinds and DB.is_file():
         found.append(Piece(HISTORY, '', True, digest([version(p.stat()) for p in (DB, DB.with_name(DB.name + '-wal')) if p.is_file()]), DB.stat().st_size, make=snapshot))
     for kind in PACKED:
@@ -378,7 +386,7 @@ class Choices:
 
     def private(self, piece):
         now = self.look(piece.kind)
-        return piece.kind in LOCKED or piece.kind in (LOOKS, TRAININGS) and Marks(now).holds(piece.name) or piece.kind == WEIGHTS and Marks(now).lora(piece.name)
+        return piece.kind in LOCKED or piece.kind in (LOOKS, TRAININGS) and Marks(now).holds(piece.name) or piece.kind in TWIN and Marks(now).lora(piece.name)
 
 
 # ---------- the folder with the backups ----------
@@ -526,9 +534,9 @@ class Shelf:
                 self.there[at] = (self.path / entry['at']).stat().st_size
         return self.there.get(at) == entry['size']
 
-    def kept(self, piece):
+    def kept(self, piece, key=None):
         """What is stored for this piece and still there, or None. What was locked with another password does not count."""
-        entry = self.entries.get(piece.key)
+        entry = self.entries.get(key or piece.key)
         return entry if (entry and self.whole(entry) and entry['at'].startswith(SEALED + '/') == piece.private
                          and entry.get('lock') == (self.lock if piece.private else None)) else None
 
@@ -616,6 +624,8 @@ class Shelf:
 
     def store_as_it_is(self, piece):
         self.sure(piece)
+        if piece.kind in TWIN and (twin := self.kept(piece, f'{TWIN[piece.kind]}/{piece.name}')) and twin['stamp'] == piece.stamp:
+            return {**twin, 'kind': piece.kind}  # It lies there already.
         entry = {'kind': piece.kind, 'name': piece.name, 'stamp': piece.stamp}
         copy, file = piece.path, piece.name
         if copy:
@@ -650,7 +660,7 @@ class Shelf:
         """The list of this backup, when it is not the same as the last one. What is locked has no name in it. The index has the names."""
         files, index, lines = [], {}, {}
         for p in pieces:
-            p.private = p.private or p.kind in (LOOKS, TRAININGS, WEIGHTS) and self.choices.private(p)
+            p.private = p.private or p.kind in (LOOKS, TRAININGS, *TWIN) and self.choices.private(p)
             if not (e := self.kept(p)):
                 continue
             if not p.private:
@@ -779,12 +789,12 @@ def exposed(folder, marks):
 
     def own(base):
         return base.casefold() not in marks.open and family(base) in names
-    for kind in ('', LOOKS, TRAININGS, WEIGHTS) if names else ():
+    for kind in ('', LOOKS, TRAININGS, *TWIN) if names else ():
         with contextlib.suppress(OSError), os.scandir(far(folder) / kind) as files:
             for name in (file.name for file in files if file.is_file()):
                 base, suffix = os.path.splitext(name)
                 dated = re.fullmatch(rf'(.+) {DATE.pattern}', base)
-                if (marks.lora(name) if kind == WEIGHTS else suffix == '.zip' and (own(dated[1]) if kind and dated else own(base) or bool(marks.why(base + '.safetensors')))):
+                if (marks.lora(name) if kind in TWIN else suffix == '.zip' and (own(dated[1]) if kind and dated else own(base) or bool(marks.why(base + '.safetensors')))):
                     found.append(f'{kind}/{name}'.lstrip('/'))
     return sorted(found)
 
@@ -1030,7 +1040,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
             except (Unreadable, OSError) as exc:
                 missed(entry['at'], exc)
         ready += [(KINDS.index(e['kind']), e['kind'], e['name'], places[e['at']], e['sha256'], e.get('made'), False) for e in files if not e.get('private') and e['kind'] in KINDS]
-        ready.sort(key=lambda x: (x[0] != KINDS.index(WEIGHTS), x[0]))  # A style that comes later may have to name its LoRA anew.
+        ready.sort(key=lambda x: (x[1] not in TWIN, x[0]))  # A style that comes later may have to name its LoRA anew.
         total = len(ready) + sum(e['files'] for e in packs)
         for n, (_, kind, name, source, sha, made, private) in enumerate(ready):
             progress(n, total, kind)

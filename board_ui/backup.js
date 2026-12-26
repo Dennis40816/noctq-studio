@@ -6,7 +6,7 @@ async function askBackup(path='',body){
  return out;
 }
 const backups=(()=>{
- const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',settings:'工作台設定'};
+ const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',settings:'工作台設定',results:'沒選用的 LoRA'};
  const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false;
@@ -42,19 +42,19 @@ const backups=(()=>{
  function how(){
   const left=all.exposed??now.done?.exposed,bare=Array.isArray(left)?left.length:left; // An older version kept the names.
   const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
-   :now.warning?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
+   :now.warning&&now.warning.id!=='bare'?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:now.bare?['圖和歷史還沒備份，要設密碼',true]:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
   settingsWindow.tell('backupBox',text,bad);
   const fold=(id,said,failed=false)=>{el(id+'Now').textContent=said;el(id).classList.toggle('warned',failed);};
   fold('backupMore',(!now.folder?'選好位置就會做':now.daily?'每天 '+now.at:'不會自動做')+(all.items?' · '+all.items.filter(x=>x.on).length+' 項':''));
   const hidden=all.names?.filter(x=>x.private).length;
-  fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(hidden?' · '+hidden+' 份私人':''),!!now.lost);
+  fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(hidden?' · '+hidden+' 份私人':''),!!now.lost||!!now.bare&&!!now.done);
   fold('backupBack',now.done?'最近一次 '+now.done.time:'還沒有備份過');
  }
  function show(){
   const busy=!!now.running;how();
   say('backupNote',told(),!!now.failed&&!busy);
   say('backupStyles',!now.folder?'':now.waiting?'還有 '+now.waiting+' 份選用的畫風沒有存過去'+(now.problem?'：'+now.problem:'')+'。連得上之後會自動補存。':now.last?'最近選用的畫風：'+now.last.file+'，'+now.last.time+'。':'');
-  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupRestore').disabled=busy||!pick.querySelector('input');
+  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupLock').hidden=!now.bare;el('backupRestore').disabled=busy||!pick.querySelector('input');
   el('backupDaily').checked=now.daily;if(document.activeElement!==el('backupAt'))el('backupAt').value=now.at;
   const back=now.running?.do==='restore'?now.running:null;
   if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.restored)say('backupDone',now.restored.text,now.restored.failed);
@@ -112,6 +112,7 @@ const backups=(()=>{
  for(const [input,go] of [[folder,()=>folder.blur()],[secret,()=>el('backupKeep').click()],[el('backupOpen'),()=>el('backupRestore').click()]])input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go();}}; // Enter would close the window.
  el('backupNow').onclick=()=>void act('/now');
  el('backupStop').onclick=()=>{halted=true;void act('/stop',{},'backupNote','沒有停止。');};
+ el('backupLock').onclick=()=>{const part=el('backupPrivate');part.open=true;part.scrollIntoView({block:'start'});caret(secret);};
  el('backupDaily').onchange=()=>void change({daily:el('backupDaily').checked});
  el('backupAt').onchange=()=>{if(el('backupAt').value)void change({at:el('backupAt').value});else el('backupAt').value=now.at;};
  // 120 random bits. No letter looks like another one.
@@ -158,7 +159,7 @@ const backups=(()=>{
  async function watch(){
   try{
    await ask();how();const {warning}=now;
-   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>openSettings('backupBox'),true);}
+   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>openSettings('backupBox'),!['none','bare'].includes(warning.id));} // Those two are advice. On a phone they go by themselves.
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);

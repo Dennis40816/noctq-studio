@@ -19,24 +19,27 @@ window.noctqRead=(()=>{
  }
  function draw(){
   // A slot can acquire its own job while the reader stays open.
+  const first=ids.find(Boolean);if(!batch&&ids.includes('')&&data.batch?.ids.includes(first))batch=data.batch.id; // It waited in line, and has begun.
   const series=batch&&[data.batch,data.last_batch].find(b=>b?.id===batch);
   if(series)ids=ids.map((id,i)=>id||series.ids[i]||'');
   const j=current(),any=j||ids.map(jobOf).find(Boolean),many=ids.length>1;
   const o=j?.options??{},waiting=!j||j.status==='waiting',lost=j?.status==='failed';
   const later=!lost&&!o.expanded&&(waiting||!!o.expand);
   const automatic=o.refine||o.extend_only||o.cutout_only||o.style_only;
-  const over=!j&&many&&!ids.some(id=>id&&data.batch?.ids.includes(id));
+  const inLine=any?.status==='waiting',over=!j&&many&&!inLine&&!ids.some(id=>id&&data.batch?.ids.includes(id));
+  // The words of a picture that has no job yet. A large model writes them for all of them at once. The same words for all are those of the first one.
+  const own=j||over?'':inLine?any.options?.line?.words?.[at-1]?.prompt:series?.words?.[at-series.ids.length]??(series&&!series.vary&&any?.options?.expanded?any.prompt:'');
   const more=!!any?.options?.expand||!!any?.options?.typed,said=any?asked(any).trim():'';
-  const sent=(o.style_only&&o.style_details||j?.prompt||'').trim();
-  const main=later?said:sent||said,both=!!said&&!!sent&&!later&&!automatic&&said!==sent;
+  const sent=(o.style_only&&o.style_details||j?.prompt||own||'').trim();
+  const main=later&&!own?said:sent||said,both=!!said&&!!sent&&(!later||!!own)&&!automatic&&said!==sent;
   put(el('readTitle'),(at+1)+' / '+ids.length);
   const step=j?.status==='running'&&j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';
   show('readBase',any?.reference_thumb_url||any?.reference_url||'','底圖');
   show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');
   el('readPictures').hidden=el('readBase').hidden&&el('readNow').hidden;
   const status=lost?wasStopped(j)?'已停止，沒有畫完。':'沒畫成：'+(j.error||'沒有回報原因。'):
-   over?'這張沒有畫。這是你寫的字。':waiting&&!later?'等待中。':waiting?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?'正在補寫，這是你寫的字。':'';
-  const kind=automatic?kindName(j):!sent?'':sent===said?'照你寫的字畫':'補寫後送出的字，共 '+sent.length.toLocaleString()+' 字';
+   over?'這張沒有畫。這是你寫的字。':own||waiting&&!later?'等待中。':waiting?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?'正在補寫，這是你寫的字。':'';
+  const kind=automatic?kindName(j??any):!sent?'':sent===said?'照你寫的字畫':'補寫後送出的字，共 '+sent.length.toLocaleString()+' 字';
   el('readAskedRow').hidden=!both;
   const key=JSON.stringify([said,sent,both,main,missedPoints(j)]);
   if(key!==requestKey){
@@ -51,7 +54,7 @@ window.noctqRead=(()=>{
   el('readShow').disabled=!j;el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;
   el('readReuse').disabled=!any;el('readCopy').disabled=!main;el('readUse').disabled=!any;
   // A future slot shares the request, never another picture's expansion.
-  noctqWords.show(!j&&any?{...any,prompt:said,options:{...any.options,expanded:false,expand:more}}:j);
+  noctqWords.show(!j&&any?own?{...any,prompt:own,options:{...any.options,expanded:true,expand:false,typed:said}}:{...any,prompt:said,options:{...any.options,expanded:false,expand:more}}:j);
  }
  function select(index){
   if(index<0||index>=ids.length)return;
@@ -85,7 +88,9 @@ window.noctqRead=(()=>{
    const group=()=>data.jobs.filter(x=>familyOf(x)===family&&placeOf(x)===place&&!x.archived_at).map(x=>x.id).reverse();
    const members=job.archived_at?[job.id]:group(),series=job.archived_at?null:seriesOf(job);
    const size=job.archived_at?1:groupAt(family,place);
-   if(series?.total>1&&(size<=1||series.key===data.batch?.id)){
+   const inLine=job.status==='waiting'?job.options?.line?.count??1:1;
+   if(inLine>1)open(Array.from({length:inLine},(_,i)=>i?'':job.id),job.id);
+   else if(series?.total>1&&(size<=1||series.key===data.batch?.id)){
     open(Array.from({length:series.total},(_,i)=>series.ids[i]??''),job.id);
    }else{
     // A standalone picture follows the same strip as the canvas, within its folder.

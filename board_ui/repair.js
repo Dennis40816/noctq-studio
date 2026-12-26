@@ -33,10 +33,15 @@ const noctqRepair=(()=>{
   const going=data.jobs.find(x=>x.id===data.redrawing);
   if(going&&rootOf(going)===rootOf(j))return {says:'正在再畫一張'+(going.options.round>1?'，第 '+going.options.round+' 次':''),word:'不用了',act:()=>void enough(going.id)};
   const other=otherOf(j);
-  if(other)return other.result.behind?{says:'',word:'看第二張',act:()=>studio.show(other)}:null;
-  const points=missedPoints(j);if(!points.length||data.redrawing)return null;
-  const now=latest(j);
-  return {says:'',word:'現在補',act:()=>now===j?void drawAgain(j):mend(now,points)};
+  if(needsLook(j))return fixing(j)?{says:'正在重畫這張',word:''}:{says:'',word:'重畫修正',act:()=>fix(j)};
+  return other?.result.behind?{says:'',word:'看第二張',act:()=>studio.show(other)}:null;
+ }
+ // Wherever 請確認 stands, one press draws that picture anew: with weight on what is missing, or with another seed.
+ const fixing=j=>data.jobs.some(x=>x.options?.redraw_of===j.id&&['waiting','queued','running'].includes(x.status));
+ const canFix=j=>needsLook(j)&&!!j.result&&!j.missing&&!j.archived_at;
+ function fix(j){
+  const points=missedPoints(j),now=latest(j);
+  if(points.length&&now!==j)mend(now,points);else void drawAgain(j);
  }
  // The picture was changed since. A new drawing of the old one would lose those changes, so the newest one is changed.
  function mend(j,points){studio.change(j);if(!prompt.value.trim()){prompt.value='補上'+points.join('、');prompt.dispatchEvent(new Event('input',{bubbles:true}));}}
@@ -50,7 +55,7 @@ const noctqRepair=(()=>{
  // One line: the worst comes first, the rest is one press away in the panel about the picture.
  function draw(j){
   const now=offer(j),line=by('said'),button=by('canvasRedraw'),says=by('repairSays');
-  button.hidden=!now;if(now){if(button.textContent!==now.word)button.textContent=now.word;button.onclick=now.act;if(says.textContent!==now.says)says.textContent=now.says;}
+  button.hidden=!now?.word;if(now){if(button.textContent!==now.word)button.textContent=now.word;button.onclick=now.act;if(says.textContent!==now.says)says.textContent=now.says;}
   says.hidden=!now?.says;if(now)line.hidden=false;
   const broken=['black','flat','noise','unchanged'],first=j?.result?.checks?.items?.[0]?.code,shown=e=>!e.hidden;
   const parts=[...(broken.includes(first)?[by('canvasChecks')]:[]),...by('saidPoints').querySelectorAll('[data-verdict=no]'),by('canvasChecks'),by('weakEdit'),...by('saidPoints').querySelectorAll('[data-verdict=unsure]')].filter((e,i,all)=>shown(e)&&all.indexOf(e)===i);
@@ -67,5 +72,5 @@ const noctqRepair=(()=>{
   for(const box of [redrawCheck,followCheck])box.addEventListener('change',state);
 
  }
- return Object.freeze({wish,ask,sync,draw,weighs,wire,rootOf});
+ return Object.freeze({wish,ask,sync,draw,weighs,canFix,fixing,fix,wire,rootOf});
 })();

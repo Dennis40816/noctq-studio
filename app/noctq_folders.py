@@ -38,12 +38,17 @@ def prepare(c):
 
 
 def bring_back(c):
-    """The folders of a backup, which is attached as old. The rows of the jobs are there already. Returns how many folders came."""
+    """The folders of a backup, which is attached as old. The rows of the jobs are there already. Returns how many folders came.
+
+    One that was gone takes its pictures back, when they are among the finished ones now. What lies in another folder stays there."""
     tables, came = {row[0] for row in c.execute("SELECT name FROM old.sqlite_master WHERE type='table'")}, 0
     c.execute(MADE)
     if 'folders' in tables:
+        gone = [fid for fid, in c.execute(f'SELECT id FROM old.folders WHERE deleted_at IS NULL AND id NOT IN ({LIVE.replace("FROM folders", "FROM main.folders")})')]
         c.execute('DELETE FROM main.folders WHERE deleted_at IS NOT NULL AND id IN (SELECT id FROM old.folders WHERE deleted_at IS NULL)')
         came = c.execute('INSERT OR IGNORE INTO main.folders(id, name, created, used) SELECT id, name, created, used FROM old.folders WHERE deleted_at IS NULL').rowcount
+        if 'folder' in {row[1] for row in c.execute('PRAGMA old.table_info(jobs)')}:
+            c.executemany('UPDATE main.jobs SET folder=? WHERE folder IS NULL AND id IN (SELECT id FROM old.jobs WHERE folder=?)', [(fid, fid) for fid in gone])
     let_go(c)
     return came
 

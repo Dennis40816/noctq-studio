@@ -745,6 +745,24 @@ def note(**fields):
             _unsaved.update(fields)
 
 
+def keep_curve(name, number, curve):
+    """The error of this training stays with what it was made with, so that it can be looked at when another one runs."""
+    path = HOME / name / RECIPES / f'{name}-v{number}.json'
+    try:
+        put(path, json.dumps({**json.loads(got(path)), '誤差': curve}, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, TypeError):  # It is only there to be looked at. What stands in the file is worth more.
+        pass
+
+
+def curve_of(name, number):
+    """[[step, error]] of this training. The run that is noted has it complete. [] for one of an older release."""
+    now = state()
+    if now.get('name') == name and now.get('version') == number and now.get('curve'):
+        return now['curve']
+    known = noted(HOME / name / RECIPES / f'{name}-v{number}.json')
+    return known.get('誤差') or [] if isinstance(known, dict) else []
+
+
 def begin(name, step, pid, again=None, phase=None, files=()):
     """again: see take_up(). For the person it is still the same run then, so what is known about it stays.
 
@@ -759,6 +777,8 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     if not again:
         for left in ('stop', 'asked', 'dropped'):
             (HOME / left).unlink(missing_ok=True)
+    if all((was := state()).get(k) for k in ('curve', 'name', 'version')):
+        keep_curve(was['name'], was['version'], was['curve'])
     old = pictures(HOME / name) if files == (ALL,) and not again else []
     named = [HOME / name / f for f in files if f not in (ALL, ONWARD)]
     note(name=name, step=step, pid=pid, key=process_key(pid), began=time.time(), away=0, gone=None, done=0, total=0, left=None, after=0, phase=phase, curve=[], file=None, again=again, trying=None, version=None, waiting=False, ended=False, failed=False, tells=False, text='準備中',
@@ -1011,7 +1031,7 @@ def detail(name):
     if kept:
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
     return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'sent': noctq_harness.sent(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
-            'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [],
+            'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [], 'curve': curve_of(name, max(versions(name))) if files else [],
             'elsewhere': other['name'] if other and other['name'] != name else None}
 
 

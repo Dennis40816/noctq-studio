@@ -23,7 +23,7 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from aiohttp import ClientError, ClientSession, ClientWSTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -71,7 +71,7 @@ from noctq_lease import LeaseBusy, notify
 from noctq_phone import mount_phone, phone
 from noctq_start_with import mount_start_with
 from noctq_prompt import MAX_INPUT as PROMPT_ASSIST_LIMIT, suggest_prompt, suggest_style
-from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, room_for, stored, transparent
+from noctq_reference import INBOX, OUT, as_it_is, draw_like, edit, fit, flatten, refine, room_for, shown, stored, transparent
 from noctq_quality import DamagedPicture, inspect, load
 from noctq_region_job import save_locked_region, validate_region_upload
 from noctq_replay_route import mount_replay
@@ -587,7 +587,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
 
 
 WRITTEN_AT_ONCE = noctq_steps.AT_ONCE  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
-WRITTEN_WITHIN = noctq_steps.WITHIN  # Seconds. After that the first picture does not wait for one more.
+WRITTEN_WITHIN = noctq_steps.WITHIN  # Seconds. After that the first picture waits for no other job in line. The words of its own batch are written together.
 
 
 class Dropped(Exception):
@@ -609,13 +609,12 @@ class Further:
 def write_further(jid, run, number, pictures=()):
     """The words for the next pictures of this batch, as long as the large model is there."""
     ready = run.setdefault('words', [])
-    until = time.monotonic() + WRITTEN_WITHIN
 
     def wanted():
         return batch is run and run['left'] > len(ready)
     token = noctq_stop.current.set(Further(noctq_stop.current.get(), wanted))
     try:
-        while wanted() and len(ready) < WRITTEN_AT_ONCE - 1 and time.monotonic() < until:
+        while wanted() and len(ready) < WRITTEN_AT_ONCE - 1:
             opts = json.loads(run['options'])
             opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
             progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
@@ -625,19 +624,33 @@ def write_further(jid, run, number, pictures=()):
                 break
             ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
             noctq_steps.told.get()('made', made=1 + len(ready))
+            bump()  # The page shows them under the pictures that still wait.
     except Dropped:
         pass
     finally:
         noctq_stop.current.reset(token)
 
 
+AS_ASKED = 'expand', 'vary', 'first', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+
+
+def seen_by(opts, reference):
+    """The pictures that the writer of these words looks at. Those of an edit are there only for that time."""
+    if not reference:
+        return nullcontext(())
+    return shown({'reference': reference, 'preset': opts['preset'], 'helpers': beside.of(opts), 'extend': opts.get('extend')})
+
+
 def write_waiting(jid, opts, clock=None):
     """The words of the jobs in line that the same large model writes, as long as it is there. Each of them would load it again."""
-    began, wrote, written = time.monotonic(), clock.texts if clock else 1, 0
+    began, wrote, written, along = time.monotonic(), clock.texts if clock else 1, 0, 0
     until = began + WRITTEN_WITHIN - (clock.more if clock else 0)
 
     def waits(other):
         return any(job['id'] == other for job in line)
+
+    def full():  # To load the model again would only make the picture of the moment late.
+        return wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there()
 
     def behind():
         """The jobs in line, also one that joins while the words of another one are written."""
@@ -646,28 +659,37 @@ def write_waiting(jid, opts, clock=None):
             seen.add(other)
             yield other
     for other in behind():
-        # To load the model again would only make the picture of the moment late.
-        if wrote + written >= WRITTEN_AT_ONCE or time.monotonic() >= until or not still_there():
+        if full():
             break
         try:
             row = get(other)
-            theirs = json.loads(row['options']) if row else {}
-            if not noctq_steps.early(theirs, bool(row and row['reference'])) or any(theirs.get(k) != opts.get(k) for k in ('helper', 'think')):
+            asked = json.loads(row['options']) if row else {}
+            if not noctq_steps.early(asked, bool(row and row['reference'])) or any(asked.get(k) != opts.get(k) for k in ('helper', 'think')):
                 continue
+            plan = asked.get('line') or {}
+            count, first, ready = plan.get('count', 1) if asked.get('vary') else 1, None, []
             token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
             try:
-                noctq_steps.told.get()('made', made=wrote + written)
-                progress(jid, stage=f'補寫第 {written + 2} 件（排隊中）')
-                with noctq_steps.for_others():
-                    _, name = put_details(theirs, row['prompt'])
+                with seen_by(asked, row['reference']) as pictures:
+                    while len(ready) < count and not (ready and full()):
+                        theirs = {**asked, 'seed': (asked['seed'] + len(ready)) % 2**32}
+                        noctq_steps.told.get()('made', made=wrote + written)
+                        progress(jid, stage=f'補寫第 {along + 2} 件（排隊中）' + (f'，第 {len(ready) + 1} 份' if count > 1 else ''))
+                        with noctq_steps.for_others():
+                            _, name = put_details(theirs, row['prompt'], pictures, len(ready))
+                        if 'write_note' in theirs or not name and (ready or not pictures):  # Something is wrong with the model. The job tries it again when it is its turn.
+                            break
+                        first = first or theirs  # Of an edit it may be drawn from the words as they were typed, and has no other name then.
+                        ready.append({'prompt': name or row['prompt'], **{k: theirs[k] for k in ('expanded', 'typed', 'composed') if k in theirs}})
+                        written += 1
             finally:
                 noctq_stop.current.reset(token)
-            if not name:  # Something is wrong with the model. The job tries it again when it is its turn.
+            if not ready:
                 break
             if waits(other):
-                theirs['line'] = {**(theirs.get('line') or {}), 'written': True}
-                update(other, prompt=name, options=theirs)
-                written += 1
+                first['line'] = {**plan, 'written': True, **({'words': ready[1:], 'asked': {'prompt': row['prompt'], 'options': {k: asked.get(k) for k in AS_ASKED}}} if count > 1 else {})}
+                update(other, prompt=ready[0]['prompt'], options=first)
+                along += 1
         except Dropped:  # It was taken out of the line.
             break
         except (noctq_stop.Stopped, noctq_stop.Detached):
@@ -1075,7 +1097,7 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
         share(opts, token, reference, count)
         if waits and plan:
-            opts['line'] = plan
+            opts['line'] = {k: plan[k] for k in ('count', 'fixed') if k in plan}
         await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
         if instead:
             need_instead({row['id']: token})
@@ -1320,14 +1342,17 @@ def serve():
         serving = launch(serve_line())
 
 
-def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False):
-    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself. waited: it stood in the line."""
+def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False, plan=None):
+    """Draw a stored job. The workbench is already claimed for it. group: the name of its brothers, when it has not begun them itself. waited: it stood in the line. plan: what the line knows of it, see write_waiting()."""
     global batch, last_batch
     if not waited:  # From the line it begins at once, and until then no page may have heard how the batch before it ended.
         last_batch = None
     if count > 1:
         batch = {'id': token, 'group': group or token, 'ids': [token], 'current': token, 'total': count, 'left': count - 1, 'done': 0, 'failed': 0, 'warned': 0, 'reason': None, 'seed': opts['seed'], 'step': fixed,
                  'prompt': prompt, 'reference': reference, 'options': json.dumps(opts)}
+        if asked := (plan or {}).get('asked'):
+            later = {**opts, **asked['options']}
+            batch.update(prompt=asked['prompt'], options=json.dumps({k: v for k, v in later.items() if k not in AS_ASKED or v is not None}), words=[*plan['words']])
     launch(process(token, opts, reference, prompt))
 
 
@@ -1407,7 +1432,7 @@ async def serve_line():
             await settle(jid, status='queued', stage='已送出', created=stamp(), options=opts, **first)
             if plan.get('written'):  # See write_waiting(). The page then expects less time.
                 progress(jid, words='ready')
-            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'], waited=True)
+            begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'], waited=True, plan=plan)
         except (sqlite3.Error, ValueError, TypeError):
             log.exception('Could not start the waiting job %s', jid)
             active = None
@@ -1507,7 +1532,7 @@ def batch_view():
     # texts: how many the pictures after this one still need. The page counts their time.
     vary = in_batch('vary')
     texts = batch['left'] - len(batch.get('words', ())) if vary else 0
-    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts}
+    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts, 'words': [w['prompt'] for w in batch.get('words', ())]}
 
 
 def launch(work):
@@ -1670,7 +1695,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'large.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'curve.js', 'large.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2689,7 +2714,7 @@ async def compare(req):
 
 
 async def draw_again(req):
-    """One more picture for an older request: /api/redraw puts weight on what it missed, /api/again only takes a new seed.
+    """One more picture for an older request: /api/redraw puts weight on what it missed, or draws one anew that the check warns about. /api/again only takes a new seed.
 
     instead: true draws one that failed anew at its place. One that is finished meanwhile keeps its place, and gets a brother."""
     missing = req.path == '/api/redraw'
@@ -2709,8 +2734,8 @@ async def draw_again(req):
     if not row or row['archived_at'] and not needed or (not result_file(row) if missing else row['status'] not in ('done', 'failed')):
         return error(404, '找不到這張成品。')
     points = missed_in(row) if missing else None
-    if missing and not points:
-        return error(400, '這張圖沒有核對出漏掉的地方。')
+    if missing and not points and ((json.loads(row['result']).get('checks') or {}).get('level') != 'warn'):  # With a warning about the pixels only, there are no points, and the seed is new.
+        return error(400, '這張圖沒有要修正的地方。')
     waits = bool((stored_options(jid) or {}).get('needs')) or not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:

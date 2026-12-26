@@ -109,9 +109,11 @@ class ForetellingTest(unittest.TestCase):
             tasks = steps.in_line([steps.task_of(*(one if isinstance(one, tuple) else (one, False))) for one in wanted])
             return [task['others'] or ('ready' if task['ready'] else '-') for task in tasks]
         self.assertEqual(line(large, large, large), [2, 'ready', 'ready'])
-        # Those have something to look at first, or another writer, or nothing to write.
-        self.assertEqual(line(large, (large, True), {**large, 'needs': '1'}, {**large, 'helpers': [{'file': 'a.png'}]}, {**large, 'style_ref': 'a.png'}, {**large, 'think': 'high'}, {'expand': True}, {}, large), [1, *['-'] * 7, 'ready'])
-        self.assertEqual(line(({**large, 'vary': True}, False, 7), large, large, large), [1, 'ready', 1, 'ready'], 'eight texts at once')
+        self.assertEqual(line(large, (large, True), ({**large, 'vary': True}, True, 3)), [4, 'ready', 'ready'], 'an edit too, and all words of a batch')
+        # Those have something to wait for first, or another writer, or nothing to write.
+        self.assertEqual(line(large, {**large, 'after': '1'}, {**large, 'needs': '1'}, {**large, 'helpers': [{'file': 'a.png'}]}, {**large, 'style_ref': 'a.png'}, {**large, 'think': 'high'}, {'expand': True}, {}, large), [1, *['-'] * 7, 'ready'])
+        self.assertEqual(line(({**large, 'vary': True}, False, 7), large, large, large), [3, 'ready', 'ready', 'ready'])
+        self.assertEqual(line(({**large, 'vary': True}, False, 11), large, large, large), [1, 'ready', 1, 'ready'], 'twelve texts at once')
         self.assertEqual(line({'expand': True}, {'expand': True}), ['-', '-'], 'the built-in model stays anyway')
         busy = steps.task_of(large, False)
         rows = steps.answer({'options': large, 'whole': True}, steps.Card(), [busy])['steps']
@@ -136,9 +138,10 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual(loads(self.plan(count=3, expand=True, vary=True)), '')
         self.assertEqual(loads(self.plan(count=3, expand=True, vary=True, helper='clip')), 'C C C', 'a picture does not name the other text model')
         rows = self.plan(count=10, expand=True, vary=True, helper='ollama')
-        self.assertEqual(loads(rows), 'O BUV O BUV', 'eight texts while it is there')
-        short = steps.foretell(self.there(), steps.picture(steps.task_of({'expand': True, 'vary': True, 'helper': 'ollama'}, False, 10)))
-        self.assertEqual([(r['key'], r.get('times')) for r in short if r['key'] != 'end'], [('load', 2), ('write', 10), ('load', 2), ('draw', 10)])
+        self.assertEqual(loads(rows), 'O BUV', 'ten texts while it is there')
+        self.assertEqual(loads(self.plan(count=14, expand=True, vary=True, helper='ollama')), 'O BUV O BUV', 'twelve at the most')
+        short = steps.foretell(self.there(), steps.picture(steps.task_of({'expand': True, 'vary': True, 'helper': 'ollama'}, False, 14)))
+        self.assertEqual([(r['key'], r.get('times')) for r in short if r['key'] != 'end'], [('load', 2), ('write', 14), ('load', 2), ('draw', 14)])
 
     def test_the_same_kind_of_work_goes_on_with_what_is_kept(self):
         talked = steps.Card('talk', large=steps.large_of('ollama', context=32768))

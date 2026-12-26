@@ -2837,6 +2837,8 @@ def learn(name, folder, chosen, onward=False, card=None):
                 forget()  # It is complete.
             if recent and (step % dot == 0 or step == steps):
                 curve.append([step, round(sum(recent) / len(recent), 4)])
+            if step % chosen['every'] == 0 or step == steps:
+                training.keep_curve(name, number, curve)
             if step < steps and (step % chosen['every'] == 0 or time.time() - held > HOLD):
                 hold(step)
                 held = time.time()
@@ -2856,6 +2858,7 @@ def learn(name, folder, chosen, onward=False, card=None):
                     hold(step)
                     if step % chosen['every']:
                         keep(step)  # What it learned so far can be tried too. On a full disk a stop does not wait for room.
+                        training.keep_curve(name, number, curve)
                 raise
     finally:
         memory.in_training = False

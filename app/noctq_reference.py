@@ -1,4 +1,5 @@
 """Edit a reference image, with or without pictures that help, or draw a new one from them. Also runs as a small local MCP server on stdin."""
+import contextlib
 import io
 import json
 import pathlib
@@ -128,6 +129,29 @@ def _part_of(name, box):
         return extension.png(image.convert('RGB').crop(box) if box else image.convert('RGB'))
 
 
+def gathered(a):
+    """(the pictures of an edit, what the model gets of them, and for a wider one its canvas and the place of the picture on it)"""
+    helpers, extend = beside.of(a), a.get('extend')
+    pictures = [stored(a['reference']), *(beside.cut(stored(h['file']), h.get('box')) for h in helpers)]
+    room_for(len(pictures))
+    if not extend:
+        return pictures, pictures, None, None
+    if extend not in sizes.ASPECTS or helpers or a.get('size'):
+        raise ValueError('延伸畫面只支援一張底圖。')
+    canvas, box = extension.plan(pictures[0].size, extend, a.get('preset', 'draft'))
+    return pictures, [extension.on_canvas(pictures[0], canvas, box)], canvas, box
+
+
+@contextlib.contextmanager
+def shown(a):
+    """The same uploads as edit() makes, for a model that writes before it is the turn of this edit. After that they are gone."""
+    staged = output_uid()
+    try:
+        yield [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(gathered(a)[1], 1)]
+    finally:
+        clear_staged(staged)
+
+
 def edit(a, rewrite=None, staged=None):
     """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
 
@@ -149,16 +173,9 @@ def edit(a, rewrite=None, staged=None):
     if wanted is not None and (not isinstance(wanted, list) or len(wanted) != 2 or any(type(x) is not int or not 256 <= x <= 2048 for x in wanted)):
         raise ValueError('輸出尺寸每邊需為 256–2048。')
     name, helpers = a['reference'], beside.of(a)
-    pictures = [stored(name), *(beside.cut(stored(h['file']), h.get('box')) for h in helpers)]
-    room_for(len(pictures))
-    extend, sent = a.get('extend'), pictures
-    if extend:
-        if extend not in sizes.ASPECTS or helpers or wanted:
-            raise ValueError('延伸畫面只支援一張底圖。')
-        canvas, box = extension.plan(pictures[0].size, extend, preset)
-        sent, side = [extension.on_canvas(pictures[0], canvas, box)], extension.side_of(canvas)
-    else:
-        side = sizes.edit_side(preset, [p.size for p in pictures], a.get('helper_size', 'original'))
+    extend = a.get('extend')
+    pictures, sent, canvas, box = gathered(a)
+    side = extension.side_of(canvas) if extend else sizes.edit_side(preset, [p.size for p in pictures], a.get('helper_size', 'original'))
     cutout = a.get('cutout')
     if cutout and (extend or helpers or wanted):
         raise ValueError('去背只支援一張底圖。')

@@ -7,6 +7,7 @@ not there right now. What could not be copied waits for the next time. Pictures 
 Nothing in the folder is ever changed or deleted.
 """
 import asyncio
+import contextlib
 import datetime
 import hashlib
 import json
@@ -14,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -112,10 +114,24 @@ def lost(now):
     return bool(now['lock']) and not secret.revealed(PLACE / daily.PASSWORD)
 
 
+def unlocked(now):
+    """Whether the pictures and the history stay here only because there is no password yet."""
+    return bool(now['folder'] and not {'history', 'pictures'} <= {*now['skip']} and not secret.available() and not lost(now) and not secret.revealed(PLACE / daily.PASSWORD))
+
+
+def first():
+    """When the oldest picture of the history was made, or None."""
+    try:
+        with contextlib.closing(sqlite3.connect(f'{daily.DB.as_uri()}?mode=ro', uri=True, timeout=1)) as c:
+            return datetime.datetime.fromisoformat(c.execute("SELECT MIN(created) FROM jobs WHERE archived_at IS NULL AND status='done'").fetchone()[0]).timestamp()
+    except (sqlite3.Error, TypeError, ValueError, OSError):
+        return None
+
+
 def view():
     now, moment = state(), time.time()
     return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
-            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(),
+            'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(), 'bare': unlocked(now),
             'warning': None if due(now, moment, trained()) else warning(now, moment)}
 
 
@@ -129,7 +145,7 @@ def whole():
         item = items[next(item for item, kinds in daily.ITEMS.items() if piece.kind in kinds)]
         item['files'] += 1
         item['bytes'] += piece.bytes
-        for name in [piece.name] if piece.kind in (daily.LOOKS, daily.TRAININGS) else found.why(piece.name) if piece.kind == daily.WEIGHTS else ():
+        for name in [piece.name] if piece.kind in (daily.LOOKS, daily.TRAININGS) else found.why(piece.name) if piece.kind in daily.TWIN else ():
             own.setdefault(name, []).extend([piece.kind] if piece.kind not in own.get(name, ()) else [])
     return {'places': places.places(CONFIG.data_dir, CONFIG.comfy_output), 'items': [*items.values()],
             'names': [{'name': name, 'called': daily.LOOKS in what and (said(name) or {}).get('name') or name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
@@ -171,11 +187,13 @@ def warning(now, moment):
         return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以加密的內容沒有備份。請到設定再輸入一次。'}
     if now['folder'] and (bare := done.get('exposed')):  # An older version kept the names.
         return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個私人的檔案沒有加密。"}
-    if not now['folder'] or not now['daily']:
+    if not now['folder']:
+        return {'id': 'none', 'text': '畫好的圖和畫風都還沒有備份。選一個位置，之後每天會自動存。'} if (began := first()) and moment - began > DAYS * 86400 else None
+    if not now['daily']:
         return None
     days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
     if failed.get('count', 0) < OFTEN and days < DAYS:
-        return None
+        return {'id': 'bare', 'text': '備份裡還沒有畫好的圖、歷史紀錄和對話，因為還沒有設密碼。'} if done and unlocked(now) else None
     return {'id': 'failed ' + str(done.get('time', now['folder'])), 'text': (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')}
 
 

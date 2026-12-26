@@ -138,6 +138,7 @@
 .i-cap{margin-top:var(--s2);font-size:14px;line-height:20px;display:flex;flex-wrap:wrap;gap:var(--s2)}
 .i-cap span{color:var(--dim);white-space:nowrap}
 #isle .i-curve{display:block;width:min(100%,var(--pw));height:auto;stroke-width:.8;overflow:visible}
+#isle .i-open{display:block;width:min(100%,var(--pw));padding:0;border:0;background:none;cursor:zoom-in}
 .i-curve .low{stroke:#ffffff30;stroke-width:.4}
 .i-curve .to{stroke:var(--hue)}
 .i-curve circle{fill:var(--text);stroke:none}
