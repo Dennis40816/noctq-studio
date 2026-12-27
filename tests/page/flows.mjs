@@ -839,7 +839,7 @@ const flows = {
     // Two at once are the picture and the one that helps it.
     await p.click('#newPicture'); await p.until('studio.home()'); await drop(.25, 'base.png', 'small.png'); await p.until(`slots[0]?.label==='base.png'&&slots[1]?.label==='small.png'`);
     // On a phone there are no fields, and a paste works the same.
-    await p.phone(390, 844); await sleep(150); assert.equal(await p.run(`document.querySelector('#addImage').title.includes('拖')`), false); await drag('dragEnter', .5, ['third.png']); await drag('dragOver', .5, ['third.png']); assert.equal(await p.run(shown('#dropFields')), false); await drag('drop', .5, ['third.png']);
+    await p.phone(390, 844); await p.run('prompt.blur()'); await sleep(150); assert.equal(await p.run(`document.querySelector('#addImage').title.includes('拖')`), false); await drag('dragEnter', .5, ['third.png']); await drag('dragOver', .5, ['third.png']); assert.equal(await p.run(shown('#dropFields')), false); await drag('drop', .5, ['third.png']);
     await p.until(`slots[1]?.label==='third.png'`); assert.equal(await p.run(`document.activeElement===prompt`), false, 'no keyboard comes by itself'); await tidy('dropped on a phone'); await look('phone');
   },
   // One menu for every thing: the same rows and keys at a style, a folder, a conversation and the picture that is changed. Under the right button, under a finger that rests, and with the keys.
