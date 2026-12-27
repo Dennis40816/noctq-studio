@@ -13,6 +13,36 @@
  // The press has to begin there too. Whoever marks a text and lets go beside the window keeps the window.
  document.addEventListener('click',e=>{const d=down;down=null;if(d&&e.target===d&&d.open&&beside(d,e))d.close();});
 
+ // ---- a mouse. A small window comes up at the button that opened it, and not in the middle of a wide screen. On a phone it stays where it was.
+ const NEAR=8,EDGES=16,SMALL=880,wide=matchMedia('(min-width:1000px) and (min-height:560px) and (hover:hover) and (pointer:fine)');
+ let pressedAt=null;const placed=new Map(); // each window at a button, and where the button was
+ document.addEventListener('pointerdown',e=>{
+  pressedAt=null;const b=e.pointerType==='mouse'&&e.target instanceof Element&&e.target.closest('button,summary,a,label,[role=button]');if(!b)return;
+  const r=b.getBoundingClientRect(),large=r.width>320||r.height>160; // A picture is a button too. There the place of the pointer counts.
+  pressedAt={t:performance.now(),r:large?{left:e.clientX,right:e.clientX,top:e.clientY,bottom:e.clientY}:{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
+ },true);
+ document.addEventListener('keydown',()=>{pressedAt=null;},true);
+ function place(d,r){
+  const w=d.offsetWidth,h=d.offsetHeight,inside=(v,size,room)=>Math.max(EDGES,Math.min(v,room-EDGES-size));
+  let x=inside((r.left+r.right-w)/2,w,innerWidth),y=r.bottom+NEAR;
+  if(y+h>innerHeight-EDGES&&r.top-NEAR-h>=EDGES)y=r.top-NEAR-h;
+  else if(y+h>innerHeight-EDGES){
+   y=inside((r.top+r.bottom-h)/2,h,innerHeight);
+   if(r.right+NEAR+w<=innerWidth-EDGES)x=r.right+NEAR;else if(r.left-NEAR-w>=EDGES)x=r.left-NEAR-w;
+  }
+  d.style.margin='0';d.style.inset=y+'px auto auto '+x+'px';
+ }
+ const free=d=>{placed.delete(d);d.style.margin=d.style.inset='';};
+ const grown=new ResizeObserver(all=>{for(const {target} of all)if(placed.has(target))place(target,placed.get(target));});
+ function atButton(d){
+  grown.observe(d);
+  new MutationObserver(()=>{
+   if(!d.open)return placed.has(d)&&free(d);
+   if(!placed.has(d)&&pressedAt&&wide.matches&&performance.now()-pressedAt.t<1500&&d.offsetWidth<=Math.min(SMALL,innerWidth*.62)){placed.set(d,pressedAt.r);place(d,pressedAt.r);}
+  }).observe(d,{attributes:true,attributeFilter:['open']});
+ }
+ addEventListener('resize',()=>{for(const d of [...placed.keys()])free(d);});
+
  // ---- a finger
  // To scroll comes first, to close second. At its upper edge, where the small bar and the title are, a pull always closes.
  // Below that, what scrolls is scrolled. How sure we are depends on when the list scrolled last: just now, and the finger still scrolls; a moment ago, and the pull
@@ -78,7 +108,7 @@
  };
  // The window of the folders is made when the page is ready.
  document.addEventListener('DOMContentLoaded',()=>{
-  for(const d of document.querySelectorAll('dialog'))pulls(d);
+  for(const d of document.querySelectorAll('dialog')){pulls(d);atButton(d);}
   if(document.documentElement.classList.contains('video-page'))return;
   pulls(el('previewMoreList'),()=>menuOfPicture.open,()=>{menuOfPicture.open=false;});
   pulls(el('previewDelete'),()=>!el('previewDelete').hidden,()=>previewDelete(false));

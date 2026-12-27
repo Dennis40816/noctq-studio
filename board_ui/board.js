@@ -1868,8 +1868,12 @@ reel.addEventListener('focusin',e=>{
  const slot=e.target.closest('.tile-slot');if(slot)reelTabStop(slot.dataset.family);
 });
 const SEEK='M10.500 4.500a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 15l5 5',FOLDER='M4 6h5l2 2.500h9V18.500H4z',reelStands=()=>el('desktop').classList.contains('wall'); // The page scrolls there, so a finger opens a group with a sideways swipe.
+let tileByHand=false; // The tile that has the focus was pressed. Then the arrows turn the picture, and whoever came with Tab moves along the row.
+reel.addEventListener('pointerdown',()=>{tileByHand=true;},true);document.addEventListener('keydown',e=>{if(e.key==='Tab')tileByHand=false;},true);
 reel.onkeydown=e=>{
  const all=[...reel.querySelectorAll('.tile')],at=all.indexOf(document.activeElement);
+ if(tileByHand&&!reelStands()&&/^Arrow(Left|Right)$/.test(e.key))return;
+ if(at===0&&reelStands()&&e.key==='ArrowLeft'&&el('bigOpen').checkVisibility()){e.preventDefault();el('bigOpen').focus();return;}
  if(at>=0&&e.key==='Delete'&&!e.repeat){e.preventDefault();const drop=all[at].parentElement.querySelector('.tile-drop');if(!drop.hidden)drop.click();return;}
  if(at>=0&&!reelStands()&&e.key==='ArrowUp'&&all[at].parentElement.classList.contains('stacked')){e.preventDefault();window.noctqGroup.open(all[at].dataset.job,all[at],true);return;}
  const step=reelStands()&&/^Arrow/.test(e.key)?noctqWall.beside(at,e.key):{ArrowDown:at+1,ArrowRight:at+1,ArrowUp:at-1,ArrowLeft:at-1}[e.key],to={Home:0,End:all.length-1}[e.key]??step;
@@ -2165,7 +2169,7 @@ function draw(){
  renderMore(jobs.length,showTrash?source.length:source.filter(j=>placeOf(j)===noctqFolders.open()).length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
-markFound();renderReel();noctqFolders.draw();window.noctqBatchView?.sync();window.noctqGroup?.sync();window.noctqDiagnose?.sync();
+markFound();renderReel();noctqFolders.draw();window.noctqBatchView?.sync();window.noctqGroup?.sync();window.noctqDiagnose?.sync();window.noctqDesk?.sync();
  if(imagePreview.open)refreshPreview();
 }
 // BEGIN PURE
@@ -3358,7 +3362,7 @@ document.addEventListener('keydown',e=>{
  const offered=undoAction&&el('undoLabel').textContent==='復原';
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='z'&&(atWork||!archiving&&(offered||lastArchive?.expires>Date.now()))){e.preventDefault();if(offered)el('undoArchive').click();else undoArchive();return;}
  if(document.querySelector('dialog[open]')||!el('history').contains(t)&&t!==el('undoArchive'))return;
- if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&managing&&!el('selectVisible').disabled){e.preventDefault();void noctqChoose.put(visibleJobs.filter(eligible),rowPiled(),true);}
+ if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&visibleJobs.some(eligible)&&!archiving){e.preventDefault();if(!managing){managing=true;selected.clear();}void noctqChoose.put(visibleJobs.filter(eligible),rowPiled(),true);}
  else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected],true);}
  else if(!ctrl&&!e.altKey&&key==='escape'&&managing){e.preventDefault();managing=false;selected.clear();draw();el('manage').focus();}
  else if(!ctrl&&!e.altKey&&e.key==='?'){e.preventDefault();el('keys').click();}
@@ -4491,7 +4495,7 @@ function createStudio(){
  });
  // The arrows turn to the picture before and after, as a wipe does.
  document.addEventListener('keydown',e=>{
-  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||making||home||onWall()||!resultView||el('canvasZoom').value!=='fit'||document.querySelector('dialog[open]')||e.target.closest?.('input,select,textarea,.side,.history,#reel,summary,[role=radiogroup]'))return;
+  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||making||home||onWall()||!resultView||el('canvasZoom').value!=='fit'||e.isComposing||document.querySelector('dialog[open]')||!noctqDesk.free(e.target))return;
   e.preventDefault();turnTo(by);
  });
  function dock(large){
@@ -4765,7 +4769,9 @@ function createStudio(){
  if(home)paint(false);else{desktop.dataset.view='stage';desktop.classList.add('coming');}
  // A picture from somewhere else is changed now: the library, or the large view.
  function change(j){show(j);begin();}
- return {change,useHere,refresh,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
+ // The picture that an arrow would turn to, or nothing where none turns.
+ const next=by=>making||home||onWall()||!resultView||!cells.hidden||el('canvasZoom').value!=='fit'?null:beside(by);
+ return {change,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.

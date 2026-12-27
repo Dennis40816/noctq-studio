@@ -4,7 +4,7 @@
 const noctqChoose=(()=>{
  const KEY='noctq.apart',LONG=450,STACK='M4 9h11v11H4zM8 9V5h12v12h-5',MANY='M4 12.500l2.500 2.500L11 10M4 5.500 6.500 8 11 3M14 6.500h6M14 13.500h6M4 20h16';
  const by=id=>document.getElementById(id),ids=new Set();
- let apart=false,on=false,bar=null,ate=false,parts={};
+ let apart=false,on=false,bar=null,ate=false,last=null,parts={}; // last: where a row that is chosen with Shift begins
  try{apart=localStorage.getItem(KEY)==='1';}catch{}
 
  // ---- groups together, or every picture by itself
@@ -57,9 +57,15 @@ const noctqChoose=(()=>{
   const full=all.length>0&&all.every(j=>state(j,!apart,ids)==='true');parts.all.title=full?'全部不選':'全選';parts.all.setAttribute('aria-label',parts.all.title);parts.all.setAttribute('aria-pressed',String(full));
  }
  const everyOne=()=>{const seen=new Set();return [...document.querySelectorAll('#reel .tile'),by('bigOpen')].map(jobAt).filter(j=>j&&members(j,!apart).length&&!seen.has(keyOf(j))&&seen.add(keyOf(j)));};
- const press=t=>{const j=jobAt(t);if(j)void put([j],!apart,state(j,!apart,ids)!=='true',ids,paint);};
+ const press=t=>{const j=jobAt(t);if(!j)return;last=j.id;void put([j],!apart,state(j,!apart,ids)!=='true',ids,paint);};
+ // From the last one that was pressed to this one, in the order in which they stand: the large picture first.
+ function upTo(t){
+  const list=[by('bigOpen'),...document.querySelectorAll('#reel .tile')].filter(x=>x.id!=='bigOpen'||x.checkVisibility()).map(jobAt).filter(Boolean),key=keyOf(jobAt(t)),had=known(last);
+  const to=list.findIndex(j=>keyOf(j)===key),at=had?list.findIndex(j=>keyOf(j)===keyOf(had)):-1;if(at<0)return press(t);
+  void put(list.slice(Math.min(at,to),Math.max(at,to)+1),!apart,true,ids,paint);
+ }
  function start(t=null){
-  if(!reelStands())return;on=true;ids.clear();window.noctqGroup.close();paint();if(t)press(t);
+  if(!reelStands())return;on=true;last=null;ids.clear();window.noctqGroup.close();paint();if(t)press(t);
  }
  function end(){if(!on)return;on=false;ids.clear();paint();}
  // After every list that came. Whoever threw away or moved all that was chosen is done.
@@ -70,6 +76,32 @@ const noctqChoose=(()=>{
   if(by('history').hidden)studio.browse();if(showTrash!==!!j.archived_at)return;
   if(!managing){managing=true;selected.clear();}
   void put([j],noctqChoose.piled(),true,selected,draw);by('job-'+j.id)?.scrollIntoView({block:'nearest'});
+ }
+
+ // ---- a mouse, as in the Explorer: Ctrl takes one more, Shift takes the whole row, and Ctrl+A takes all of them.
+ function withKeys(e){
+  const t=e.target.closest(PLACES+',.batch-open');if(!t)return false;
+  const box=t.closest('.batch-card')?.querySelector('.batch-pick input'),row=t.closest('#jobs .job');
+  if(t.matches('.batch-open')){if(!box)return false;box.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,shiftKey:e.shiftKey}));return true;}
+  if(row){
+   const at=visibleJobs.findIndex(j=>'job-'+j.id===row.id),j=visibleJobs[at],piled=noctqChoose.piled();if(!j||!eligible(j))return false;
+   const had=managing?visibleJobs.findIndex(x=>x.id===last):-1;if(!managing){managing=true;selected.clear();}
+   if(e.shiftKey&&had>=0)void put(visibleJobs.slice(Math.min(had,at),Math.max(had,at)+1).filter(eligible),piled,true,selected,draw);
+   else{last=j.id;void put([j],piled,state(j,piled,selected)!=='true',selected,draw);}
+   return true;
+  }
+  const tile=t.closest('.tile-slot')?.querySelector('.tile')??by('bigOpen');
+  if(!reelStands()){const j=jobAt(tile);if(!j||!eligible(j))return false;inLibrary(j);last=j.id;return true;}
+  if(!on)start();if(e.shiftKey)upTo(tile);else press(tile);return true;
+ }
+ document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&e.target.closest(PLACES+',.batch-open'))e.preventDefault();},true); // Or the browser marks the words in between.
+ // For the menu under the right button. at: the tile, the row or the card.
+ const chosen=at=>at.matches('.batch-card')?[...at.closest('.batch-dialog').querySelectorAll('.batch-card')].filter(c=>c.querySelector('.batch-pick input')?.checked).map(c=>c.dataset.id):at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
+ function pick(at,j){
+  if(at.matches('.batch-card'))at.querySelector('.batch-pick input')?.click();
+  else if(at.matches('.job')&&managing)void put([j],noctqChoose.piled(),state(j,noctqChoose.piled(),selected)!=='true',selected,draw);
+  else if(at.matches('.job')||!reelStands())inLibrary(j);
+  else if(on)press(at);else start(at);
  }
 
  // ---- the long press. A finger that moves on scrolls, and a second one means something else.
@@ -91,16 +123,18 @@ const noctqChoose=(()=>{
  document.addEventListener('contextmenu',e=>{if((at||ate)&&e.target instanceof Element&&e.target.closest(PLACES))e.preventDefault();},true);
  document.addEventListener('click',e=>{
   if(ate){ate=false;e.preventDefault();e.stopImmediatePropagation();return;} // The lift of the finger that began it.
+  if((e.ctrlKey||e.metaKey||e.shiftKey)&&e.detail&&e.target instanceof Element&&withKeys(e)){e.preventDefault();e.stopImmediatePropagation();return;}
   if(!on||!(e.target instanceof Element))return;
   const t=e.target.closest('#reel .tile-slot')?.querySelector('.tile')??(e.target.closest('#bigOpen,#bigCount')?by('bigOpen'):null);
   if(t){e.preventDefault();e.stopImmediatePropagation();press(t);}
  },true);
  document.addEventListener('keydown',e=>{
-  if(!on||e.defaultPrevented||document.querySelector('dialog[open]')||e.target instanceof Element&&e.target.closest('input,textarea,select'))return;
-  const key=e.key.toLowerCase(),take=()=>{e.preventDefault();e.stopImmediatePropagation();};
+  const key=e.key.toLowerCase(),take=()=>{e.preventDefault();e.stopImmediatePropagation();},all=key==='a'&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey;
+  if(!on&&!(all&&studio.onWall()&&by('history').hidden)||e.defaultPrevented||document.querySelector('dialog[open]')||!noctqDesk.free(e.target))return;
+  if(all&&!on)start();
   if(key==='escape'){take();end();}
   else if(key==='delete'&&!e.repeat){take();if(ids.size)parts.drop.click();}
-  else if(key==='a'&&(e.ctrlKey||e.metaKey)){take();void put(quick(everyOne),!apart,true,ids,paint);}
+  else if(all){take();void put(quick(everyOne),!apart,true,ids,paint);}
  },true);
 
  function wire(){
@@ -116,7 +150,7 @@ const noctqChoose=(()=>{
  }
  document.addEventListener('DOMContentLoaded',wire);
  return Object.freeze({
-  on:()=>on,apart:()=>apart,keyOf,tilesOf,start,end,sync,
+  on:()=>on,chosen,pick,apart:()=>apart,keyOf,tilesOf,start,end,sync,
   // The library: a group is one card there too, except while pictures for the conversation are chosen, for those go in one by one.
   piled:()=>!apart&&!showTrash&&!(managing&&talk?.choosing()),
   state:(j,together)=>state(j,together,selected),put:(list,together,take)=>put(list,together,take,selected,draw),
