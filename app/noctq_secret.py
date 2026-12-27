@@ -4,9 +4,11 @@ Windows keeps the password for this account alone (DPAPI). A file is locked in t
 tar.exe takes a password only on its command line, where every program of this account can read it. What comes out is an ordinary
 zip with AES-256 (WinZip AE-2), which 7-Zip and the tar.exe of Windows open on any computer.
 """
+import contextlib
 import ctypes
 import hashlib
 import hmac
+import io
 import os
 import secrets
 import struct
@@ -137,6 +139,49 @@ def unlock(source, goal, password):
             if not good:
                 goal.unlink(missing_ok=True)
     return good
+
+
+class _View(io.RawIOBase):
+    def __init__(self, file, size, stream):
+        self.file, self.start, self.size, self.stream, self.at = file, file.tell(), size, stream, 0
+
+    def readable(self):
+        return True
+
+    seekable = readable
+
+    def tell(self):
+        return self.at
+
+    def seek(self, to, whence=0):
+        self.at = max(0, to + (0, self.at, self.size)[whence])
+        return self.at
+
+    def readinto(self, goal):
+        first = self.at // 16  # Each block has a counter of its own, so one can begin anywhere.
+        want = max(0, min(len(goal), self.size - self.at))
+        self.file.seek(self.start + first * 16)
+        part = self.file.read(self.at - first * 16 + want)
+        self.stream.block = first + 1
+        out = self.stream.turn(part)[self.at - first * 16:] if want else b''
+        goal[:len(out)] = out
+        self.at += len(out)
+        return len(out)
+
+
+@contextlib.contextmanager
+def view(source, password):
+    """What is locked, as a file that can be read from anywhere, or None when the password is wrong. The names in a large package are at its end,
+    so nobody has to fetch all of it to see them. Nothing here notices a change that somebody made to the file. unlock() does."""
+    with source.open('rb') as a:
+        if not (found := _begin(a, password)):
+            yield None
+            return
+        stream = _Stream(found[1])
+        try:
+            yield _View(a, found[0], stream)
+        finally:
+            stream.close()
 
 
 def works(folder, password):

@@ -3,12 +3,13 @@
 The work is done by a process of its own with low priority, so no picture and no page waits for it. It gets one job as a line on its
 standard input, tells in lines how far it is, and stops when that input is closed, also because the workbench is gone.
 
-Backups add files. The workbench deletes them only at the person's request. What never changes is copied once, under its own name.
-What changes is kept as a dated zip when it differs from the last one. Each backup leaves a list of its files with their SHA-256.
-A restore uses that list and skips files that are gone.
+What never changes is copied once, under its own name. What changes is kept as a dated zip when it differs from the last one. Each backup
+leaves a list of its files with their SHA-256. A restore uses that list and skips files that are gone.
+At its end a backup may take away what lies there once more, as the person chose. See Broom. Everything else is deleted only at their request.
 
-The history, the reference pictures, the pictures of drafts and conversations and the finished pictures and videos only go there locked with the
-password, as do the styles that are marked as private. Many pictures share one package. A picture that is in a package already is not locked again, so every backup makes a package
+With a password everything goes there locked. Without one, the history, the reference pictures, the pictures of drafts and conversations, the
+finished pictures and videos and what is marked as private stay here, and the rest goes there as it is.
+Many pictures share one package. A picture that is in a package already is not locked again, so every backup makes a package
 of the new ones only. The list has no names of what is locked. They are in a locked file of their own, the index.
 """
 import contextlib
@@ -29,13 +30,14 @@ import time
 import traceback
 import uuid
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its own folder does not look beside the program.
 import noctq_brothers as brothers
 import noctq_secret as secret
-from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
+from noctq_backup import ABOUT, AWAY, RESULTS, SHOTS, checksum, first_free, place as belongs, plain, style_of, training_parts, unpack
 from noctq_config import CONFIG, VERSION
 from noctq_family import name_families
 from noctq_folders import bring_back
@@ -43,12 +45,13 @@ from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
 from noctq_setup import OPTIONAL, find_model, link
 import noctq_shared as shared
-from noctq_training import HOME, LORAS, SUFFIXES, fair, got, pictures, put, running
+from noctq_training import HOME, LORAS, RECIPES, SUFFIXES, fair, got, pictures, put, running
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = CONFIG.data_dir / 'board-history.sqlite3'
 PLACE = CONFIG.data_dir / 'backup'  # What this computer knows about its backups. Nothing in here is needed to bring one back.
-CHOICES, BOOK, WORK, PASSWORD = 'settings.json', 'stored.json', 'work', 'password.bin'
+CHOICES, BOOK, CLEARED, WORK, PASSWORD = 'settings.json', 'stored.json', 'cleared.json', 'work', 'password.bin'
+OLD = ('same', 'newest', 'all')  # What to do with older files, see Broom. The first one holds until the person chooses.
 # The folders in a backup, in the order in which they are filled: small and precious things first.
 # The LoRA files that no style uses come last: they are the largest, and a disk that is full then lacks nothing else.
 SETTINGS, MODELS, LOOKS, TRAININGS, WEIGHTS, HISTORY, REFERENCES, SHARED, PICTURES, VIDEOS, OTHERS = KINDS = (
@@ -59,7 +62,10 @@ FILES = {WEIGHTS: LORAS, OTHERS: LORAS, REFERENCES: INBOX, SHARED: shared.FOLDER
 ENDINGS = {REFERENCES: '.png', SHARED: tuple(shared.KINDS), PICTURES: '.png'}
 PACKED = (*ENDINGS,)
 LOCKED = (HISTORY, *PACKED, VIDEOS)  # Only with the password, whatever is marked. The words and pictures of a person are in them, and nobody can tell which are private.
+SPOKEN = (SETTINGS, MODELS, *LOCKED)  # A list says of what kind these are when they are locked. That tells nothing about the person.
+NEWER = (SETTINGS, MODELS, LOOKS, TRAININGS, HISTORY)  # Of these a newer version is enough. A picture or a LoRA with other content is another one.
 VIDEO_FILES = ('about.json', 'video.mp4', 'first.png')
+SMALL = 16 << 20  # A file up to this size may be fetched from a cloud drive only to see what is in it.
 PACK = 64 << 20  # Bytes of pictures in one package. A backup that is stopped loses the work on one of them.
 INDEX = 'index.json'
 ITEMS = {'styles': (LOOKS,), 'training': (TRAININGS,), 'loras': (WEIGHTS,), 'history': (HISTORY, REFERENCES, SHARED), 'pictures': (PICTURES,), 'videos': (VIDEOS,), 'settings': (SETTINGS, MODELS), 'results': (OTHERS,)}
@@ -69,12 +75,19 @@ LARGE = 1 << 18  # From here on a file is read and written only when nothing els
 SAVE, TELL = 10, .5  # Seconds between two notes on the disk, and between two lines for the page.
 ABOUT_FILES = f'''NoctQ 工作台的備份
 
-工作台只在你要求時才會刪除這裡的檔案。刪掉後，用到這些檔案的備份就無法還原這些內容。
+有設密碼時，全部的內容都會加密，放在「私人」。
+沒有設密碼時，只有畫風、訓練、LoRA、設定和重新安裝清單會放過來，而且沒有加密。
 
+備份完成後，工作台會清掉重複的檔案：同樣的內容在這裡另外有一份完整的，才會刪。
+在工作台的「設定」可以改成只留最新一份，或每一次都留著。
+電腦上已經沒有的圖、畫風、訓練和影片會留著，除非你自己刪除。不是工作台放的檔案，工作台不會動。
+
+沒有加密的檔案放在這些資料夾：
 畫風、訓練、設定、重新安裝清單：有變動時才多一個 .zip，檔名後面是備份的日期和時間。
 LoRA、沒選用的 LoRA：內容不會變，所以每個檔案只放一次。
-備份清單：每次備份有哪些檔案，以及它們的 SHA-256。加密的只寫有幾個，不寫名稱。
-私人：加密的 .zip，裡面是歷史紀錄、參考圖、草稿和對話、畫好的圖和私人的畫風。已經放過的圖不會重放，新的圖放在新的檔案。
+備份清單：每次備份有哪些檔案，以及它們的 SHA-256。加密的只寫種類、個數和大小，不寫名稱。
+
+私人：加密的 .zip。已經放過的圖不會重放，新的圖放在新的檔案。
 這些用的是一般的 AES-256。用 7-Zip 打開，或在這個資料夾的終端機執行 tar.exe -xf 檔名.zip，再輸入密碼。
 裡面還有一個 .zip，用同一個方法解開，不用密碼。忘記密碼就救不回來。換過密碼的話，舊的檔案要用舊的密碼。
 
@@ -127,6 +140,7 @@ class Piece:
     bytes: int
     path: Path | None = None  # A file copied as it is, or the folder of a video.
     make: object = None  # make(path) writes the zip of what does change.
+    open: bool = False  # Private only because there is a password. The person did not mark it, so it is not private after a restore either.
 
     @property
     def key(self):
@@ -152,6 +166,11 @@ def full(exc):
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+
+
+def identity(info):
+    """What tells whether a file is still the same one. Reading it may change its access time."""
+    return info.st_dev, info.st_ino, version(info)
 
 
 def fingerprint(path):
@@ -362,8 +381,8 @@ def broken(exc, _goal):
     raise Unreadable from exc
 
 
-def gather(kinds, marks):
-    """[Piece]. marks: what is private."""
+def gather(kinds, marks, everything=False):
+    """[Piece]. marks: what is private. everything: there is a password, so all of it is."""
     found = []
 
     def add(kind, name, private, parts):
@@ -404,14 +423,22 @@ def gather(kinds, marks):
     if VIDEOS in kinds:
         home = video_folder()
         found += [piece for name in folders(home) if (piece := video_piece(home / name))]
+    for piece in found if everything else ():
+        piece.open, piece.private = not piece.private, True
     return found
+
+
+def marked(marks, kind, name):
+    """Whether this is private because of what the person marked, and not because of its kind or the password."""
+    return kind in (LOOKS, TRAININGS) and marks.holds(name) or kind in TWIN and marks.lora(name)
 
 
 class Choices:
     """What the person wants. It is looked up again before every file, because a backup takes long and they may change their mind meanwhile."""
 
-    def __init__(self, folder):
-        self.folder, self.read, self.now = folder, None, {}
+    def __init__(self, folder, everything=False):
+        """everything: a password was set, so nothing goes out without it, also when this computer cannot read it any more."""
+        self.folder, self.everything, self.read, self.now = folder, everything, None, {}
 
     def look(self, kind=None):
         path = PLACE / CHOICES
@@ -426,7 +453,7 @@ class Choices:
 
     def private(self, piece):
         now = self.look(piece.kind)
-        return piece.kind in LOCKED or piece.kind in (LOOKS, TRAININGS) and Marks(now).holds(piece.name) or piece.kind in TWIN and Marks(now).lora(piece.name)
+        return self.everything or piece.kind in LOCKED or marked(Marks(now), piece.kind, piece.name)
 
 
 # ---------- the folder with the backups ----------
@@ -524,6 +551,36 @@ def list_of(folder, date):
         raise Trouble(f'讀不到 {date} 的備份清單。') from exc
 
 
+def told_openly(files):
+    """(its place, what it is, what tells its content, size) of every line of a list that has no lock."""
+    for e in files:
+        if not e.get('private') and e.get('kind') in KINDS and isinstance(name := e.get('name'), str):
+            yield e['at'].lower(), (WEIGHTS if e['kind'] == OTHERS else e['kind'], name), e.get('same' if e['kind'] in NEWER else 'sha256'), e.get('size')
+
+
+def told_in(index):
+    """The same of an index. The files of a video are told one by one, because its words change and the movie does not."""
+    for at, about in index.items():
+        for kind, name, same in about['files']:
+            if kind == VIDEOS:
+                for part in same:
+                    for file, sha in part['members'].items():
+                        yield part['at'].lower(), (kind, name, file), sha, part['size']
+            else:
+                yield at.lower(), (WEIGHTS if kind == OTHERS else kind, name), same, about['size']
+
+
+def names_of(index):
+    """What tells one index from another, whatever the order in it is."""
+    return digest(json.dumps([[at, about.get('open', False), sorted(about['files'], key=lambda x: (x[0], x[1]))] for at, about in sorted(index.items())], ensure_ascii=False, sort_keys=True))
+
+
+def cleared(folder):
+    """The places in this folder that the workbench cleared away, because what was there lies there once more or in a newer version."""
+    kept = known(PLACE / CLEARED)
+    return {*kept.get('places', ())} if kept.get('folder') == str(folder) else set()
+
+
 def book(folder):
     """{key: what is stored for it} for this folder. What another computer stored there is taken from its newest list."""
     kept = known(PLACE / BOOK)
@@ -577,6 +634,12 @@ def inventory(folder):
 def absent(at, parts):
     """What is no longer here, as far as names on this computer can tell. Never open a picture or a model to find out."""
     kind, _, name = at.rpartition('/')
+    if not parts and not kind:  # A copy from when a style was taken into use has the name of its LoRA or of the style, and maybe a number more.
+        base = Path(name).stem
+        try:
+            return None if any((LORAS / f'{n}.safetensors').exists() or (STYLES / n / ABOUT).exists() for n in {base, re.sub(r'-\d+$', '', base)}) else at
+        except OSError:
+            return None
     if not parts and kind in FILES:
         parts = [(kind, name)]
     if not parts and kind in (LOOKS, TRAININGS) and (match := re.fullmatch(rf'(.+) {DATE.pattern}\.zip', name)):
@@ -614,14 +677,16 @@ def absent(at, parts):
         return label_of(missing) if at.startswith(SEALED + '/') else at
 
 
-def removal(folder, request):
-    """First tell what would be lost. Rebuild the same answer before unlinking anything."""
-    chosen, date = request.get('files'), request.get('date')
-    if not folder or ('date' in request) == ('files' in request):
+def removal(folder, request, password=''):
+    """First tell what would be lost. Rebuild the same answer before unlinking anything. request: a 'date', 'files', or 'all'."""
+    chosen, date, everything = request.get('files'), request.get('date'), 'all' in request
+    if not folder or sum(key in request for key in ('date', 'files', 'all')) != 1 or everything and request['all'] is not True:
         raise ValueError('請選備份檔案或日期。')
     there = dict(stored(far(folder)))
     by_name = {at.lower(): at for at in there}
-    if 'date' in request:
+    if everything:
+        targets = {*there}
+    elif 'date' in request:
         if not isinstance(date, str) or not DATE.fullmatch(date) or f'{LISTS}/{date}.zip' not in there:
             raise ValueError('找不到這次備份。')
         targets = {f'{LISTS}/{date}.zip'}
@@ -656,17 +721,21 @@ def removal(folder, request):
             shared.update(needed)
         elif not targets.isdisjoint(needed):
             affected.add(when)
+    strange = {at for at in targets if at.startswith(SEALED + '/') and at.lower() not in own} - indexes if everything else set()
+    for when in dates(folder) if strange and password else ():  # Another computer put them there, or this one before it was set up anew.
+        for at, kind, name in names_in(folder, when, password):
+            if at in strange:
+                own.setdefault(at.lower(), []).append((kind, name))
+        strange = {at for at in strange if at.lower() not in own}
+        if not strange:
+            break
     if date and not unreadable:  # A list we cannot read might still need any of these files.
         targets.update(specific - shared)
     gone = [what for at in sorted(targets) if (what := absent(at, own.get(at.lower(), [])))]
     plan = {'files': len(targets), 'bytes': sum(there[at].st_size for at in targets), 'dates': sorted(affected, reverse=True),
-            'gone': gone, 'unreadable': unreadable, 'index': bool(indexes & targets), 'lists': all(at.startswith(LISTS + '/') for at in targets)}
+            'gone': gone, 'unreadable': unreadable, 'index': bool(indexes & targets), 'lists': all(at.startswith(LISTS + '/') for at in targets), **({'unknown': len(strange)} if everything else {})}  # unknown: locked files that nobody can look into, so nobody can tell whether they are gone here.
     # Delete the list last. If the drive disappears partway through, the remaining files can still be restored.
-    order = sorted(targets, key=lambda at: (at.startswith(LISTS + '/'), at))
-
-    def identity(info):
-        # Reading the list may change its access time.
-        return info.st_dev, info.st_ino, version(info)
+    order = sorted(targets, key=lambda at: (at.startswith(LISTS + '/'), at in indexes, at))
 
     plan['confirm'] = digest([str(folder), date, plan, [(at, identity(there[at])) for at in order]])
     if 'confirm' in request:
@@ -708,6 +777,17 @@ def index_of(folder, told, password, work, tick=lambda count: None):
         goal.unlink(missing_ok=True)
 
 
+def names_in(folder, date, password):
+    """[(place, kind, name)] of what is locked in one backup, or [] when nobody can tell. Only for the eyes of the person: the file is not checked, and nothing of it goes to the disk."""
+    with contextlib.suppress(Trouble, OSError, KeyError, TypeError, ValueError, struct.error, zipfile.BadZipFile, NotImplementedError):
+        if password and (source := regular(folder, list_of(folder, date)['index']['at'])):
+            with secret.view(source, password) as file:
+                if file:
+                    with zipfile.ZipFile(file) as z:
+                        return [(place, kind, name) for at, about in json.loads(z.read(INDEX)).items() for kind, name, same in about['files'] for place in ([part['at'] for part in same] if kind == VIDEOS else [at])]
+    return []
+
+
 def batches(pieces):
     """What is stored in one go: a package of pictures, or a single piece."""
     pack, size = [], 0
@@ -730,7 +810,7 @@ class Shelf:
     def __init__(self, job, say, stop):
         self.name, self.path, self.stop, self.say = job['folder'], far(job['folder']), stop, say
         self.half = self.path / f".{job.get('id') or 'NoctQ'}.part"  # Always the same name, so a backup that was cut off leaves no more than this one.
-        self.lock, self.password, self.choices = job.get('lock'), job.get('password'), Choices(job['folder'])
+        self.lock, self.password, self.choices = job.get('lock'), job.get('password'), Choices(job['folder'], bool(job.get('lock') or job.get('password')))
         self.date, self.work = moment(), PLACE / WORK / 'now'
         self.told, self.saved = 0, time.monotonic()
         self.progress = {'done': 0, 'total': 0, 'files': 0, 'bytes': 0, 'text': ''}
@@ -741,9 +821,10 @@ class Shelf:
             raise Trouble(f'連不上備份的資料夾。{exc.strerror or exc}') from exc
         shutil.rmtree(self.work, ignore_errors=True)
         self.work.mkdir(parents=True)
-        self.entries = book(self.name)
+        self.entries, kept = book(self.name), known(PLACE / BOOK)
+        self.index = kept.get('index') if kept.get('folder') == str(self.name) else None  # [its place, what is in it] of the newest index, so nobody has to open it to see that nothing changed.
         if self.password and not any(e.get('lock') == self.lock and e['at'].startswith(SEALED + '/') for e in self.entries.values()):
-            self.entries = {**self.entries, **{key: e for key, e in self.locked_before().items() if self.entries.get(key, e).get('lock')}}  # The ones of another password give way.
+            self.entries = {**self.entries, **self.locked_before()}  # The ones of another password give way, and those without any.
         self.known = {e['at'].lower(): e['sha256'] for e in self.entries.values() if self.whole(e)}
 
     def tick(self, count=0, **news):
@@ -940,71 +1021,420 @@ class Shelf:
         return {**entry, **self.put(copy, at, functools.partial(self.sure, piece))}
 
     def save(self):
-        put(PLACE / BOOK, json.dumps({'folder': self.name, 'entries': self.entries}, ensure_ascii=False))
+        put(PLACE / BOOK, json.dumps({'folder': self.name, 'entries': self.entries, 'index': self.index}, ensure_ascii=False))
         self.saved = time.monotonic()
 
-    def close(self, pieces, left):
-        """The list of this backup, when it is not the same as the last one. What is locked has no name in it. The index has the names."""
+    def index_of(self, told):
+        """What the index of this list says, or {}."""
+        with contextlib.suppress(Unreadable, OSError, IndexError, struct.error, NotImplementedError):
+            return index_of(self.name, told, self.password, self.work) if self.password and 'index' in told else {}
+        return {}
+
+    def go_on(self, last, marks, others, files, index):
+        """Take over what the last list says about these kinds. Returns whether there was something."""
+        before, names, used = len(files), self.index_of(last), {part['at'].lower() for e in files for part in archives(e)}
+        for e in last.get('files', ()):
+            with contextlib.suppress(KeyError, IndexError, TypeError):
+                about = names[e['at']] if e.get('private') else None
+                kind, name = about['files'][0][:2] if about else (e['kind'], e['name'])
+                if kind in others and (about or not marked(marks, kind, name)) and all(part['at'].lower() not in used and self.whole(part) for part in archives(e)):
+                    files.append(e)
+                    if about:
+                        index[e['at']] = {**{k: v for k, v in about.items() if k != 'open'}, **({} if kind in LOCKED or marked(marks, kind, name) else {'open': True})}
+        return len(files) > before
+
+    def close(self, pieces, left, others=()):
+        """The list of this backup, when it is not the same as the last one. What is locked has no name in it. The index has the names.
+        Returns {'at', 'files', 'index'} of the list that holds now, or None when there is nothing to tell.
+
+        others: kinds that the person wants too, but this backup was not asked to look at. The list goes on with what the last one says about them.
+        Otherwise the newest list, which is the first that a restore shows, would lack nearly everything."""
         files, index, lines = [], {}, {}
+        for kind in {*(p.kind for p in pieces), *others}:
+            self.choices.look(kind)
+        marks = Marks(self.choices.look())
         for p in pieces:
-            p.private = p.private or p.kind in (LOOKS, TRAININGS, *TWIN) and self.choices.private(p)
+            p.open = p.kind not in LOCKED and not marked(marks, p.kind, p.name)
+            p.private = p.private or self.choices.everything or not p.open
             if not (e := self.kept(p)):
                 continue
             if not p.private:
                 files.append({k: v for k, v in e.items() if k not in ('stamp', 'lock')})
                 continue
             if (at := e['at']) not in index:
-                index[at] = {'size': e['size'], 'sha256': e['sha256'], 'files': []}
-                files.append({'private': True, **({'kind': p.kind, 'files': 0} if p.kind in LOCKED else {}), **{k: e[k] for k in ('at', 'size', 'sha256')}})
+                index[at] = {'size': e['size'], 'sha256': e['sha256'], 'files': [], **({'open': True} if p.open else {})}
+                files.append({'private': True, **({'kind': p.kind, 'files': 0} if p.kind in SPOKEN else {}), **{k: e[k] for k in ('at', 'size', 'sha256')}})
                 lines[at] = files[-1]
                 if p.kind == VIDEOS and len(e['same']) > 1:
                     lines[at]['more'] = [{k: part[k] for k in ('at', 'size', 'sha256')} for part in e['same'][1:]]
             index[at]['files'].append([p.kind, p.name, e.get('same')])
-            if p.kind in LOCKED:
+            if p.kind in SPOKEN:
                 lines[at]['files'] += 1
-        found = [name for name in self.there if name.startswith(LISTS + '/')]
-        now, last = {'missing': left, 'files': files}, {}
+        found, last = [name for name in self.there if name.startswith(LISTS + '/')], {}
         if found:
             with contextlib.suppress(Trouble):
                 last = list_of(self.name, max(found)[len(LISTS) + 1:-4])
-        lost_index = index and last.get('index', {}).get('at', '').lower() not in self.there
-        if files and (lost_index or {k: last.get(k) for k in now} != now):
+        if others and last and self.go_on(last, marks, others, files, index):
+            left = max(left, last['missing'])
+        if not files:
+            return None
+
+        def lines_of(told):
+            return told.get('missing'), sorted(told.get('files', ()), key=lambda e: e['at'])
+        now, at, words = {'missing': left, 'files': files}, last.get('index', {}).get('at', ''), names_of(index)
+        fresh = lines_of(last) != lines_of(now) or bool(index) and at.lower() not in self.there
+        if not fresh and index and self.index != [at, words]:
+            fresh = names_of(self.index_of(last)) != words  # Such as a mark that was made or taken away.
+        if fresh:
             self.stop = threading.Event()  # It is small, and without it the files that did get there cannot be restored.
             if index:
                 names = json.dumps(index, ensure_ascii=False, separators=(',', ':'))
                 now['index'] = self.put(self.seal(lambda z: z.writestr(INDEX, names, zipfile.ZIP_DEFLATED) or True), f'{SEALED}/{uuid.uuid4().hex}.zip')
+                at = now['index']['at']
             text = json.dumps({'date': self.date, 'NoctQ': VERSION, **now}, ensure_ascii=False, separators=(',', ':'))
             with zipfile.ZipFile(self.work / 'list.zip', 'w', zipfile.ZIP_DEFLATED) as z:
                 z.writestr(LISTS + '.json', text)
-            self.put(self.work / 'list.zip', f'{LISTS}/{self.date}.zip')
+        place = self.put(self.work / 'list.zip', f'{LISTS}/{self.date}.zip')['at'] if fresh else max(found)
+        if index and self.index != [at, words]:
+            self.index = [at, words]
+            self.save()
+        return {'at': place, 'index_at': at if index else '', 'files': files, 'index': index}
 
+
+NOTHING = {'cleared': 0, 'freed': 0, 'unknown': 0}
+
+
+def drawn():
+    """The ids of all pictures in the history, or None when nobody can tell right now."""
+    try:
+        with contextlib.closing(sqlite3.connect(f'{DB.as_uri()}?mode=ro', uri=True, timeout=30)) as c:
+            return {id for id, in c.execute('SELECT id FROM jobs')}
+    except sqlite3.Error:
+        return None
+
+
+class Broom:
+    """After a backup that went well, this takes away the files whose content lies in the folder once more. The person chooses how far it goes, see OLD:
+
+    same: only what has the same content. That is what was there before there was a password.
+    newest: also the older versions of what changes, see NEWER.
+    all: nothing.
+
+    A file goes only when everything in it is known, and each single thing in it is in the list that was just made, in a file that is whole, and
+    locked when there is a password. So what the person deleted on the computer, or does not back up any more, stays. So does the newest list
+    that names it, because nothing comes back without a list. When in doubt, a file stays.
+
+    A place is a path in the folder in small letters. A thing is (kind, name), or (kind, name, file) for one file of a video."""
+
+    def __init__(self, shelf, pieces, new, stop):
+        self.shelf, self.pieces, self.new, self.stop = shelf, {p.key: p for p in pieces}, new, stop
+        self.mode, self.out, self.sums = shelf.choices.now.get('old', OLD[0]), {**NOTHING}, {}
+        self.locked = shelf.choices.everything
+        self.note, self.swept = known(PLACE / CLEARED), cleared(shelf.name)
+
+    def tick(self):
+        """The person may stop it, choose something else or change the password at any time."""
+        now = self.shelf.choices.look()
+        if self.stop.is_set() or now.get('old', OLD[0]) != self.mode or now.get('lock', self.shelf.lock) != self.shelf.lock:
+            raise Stopped
+
+    def run(self):
+        if self.mode not in OLD[:2]:  # A newer version may know a choice that this one does not. Then nothing goes either.
+            return
+        self.tick()
+        self.shelf.say({**self.shelf.progress, 'text': '整理舊的檔案'})
+        self.files = {at.lower(): (at, info) for at, info in stored(self.shelf.path)}
+        self.shelf.there = {place: info.st_size for place, (_, info) in self.files.items()}
+        if self.note.get('folder') == self.shelf.name and self.note.get('seen') == self.seen():
+            self.out['unknown'] = self.note.get('unknown', 0)
+            return  # Nothing is different since the last time.
+        self.read()
+        self.judge()
+        self.walk()
+        self.sweep()
+
+    def seen(self):
+        late = sorted(key for key in self.pieces if not self.current(key))
+        return digest([self.mode, self.shelf.lock, self.new['at'], late, sorted((place, version(info)) for place, (_, info) in self.files.items())])
+
+    # ---------- what is known ----------
+    def read(self):
+        """What the new backup has, and what the lists, the indexes and the book of this computer say about all other files."""
+        new, parts = self.new, [part for e in self.new['files'] for part in archives(e)]
+        whole = {part['at'].lower() for part in parts if self.shelf.whole(part)}
+        self.kept = {new['at'].lower(), new['index_at'].lower(), *(part['at'].lower() for part in parts)}
+        self.have, self.facts, self.lists, self.index = {}, {}, {}, {}
+        for place, thing, same, _ in told_in(new['index']) if self.locked else told_openly(new['files']):
+            if place in whole and same:
+                self.have.setdefault(thing, set()).add(same)
+        history = self.pieces.get(f'{HISTORY}/')
+        if not history or (self.shelf.entries.get(history.key) or {}).get('stamp') != history.stamp:  # The newest one could not be stored this time.
+            self.have.pop((HISTORY, ''), None)
+        for date in sorted((Path(at).stem for at, _ in self.files.values() if at.startswith(LISTS + '/')), reverse=True):
+            self.tick()
+            try:
+                self.lists[date] = told = list_of(self.shelf.name, date)
+                self.learn(told_openly(told['files']))
+                self.index[date] = {} if 'index' not in told else (self.shelf.index_of(told) or None) if self.locked and self.mode == 'newest' else None
+                self.learn(told_in(self.index[date] or {}))
+            except (Trouble, KeyError, TypeError, ValueError, AttributeError):  # Older or damaged. Nobody knows what it wants to keep, so it stays.
+                self.lists[date] = self.index[date] = None
+        for e in self.shelf.entries.values():
+            if not e['at'].startswith(SEALED + '/'):
+                self.learn(told_openly([e]))
+            elif self.locked and e.get('lock') == self.shelf.lock:
+                self.learn(told_in({e['at']: {'size': e['size'], 'files': [[e['kind'], e['name'], e.get('same')]]}}))
+
+    def learn(self, lines):
+        for place, thing, same, size in lines:
+            if place in self.files and self.files[place][1].st_size == size:  # Otherwise something else lies there now, or half of it.
+                self.facts.setdefault(place, {}).setdefault(thing, set()).add(same)
+
+    def newer(self, thing):
+        """Whether the new backup has a newer version of this, and that is enough."""
+        return self.mode == 'newest' and thing in self.have and (thing[0] in NEWER or thing[2:] == VIDEO_FILES[:1])
+
+    def twice(self, thing, same):
+        return same in self.have.get(thing, ()) or self.newer(thing)
+
+    # ---------- which files can go ----------
+    def judge(self):
+        aside = self.kept | {told['index']['at'].lower() for told in self.lists.values() if told and 'index' in told}
+        named = {part['at'].lower() for told in self.lists.values() if told for e in told['files'] for part in archives(e)}
+        self.gone, self.strays, self.older = set(), [], set()
+        for place, (at, info) in self.files.items():
+            kind = at.rpartition('/')[0]
+            if kind == LISTS or place in aside or kind == SEALED and self.mode == 'same':
+                continue
+            self.tick()
+            if kind == SEALED and place not in named and place not in self.facts:
+                self.strays.append(place)
+                continue
+            verdict = self.verdict(at, info)
+            if verdict is None:
+                self.out['unknown'] += 1
+            elif verdict:
+                if any(thing[0] == HISTORY and not same <= self.have[thing] for thing, same in self.facts.get(place, {}).items()):
+                    if place not in named:  # Only a list tells whether something is missing from the history of today, see walk().
+                        self.out['unknown'] += 1
+                        continue
+                    self.older.add(place)
+                self.gone.add(place)
+
+    def verdict(self, at, info):
+        """Whether everything in this file is in the new backup. None when nobody knows what is in it."""
+        kind, facts = at.rpartition('/')[0], self.facts.get(at.lower(), {})
+        if not kind:
+            return self.used(at, info)
+        if kind != SEALED and (not facts or any(None in same for same in facts.values())):
+            facts = self.opened(at, info) or facts
+        if not facts:
+            return None
+        if not all(self.twice(thing, one) for thing, same in facts.items() for one in same):
+            return False
+        return True if kind != SEALED or self.complete(at, info, facts) else None
+
+    def opened(self, at, info):
+        """The same as facts of a small zip that is not locked and that no list knows. Only its name tells that a backup put it there."""
+        kind, _, file = at.rpartition('/')
+        dated = re.fullmatch(rf'(.* )?{DATE.pattern}\.zip', file)
+        with contextlib.suppress(OSError, IndexError, ValueError, zipfile.BadZipFile):
+            if dated and kind in NEWER and info.st_size <= SMALL and (path := regular(self.shelf.name, at)):
+                with zipfile.ZipFile(path) as z:
+                    name = z.namelist()[0].partition('/')[0] if kind in (LOOKS, TRAININGS) else ''
+                if (dated[1] or '') != (plain(name) + ' ' if name else ''):
+                    return None
+                found = {(kind, name): {contents(path)}}
+                self.facts[at.lower()] = found
+                return found
+
+    def far_away(self, info):
+        return info.st_size > SMALL and getattr(info, 'st_file_attributes', 0) & AWAY
+
+    def complete(self, at, info, facts):
+        """Whether these are all that is in a locked file. An index names only what was still there at its date, so a package may hold more."""
+        if not any(thing[0] in (*PACKED, VIDEOS) for thing in facts):
+            return len(facts) == 1  # Everything else is locked alone.
+        if self.far_away(info):
+            return False
+        with contextlib.suppress(OSError, ValueError, struct.error, zipfile.BadZipFile, NotImplementedError):
+            with secret.view(regular(self.shelf.name, at), self.shelf.password) as file:
+                if file:
+                    with zipfile.ZipFile(file) as z:
+                        return {tuple(name.split('/')) for name in z.namelist()} <= facts.keys()
+        return False
+
+    def used(self, at, info):
+        """The same for a copy that was made when a style was taken into use. Its style and every LoRA in it have to be there."""
+        if self.far_away(info):
+            return None
+        try:
+            with zipfile.ZipFile(regular(self.shelf.name, at)) as z:
+                parts = [(i, i.filename.split('/')[1:]) for i in z.infolist()]
+                if len({i.filename.partition('/')[0] for i, _ in parts}) != 1 or not {belongs(inner) for _, inner in parts} <= {ABOUT, SHOTS, RECIPES, RESULTS}:
+                    return None
+                about = json.loads(z.read(next(i for i, inner in parts if inner == [ABOUT])))
+                recipes = {inner[1]: json.loads(z.read(i)) for i, inner in parts if inner[0] == RECIPES}
+        except (AttributeError, IndexError, StopIteration, OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error):
+            return None
+        styles = [name for name in (thing[1] for thing in self.have if thing[0] == LOOKS) if name == parts[0][0].filename.partition('/')[0] or (said(name) or {}).get('name') == about.get('name')]
+        if self.mode == 'same':
+            shots = {(i.file_size, i.CRC) for i, inner in parts if inner[0] == SHOTS}
+            styles = [name for name in styles if self.alike(name, about, shots)] if all(self.learned(*x) for x in recipes.items()) else []
+        return bool(styles) and all(self.weighs(inner[1], i.file_size, i.CRC) for i, inner in parts if inner[0] == RESULTS)
+
+    def current(self, key):
+        """The piece on this computer that was stored as it is now, or None."""
+        piece, entry = self.pieces.get(key), self.shelf.entries.get(key)
+        return piece if piece and entry and entry.get('stamp') == piece.stamp else None
+
+    def weighs(self, file, size, crc):
+        """Whether the new backup has this LoRA. The zip knows only its CRC, so the file on this computer is read once more. The one in the backup is the same."""
+        piece = self.current(f'{WEIGHTS}/{file}') or self.current(f'{OTHERS}/{file}')
+        if not piece or not piece.path or piece.bytes != size or (WEIGHTS, file) not in self.have:
+            return False
+        try:
+            if file not in self.sums:
+                self.tick()
+                with piece.path.open('rb') as f, eased(f):
+                    self.sums[file] = checksum(f) if version(os.fstat(f.fileno())) == piece.stamp else None
+        except OSError:
+            return False
+        return self.sums[file] == crc
+
+    def alike(self, name, about, shots):
+        """Whether the style on this computer says the same and has these pictures, and is in the new backup like that."""
+        try:
+            parts = parts_of(name)
+            if not (piece := self.current(f'{LOOKS}/{name}')) or changing(LOOKS, name, True, parts).stamp != piece.stamp or style_of(said(name)) != style_of(about):
+                return False
+            mine = set()
+            for path, inner in parts:
+                if inner.startswith(SHOTS + '/'):
+                    with path.open('rb') as f:
+                        mine.add((path.stat().st_size, checksum(f)))
+            return shots <= mine
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def learned(self, file, told):
+        """Whether the training that this recipe belongs to is in the new backup, and still says all of it. See recipe() in noctq_autobackup.py."""
+        name = re.sub(r'-v\d+\.json$', '', file)
+        if not self.current(f'{TRAININGS}/{name}') or (TRAININGS, name) not in self.have:
+            return False
+        mine, writer = known(HOME / name / RECIPES / file), '寫描述'
+        return (isinstance(told, dict) and all(mine.get(k) == v for k, v in told.items() if k not in ('圖片張數', writer))
+                and (writer not in told or isinstance(mine.get(writer), dict) and told[writer].items() <= mine[writer].items()))
+
+    # ---------- which lists can go ----------
+    def walk(self):
+        """From the newest list to the oldest: one stays when it names something that is still there and in no newer list that stays.
+
+        same: only the lists that lost a file are looked at. The others still bring back their day as it was.
+        A history goes only when every picture that its list names is in the history of today, or in a newer one that stays. A picture that was
+        deleted would come back without its words otherwise. The same rule keeps the history of a computer that broke, when an empty one makes the next backup."""
+        self.old_lists, self.old_indexes = set(), set()
+        held = {(place, *thing) for place, thing, *_ in (*told_openly(self.new['files']), *told_in(self.new['index']))}
+        jobs = drawn() if self.older else set()
+        for date, told in self.lists.items():
+            place = f'{LISTS}/{date}.zip'.lower()
+            if place in self.kept:
+                continue
+            if told is None:
+                self.out['unknown'] += 1
+                continue
+            index, at = self.index[date], told.get('index', {}).get('at', '').lower()
+            lines = [*told_openly(told['files']), *told_in(index or {})]
+            named = {part['at'].lower() for e in told['files'] for part in archives(e)}
+            histories, pictures = {spot for spot, thing, *_ in lines if thing[0] == HISTORY}, {m[0] for _, thing, *_ in lines if thing[0] == PICTURES and (m := re.search('[0-9a-f]{32}', thing[1]))}
+            if (rescued := histories & self.older & self.gone) and (jobs is None or pictures - jobs):
+                self.gone -= rescued
+                jobs = None if jobs is None else jobs | pictures
+            own = {(spot, *thing) for spot, thing, *_ in lines if spot in self.files and spot not in self.gone and not (thing[0] == VIDEOS and self.newer(thing))}
+            hidden = {part['at'].lower() for e in told['files'] if e.get('private') for part in archives(e)} & self.files.keys() if index is None else set()
+            if index is None and at not in self.files and at in self.swept:  # This very list was on its way out when something ended it.
+                hidden -= {spot for spot, *_ in held}
+            if own - held or hidden or self.mode == 'same' and named.isdisjoint(self.gone | self.swept):
+                held |= own
+                self.out['unknown'] += index is None and self.mode == 'newest' and at in self.files
+                continue
+            self.old_lists.add(place)
+            self.old_indexes |= {at} & self.files.keys() - self.kept
+        for place in self.strays:  # Locked files that no list knows. A backup that a power cut ended leaves an index without its list.
+            index = self.stray(place)
+            if index is None:
+                self.out['unknown'] += 1
+            elif None not in self.lists.values() and {(spot, *thing) for spot, thing, *_ in told_in(index) if spot in self.files and spot not in self.gone} <= held:
+                self.old_indexes.add(place)
+
+    def stray(self, place):
+        """What this file says when it is an index, or None."""
+        at, info = self.files[place]
+        with contextlib.suppress(OSError, ValueError, KeyError, struct.error, zipfile.BadZipFile, NotImplementedError):
+            if self.locked and not self.far_away(info):
+                with secret.view(regular(self.shelf.name, at), self.shelf.password) as file:
+                    if file:
+                        with zipfile.ZipFile(file) as z:
+                            return json.loads(z.read(INDEX)) if z.namelist() == [INDEX] else None
+
+    # ---------- and off they go ----------
+    def remember(self, places, **more):
+        """Which places the workbench cleared away, so an older date does not say that files are missing."""
+        put(PLACE / CLEARED, json.dumps({'folder': self.shelf.name, 'places': sorted(places), **more}, ensure_ascii=False))
+
+    def sweep(self):
+        """The contents first, then the indexes, then the lists. So whatever ends it, all that is left can still be restored."""
+        turns, there = (self.gone, self.old_indexes, self.old_lists), True
+        going = set().union(*turns)
+        if going:
+            self.remember(self.swept | going)  # Before the first one goes.
+        for places in turns:
+            for place in sorted(places):
+                self.tick()
+                at, info = self.files[place]
+                try:
+                    if (path := regular(self.shelf.name, at)) and identity(path.lstat()) == identity(info):
+                        path.unlink()
+                        del self.files[place], self.shelf.there[place]
+                        self.out['cleared'] += 1
+                        self.out['freed'] += info.st_size
+                        continue
+                except OSError:
+                    if not self.shelf.path.is_dir():
+                        raise
+                there = False  # Another program holds it, or it is another file now.
+            if not there:
+                return  # A list stays as long as something that only it names may be there.
+        named = {part['at'].lower() for date, told in self.lists.items() if told and f'{LISTS}/{date}.zip' in self.files for part in (*(x for e in told['files'] for x in archives(e)), *([told['index']] if 'index' in told else []))}
+        places = {place for place in self.swept | going if place not in self.files and (place in named or None in self.lists.values())}
+        self.remember(places, seen=self.seen(), unknown=self.out['unknown'])
 
 def backup(job, say=lambda told: None, stop=None):
-    """job: {'folder', 'kinds', 'password', 'lock', 'id'}. What is private stands in the settings. Returns what the page shows about it.
+    """job: {'folder', 'kinds', 'password', 'lock', 'id', 'others'}. What is private stands in the settings. Returns what the page shows about it.
 
     lock: another one for every password, so that a new password locks everything once more. Then one password opens all of a backup.
-    Without a password, nothing that has to be locked is copied. 'waits' counts the marked ones among them."""
+    Without a password, nothing that has to be locked is copied. 'waits' counts the marked ones among them.
+    A lock without a password means that this computer cannot read it any more. Then nothing is copied until the person types it again.
+    others: see close()."""
     shelf = Shelf(job, say, stop or threading.Event())
     try:
         now = shelf.choices.look()
     except Stopped:
         return {'stopped': True, 'changed': True}
-    pieces, missed = gather(job['kinds'], Marks(now)), []
-    waits, pieces = [p for p in pieces if p.private and p.kind not in LOCKED and not shelf.password], [p for p in pieces if not p.private or shelf.password]
+    pieces, missed = gather(job['kinds'], Marks(now), shelf.choices.everything), []
+    waits, pieces = [p for p in pieces if p.private and not p.open and p.kind not in LOCKED and not shelf.password], [p for p in pieces if not p.private or shelf.password]
     todo = [p for p in pieces if (shelf.kept(p) or {}).get('stamp') != p.stamp]
     problem, halted, changed, busy, left, count = '', False, False, None, len(todo), 0
+    stop, new, broom = shelf.stop, None, None
 
     def why(exc):
         return f'備份的地方空間不夠，還有 {left} 個沒有存。做好的部分都留著。' if isinstance(exc, OSError) and full(exc) else str(getattr(exc, 'strerror', '') or exc)
 
     try:
         # The one of an older version stays, and tells something else.
-        note = ABOUT_FILES
-        if any(p.kind == VIDEOS for p in pieces):
-            note = note.replace('畫好的圖和私人的畫風', '畫好的圖、影片和私人的畫風')
-        about = first_free(README[:-4], lambda n: not (path := shelf.path / f'{n}.txt').exists() or path.read_text('utf-8-sig', 'replace') == note)
+        about = first_free(README[:-4], lambda n: not (path := shelf.path / f'{n}.txt').exists() or path.read_text('utf-8-sig', 'replace') == ABOUT_FILES)
         if not (shelf.path / f'{about}.txt').exists():
-            (shelf.path / f'{about}.txt').write_text(note, 'utf-8-sig')
+            (shelf.path / f'{about}.txt').write_text(ABOUT_FILES, 'utf-8-sig')
         for batch in batches(todo):
             piece, done, count = batch[0], count, count + len(batch)
             shelf.tick(text=piece.kind, done=done, total=len(todo))
@@ -1033,17 +1463,25 @@ def backup(job, say=lambda told: None, stop=None):
         problem = why(exc)
     try:
         shelf.save()
-        shelf.close(pieces, left)
+        new = shelf.close(pieces, left, job.get('others', ()))
     except Stopped:  # The list of a backup with other choices is written by the next one.
         halted = changed = True
     except (OSError, Trouble) as exc:
         problem = problem or why(exc)
     except Unreadable as exc:
         problem = problem or f'備份清單沒有存成。{reason(exc)}'
+    try:
+        if new and not (problem or halted or changed or stop.is_set()):
+            broom = Broom(shelf, pieces, new, stop)
+            broom.run()
+    except (Stopped, OSError, Trouble):  # The backup is done. What could not be cleared away now is looked at again after the next one.
+        pass
+    except Exception:
+        traceback.print_exc()
     finally:
         tidy(shelf.work)
-    return {'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
-            'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now))}
+    return {**(broom.out if broom else NOTHING), 'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
+            'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now), shelf.choices.everything)}
 
 
 # ---------- the way back ----------
@@ -1064,16 +1502,24 @@ def missing_name(entry, own):
     return kind or own.get(entry['at'], '加密的內容')
 
 
-def inside(folder, date):
-    """What one backup holds, for the page. What is locked has a name only on the computer that put it there."""
-    told, kinds, private, gone = list_of(folder, date), {}, [], []
-    there, kept = listed(far(folder)), known(PLACE / BOOK)
+def inside(folder, date, password=''):
+    """What one backup holds, for the page. What is locked has a name only on a computer that put it there or knows the password.
+    'cleared' counts what the workbench took away itself, because a later backup has it too or a newer version of it."""
+    told, kinds, private, gone, newer = list_of(folder, date), {}, [], [], 0
+    there, kept, swept = listed(far(folder)), known(PLACE / BOOK), cleared(folder)
     own = {e['at']: key for key, e in kept['entries'].items()} if kept.get('folder') == str(folder) else {}
-    if 'index' in told and told['index']['at'].lower() not in there:
+    if password and any(e.get('private') and 'kind' not in e and e['at'] not in own for e in told['files']):
+        own |= {at: f'{kind}/{name}' for at, kind, name in names_in(folder, date, password)}
+    if 'index' in told and (at := told['index']['at'].lower()) not in there and at not in swept:
         gone.append('加密的目錄')
     for e in told['files']:
-        if any(part['at'].lower() not in there for part in archives(e)):
-            gone.append(missing_name(e, own))
+        if lost := [at for part in archives(e) if (at := part['at'].lower()) not in there]:
+            if swept.issuperset(lost):
+                newer += 1
+            else:
+                gone.append(missing_name(e, own))
+            continue
+        if e.get('kind') == MODELS:
             continue
         if e.get('private') and 'kind' in e:
             group = kinds.setdefault(e['kind'], {'kind': e['kind'], 'files': 0, 'bytes': 0, 'names': [], 'locked': True})
@@ -1081,18 +1527,22 @@ def inside(folder, date):
             group['bytes'] += sum(part['size'] for part in archives(e))
         elif e.get('private'):
             private.append({'at': e['at'], 'name': own.get(e['at'], ''), 'bytes': e['size']})
-        elif e['kind'] != MODELS:
+        else:
             group = kinds.setdefault(e['kind'], {'kind': e['kind'], 'files': 0, 'bytes': 0, 'names': []})
             group['files'] += 1
             group['bytes'] += e['size']
             if e['kind'] in (LOOKS, TRAININGS):
                 group['names'].append(e['name'])
-    return {'date': date, 'missing': told['missing'] + len(gone), 'gone': gone, 'kinds': [kinds[kind] for kind in KINDS if kind in kinds], 'private': private}
+    return {'date': date, 'missing': told['missing'] + len(gone), 'gone': gone, 'cleared': newer, 'kinds': [kinds[kind] for kind in KINDS if kind in kinds], 'private': private}
 
 
-def exposed(folder, marks):
+def exposed(folder, marks, everything=False):
     """What lies in the folder without a password although it is private now, or is of a kind that an older version did not lock.
-    The workbench deletes these files only when the person asks."""
+    everything: there is a password, so that is every file but the lists."""
+    if everything:
+        with contextlib.suppress(OSError):
+            return sorted(at for at, _ in stored(far(folder), (*KINDS, '')))
+        return []
     names, found = {family(plain(name)) for name in marks.listed()}, []
     for kind in LOCKED:
         with contextlib.suppress(OSError):
@@ -1323,13 +1773,13 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     keep(names, owners) writes down that these are private. It comes back when that is on the disk, and only then is anything of them put into its place."""
     back, told, password = Return(say, stop or threading.Event(), keep), list_of(job['folder'], job['date']), job.get('password') or ''
     chosen = [e for e in told['files'] if picked(e, job['wanted']) and e.get('kind') != MODELS]
-    there = listed(far(job['folder']))
-    gone, places, files, broken = 0, {}, [], []
+    there, swept = listed(far(job['folder'])), cleared(job['folder'])
+    gone, newer, places, files, broken = 0, 0, {}, [], []
     for entry in chosen:
         for part in archives(entry):
             at = part['at']
             if within(job['folder'], at) and at.lower() not in there:
-                gone += 1
+                newer, gone = (newer + 1, gone) if at.lower() in swept else (newer, gone + 1)
                 break
             if not (source := regular(job['folder'], at)):
                 broken.append('清單上的位置不在備份的資料夾裡')
@@ -1403,7 +1853,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                 look(part)
         videos, locked = [e for e in locked if e.get('kind') == VIDEOS], [e for e in locked if e.get('kind') != VIDEOS]
         packs, locked = [e for e in locked if e.get('kind') in PACKED], [e for e in locked if e.get('kind') not in PACKED]
-        if packs or videos:
+        if packs or videos or locked:
             at = told.get('index', {}).get('at')
             lost_index = within(job['folder'], at) and at.lower() not in there
             if not lost_index:
@@ -1416,20 +1866,21 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
             progress(n, len(locked), '加密的內容')
             try:
                 kind, file, copy, made = single(entry, n)
-                ready.append((KINDS.index(kind), kind, file, copy, fingerprint(copy), made, True))
+                if kind != MODELS:  # What it says about its kind is not in the list of every version.
+                    ready.append((KINDS.index(kind), kind, file, copy, fingerprint(copy), made, True, not (index or {}).get(entry['at'], {}).get('open')))
             except (Unreadable, OSError) as exc:
                 missed(entry['at'], exc)
-        ready += [(KINDS.index(e['kind']), e['kind'], e['name'], places[e['at']], e['sha256'], e.get('made'), False) for e in files if not e.get('private') and e['kind'] in KINDS]
+        ready += [(KINDS.index(e['kind']), e['kind'], e['name'], places[e['at']], e['sha256'], e.get('made'), False, False) for e in files if not e.get('private') and e['kind'] in KINDS]
         ready.sort(key=lambda x: (x[1] not in TWIN, x[0]))  # A style that comes later may have to name its LoRA anew.
         total = len(ready) + sum(e['files'] for e in packs) + len(videos)
-        for n, (_, kind, name, source, sha, made, private) in enumerate(ready):
+        for n, (_, kind, name, source, sha, made, sealed, private) in enumerate(ready):
             progress(n, total, kind)
             try:
                 if kind in FILES:
                     if fair(name):
                         back.file(kind, name, source, sha, made, private)
                     continue
-                if not private:
+                if not sealed:
                     copy = back.work / 'copy.zip'
                     back.fetch(source, copy, sha)
                     source = copy
@@ -1440,7 +1891,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
                     raise Unreadable('名稱不能用')
                 {LOOKS: back.style, TRAININGS: back.training, HISTORY: back.history, SETTINGS: functools.partial(back.settings, date=job['date'])}[kind](source, name, private)
             except (Unreadable, OSError, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as exc:
-                missed(f"{kind}{f'「{name}」' if name and not (private and kind == HISTORY) else ''}", exc)
+                missed(f"{kind}{f'「{name}」' if name and not (sealed and kind in SPOKEN) else ''}", exc)
         n = len(ready)
         for entry in packs:
             try:
@@ -1463,8 +1914,10 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
         tidy(back.work)
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份', VIDEOS: '支', '沒送出的草稿': '句', '對話': '段'}
     came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places), ('沒送出的草稿', back.drafts), ('對話', back.talks)] if n)
-    text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not gone and not halted else '')]
+    text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not gone and not newer and not halted else '')]
     text += back.lines
+    if newer:
+        text.append(f'有 {newer} 個已經有較新的版本，請從最近一次還原。')
     if gone:
         text.append(f'備份裡少了 {gone} 個檔案，已略過。')
     if broken:
