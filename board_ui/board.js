@@ -2891,10 +2891,11 @@ function bulkUI(){
  const waiting=data.owned_png_purge&&(data.active||data.analyzing);
  const policy=waiting?'正在執行任務。任務結束後可永久刪除。參考圖仍會保留。':data.owned_png_purge?'永久刪除會連圖檔一起刪掉，不能復原。參考圖和別張還在用的檔案會留著。':'可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。';
  const hint=el('trashHint').querySelector('p');if(hint.textContent!==policy)hint.textContent=policy;
- const canPurge=showTrash&&!!data.trash_revision&&!archiving&&!waiting;
- el('purgeAll').disabled=!canPurge||n===0;
- el('purgeSelected').hidden=!showTrash;
- el('purgeSelected').disabled=!canPurge||!selected.size;
+ // One sign empties the trash, or deletes the chosen ones. While something is made it says why it has to wait.
+ const purge=el('purgeAll'),some=managing?selected.size:0,says=some?'永久刪除所選 '+some+' 筆':'清空垃圾桶';
+ purge.hidden=!showTrash||!n;purge.disabled=!data.trash_revision||archiving;
+ if(purge.title!==says){purge.title=says;purge.setAttribute('aria-label',says);}
+ purge.lastElementChild.hidden=!some;purge.lastElementChild.textContent=some||'';
  el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'完成':'多選';
  el('bulkbar').hidden=!managing;el('selectedCount').textContent='已選 '+selected.size+' 筆';
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
@@ -2982,8 +2983,7 @@ function openPurge(mode,items=selected){
  el('purgeTitle').textContent=mode==='all'?'清空垃圾桶：'+count+' 筆':count===1?'永久刪除這筆記錄':'永久刪除所選 '+count+' 筆';
  dlg.returnValue='cancel';dlg.showModal();
 }
-el('purgeAll').onclick=()=>openPurge('all');
-el('purgeSelected').onclick=()=>openPurge('selected');
+el('purgeAll').onclick=()=>openPurge(managing&&selected.size?'selected':'all');
 el('purgeDialog').addEventListener('close',async()=>{
  const request=pendingPurge;pendingPurge=null;
  if(el('purgeDialog').returnValue!=='purge'||!request||archiving)return;

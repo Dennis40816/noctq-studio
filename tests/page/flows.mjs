@@ -104,7 +104,7 @@ const guessed = async least => { const all = await p.run(`data.jobs.map(j=>[kind
 async function tidy(where) {
   await sleep(60);
   const bad = await p.run(`(()=>{
-    const out=[],w=innerWidth,h=innerHeight,open=[...document.querySelectorAll('dialog[open]')],modal=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open[0];
+    const out=[],w=innerWidth,h=innerHeight,history_=document.querySelector('#history'),open=[...document.querySelectorAll('dialog[open]')],modal=document.elementFromPoint(w/2,h/2)?.closest('dialog[open]')??open[0];
     if(document.documentElement.scrollWidth>w)out.push('page is '+document.documentElement.scrollWidth+' wide');
     for(const e of [...(modal??document).querySelectorAll('div,section,form,aside,main,nav,ul,ol'),...(modal?[modal]:[])]){
       if(e.scrollWidth<=e.clientWidth+1||!e.clientWidth||getComputedStyle(e).overflow!=='auto'||e.id==='maskViewport'||!e.checkVisibility())continue; // A strip that is meant to do so hides what is below it. An enlarged picture is moved around in its window.
@@ -125,6 +125,7 @@ async function tidy(where) {
       if(hit?.closest('.composer,#canvasToolbar,#reelAll,#reelTop')&&!e.closest('.composer,#canvasToolbar')&&e.closest('#desktop'))continue;
       if(hit?.closest('#newPicture')&&e.closest('#canvasSurface,#reel')&&document.querySelector('#desktop').scrollTop>0)continue; // and below the way home
       // the page scrolls on below the bar, and below the row above it
+      if(hit?.closest('#purgeAll,#bulkbar')&&e.closest('#jobs')&&history_.scrollTop+history_.clientHeight<history_.scrollHeight-1)continue; // The pictures of the library go by under them, and the last one comes out above.
       if(hit?.closest('#tipBubble'))continue; // it is there while the mouse points at something
       if(hit?.closest('#trainCutRow')&&e.closest('#trainGrid'))continue; // the slider stays on top while its pictures scroll by
       if(hit?.closest('#artOwnRow')&&e.closest('#artFields')){ // the row of an own style stays at the bottom while the fields scroll by. Each of them has to come out from under it.
@@ -3546,6 +3547,29 @@ const flows = {
     await p.until(`document.querySelector('#archiveDialog').open`);
     await p.click('#archiveConfirm');
     await p.until(`data.trash.length===230&&new Set(data.trash.map(j=>j.id)).size===230`, 'no row is lost between the pages');
+    // The bin at the lower right stays there while the list goes by, and has room of its own at the end.
+    await p.run('hideToast()');
+    const bin = `document.querySelector('#purgeAll')`, sign = `(()=>{
+      const out=[],b=${bin},list=document.querySelector('#history'),h=list.getBoundingClientRect(),at=()=>b.getBoundingClientRect(),meets=(a,c)=>a.left<c.right&&c.left<a.right&&a.top<c.bottom&&c.top<a.bottom;
+      const seen=where=>{const r=at();if(r.width<48||r.height<48)out.push(where+': '+r.width+' by '+r.height);const right=h.left+list.clientWidth;if(r.bottom>h.bottom-15||r.right>right-15)out.push(where+': too near the edge');if(r.bottom<h.bottom-28||r.right<right-28)out.push(where+': not at the lower right');
+        if(!b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))out.push(where+': something lies on it');};
+      for(const y of [0,300,1e6]){list.scrollTop=y;seen('at '+y);}
+      const r=at();for(const e of document.querySelectorAll('#jobs .job,#jobs button,#more,#moreNote'))if(e.checkVisibility()&&meets(r,e.getBoundingClientRect()))out.push('lies on '+(e.id||e.className));
+      list.scrollTop=300;return out;})()`;
+    for (const [w, h, letters] of [[1440, 900], [320, 640], [360, 740, 1], [390, 844], [412, 836], [844, 390]]) {
+      const where = `trash-sign-${w}${letters ? '-large' : ''}`; if (w === 1440) await p.size(w, h); else await p.phone(w, h);
+      await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ? '130%' : '100%'}')`); await sleep(150);
+      assert.deepEqual(await p.run(sign), [], where); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, where + '.png')); await tidy(where);
+    }
+    // While some are chosen it deletes those, and says how many.
+    await p.phone(412, 836); const name = `[${bin}.title,${bin}.getAttribute('aria-label')===${bin}.title,${bin}.innerText]`; assert.deepEqual(await p.run(name), ['清空垃圾桶', true, '']);
+    await p.click('#manage'); for (const n of [2, 3]) await p.click(`#jobs .job:nth-child(${n}) .select-hit`); await p.until('selected.size===2'); assert.deepEqual(await p.run(name), ['永久刪除所選 2 筆', true, '2']);
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'trash-sign-chosen.png'));
+    await p.click('#purgeAll'); await p.until(`document.querySelector('#purgeDialog').open`); assert.equal(await p.run(text('#purgeTitle')), '永久刪除所選 2 筆'); await p.click('#purgeDialog [value=cancel]'); await p.until(`!document.querySelector('#purgeDialog').open`); assert.deepEqual(await p.run('[selected.size,data.trash_count]'), [2, 230], 'who says no keeps all');
+    await p.click('#purgeAll'); await p.until(`document.querySelector('#purgeDialog').open`); await p.click('#purgeConfirm'); await p.until(`data.trash_count===228&&${shown('#toast')}`, 'only these two are gone'); assert.deepEqual(await p.run(name), ['清空垃圾桶', true, '']);
+    assert.equal(await p.run(`(a=>(b=>a.bottom<=b.top-7)(${bin}.getBoundingClientRect()))(document.querySelector('#toast').getBoundingClientRect())`), true, 'the message stands above the bin'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'trash-sign-message.png'));
+    await p.run('hideToast()'); await p.click('#purgeAll'); await p.until(`document.querySelector('#purgeDialog').open`); assert.equal(await p.run(text('#purgeTitle')), '清空垃圾桶：228 筆'); await p.click('#purgeConfirm'); await p.until('!data.trash_count', 'the trash is empty'); await p.until(`!${shown('#purgeAll')}`, 'an empty trash has no bin to empty');
+    if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'trash-empty.png'));
   },
   // Folders of one's own: a picture that is put into one leaves the finished ones, the strip and the row of swipes, and is found in its folder.
   async folders2() {

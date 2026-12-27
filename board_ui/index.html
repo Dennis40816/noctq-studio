@@ -346,10 +346,11 @@
   <button id="reload" class="ghost" type="button">重新整理</button><button id="historyClose" class="icon" type="button" title="收合圖庫" aria-label="收合圖庫">×</button>
  </div>
  <div class="filters"><input id="search" type="search" aria-label="搜尋提示詞或檔名" placeholder="搜尋" title="搜尋提示詞或檔名"><select id="filter" class="plain-select" aria-label="篩選任務狀態"><option value="all">全部狀態</option><option value="starred">收藏</option><option value="done">已完成</option><option value="failed">失敗</option><option value="active">處理中</option></select><button id="manage" class="ghost named" type="button" aria-pressed="false">多選</button><span id="historyTip" hidden></span></div>
- <div id="trashHint" class="trash-tools" hidden><p class="quiet">可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。</p><button type="button" class="button danger-outline" id="purgeAll" disabled>清空垃圾桶</button></div>
- <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkTalk" class="button" hidden disabled>加入對話</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button><button type="button" id="purgeSelected" class="button danger-outline" hidden disabled>刪除所選</button></div>
+ <div id="trashHint" class="trash-tools" hidden><p class="quiet">可還原或刪除工作台記錄。刪除後原始 PNG 仍保留。</p></div>
+ <div id="bulkbar" class="row bulk" role="group" aria-label="所選記錄" hidden><span id="selectedCount"></span><button type="button" id="selectVisible" class="text-action">選取本頁</button><button type="button" id="bulkTalk" class="button" hidden disabled>加入對話</button><button type="button" id="bulkAction" class="button" disabled>移到垃圾桶</button></div>
  <div id="jobs"></div>
  <p id="moreNote" class="quiet" hidden></p><button id="more" class="button" type="button" hidden>顯示更多</button>
+ <button type="button" id="purgeAll" class="round" title="清空垃圾桶" aria-label="清空垃圾桶" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg><span aria-hidden="true" hidden></span></button>
 </section>
 </main>
 
