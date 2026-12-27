@@ -123,7 +123,7 @@ class PageTest(unittest.TestCase):
                 more = {'pictures_at_once': 2}
             if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
                 more = {'ollama': True, 'helper_clip': ''}
-            if name in ('film', 'dummy', 'backup'):
+            if name in ('film', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
                 if name == 'dummy':
                     more['video_dir'] = 'video-models'
@@ -155,6 +155,8 @@ class PageTest(unittest.TestCase):
                     env.fill_trash(230)
                 if name in ('reach', 'reach2', 'reach3', 'reach4'):
                     fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
+                if name == 'allofthem':
+                    fill(env.folder, 230)
                 if name == 'gaps':
                     # Different prompts keep the single picture out of the series below it.
                     for n in range(1, 9):
@@ -193,6 +195,7 @@ for _name in (*PageTest.TWO, 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftS
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
+setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
 
 if __name__ == '__main__':
     unittest.main()

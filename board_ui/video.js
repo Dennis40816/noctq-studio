@@ -64,12 +64,29 @@
  by('upload').onclick=()=>by('file').click();
  by('file').onchange=()=>{const f=by('file').files[0];by('file').value='';if(f)run(by('upload'),()=>take(f));};
  by('firstOff').onclick=()=>shown(false);
- by('mine').onclick=()=>run(by('mine'),async()=>{
-  const all=(await call('/api/jobs')).jobs.filter(j=>j.result&&j.result.thumb_url).slice(0,60);
-  by('pickNone').hidden=!!all.length;
-  by('pickGrid').replaceChildren(...all.map(j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+String(j.prompt||'').slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by('mine'),()=>fromBoard(j.id));};return b;}));
-  by('pick').showModal();
- });
+ // Every finished picture, newest first, those in the folders too. The next ones come before the end is reached.
+ let lists=[],picking=0;
+ const onePick=j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+String(j.prompt||'').slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by('mine'),()=>fromBoard(j.id));};return b;};
+ async function pickOn(){
+  const mine=picking,more=by('pickMore'),got=[];if(more.disabled)return;
+  more.disabled=true;more.textContent='載入中…';more.hidden=false;
+  try{
+   while(got.length<60){
+    await Promise.all(lists.map(async s=>{while(!s.rows.length&&s.more){
+     const ask=new URLSearchParams({...(s.last?{before:s.last}:{}),...(s.folder?{folder:s.folder}:{})}),page=await call('/api/jobs?'+ask);
+     s.more=page.has_more===true&&page.jobs.length>0;s.last=page.jobs.at(-1)?.id;s.rows=page.jobs.filter(j=>j.result?.thumb_url&&!!j.folder===!!s.folder);
+    }}));
+    const next=lists.filter(s=>s.rows.length).sort((x,y)=>x.rows[0].created<y.rows[0].created?1:-1)[0];if(!next)break;got.push(next.rows.shift());
+   }
+   if(mine!==picking)return;
+   by('pickGrid').append(...got.map(onePick));more.hidden=!lists.some(s=>s.rows.length||s.more);more.textContent='更多';by('pickNone').hidden=!more.hidden||!!by('pickGrid').children.length;
+  }catch(e){if(mine===picking){by('pickGrid').append(...got.map(onePick));more.textContent='沒有載完，再試一次';more.dataset.lost='1';}return;}
+  finally{if(mine===picking)more.disabled=false;}
+  delete more.dataset.lost;if(!more.hidden&&by('pick').open&&more.getBoundingClientRect().top<innerHeight*2)void pickOn();
+ }
+ by('pickMore').onclick=()=>void pickOn();
+ new IntersectionObserver(seen=>{if(seen.some(e=>e.isIntersecting)&&!by('pickMore').dataset.lost)void pickOn();},{root:by('pick'),rootMargin:'0px 0px 100% 0px'}).observe(by('pickMore'));
+ by('mine').onclick=()=>{picking++;lists=[{folder:'',rows:[],more:true},{folder:'any',rows:[],more:true}];by('pickGrid').replaceChildren();by('pickNone').hidden=true;by('pickMore').disabled=false;delete by('pickMore').dataset.lost;by('pick').showModal();by('pick').scrollTop=0;void pickOn();};
  by('pickClose').onclick=()=>by('pick').close();
  by('pick').onclick=e=>{if(e.target===by('pick'))by('pick').close();};
 

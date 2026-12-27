@@ -24,7 +24,7 @@ function homeRow(groups,now,ids,places){
 }
 // END PURE
 const noctqHome=(()=>{
- const by=id=>document.getElementById(id),PLACES=8; // On the shelf that is open there are MANY. home.css shows as many of them as there is room for.
+ const by=id=>document.getElementById(id),PLACES=8; // The shelf that is open begins with MANY and goes on to the oldest picture. home.css shows as many of them as there is room for.
  const state=()=>history.state?.at?history.state:{at:'home',n:0},put=s=>{try{history.replaceState(s,'');}catch{}};
 
  // ---- the ways
@@ -60,13 +60,13 @@ const noctqHome=(()=>{
   for(const kind of ['wheel','touchstart','pointerdown','keydown'])addEventListener(kind,stop,{once:true,passive:true,capture:true});
   for(let had=-1;mine&&studio.onWall();){
    page.scrollTop=top;const many=data.jobs.length;if(page.scrollTop>=top-4||!wallGoesOn()||many===had)break;
-   had=many;if(olderBusy){had=-1;await new Promise(ok=>setTimeout(ok,120));}else await loadOlder(true);
+   had=many;if(olderBusy){had=-1;await new Promise(ok=>setTimeout(ok,120));}else await loadOlder({plain:true});if(olderRest)break;
   }
   for(const kind of ['wheel','touchstart','pointerdown','keydown'])removeEventListener(kind,stop,{capture:true});
  }
 
  // ---- what stands on home
- let first=false,heads='',style='',cells=[],shelf='row';const MANY=30;
+ let first=false,heads='',style='',cells=[],shelf='row',most=30;const MANY=30;
  const words=j=>asked(j).replace(/\s+/g,' ').trim().slice(0,80)||kindName(j);
  // The last picture that is finished. When all of them lie in folders, the one in there.
  const last=()=>{const done=data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at);return done.find(j=>!j.folder)??done[0]??null;};
@@ -87,7 +87,7 @@ const noctqHome=(()=>{
    by('homeAll').replaceChildren();named(by('homeAll'),first?'全部範例':'全部圖片',first?'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z':'M4 5h9v14H4zM16 5h4v6h-4zM16 14h4v5h-4z',first?'全部範例':'全部圖片');
   }
   const groups=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder),data.families??{});
-  const row=first?[]:homeRow(groups,now,data.batch?.ids??[],shelf==='open'?MANY:PLACES),places=shelf==='open'?Math.max(PLACES,first?looks.length:row.length):PLACES;
+  const row=first?[]:homeRow(groups,now,data.batch?.ids??[],shelf==='open'?most:PLACES),places=shelf==='open'?Math.max(PLACES,first?looks.length:row.length):PLACES;
   while(cells.length>places)cells.pop().remove();
   for(let i=0;i<places;i++){
    if(first&&looks[i]){const x=looks[i];cell(i,'s:'+x.id,'button',b=>{b.title=x.name;b.setAttribute('aria-label','用「'+x.name+'」畫畫看');b.append(picture('/static/style-'+x.id+'.jpg'));b.onclick=()=>borrow(x);});continue;}
@@ -103,16 +103,22 @@ const noctqHome=(()=>{
    if(run){const part=run.total>0?run.step/run.total:0,far=part?Math.round(part*100)+'%':'…';e.style.setProperty('--done',part);if(e.lastChild.textContent!==far)e.lastChild.textContent=far;}
   }
  }
+ // More of them before the end of the open shelf is reached.
+ function asks(){
+  const row=by('homeRow');if(shelf!=='open'||first||!studio?.home()||row.scrollHeight-row.scrollTop-row.clientHeight>row.clientHeight)return;
+  if(cells.filter(c=>c.dataset.key!=='none').length>=most){most+=MANY;draw();asks();}else if(olderComes())void loadOlder({plain:true});
+ }
  // ---- the shelf: folded to its heading, one row, or open. A finger takes it one step further, and so does the bar.
  const STEPS=['fold','row','open'],SAYS={fold:'顯示圖庫',row:'展開圖庫',open:'收起圖庫'};
  function setShelf(to){
-  shelf=STEPS.includes(to)?to:'row';by('desktop').dataset.shelf=shelf;const b=by('lowGrip');b.title=SAYS[shelf];b.setAttribute('aria-label',SAYS[shelf]);b.setAttribute('aria-expanded',String(shelf!=='fold'));
+  shelf=STEPS.includes(to)?to:'row';most=MANY;by('desktop').dataset.shelf=shelf;const b=by('lowGrip');b.title=SAYS[shelf];b.setAttribute('aria-label',SAYS[shelf]);b.setAttribute('aria-expanded',String(shelf!=='fold'));
   try{localStorage.setItem('noctq.shelf',shelf==='fold'?'fold':'row');}catch{} // An open one would hide the words of the next visit.
-  by('homeRow').scrollTop=0;draw();
+  by('homeRow').scrollTop=0;draw();asks();
  }
  function wireShelf(){
   const low=by('homeLow'),row=by('homeRow');let from=null,moved=false;
   let kept='row';try{kept=localStorage.getItem('noctq.shelf')??'row';}catch{}setShelf(kept);
+  row.addEventListener('scroll',asks,{passive:true});
   by('lowGrip').onclick=()=>setShelf(shelf==='row'?'open':'row');
   low.addEventListener('touchstart',e=>{moved=false;from=e.touches.length===1&&matchMedia('(max-width:959px) and (min-height:501px)').matches?{x:e.touches[0].clientX,y:e.touches[0].clientY,list:shelf==='open'&&row.contains(e.target)}:null;},{passive:true});
   low.addEventListener('touchmove',e=>{
@@ -186,5 +192,5 @@ const noctqHome=(()=>{
   menu.addEventListener('toggle',()=>{if(!menu.open)shut();});new MutationObserver(()=>{if(by('setBox').hidden){menu.open=false;shut();}}).observe(by('setBox'),{attributes:true,attributeFilter:['hidden']});
   for(const kind of ['click','input','change'])addEventListener(kind,soon);by('desktop').addEventListener('scroll',soon,{passive:true});new MutationObserver(soon).observe(by('history'),{attributes:true,attributeFilter:['hidden']});
  }
- return Object.freeze({start,note,back,from,keep,seek,draw,dress,samples,last,look,wire});
+ return Object.freeze({start,note,back,from,keep,seek,draw,dress,samples,last,look,wire,asks});
 })();
