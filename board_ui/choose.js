@@ -19,15 +19,23 @@ const noctqChoose=(()=>{
  const stackSwitch=cls=>showSwitch(setIcon(btn('',()=>setApart(!apart),cls+' stack-switch'),'同一組放在一起',STACK));
 
  // ---- which pictures a tile stands for. j: the one that it shows. together: it stands for the group at that place.
- const loaded=j=>data.jobs.filter(x=>familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at&&eligible(x));
+ // On a long wall each tile asks for its picture and its group. While quick() runs they come from two lists, made once. The next time data.jobs may be another one.
+ let lists=null;
+ const groupKey=j=>familyOf(j)+'\n'+placeOf(j),known=id=>lists?lists.one.get(id):data.jobs.find(j=>j.id===id);
+ function quick(go){
+  if(lists)return go();const one=new Map(),groups=new Map();
+  for(const j of data.jobs){if(!one.has(j.id))one.set(j.id,j);if(j.archived_at||!eligible(j))continue;const key=groupKey(j);if(groups.has(key))groups.get(key).push(j);else groups.set(key,[j]);}
+  lists={one,groups};try{return go();}finally{lists=null;}
+ }
+ const loaded=j=>lists?lists.groups.get(groupKey(j))??[]:data.jobs.filter(x=>familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at&&eligible(x));
  const members=(j,together)=>together?loaded(j).map(x=>x.id):eligible(j)?[j.id]:[];
  const state=(j,together,set)=>{const all=members(j,together),n=all.filter(id=>set.has(id)).length;return !n?'false':n<all.length?'mixed':'true';};
  // Takes them, or leaves them out. The older ones of a group come from the server, and go along unless somebody changed their mind.
  async function put(list,together,take,set,show){
-  for(const j of list)for(const id of members(j,together))if(take)set.add(id);else set.delete(id);
+  quick(()=>{for(const j of list)for(const id of members(j,together))if(take)set.add(id);else set.delete(id);});
   show();if(!take||!together)return;
   let lost=false;
-  for(const j of list){
+  for(const j of quick(()=>list.filter(j=>groupAt(familyOf(j),placeOf(j))>members(j,true).length))){
    const had=members(j,true);if(groupAt(familyOf(j),placeOf(j))<=had.length)continue;
    try{const all=(await wholeFamily(familyOf(j),placeOf(j))).filter(eligible);if(had.some(id=>set.has(id)))for(const x of all)set.add(x.id);show();}catch{lost=true;}
   }
@@ -35,10 +43,11 @@ const noctqChoose=(()=>{
  }
 
  // ---- on the wall
- const jobAt=t=>data.jobs.find(j=>j.id===(t.id==='bigOpen'?studio.current():t.closest('.tile-slot').querySelector('.tile').dataset.job));
- function paint(){
+ const jobAt=t=>known(t.id==='bigOpen'?studio.current():t.closest('.tile-slot').querySelector('.tile').dataset.job);
+ const paint=()=>quick(repaint);
+ function repaint(){
   const page=by('desktop');page.classList.toggle('picking',on);if(!bar)return;
-  for(const id of ids){const j=data.jobs.find(x=>x.id===id);if(!j||j.archived_at||j.folder)ids.delete(id);}
+  for(const id of ids){const j=known(id);if(!j||j.archived_at||j.folder)ids.delete(id);}
   for(const t of [...document.querySelectorAll('#reel .tile'),by('bigOpen')]){
    const j=on&&jobAt(t),now=j?state(j,!apart,ids):null;
    if(now)t.setAttribute('aria-pressed',now);else t.removeAttribute('aria-pressed');
@@ -91,14 +100,14 @@ const noctqChoose=(()=>{
   const key=e.key.toLowerCase(),take=()=>{e.preventDefault();e.stopImmediatePropagation();};
   if(key==='escape'){take();end();}
   else if(key==='delete'&&!e.repeat){take();if(ids.size)parts.drop.click();}
-  else if(key==='a'&&(e.ctrlKey||e.metaKey)){take();void put(everyOne(),!apart,true,ids,paint);}
+  else if(key==='a'&&(e.ctrlKey||e.metaKey)){take();void put(quick(everyOne),!apart,true,ids,paint);}
  },true);
 
  function wire(){
   bar=document.createElement('div');bar.id='chooseBar';bar.hidden=true;bar.setAttribute('role','group');bar.setAttribute('aria-label','選好的圖');
   const count=document.createElement('b');count.setAttribute('role','status');
   const sign=(id,says,path,go)=>{const b=setIcon(btn('',go,'ghost'),says,path);b.id=id;return b;};
-  parts={count,all:sign('chooseAll','全選','M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',()=>{const list=everyOne();void put(list,!apart,!list.every(j=>state(j,!apart,ids)==='true'),ids,paint);}),
+  parts={count,all:sign('chooseAll','全選','M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',()=>quick(()=>{const list=everyOne();void put(list,!apart,!list.every(j=>state(j,!apart,ids)==='true'),ids,paint);})),
    folder:sign('chooseFolder','移到資料夾','M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',()=>noctqFolders.several([...ids])),
    drop:sign('chooseDrop','移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',()=>confirmArchive([...ids],true))};
   bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.folder,parts.drop);by('nextRow').append(bar);
