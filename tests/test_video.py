@@ -277,8 +277,8 @@ class Story(unittest.TestCase):
         after, fresh = story.merged(plan, '{"camera": {"zh": "推近。", "en": "The camera pushes in."}}', 5)
         self.assertEqual((fresh, after['steps']), (['camera'], plan['steps']))
         mine = story.edited(plan, {'s1': '壺蓋跳起來。'}, 5)
-        after, fresh = story.merged(mine, '{"steps": [{"n": 2, "zh": "別的字", "en": "The lid jumps."}]}', 5, ['s1'])
-        self.assertEqual((after['steps'][1]['zh'], after['steps'][1]['en'], story.waiting(after)), ('壺蓋跳起來。', 'The lid jumps.', []))
+        after, fresh = story.english(mine, '{"steps": [{"n": 2, "zh": "別的字", "en": "The lid jumps."}]}', ['s1'])
+        self.assertEqual((after['steps'][1]['zh'], after['steps'][1]['en'], story.waiting(after), fresh), ('壺蓋跳起來。', 'The lid jumps.', [], ['s1']))
         three = [{'from': n, 'to': n + 1, 'zh': '步', 'en': f'step {n}'} for n in range(3)]
         after, fresh = story.merged(plan, json.dumps({'all': True, 'steps': three}), 5)
         self.assertEqual((fresh, after['steps'][-1]['to']), (['s0', 's1', 's2'], 5))
@@ -286,6 +286,18 @@ class Story(unittest.TestCase):
         self.assertEqual([(s['from'], s['to']) for s in after['steps']], [(0, 4), (4, 5)])
         self.assertEqual(story.merged(plan, 'I cannot help with that.', 5), (None, []))
         self.assertEqual(story.merged(plan, '{}', 5), (plan, []))
+
+    def test_missing_english_changes_nothing_else(self):
+        plan = story.edited(story.read(WRITTEN, 5), {'s1': '壺蓋跳起來。'}, 5)
+        more = {'camera': {'zh': '推近。', 'en': 'The camera pushes in.'}, 'look': 'Oil.', 'who': 'the lid', 'music': {'zh': '鼓', 'en': 'Drums.'}}
+        rows = [{'n': 1, 'zh': '別的', 'en': 'Something else.', 'from': 0, 'to': 4}, {'n': 2, 'zh': '別的', 'en': 'The lid jumps.', 'from': 4, 'to': 5}]
+        for answer in ({**more, 'steps': rows}, {**more, 'steps': [{k: v for k, v in row.items() if k != 'n'} for row in rows], 'all': True}):
+            after, fresh = story.english(plan, json.dumps(answer), ['s1'])
+            self.assertEqual(fresh, ['s1'])
+            self.assertEqual(after, {**plan, 'steps': [plan['steps'][0], {**plan['steps'][1], 'en': 'The lid jumps.'}]})
+        for answer in ({**more, 'steps': [*rows, rows[0]], 'all': True}, more, {'steps': [{'n': 2, 'zh': '別的'}]}, {'steps': 3}):
+            self.assertEqual(story.english(plan, json.dumps(answer), ['s1']), (plan, []), 'it goes as the person wrote it')
+        self.assertEqual(story.english(plan, 'I cannot help with that.', ['s1']), (None, []))
 
     def test_what_the_helper_is_told(self):
         for more in ({}, {'picture': False}, {'ending': True}, {'picture': False, 'ending': True}, {'onward': True}, {'onward': True, 'ending': True}, {'poses': True, 'ending': True}):
@@ -331,6 +343,31 @@ class Story(unittest.TestCase):
         self.assertNotIn('The camera', story.told(story.aimed(plan, '')))
         asked, fresh = story.merged(turned, '{"camera": {"zh": "跟著它。", "en": "The camera follows it."}}', 5)
         self.assertEqual((fresh, story.aimed(story.aimed(asked, 'in'), '')['camera']['en']), (['camera'], 'The camera follows it.'))
+        # The helper repeats the line that was chosen: the choice stays, and the way back too. Another main subject has its name in it.
+        again, fresh = story.merged(turned, json.dumps({'camera': {'zh': '繞一圈。', 'en': turned['camera']['en']}}), 5, 'around')
+        self.assertEqual((again, fresh), (turned, []))
+        other, fresh = story.merged(turned, '{"look": "A brown dog in a room.", "who": "The brown dog."}', 5, 'around')
+        self.assertEqual((other['who'], other['camera']['en'], fresh, other['auto']), ('the brown dog', 'The camera moves in an arc shot around the brown dog.', ['camera'], PLAN['camera']))
+        self.assertEqual(story.aimed(other, 'in')['camera']['en'], 'The camera pushes in toward the brown dog.')
+        self.assertEqual(story.merged(free, '{"who": "the dog"}', 5)[0]['camera'], PLAN['camera'], 'nothing was chosen, so the line of the helper stays')
+        self.assertIn('"who": "the small teapot"', story.question(free, 'x'))
+        told = story.change(5, False, 'around', 'the small teapot')
+        self.assertIn('arc shot around the small teapot. This line stays the same unless', told)
+        self.assertIn('pushes in toward', told, 'the person can still ask for another one')
+        self.assertNotIn('has chosen', story.change(5))
+        # The own words, while a choice has their place.
+        own = story.edited(free, {'camera': '鏡頭飛過屋頂。'}, 5)
+        own, _ = story.english(own, '{"camera": {"zh": "x", "en": "The camera flies over the roof."}}', ['camera'])
+        away = story.aimed(story.aimed(own, 'in'), 'out')
+        self.assertEqual((away['own'], away['auto']), (own['camera'], PLAN['camera']))
+        self.assertEqual(story.waiting(story.edited(away, {'camera': '鏡頭飛過屋頂。'}, 5)), [], 'they come back with their English')
+        helped, _ = story.merged(story.edited(free, {'camera': '鏡頭飛過屋頂。'}, 5), '{"camera": {"zh": "鏡頭飛過屋頂。", "en": "The camera flies over the roof."}}', 5)
+        self.assertEqual((helped['camera']['en'], helped['auto']), ('The camera flies over the roof.', PLAN['camera']), 'only the English came')
+        self.assertNotIn('own', story.merged(away, '{"camera": {"zh": "跟著它。", "en": "The camera follows it."}}', 5, 'out')[0], 'the last wish is the newer one')
+        for name in story.CAMERAS:
+            self.assertTrue(all(story.says('It runs. ' + story.aim(name, 'the dog', end)['en'], name) for end in (False, True)))
+            self.assertFalse(story.says('It runs. The camera follows it.', name))
+        self.assertFalse(story.says('It runs.', ''))
         # A plan from before the choices.
         old = {k: v for k, v in free.items() if k not in ('who', 'auto')}
         self.assertEqual(story.aimed(old, 'out')['camera']['en'], 'The camera pulls out, away from the main subject.')
@@ -580,11 +617,13 @@ class Page(unittest.TestCase):
         self.lab.call('/api/videos/' + jid, {'what': 'revise', 'say': '鏡頭跟著它'})
         said = self.until(jid, 'written', 'failed')
         self.assertEqual(('camera' in said, said['plan']['camera']['en']), (False, 'The camera follows it.'))
-        # It is kept with the video and with every other version.
-        self.engine(plan='{}')
+        # It is kept with the video and with every other version. The helper is asked for missing English only, so another camera in its answer does not count.
+        self.engine(plan=json.dumps({'steps': [{'n': 2, 'zh': '別的', 'en': 'The lid trembles.'}], 'camera': {'zh': '鏡頭向左平移。', 'en': 'The camera pans left.'}}))
         keep(rows={'s1': '壺蓋抖動。'}, camera='around')
         self.lab.call('/api/videos/' + jid, {'what': 'make'})
         done = self.until(jid, 'done', 'failed')
+        self.assertEqual((done['camera'], done['plan']['steps'][1]['zh'], 'The lid trembles.' in done['sent'], 'pans left' in done['sent']), ('around', '壺蓋抖動。', True, False))
+        self.engine(plan='{}')
         self.assertIn('moves in an arc shot around the teapot.', done['sent'])
         self.assertEqual(keep(camera='around')['id'], jid, 'nothing changed, so there is no other version')
         for what in ('again', 'larger'):
@@ -596,6 +635,20 @@ class Page(unittest.TestCase):
         # Written again, the choice is still there.
         self.lab.call('/api/videos/' + other['id'], {'what': 'write'})
         self.assertIn('pulls out, away from the teapot', self.until(other['id'], 'written', 'failed')['sent'])
+        # Another main subject in one sentence: the movement stays the chosen one.
+        self.engine(plan=json.dumps({'look': 'A brown dog.', 'who': 'the brown dog'}))
+        self.lab.call('/api/videos/' + other['id'], {'what': 'revise', 'say': '主角改成小狗'})
+        dog = self.until(other['id'], 'written', 'failed')
+        self.assertEqual((dog['camera'], dog['fresh'], 'away from the brown dog' in dog['sent']), ('out', ['camera'], True))
+        # The person changed the English, so there is no line for a choice. Nothing is stored that the video would not have.
+        text = dog['text'].replace('A brown dog.', 'A black dog.')
+        self.assertEqual((keep(other['id'], text=text)['camera'], keep(other['id'], camera='static')['camera']), ('out', 'out'))
+        count = len(self.lab.call('/api/videos')[1]['videos'])
+        self.lab.call('/api/videos/' + other['id'], {'what': 'make'})
+        self.assertEqual(self.until(other['id'], 'done', 'failed')['camera'], 'out')
+        self.assertEqual(keep(other['id'], camera='static')['id'], other['id'])
+        self.assertEqual(len(self.lab.call('/api/videos')[1]['videos']), count, 'no other version with the same text')
+        self.assertNotIn('camera', keep(other['id'], text='A black dog runs.'), 'that text has no such movement')
         for wrong in ('zoom', 3, ['in']):
             self.assertEqual(self.lab.call('/api/videos', {'words': 'a', 'camera': wrong})[0], 400)
             self.assertEqual(self.lab.call('/api/videos/' + other['id'], {'what': 'keep', 'camera': wrong})[0], 400)

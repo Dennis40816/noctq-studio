@@ -451,11 +451,11 @@ class Videos:
     async def revise(self, item, say=''):
         """The helper changes the lines that one sentence asks for, and writes the English of those that the person wrote. Without an answer that fits, everything stays."""
         self.say(item, state='writing', back='written', error='', note='', miss='', fresh=[], began=time.time())
-        plan, own = item['plan'], noctq_story.waiting(item['plan'])
-        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds'], bool(item.get('ending'))), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
-        after, fresh = noctq_story.merged(plan, said, item['seconds'], () if say else own) if whole else (None, [])
+        plan, camera, ending = item['plan'], item.get('camera', ''), bool(item.get('ending'))
+        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds'], ending, camera, plan.get('who', '')), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
+        after, fresh = (None, []) if not whole else noctq_story.merged(plan, said, item['seconds'], camera, ending) if say else noctq_story.english(plan, said, noctq_story.waiting(plan))
         item.pop('back', None)
-        if 'camera' in fresh:  # The helper wrote another line than the one that was chosen.
+        if 'camera' in fresh and after['camera'] != noctq_story.aim(camera, after.get('who', ''), ending):  # The helper wrote another line than the one that was chosen.
             item.pop('camera', None)
         news = {'plan': after, 'text': noctq_story.told(after), 'fresh': fresh} if fresh else {'miss': said.strip()[:600]}
         self.say(item, state='written', **news)
@@ -879,6 +879,10 @@ def mount_video(app, board):
         news, camera, plan = {'words': words.strip()} if words and words.strip() else {}, data.get('camera'), item.get('plan')
         if camera and (not isinstance(camera, str) or camera not in noctq_story.CAMERAS):
             return board.error(400, '內容不完整。')
+        if what == 'keep' and camera is not None and not plan:  # The person changed the English, so there is no line to put it in. The page tells that.
+            if not text and not news:
+                return board.reply(videos.shown(item))
+            camera = None
         try:
             if data.get('rows') and plan:
                 news['plan'] = noctq_story.edited(plan, data['rows'], item['seconds'])
@@ -896,6 +900,8 @@ def mount_video(app, board):
             news['text'] = noctq_story.told(news['plan'])
         if what in ('keep', 'make') and text and text.strip() and text.strip() != item['text']:
             news.update(text=text.strip(), plan=None)
+            if not noctq_story.says(text, news.get('camera', item.get('camera'))):
+                news['camera'] = ''  # The person took that movement out.
         if what == 'plain':
             news.update(text=alone({**item, **news}), plan=None)
         if what == 'revise' and not (say and say.strip() and news.get('plan', item.get('plan'))):
