@@ -1448,12 +1448,14 @@ async def serve_line():
             await asyncio.sleep(.1)
             continue
         # Nothing awaits between the last check and this claim.
+        place = line.index(job)
         line.remove(job)
         jid = active = job['id']
         try:
             if job.get('needs'):
                 try:
                     await asyncio.to_thread(take_base, jid)
+                    job.pop('needs', None)
                 except (ValueError, OSError) as exc:
                     await settle(jid, status='failed', stage='未完成', error=plain_error(exc))
                     active = None
@@ -1471,8 +1473,15 @@ async def serve_line():
             if plan.get('written'):  # See write_waiting(). The page then expects less time.
                 progress(jid, words='ready')
             begin(jid, row['prompt'], row['reference'], opts, count, bool(plan.get('fixed')), row['batch'], waited=True, plan=plan)
-        except (sqlite3.Error, ValueError, TypeError):
+        except sqlite3.OperationalError as exc:  # Somebody else writes for longer than usual. It keeps its place, where it can be cancelled.
+            log.warning('History is busy, the waiting job %s starts later: %s', jid, exc)
+            line.insert(place, job)
+            active = None
+            bump()
+            await asyncio.sleep(.5)
+        except (sqlite3.Error, ValueError, TypeError) as exc:  # It would hold up all the others for ever.
             log.exception('Could not start the waiting job %s', jid)
+            launch(settle(jid, status='failed', stage='未完成', error=plain_error(exc)))
             active = None
             bump()
     line_note = None

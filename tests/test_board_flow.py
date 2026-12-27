@@ -2497,6 +2497,45 @@ class Restart(unittest.TestCase):
             env.stop()
 
 
+class LockedHistory(unittest.TestCase):
+    def test_a_waiting_job_keeps_its_place(self):
+        """A restore can hold the history for longer than a write waits. A job that can never start makes way instead."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            said = Environment(folder).run('''import asyncio, json, sqlite3, noctq_board as b
+b.INBOX.mkdir(parents=True)
+b.boot()
+names = [n * 32 for n in 'abc']
+for jid in names:
+    b.insert(jid, 'x', None, {'preset': 'draft', 'seed': 1, 'line': {'count': 1}}, waits=True)
+    b.line.append(b.in_line(jid, 'x', {}))
+with b.db() as c:
+    c.execute("UPDATE jobs SET options='[]' WHERE id=?", (names[1],))
+began, seen, tried, settle = [], [], [], b.settle
+
+async def yes(*_, **__):
+    return True
+
+async def busy(jid, **fields):
+    if fields.get('status') == 'queued' and len(tried) < 2:
+        tried.append(jid)
+        raise sqlite3.OperationalError('database is locked')
+    seen.append([job['id'][0] for job in b.line])
+    await settle(jid, **fields)
+
+def begin(jid, *_, **__):
+    began.append(jid[0])
+    b.active = None
+b.comfy_answers, b.clear_way, b.settle, b.begin = yes, yes, busy, begin
+b.looker.start = lambda: None
+
+async def go():
+    await asyncio.wait_for(b.serve_line(), 20)
+    await asyncio.gather(*b.tasks)
+asyncio.run(go())
+print(json.dumps([[t[0] for t in tried], began, seen[0], b.line, b.get(names[1])['status']]))''')
+        self.assertEqual(json.loads(said.splitlines()[-1]), [['a', 'a'], ['a', 'c'], ['b', 'c'], [], 'failed'], said)
+
+
 class CutOff(unittest.TestCase):
     """A crash, a power cut or a forced restart while a picture is drawn, see noctq_underway.py."""
 
