@@ -1321,6 +1321,33 @@ class Helpers(unittest.TestCase):
             code, out = self.main.call('/api/style-preview', {'brief': '旅人彈琴', 'template': '水彩，在 [場景]', 'values': {'場景': ''}, 'helper': helper})
             self.assertEqual((code, out), (200, {'values': {'場景': '海邊'}}))
 
+    def test_both_helpers_put_a_style_into_the_form(self):
+        self.answers({'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條']})
+        for helper in ('builtin', 'clip', 'ollama'):
+            code, out = self.main.call('/api/style-form', {'text': '淡淡的水彩，一隻貓，[髮色]頭髮', 'helper': helper})
+            self.assertEqual((code, out), (200, {'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條'], 'missing': [], 'added': [], 'lost': [], 'same': False}), helper)
+        chats = self.main.control('ollama_url')['chats']
+        code, out = self.main.call('/api/style-form', {'text': '淡淡的水彩，[場景]', 'helper': 'ollama'})
+        self.assertEqual((code, out['missing'], out['added'], self.main.control('ollama_url')['chats'] - chats), (200, ['[場景]'], ['[髮色]'], 2), 'it asked once more')
+        self.assertEqual(self.main.call('/api/style-form', {'text': ' '})[0], 400)
+        self.answers('不是 JSON')
+        self.assertEqual(self.main.call('/api/style-form', {'text': '水彩', 'helper': 'ollama'}), (503, {'error': '模型的回覆不完整。'}))
+
+    def test_a_page_that_does_not_wait_any_more_ends_the_form_of_a_style(self):
+        self.main.control('ollama_url', delay=30, answer='x')
+        origin, body = f'http://127.0.0.1:{self.main.board_port}', json.dumps({'text': '水彩', 'helper': 'ollama'}).encode()
+        with socket.create_connection(('127.0.0.1', self.main.board_port)) as s:
+            s.sendall(f'POST /api/style-form HTTP/1.1\r\nHost: 127.0.0.1:{self.main.board_port}\r\nOrigin: {origin}\r\nX-NoctQ-Board: 1\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n'.encode() + body)
+            until = time.monotonic() + 15
+            while not (now := self.main.call('/api/jobs')[1])['analyzing'] and time.monotonic() < until:
+                time.sleep(.1)
+            self.assertEqual((now['analyzing'], now['vision']['task']), (True, 'form'))
+        until = time.monotonic() + 10
+        while (now := self.main.call('/api/jobs')[1])['analyzing'] and time.monotonic() < until:
+            time.sleep(.1)
+        self.assertFalse(now['analyzing'], 'long before the model would have answered')
+        self.main.control('ollama_url', delay=0)
+
     def test_a_gap_of_a_style_is_filled_when_it_is_drawn(self):
         style = {'name': '卡片', 'text': '一張[季節]主題的卡片，用[顏料]畫成。', 'soft': True}
         self.answers({'slot_0': '冬天', 'slot_1': '水彩'})

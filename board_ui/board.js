@@ -2598,7 +2598,7 @@ function showRuntime(wallDone=false){
  showStep(stale?null:current,centered);
  if(!wallDone)renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
- const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
+ const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='form'?'編排畫風':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
  const sampleTime=Date.parse(hardware?.sampled_at);
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
@@ -6361,6 +6361,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const empty=source.value.trim()?inputs().find(x=>!x.value.trim()):null;if(!empty)el('recipeEdit').open=true;
   const at=empty??source;at.scrollIntoView({block:'center'});at.focus({preventScroll:true});
  };
+ const form=noctqForm.wire({dialog,source,at:()=>memoryKey()+'\n'+used,used:()=>used,trained:()=>trainedFiles.find(x=>x.file===used)?.text??'',pictures:()=>shots.length>0,values,
+  refill(filled){for(const input of inputs())if(!input.value&&filled[input.dataset.key])input.value=filled[input.dataset.key];refresh();updateFill();},put(text){source.value=text;stow();rebuild(true);}});
  function rebuild(keep){
   revision++;report("");
   const savedValues=keep?values():Object.create(null);
@@ -6371,7 +6373,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    label.append(input);fields.append(label);
   }
   el('recipeClear').hidden=!fields.childElementCount;if(!fields.childElementCount)fields.textContent='沒有要填的欄位，可以直接用。';
-  refresh();updateFill();
+  refresh();updateFill();form.sync();
  }
  fitNames(choice);
  function fillChoices(key){
@@ -6432,7 +6434,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   if(cover&&(!was||coverChanged))item.cover=await bytes(cover);
   const kept=await saveLook(item,was);
   if(was)entries[i]=kept;else entries.push(kept);
-  shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();el('styleExport').hidden=false;
+  shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();form.clear();el('styleExport').hidden=false;
   if(art.key==='m:'+item.name&&art.lora!==undefined)setArt({key:art.key,values:art.values});
   if(dialog.open)notify(SAVED);
  });
@@ -6455,7 +6457,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  }
  dialog.onclose=()=>{
   if(!done&&!outdated&&changed())unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};
-  el('artDraft').hidden=!unsaved;
+  el('artDraft').hidden=!unsaved;form.end();
   done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;

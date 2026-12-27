@@ -33,6 +33,7 @@
 <script defer src="/static/howto.js?v={{assets}}"></script>
 <script defer src="/static/ways.js?v={{assets}}"></script>
 <script defer src="/static/places.js?v={{assets}}"></script>
+<script defer src="/static/form.js?v={{assets}}"></script>
 <script defer src="/static/board.js?v={{assets}}"></script>
 <script defer src="/static/draft.js?v={{assets}}"></script>
 <script defer src="/static/group.js?v={{assets}}"></script>
@@ -459,7 +460,17 @@
     <select id="recipeLora" aria-label="加入 LoRA"></select><input type="file" id="loraFile" accept=".safetensors" hidden aria-label="選擇 LoRA 檔案">
     <div id="loraPath" class="recipe" hidden><div class="with-tip"><label for="recipePath">檔案在電腦上的路徑</label><button type="button" class="tip" aria-label="說明：填 .safetensors 檔的位置，再按「讀入」。&#10;會存一份到本機，之後來源不在也能畫。"></button></div>
      <div class="fill-row"><input id="recipePath" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\LoRA\水彩.safetensors"><button type="button" class="button" id="recipeFetch">讀入</button></div></div></div>
-   <div class="with-tip"><label for="recipeSource">畫風的內容</label><button type="button" class="tip" aria-label="說明：寫這種畫風的樣子，例如筆觸、上色和光線。&#10;不要寫髮色和衣服，會蓋過提示詞。寫成 [髮色] 就能使用時再填。&#10;有 LoRA 時寫短短一句就夠。"></button><small id="sourceFor" class="quiet"></small></div><textarea id="recipeSource" rows="7" maxlength="4000" placeholder="例如 水彩插畫，[角色] 在 [場景]，柔和的 [光線]。"></textarea>
+   <div class="with-tip"><label for="recipeSource">畫風的內容</label><button type="button" class="icon" id="formGo" title="重新編排成公版" aria-label="重新編排成公版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l1.700 5.300L18 12l-5.300 1.700L11 19l-1.700-5.300L4 12l5.300-1.700zM19 3v4M17 5h4"/></svg></button><small id="sourceFor" class="quiet"></small></div><textarea id="recipeSource" rows="7" maxlength="4000"></textarea>
+   <div id="formBox" hidden>
+    <div class="switch" id="formChoice" role="radiogroup" aria-label="用哪一版" hidden><label><input type="radio" name="form-version" value="new"><span>重編後</span></label><label><input type="radio" name="form-version" value="old"><span>原文</span></label></div>
+    <p id="formSay" class="quiet" role="status" hidden></p>
+    <div id="formNotes" hidden>
+     <p id="formMissing" class="error" hidden></p>
+     <div id="formApart" hidden><p id="formApartWords"></p><button type="button" class="text-action" id="formBack">放回內容</button></div>
+     <p id="formLost" class="quiet" hidden></p>
+     <p id="formOpen" class="quiet" hidden></p>
+    </div>
+   </div>
    <div role="group" aria-labelledby="shotTitle"><div class="with-tip"><span id="shotTitle">參考圖</span><button type="button" class="tip" aria-label="說明：畫新圖時附上，模型會照它的畫法畫。"></button></div>
     <div class="shots"><span id="recipeShots"></span><button type="button" class="icon" id="shotAdd" title="加入參考圖" aria-label="加入參考圖">＋</button><input type="file" id="shotFile" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
     <small class="quiet" id="shotHelp"></small></div>

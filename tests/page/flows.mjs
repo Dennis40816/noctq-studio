@@ -363,6 +363,7 @@ const flows = {
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
   async leftPage() { const {leftPage} = await import('./leftPage.mjs'); await leftPage({p, control, shown, text, circle, send}); },
+  async styleform() { const {styleForm} = await import('./styleForm.mjs'); await styleForm({p, control, ollama, folder, home: HOME, shown, text, tidy, phones, disk, checks: [OVERLAPS, SMALL]}); },
   async gaps() {
     const {boxes, inspect} = await import('./gaps.mjs');
     const shots = process.env.NOCTQ_PAGE_SHOTS, failures = [];
