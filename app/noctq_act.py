@@ -11,6 +11,7 @@ SPINE, HEAD, ARM, FORE, THIGH, SHIN, WIDE = .19, .06, .115, .105, .19, .18, .062
 FLOOR = .8
 TALL = .64  # From the top of the head to the feet, when nothing is bigger or smaller.
 HEIGHTS = {'stand': .37, 'bend': .3, 'squat': .15, 'sit': .19, 'kneel': .19, 'floor': .03, 'lie': .03}
+TURNS = {'left': (-.018, 0), 'right': (.018, 0), 'down': (0, .018), 'up': (0, -.016)}
 SYSTEM = """You set the poses of a dummy: a flat stick figure that shows how a person moves in a video. The poses are the keys of the movement, and the dummy moves smoothly from one key to the next.
 Answer with JSON only: {"poses": [pose, pose, ...]}. The first pose is at second 0 and shows how the person starts. Use as many poses as the movement needs, usually 3 to 9. The last one is held until the end.
 
@@ -21,11 +22,13 @@ Every pose has all of these fields:
 "jump": how far the feet are above the ground, 0 on the ground, 0.15 a small jump, 0.3 a high jump.
 "body": "stand", "bend" (knees a little bent), "squat", "sit" (on a chair), "kneel", "floor" (sits on the ground) or "lie".
 "lean": degrees the upper body leans forward: 0 upright, 20 a little, 60 a bow, 90 level, negative leans back. In the front view it leans to the right edge of the picture.
+"head": "straight", "down", "up", "left" or "right" (turned to that edge of the picture), "tilt left" or "tilt right" (the ear toward the shoulder).
 "right_hand" and "left_hand", the person's own right and left: one of
- "down" (hangs beside the body), "hip", "knee", "foot", "ground", "belly", "chest", "other shoulder", "face", "ear", "on head", "above head" (both hands there touch each other), "up" (straight up), "up out" (diagonally up, away from the body), "beside head" (elbow bent, the hand next to the head, as in waving), "out" (straight to the side), "forward" (straight ahead), "forward up", "forward down", "back".
+ "down" (hangs beside the body), "hip", "knee", "foot", "ground", "belly", "chest" (both hands there touch each other, as in praying, clapping or holding something), "other shoulder", "face", "ear", "on head", "above head" (both hands there touch each other), "up" (straight up), "up out" (diagonally up, away from the body), "beside head" (elbow bent, the hand next to the head, as in waving), "out" (straight to the side), "forward" (straight ahead), "forward up", "forward down", "back".
 "right_foot" and "left_foot": "ground" (below the body), "step forward", "step back", "wide" (to the side), "knee up" (the knee is lifted), "kick forward", "kick back" or "kick out".
 
-Waving changes between "beside head" and "up out". Walking changes between right foot "step forward" with left foot "step back" and the other way round, with the opposite hand "forward down", and x moves on.
+Waving changes between "beside head" and "up out". Walking changes between right foot "step forward" with left foot "step back" and the other way round, with the opposite hand "forward down", and x moves on. Somebody who walks or runs to an edge of the picture turns to it first, so "view" is "left" or "right" on the way. Only who comes toward the camera stays "front", and then x stays too.
+Shaking the head changes between "left" and "right", nodding between "down" and "straight", each about 0.4 seconds apart.
 Before a jump the body bends, and after it the person lands again.
 Go through the wish from beginning to end and leave no part of it out."""
 SEEN = """
@@ -117,16 +120,26 @@ def joints(pose, ratio, scale=1, floor=FLOOR):
             'other shoulder': (neck[0] - side * wide * .9, neck[1] + .012) if front else at(neck, (ahead, 0), .035), 'face': at(head, (forward, .3), .018 if front else .03),
             'ear': at(head, (forward, .1), .03 if front else .012), 'on head': at(at(head, up, .035), (forward, 0), .012), 'above head': at(at(head, up, .115), (side, 0), .006),
             'up': near(.015, -long + .004), 'up out': near(long * .7, -long * .7), 'beside head': near(.075, -.1), 'out': near(long, 0), 'forward': near(.05, .05) if front else near(long, 0),
-            'forward up': near(.05, -.1) if front else near(long * .72, -long * .68), 'forward down': near(.04, .15) if front else near(long * .55, long * .8), 'back': near(.03, .17) if front else near(-long * .6, long * .75),
+            'forward up': near(.05, -.1) if front else near(long * .72, -long * .68), 'forward down': near(.03, .195) if front else near(long * .55, long * .8), 'back': near(.03, .2) if front else near(-long * .6, long * .75),
         }
         goal = places.get(str(pose.get(name + '_hand')), places['down'])
-        # Elbows point away from the body, or behind it when it is seen from the side, and rather down than up.
-        elbow, hand = _bend(shoulder, goal, ARM, FORE, (lambda p: p[0] * side + p[1] * .3) if front else (lambda p: -p[0] * ahead + p[1]))
+        # Elbows point away from the body, or behind it when it is seen from the side, and rather down than up. A hand on the chin rests on the elbow.
+        elbow, hand = _bend(shoulder, goal, ARM, FORE, (lambda p: p[1]) if pose.get(name + '_hand') == 'face' else (lambda p: p[0] * side + p[1] * .3) if front else (lambda p: -p[0] * ahead + p[1]))
         out.update(zip(ids, (shoulder, elbow, hand)))
     for side, eye, ear in ((-1, 14, 16), (1, 15, 17)):
         turn = 0 if front else ahead * .009
         out[eye] = (head[0] + (side * .0084 if front else turn + side * .002), head[1] - .0096)
         out[ear] = (head[0] + (side * .0204 if front else -turn + side * .002), head[1] - .0048)
+    turned = str(pose.get('head'))
+    if turned in TURNS:  # The nose goes farthest, and the ears stay almost where they are.
+        dx, dy = TURNS[turned]
+        for n, part in ((0, 1), (14, .7), (15, .7), (16, .15), (17, .15)):
+            out[n] = (out[n][0] + (dx * part if front else 0), out[n][1] + dy * part)
+    elif turned in ('tilt left', 'tilt right') and front:
+        a = math.radians(-18 if turned == 'tilt left' else 18)
+        for n in (0, 14, 15, 16, 17):
+            px, py = out[n][0] - neck[0], out[n][1] - neck[1]
+            out[n] = (neck[0] + px * math.cos(a) - py * math.sin(a), neck[1] + px * math.sin(a) + py * math.cos(a))
     low = max(max(p[1] for p in out.values()), 0)
     x, y = _number(pose.get('x'), .5), -low - _number(pose.get('jump'), 0) * .5
     return [[round(x + scale * out[n][0] / ratio, 5), round(floor + scale * (y + out[n][1]), 5)] for n in range(18)]

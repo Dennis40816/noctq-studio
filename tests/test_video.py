@@ -119,6 +119,26 @@ class Told(unittest.TestCase):
             self.assertLess((ahead[7][0] - ahead[5][0]) * way, 0)
             self.assertGreater((ahead[9][0] - ahead[8][0]) * way, .2)
 
+    def test_the_head_turns_and_the_body_stays(self):
+        plain = self.at()
+        for name, axis, way in (('left', 0, -1), ('right', 0, 1), ('up', 1, -1), ('down', 1, 1), ('tilt left', 0, -1), ('tilt right', 0, 1)):
+            turned = self.at(head=name)
+            self.assertGreater((turned[0][axis] - plain[0][axis]) * way, .01, name)
+            self.assertEqual(turned[1:14], plain[1:14], name)
+        for same in ('straight', None, ['left'], 'backwards'):
+            self.assertEqual(self.at(head=same), plain)
+        self.assertGreater(self.at(view='left', head='down')[0][1], self.at(view='left')[0][1])
+
+    def test_a_hand_on_the_chin_has_its_elbow_below(self):
+        for view in ('front', 'left', 'right'):
+            chin = self.at(view=view, left_hand='face')
+            self.assertGreater(chin[6][1], chin[7][1] + .04, view)
+
+    def test_folded_hands_meet_before_the_chest(self):
+        folded = self.at(right_hand='chest', left_hand='chest')
+        self.assertLess(abs(folded[4][0] - folded[7][0]), .02)
+        self.assertTrue(folded[1][1] < folded[4][1] < folded[8][1])
+
     def test_every_pose_stands_on_the_ground_and_keeps_its_bones(self):
         for view in ('front', 'left', 'right'):
             for body in act.HEIGHTS:
@@ -421,6 +441,11 @@ class Page(unittest.TestCase):
         self.assertEqual(self.lab.call(f'/api/videos/{jid}/delete', {})[0], 200)
         self.assertEqual(self.lab.call('/api/videos/' + jid, {'what': 'make'}, raw=True)[0], 404)
         self.assertFalse((self.lab.folder / 'data/videos' / jid).exists())
+
+    def test_a_plan_with_a_bracket_too_few_is_asked_for_again(self):
+        self.engine(film=[WRITTEN.replace('}]', '}'), WRITTEN])
+        found = self.until(self.ask(), 'written', 'odd', 'failed')
+        self.assertEqual((found['state'], len(found['plan']['steps'])), ('written', 2), found)
 
     def test_a_model_that_will_not_write_is_shown_and_there_is_a_way_on(self):
         self.engine(film='I cannot help with that.')
