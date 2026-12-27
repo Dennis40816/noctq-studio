@@ -1923,6 +1923,103 @@ class Served(unittest.TestCase):
             self.assertNotIn('家人', name)
             self.assertNotIn(SEEN.encode(), data)
 
+    def cut_off(self, password=''):
+        """A restore of two trainings, and the workbench ends in the middle of it. Returns (what was chosen, where they were)."""
+        home, call = self.env.folder / 'data/style-training', self.env.call
+        date = call('/api/backup/dates')[1]['dates'][0]
+        wanted = [x['at'] for x in call('/api/backup/dates/' + date.replace(' ', '%20'))[1]['private']] + ['訓練/水彩']
+        for name in ('水彩', '家人'):
+            shutil.rmtree(home / name)
+        with mock.patch.object(daily, 'PLACE', self.place), daily.alone(threading.Event()):  # It waits here, however fast this computer is.
+            self.assertEqual(call('/api/backup/restore', {'date': date, 'wanted': wanted, 'password': password})[1]['running']['do'], 'restore')
+            end, said = time.monotonic() + 10, ''
+            while '"restoring": {' not in said and time.monotonic() < end:
+                time.sleep(.02)
+                with contextlib.suppress(PermissionError):  # It is written right now.
+                    said = (self.place / 'settings.json').read_text('utf-8')
+            self.assertIsNone(self.env.call('/api/backup')[1]['cut'], 'it runs')
+            self.env.board.kill()
+        return {'date': date, 'wanted': wanted}, home
+
+    def two_backed_up(self):
+        """Two trainings, and one of them is locked."""
+        self.training('水彩')
+        self.training('家人', SEEN)
+        self.env.start()
+        call = self.env.call
+        call('/api/backup', {'folder': str(self.there), 'daily': False, 'private': {'家人': True}})
+        call('/api/backup/password', {'password': WORD})
+        call('/api/backup/now', {})
+        self.rest()
+        return call
+
+    def cut(self):
+        """(date and items, whether it goes on by itself, what the page says)"""
+        told = self.env.call('/api/backup')[1]['cut']
+        return told and ({k: told[k] for k in ('date', 'wanted')}, told['alone'], told['text'])
+
+    @unittest.skipIf(secret.available(), 'needs Windows')
+    def test_a_restore_that_the_workbench_cut_off(self):
+        call = self.two_backed_up()
+        was = tree(self.env.folder / 'data/style-training')
+        # The password is kept on this computer, so it goes on by itself.
+        chosen, home = self.cut_off()
+        self.env.board.start()
+        self.assertEqual(self.cut()[:2], (chosen, True))
+        done = self.until(lambda told: told['restored'])
+        self.assertEqual((done['cut'], done['restored']['failed'], tree(home)), (None, False, was), done)
+        # The folder is not there, such as a cloud drive that comes later.
+        self.cut_off()
+        self.there.rename(away := self.there.with_name('away'))
+        self.env.board.start()
+        time.sleep(12)
+        self.assertEqual(self.cut()[:2], (chosen, False))
+        self.assertIn('連得上', self.cut()[2])
+        away.rename(self.there)
+        self.assertEqual((self.until(lambda told: told['restored'])['restored']['failed'], tree(home)), (False, was))
+        # One that was typed is never kept. So the page has to ask for it.
+        (self.place / daily.PASSWORD).unlink()
+        self.cut_off(WORD)
+        for path in self.place.rglob('*'):
+            self.assertFalse(path.is_file() and WORD in path.read_text('utf-8', 'replace'), path)
+        self.env.board.start()
+        time.sleep(12)
+        told = call('/api/backup')[1]
+        self.assertEqual((self.cut()[:2], told['running'], told['restored']), ((chosen, False), None, None))
+        self.assertIn('再輸入一次密碼', self.cut()[2])
+        # A wrong one restores nothing, so what was chosen stays there.
+        call('/api/backup/restore', {**chosen, 'password': 'not this one'})
+        self.assertIn('密碼不對', self.until(lambda told: told['restored'])['restored']['text'])
+        self.assertEqual((self.cut()[:2], '再輸入一次密碼' in self.cut()[2], tree(home)), ((chosen, False), True, {}))
+        self.assertFalse(call('/health')[1]['busy'], 'it holds up no restart')
+        self.assertEqual(call('/api/backup/restore', {**chosen, 'password': WORD})[0], 200)
+        done = self.until(lambda told: told['restored'])
+        self.assertEqual((done['cut'], done['restored']['failed'], tree(home)), (None, False, was), done)
+
+    @unittest.skipIf(secret.available(), 'needs Windows')
+    def test_a_restore_that_was_cut_off_can_be_given_up(self):
+        call = self.two_backed_up()
+        chosen, _ = self.cut_off()
+        (self.there / daily.LISTS / f"{chosen['date']}.zip").unlink()
+        settings = self.place / 'settings.json'
+        now = json.loads(settings.read_text('utf-8'))
+        old = time.time() - 30 * 86400
+        settings.write_text(json.dumps({**now, 'daily': True, 'since': old, 'tried': time.time(), 'done': {**now['done'], 'moment': old}, 'failed': {'count': 9, 'text': '連不上。', 'time': '12-01'},
+                                        'again': time.time() + 9e6}), 'utf-8')
+        self.env.board.start()
+        self.assertIn('30 天沒有備份', call('/api/backup')[1]['warning']['text'], 'it hides no other warning')
+        # It cannot work any more. It says so once, and does not try for ever.
+        self.assertTrue(self.until(lambda told: told['restored'])['restored']['failed'])
+        self.assertEqual(self.cut()[:2], (chosen, False))
+        self.assertIn('按「還原勾選的」', self.cut()[2])
+        time.sleep(22)
+        self.assertEqual((self.cut()[1], call('/api/backup')[1]['running']), (False, None))
+        self.assertEqual((call('/api/backup/stop', {})[0], self.cut()), (200, None))
+        self.assertIn('30 天沒有備份', call('/api/backup')[1]['warning']['text'])
+        self.env.board.kill()
+        self.env.board.start()
+        self.assertIsNone(self.cut())
+
     def test_the_next_one_waits_for_the_one_that_a_workbench_left_behind(self):
         order, stop = [], threading.Event()
         def second():

@@ -3359,6 +3359,10 @@ const flows = {
     await p.click('#trash');
     await p.until(`(document.querySelector('#history').scrollTop=1e6,!olderBusy&&document.querySelector('#more').hidden)`, 'who goes down comes to the end');
     assert.equal(await p.run(rows), 230, 'every deleted row can be reached');
+    // The page has the first rows of the trash. As long as they stay the same, the next lists come without them, and the page shows them all the same.
+    const all = `data.trash.map(j=>JSON.stringify(j)).join()`; await p.run(`window.rowsOf=${all}`);
+    assert.equal(await p.run(`(async()=>{const real=window.fetch;let short=false;window.fetch=async(a,o)=>{const r=await real(a,o);if(a==='/api/jobs'&&r.status===200)short=!('trash' in await r.clone().json());return r;};listingTag=null;listingBody=null;await poll();window.fetch=real;return short;})()`), true, 'they are not sent again');
+    assert.equal(await p.run(`${all}===rowsOf`), true, 'and nothing of them is lost');
     assert.equal(await p.run(`[...document.querySelectorAll('#jobs .job')].every((n,i)=>n.id==='job-'+(230-i).toString(16).padStart(32,'0'))`), true, 'in order');
     await p.run(`document.querySelector('#history').scrollTop=0`); await tidy('all of the trash');
     // A row restored from the last page leaves the trash, and the rest stays loaded.
@@ -5886,6 +5890,14 @@ const flows = {
     assert.equal(await p.run(text('#noticeText')), '已經 4 天沒有備份。'); await tidy('a warning'); await look('warning');
     assert.equal(await p.run(how), '很久沒有備份'); await p.click('#noticeAction'); await p.until(shown('#backupBox')); await p.key('Escape', 27);
     await p.run('backups.watch()'); assert.equal(await p.run(`document.querySelector('#notice').hidden`), true, 'not a second time');
+    // A restore that the workbench cut off, with a password that was typed. The page tells it, and what was chosen is ticked already.
+    await p.run(`(async()=>{const real=window.fetch,{dates}=await(await real('/api/backup/dates')).json();window.cutDate=dates[0];window.fetch=(u,...r)=>['/api/backup','/api/backup?all=1'].includes(u)?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,restored:null,cut:{date:dates[0],wanted:['設定'],alone:false,id:'cut 1',text:'還原做到一半，工作台就關了。請再輸入一次密碼，按「還原勾選的」就會接著做。'}})):real(u,...r);await backups.watch();})()`);
+    assert.match(await p.run(text('#noticeText')), /^還原做到一半/); assert.deepEqual([await p.run(how), (await p.run(folded))[2]], ['很久沒有備份', '還原沒有做完'], 'it hides no other warning'); await p.click('#noticeAction');
+    await p.until(`document.querySelector('#backupBack').open&&/^還原做到一半.*再輸入一次密碼/.test(${text('#backupDone')})&&document.querySelectorAll('#backupPick input').length>1`, 'the way back is open');
+    assert.deepEqual(await p.run(`[document.querySelector('#backupDate').value===cutDate,document.querySelector('#backupDone').className,...[...document.querySelectorAll('#backupPick input:checked')].map(b=>b.dataset.wanted)]`), [true, 'error', '["設定"]']);
+    await p.size(390, 844); await tidy('a restore that was cut off, on a phone'); await p.run(`document.querySelector('#backupPick').scrollIntoView()`); await look('cut-phone');
+    const gives = '#backupGiveUp'; assert.equal(await p.run(how), '還原沒有做完'); assert.deepEqual(await p.run(`[document.querySelector('${gives}').textContent,document.querySelector('${gives}').hidden]`), ['放棄還原', false]);
+    await p.run(`document.querySelector('${gives}').scrollIntoView({block:'center'})`); await look('cut-give-up'); await p.click(gives); await p.until(`document.querySelector('${gives}').hidden&&document.querySelector('#backupDone').hidden&&/不再接著還原/.test(${text('#toastText')})`, 'it can be given up');
   },
   async trained() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `training-${name}.png`)); } };

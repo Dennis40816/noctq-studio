@@ -123,8 +123,8 @@ def covers(c, tiles):
 
     tiles: (family, folder) of the rows that a page is given. The folder is None for the finished ones."""
     out = {}
-    for group, folder in set(tiles):
-        rows = c.execute("SELECT * FROM jobs WHERE family=? AND folder IS ? AND archived_at IS NULL AND status='done' ORDER BY created DESC, id DESC LIMIT 4",
+    for group, folder in set(tiles):  # By itself SQLite takes the index of the folders and walks through all finished pictures for every group.
+        rows = c.execute("SELECT * FROM jobs INDEXED BY jobs_places WHERE family=? AND folder IS ? AND archived_at IS NULL AND status='done' ORDER BY created DESC, id DESC LIMIT 4",
                          (group, folder)).fetchall()
         if len(rows) > 1:
             out[f'{group}/{folder or ""}'] = rows

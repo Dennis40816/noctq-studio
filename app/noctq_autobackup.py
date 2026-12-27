@@ -46,6 +46,7 @@ DEFAULTS = {
     'at': '04:00', 'skip': [],  # The items that stay here.
     'private': [], 'open': [], 'owners': {}, 'made': {},  # Which names only go there with a password, and what ties others to them. See noctq_private.py.
     'wanted': None,  # Items that were asked for and are not there yet, also after a restart.
+    'restoring': None,  # The restore that runs, until it has ended: {folder, date, wanted, typed}. typed: with a password that this computer does not keep, and it is not in here. by_hand: it was tried again and did not work, so it does not go on by itself.
     'since': 0, 'tried': 0, 'again': None, 'done': None, 'failed': None, 'lock': None, 'id': None}
 log = logging.getLogger('noctq-board.backup')
 _one, _writing = threading.Lock(), threading.RLock()
@@ -402,7 +403,13 @@ def mount_autobackup(app, board):
 
     def shown():
         told = going.get('told')
-        return {**view(), 'running': told, 'restored': said.get('text') and {**said}}
+        out = {**view(), 'running': told, 'restored': said.get('text') and {**said}, 'cut': None}
+        if not told and (cut := state()['restoring']):  # The workbench ended in the middle of it.
+            typed, by_hand, away = cut['typed'], cut.get('by_hand', False), not Path(cut['folder']).is_dir()
+            out['cut'] = {'date': cut['date'], 'wanted': cut['wanted'], 'alone': not (typed or by_hand or away), 'id': f"cut {cut['date']} {typed} {by_hand}",
+                          'text': '還原做到一半，工作台就關了。' + ('請再輸入一次密碼，按「還原勾選的」就會接著做。' if typed else '按「還原勾選的」就會接著做。' if by_hand
+                                                    else '連得上備份的資料夾之後，會自動接著做。' if away else '等一下會自動接著做。')}
+        return out
 
     async def halt():
         """End the running backup and wait for it, so that nothing goes out with the older choices any more. It goes on afterwards."""
@@ -442,8 +449,17 @@ def mount_autobackup(app, board):
             if process.returncode is None:
                 process.kill()
 
-    async def run(do, job, after):
+    def note_restore(now):
+        """Without it a restore that is cut off does not go on by itself. That is no reason to stop this one."""
         try:
+            remember(restoring=now)
+        except OSError as exc:
+            log.warning('What is restored was not noted: %r', exc)
+
+    async def run(do, job, after, note):
+        try:
+            if note:
+                await asyncio.to_thread(note_restore, note)
             out = await work({'do': do, **job})
             if going.get('changed'):
                 out['changed'] = True
@@ -457,14 +473,37 @@ def mount_autobackup(app, board):
             if not going.get('closing'):
                 going.clear()
 
-    def begin(do, job, after):
+    def begin(do, job, after, note=None):
         going['told'] = {'do': do, 'done': 0, 'total': 0, 'text': ''}
-        going['task'] = asyncio.create_task(run(do, job, after))
+        going['task'] = asyncio.create_task(run(do, job, after, note))
+
+    def bring_back(folder, date, wanted, own='', typed=False):
+        said.clear()
+        job = {'folder': folder, 'date': date, 'wanted': wanted}
+        cut = state()['restoring']
+
+        def after(out):
+            left = cut if out.get('problem') else None  # What was cut off before is still not done then.
+            if left and not own and {**left, **job} == left:
+                left = {**left, 'typed': left['typed'] or bool(out.get('wrong')), 'by_hand': True}  # The next try would end like this one.
+            note_restore(left)
+            if out.get('videos'):
+                if getattr(board, 'videos', None):
+                    board.videos.load(restored=True)
+                else:
+                    out['text'] += '\n這台電腦還沒開啟影片功能。開啟後，就能在影片頁看到補回的影片。'
+            said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
+            board.placed()
+            board.shared.look_again(board.db)
+        begin('restore', {**job, 'password': own}, after, {**job, 'typed': typed})
 
     async def look():
-        """Begin a backup when it is time for one."""
+        """Go on with a restore that was cut off, or begin a backup when it is time for one."""
         if going or board.maintenance.draining:
             return
+        cut = (await asyncio.to_thread(state))['restoring']
+        if cut and not cut['typed'] and not cut.get('by_hand') and await asyncio.to_thread(os.path.isdir, cut['folder']) and not going:  # A cloud drive may come a while after the start.
+            return bring_back(cut['folder'], cut['date'], cut['wanted'])
         if (await asyncio.to_thread(state))['private']:
             await asyncio.to_thread(marks)
         now, ended = await asyncio.to_thread(state), await asyncio.to_thread(trained)
@@ -520,6 +559,8 @@ def mount_autobackup(app, board):
 
     async def stop(req):
         async def act(_):
+            if not going.get('task') and state()['restoring']:  # Nothing runs, so this gives up the restore that was cut off.
+                await asyncio.to_thread(remember, restoring=None)
             going.update({'stop': True} if going.get('task') else {})
             if going.get('process'):
                 going['process'].stdin.close()
@@ -635,22 +676,12 @@ def mount_autobackup(app, board):
             wanted, own = b.get('wanted'), b.get('password') or ''
             if not daily.DATE.fullmatch(str(b.get('date'))) or not isinstance(wanted, list) or not wanted or not all(isinstance(x, str) for x in wanted) or not isinstance(own, str):
                 raise ValueError('請選日期和要還原的項目。')
-            if not own and not await asyncio.to_thread(secret.revealed, PLACE / daily.PASSWORD) and await asyncio.to_thread(daily.needs_password, state()['folder'], b['date'], wanted):
+            known = await asyncio.to_thread(secret.revealed, PLACE / daily.PASSWORD)
+            if not own and not known and await asyncio.to_thread(daily.needs_password, state()['folder'], b['date'], wanted):
                 raise ValueError('這些內容有加密，請輸入備份時的密碼。')
             if going:
                 raise ValueError('正在備份、還原或刪除，請等它做完。')
-            said.clear()
-
-            def after(out):
-                if out.get('videos'):
-                    if getattr(board, 'videos', None):
-                        board.videos.load(restored=True)
-                    else:
-                        out['text'] += '\n這台電腦還沒開啟影片功能。開啟後，就能在影片頁看到補回的影片。'
-                said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
-                board.placed()
-                board.shared.look_again(board.db)
-            begin('restore', {'folder': state()['folder'], 'date': b['date'], 'wanted': wanted, 'password': own}, after)
+            bring_back(state()['folder'], b['date'], wanted, own, bool(own) and own != known)
         return await answer(req, act)
 
     async def add(req):

@@ -410,12 +410,19 @@ class AfterARestart(unittest.TestCase):
         self.lab.comfy.start()
         self.assertEqual(self.lab.wait(self.third)['status'], 'done')
 
-    def test_the_first_one_did_not_survive(self):
+    def all_ends(self):
         self.lab.board.kill()
         self.lab.comfy.kill()
         self.lab.comfy.start()
+        self.lab.control(steps_delay=.15)
         self.lab.board.start()
-        self.assertEqual(self.lab.wait(self.first)['status'], 'failed')
+
+    def test_the_first_one_did_not_survive(self):
+        self.all_ends()  # Once it is drawn anew by itself, see noctq_underway.py.
+        self.lab.wait(self.first, ('running',), where=lambda j: j['step'] >= 1)
+        self.assertEqual({jid: job.get('needs') for jid, job in self.line().items()}, {self.second: self.first, self.third: self.second})
+        self.all_ends()
+        self.lab.wait(self.first, ('failed',), where=lambda j: '沒有留下' in j['error'])
         until = time.monotonic() + 15
         while not self.line()[self.second].get('stuck') and time.monotonic() < until:
             time.sleep(.05)

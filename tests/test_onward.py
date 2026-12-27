@@ -1,5 +1,6 @@
 """Changes that add up: one that waits for the picture before it, a series that goes on after a failure, a card without room, and a flat circle."""
 import io
+import os
 import sys
 import tempfile
 import time
@@ -87,6 +88,41 @@ class NoRoomOnTheCard(unittest.TestCase):
             finally:
                 notify.reset(tell)
                 noctq_stop.current.reset(now)
+
+
+class BusyComfyUI(unittest.TestCase):
+    def test_the_line_waits_and_says_why(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            lab = Environment(folder)
+            self.addCleanup(lab.stop)
+            lab.start()
+            lab.control(steps_delay=.1)
+            first, *others = [lab.submit(prompt=f'picture {n}') for n in range(4)]
+            lab.wait(first, ('running',), where=lambda j: j['step'] >= 1)
+            lab.control(others=True, steps_delay=.01)  # Somebody runs a graph on the page of ComfyUI.
+            self.assertEqual(lab.wait(first)['status'], 'done')
+            waiting = lab.wait(others[0], ('running', 'failed'), where=lambda j: '別的工作' in j['stage'])
+            self.assertEqual((waiting['stage'], [s['note'] for s in waiting['way']['seen'] if s.get('note')]), ('等待顯卡：' + gpu.OUTSIDE, [gpu.OUTSIDE]))
+            time.sleep(2)
+            now = lab.call('/api/jobs')[1]
+            self.assertEqual((now['active'], [j['id'] for j in now['line']]), (others[0], others[1:]), 'the others stay in the line')
+            # It holds up no update. The picture waits again after the start.
+            health = lab.call('/health')[1]
+            self.assertEqual((health['busy'], health['working']), (False, False))
+            if os.name == 'nt':
+                import _winapi as win
+                win.CreateEventW(0, True, False, health['maintenance'] + '-busy')  # Somebody waits for the answer, as Restart-NoctQ.ps1 does.
+                win.SetEvent(win.OpenEventW(2, False, health['maintenance']))
+                self.assertEqual(lab.board.process.wait(20), 0)
+            lab.board.kill()
+            lab.board.start()
+            waiting = lab.wait(others[0], ('running', 'failed'), where=lambda j: '別的工作' in j['stage'])
+            self.assertEqual((waiting['status'], [j['id'] for j in lab.call('/api/jobs')[1]['line']]), ('running', others[1:]))
+            self.assertEqual(lab.call('/api/stop', {'key': others[0]})[0], 202)
+            self.assertEqual(lab.wait(others[0], ('failed',))['stage'], '已停止')
+            lab.wait(others[1], ('running',), where=lambda j: '別的工作' in j['stage'])
+            lab.control(others=False)
+            self.assertEqual([lab.wait(j)['status'] for j in others[1:]], ['done', 'done'])
 
 
 class Waiting(unittest.TestCase):

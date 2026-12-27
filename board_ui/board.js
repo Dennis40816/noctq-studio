@@ -2696,13 +2696,14 @@ window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}}
 // The reason of one that did not come out was on the screen: on the canvas, in its details, or in the list of them.
 const failureRead=id=>failures.has(id)||studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden&&!studio.onWall();
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
+let trashSent=null; // {mark, rows}: the first rows of the trash as the server sent them, as text. The server leaves them out as long as they are the same.
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
  clearTimeout(timer);
  const seq=++requestNumber,begun=Date.now();let quick=false,wallDone=false;
  void refreshHardware();void loadOptions();
  try{
-  const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,'X-NoctQ-Steps':'1',...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks([studio.box('change').previous?.id,studio.box('change').wants?.id,studio.awaits()]),...noctqShared.asks()},signal:AbortSignal.timeout(5000+hold)});
+  const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,'X-NoctQ-Steps':'1',...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks([studio.box('change').previous?.id,studio.box('change').wants?.id,studio.awaits()]),...noctqShared.asks(),'X-NoctQ-Trash':trashSent?.mark??'0'},signal:AbortSignal.timeout(5000+hold)});
   if(seq!==requestNumber||seq<=applied)return;
   if(!restoredDraft)await noctqShared.ready; // The first list needs to know what the box holds.
   const news=noctqShared.answered(r);
@@ -2731,6 +2732,7 @@ async function poll(hold=0){
    reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
   }
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
+  if(next.trash){const mark=r.headers.get('X-NoctQ-Trash');trashSent=mark?{mark,rows:JSON.stringify(next.trash)}:null;}else if(trashSent)next.trash=JSON.parse(trashSent.rows);
   // Between two jobs of the line nothing is active for a moment. That is not the end.
   const finished=data.active&&!next.active&&!next.line?.length?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
   // Also one that waited a moment ago: it can start and end between two looks.

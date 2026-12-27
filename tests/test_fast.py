@@ -23,6 +23,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 import lab
 import noctq_board as board
+import noctq_family as family
+import noctq_folders as folders
 import noctq_history as history
 from lab import Environment, picture, png
 from test_phone import NAME
@@ -165,6 +167,30 @@ class Fast(unittest.TestCase):
         file.unlink()
         self.assertEqual(self.get(job['result']['thumb_url'])[0], 404)
 
+    # ---------- the trash ----------
+    def test_rows_of_the_trash_that_a_page_has_are_not_sent_again(self):
+        job, other = (self.main.wait(self.main.submit(prompt=p)) for p in ('a red fox', 'a boat'))
+        self.main.fill_trash(150)
+        self.main.call('/api/archive', {'ids': [job['id']], 'archive': True})
+
+        def ask(**headers):
+            _, data, head = self.get('/api/jobs', away=False, **headers)
+            return json.loads(data), head['X-NoctQ-Trash']
+        whole, silent = ask()
+        self.assertIsNone(silent, 'an older page gets what it always got')
+        first, mark = ask(**{'X-NoctQ-Trash': '0'})
+        self.assertEqual((first, len(first['trash'])), (whole, 100))
+        short, same = ask(**{'X-NoctQ-Trash': mark})
+        self.assertEqual((same, short), (mark, {k: v for k, v in whole.items() if k != 'trash'}))
+        self.assertEqual(self.get('/api/jobs?trash=1', away=False, **{'X-NoctQ-Trash': mark})[1], self.get('/api/jobs?trash=1', away=False)[1], 'who opens the trash gets it')
+        # Every change of these rows is told, also when only a file went missing.
+        next((self.main.folder / 'comfy/output').glob(f"*{job['id']}*")).unlink()
+        gone, mark = ask(**{'X-NoctQ-Trash': mark})
+        self.assertTrue(gone['trash'][0]['missing'])
+        self.main.call('/api/archive', {'ids': [other['id']], 'archive': True})
+        now, _ = ask(**{'X-NoctQ-Trash': mark})
+        self.assertEqual(([j['id'] for j in now['trash'][:2]], now['trash']), ([other['id'], job['id']], ask()[0]['trash']))
+
     # ---------- the step of the running picture ----------
     def listing(self, tag='', **headers):
         code, data, head = self.get('/api/jobs', **({'If-None-Match': tag} if tag else {}), **headers)
@@ -263,6 +289,25 @@ class Trash(unittest.TestCase):
             rows = sorted(c.execute("SELECT id, archived_at FROM jobs WHERE archived_at IS NOT NULL AND status='done'"))
             self.assertEqual((len(rows), found.ids), (50, frozenset(row[0] for row in rows)))
             self.assertEqual(found.revision, history.hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest())
+
+
+class Covers(unittest.TestCase):
+    def test_a_group_is_found_without_a_walk_through_the_whole_history(self):
+        with closing(sqlite3.connect(':memory:')) as c:
+            c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, status TEXT, family TEXT, folder TEXT, folder_was TEXT, archived_at TEXT)')
+            folders.prepare(c)
+            c.execute("INSERT INTO folders(id, name) VALUES ('f', 'x')")
+            rows = [(f'{n:032x}', f'{n:06}', 'done' if n % 7 else 'failed', f'g{n % 300}', 'f' if n % 5 == 0 else None, 'x' if n % 11 == 0 else None) for n in range(3000)]
+            c.executemany('INSERT INTO jobs(id, created, status, family, folder, archived_at) VALUES (?,?,?,?,?,?)', rows)
+            asked = []
+            c.set_trace_callback(asked.append)
+            found = family.covers(c, [('g0', None), ('g0', 'f'), ('g1', None), ('none', None)])
+            c.set_trace_callback(None)
+            for one in asked:
+                self.assertIn('jobs_places (family=? AND folder=? AND status=?)', ' '.join(row[3] for row in c.execute('EXPLAIN QUERY PLAN ' + one)))
+            newest = lambda group, place: sorted((row[0] for row in rows if (row[2], row[3], row[4], row[5]) == ('done', group, place, None)), reverse=True)[:4]
+            self.assertEqual({tile: [row[0] for row in shown] for tile, shown in found.items()}, {f'{g}/{f or ""}': ids for g, f in (('g0', None), ('g0', 'f'), ('g1', None)) if len(ids := newest(g, f)) > 1})
+            self.assertEqual(len(found['g1/']), 4)
 
 
 if __name__ == '__main__':
