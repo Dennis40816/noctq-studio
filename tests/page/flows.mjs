@@ -51,6 +51,7 @@ const wayTo = target => `(()=>{
   if(making&&e.matches('#newPicture')&&!seen(e))return back; // the keyboard has its place
   if(inside('reel')&&!seen(e)&&seen(by('toWall')))return '#toWall';
   if(inside('canvasToolbar')&&!seen(e)&&!e.hidden&&seen(by('bigOpen')))return '#bigOpen';
+  if(inside('deeds')&&by('deeds').querySelector(':scope>summary[aria-haspopup]')&&!e.closest('summary'))return by('pictureMenu')?'':'#deeds>summary'; // A picture of the history has the menu of the right button here.
   let shut=null;for(let d=e.closest('details:not([open])');d;d=d.parentElement.closest('details:not([open])'))if(!d.querySelector(':scope>summary').contains(e)||d!==e.closest('details'))shut=d;const sum=shut?.querySelector(':scope>summary');
   if(sum&&!sum.contains(e)&&shut.id&&seen(sum))return '#'+shut.id+'>summary';
   return '';})()`;
@@ -59,7 +60,8 @@ function person(q) {
   const reach = async target => { if (await q.run(under(target)).catch(() => false)) { await q.key('Escape', 27); await sleep(250); } for (let n = 0; n < 5; n++) { const next = await q.run(wayTo(target)).catch(() => ''); if (!next) return; if (await q.run(under(next)).catch(() => false)) { await q.key('Escape', 27); await sleep(250); } await click(next); await sleep(60); } };
   // A page of the settings covers the row that opened it. A second press on that row is a press on its way back.
   const back = target => q.run(`(d=>d?.open&&d.querySelector('.sheet-back')?'#'+d.id+' .sheet-back':'')(document.querySelector(${JSON.stringify(/Menu>? ?summary$/.test(target) ? target : '#none')})?.parentElement)`);
-  q.click = async target => { await reach(target); target = await back(target).catch(() => '') || target; return click(target); }; q.hover = async target => { await reach(target); return hover(target); };
+  const ROWS = {'#viewBase': '改之前', '#canvasCompare': '對照', '#canvasMask': '修改選區', '#viewReport': '中英分析'};
+  q.click = async target => { await reach(target); if (ROWS[target] && await q.run(`!!document.querySelector('#pictureMenu')`)) return rightMenu.press(ROWS[target]); target = await back(target).catch(() => '') || target; return click(target); }; q.hover = async target => { await reach(target); return hover(target); };
   q.type = async (target, words) => {
     if (target !== '#prompt') await reach(target);
     else if (await q.run(`(()=>{if(document.querySelector('dialog[open]'))return false;if(studio.home()&&finger.matches)openSet(false);prompt.focus();return studio.home()&&document.activeElement!==prompt;})()`)) await click(target); // On a phone the keyboard comes with a press on the box.
@@ -873,6 +875,12 @@ const flows = {
     await p.click('#chooseDrop'); await p.until(`document.querySelector('#archiveDialog').open`); await p.click('#archiveConfirm'); await p.until(`data.jobs.length===${all - 3}&&!${bar}`, 'the group is gone, and nothing is left to choose'); await p.click('#undoArchive'); await p.until(`data.jobs.length===${all}&&!archiving`);
     // Two of them go into a new folder.
     await hold(tile(0)); await tap(tile(3)); const n = parseInt(await p.run(many)); await p.click('#chooseFolder'); await p.until(shown('#folderDialog')); await p.type('#folderName', '挑過的'); await p.click('#folderNew button'); await p.until(`data.folders?.[0]?.count===${n}&&!${bar}`, 'they are in the folder'); await p.click('#undoArchive'); await p.until(`!data.folders?.length&&${tiles}===6`, 'and back on the wall');
+    // The menu of the one that is chosen is one press away. It takes the place of the switch, so the others stay where they are.
+    const others = `['#chooseAll','#chooseFolder','#chooseDrop'].map(q=>document.querySelector(q).getBoundingClientRect().left).join()`, more = shown('#chooseMore'), swap = shown('#chooseBar .stack-switch');
+    await hold(stack); assert.deepEqual(await p.run(`[${more},${swap}]`), [false, true], 'three are chosen'); const lie = await p.run(others); await tap(stack); await tap(tile(0)); assert.deepEqual(await p.run(`[${many},${more},${swap},${others}]`), ['1 張', true, false, lie], 'one is chosen'); await calm('one is chosen'); await look('one');
+    await p.click('#chooseMore'); await p.until(shown('#pictureMenu')); const has = await p.run(rightMenu.rows); assert.ok(['打開大圖', '改這張', '收藏', '下載', '把這張移到垃圾桶'].every(x => has.includes(x)), has.join()); await look('one-menu'); await p.key('Escape', 27); await p.until(`!document.querySelector('#pictureMenu')`); assert.equal(await p.run(bar), true, 'Escape closes the menu alone');
+    for (const [w, h] of [[390, 844], [1366, 768]]) { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(250); const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel,#bigOpen')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`); assert.ok(press.length <= 7, w + ': ' + press.join()); await look(`one-${w}`); }
+    await p.phone(412, 836); await sleep(200); await p.click('#chooseMore'); await rightMenu.press('收藏'); await p.until(`data.jobs.filter(j=>j.starred).length===1`); await p.click('#undoArchive'); await p.until(`!data.jobs.some(j=>j.starred)`); await p.run('hideToast()'); await p.click('#chooseEnd');
     // The way out: the cross, the key, and leaving the wall. The sign above the pictures begins it without a long press.
     await p.click('#folderRow .shelf-signs button:last-child'); await p.until(bar); assert.equal(await p.run(many), '0 張'); await p.click('#chooseEnd'); assert.equal(await p.run(bar), false); await p.click('#folderRow .shelf-signs button:last-child'); await p.key('Escape', 27); await p.until(`!${bar}`); assert.equal(await p.run(shown('#canvasEdit')), true, 'the bar is back');
     for (const [w, h] of [[360, 640], [320, 568], [844, 390], [1366, 768]]) { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(300); await p.run('noctqChoose.start()'); await p.click('#chooseAll'); await sleep(150); await calm(`choosing at ${w}x${h}`); await look(`bar-${w}`); await p.click('#chooseEnd'); await calm(`the wall at ${w}x${h}`); }
@@ -885,9 +893,9 @@ const flows = {
       if(r.bottom>innerHeight||r.bottom<innerHeight-40||r.left<0||r.right>innerWidth)out.push('not at the bottom');if(list.scrollWidth>list.clientWidth)out.push('it is wider than the page');
       for(const e of all.filter(e=>e.tagName==='BUTTON')){const q=box(e);if(q.width<44||q.height<44)out.push(e.id+' is small');if(q.left<r.left||q.right>r.right)out.push(e.id+' leaves the bar');if(!e.title||e.title!==e.getAttribute('aria-label'))out.push(e.id+' has no name');}
       all.sort((a,c)=>box(a).left-box(c).left).slice(1).forEach((e,i)=>{if(e.tagName==='BUTTON'&&box(e).left-box(all[i]).right<7.5)out.push(e.id+' is too near');});
-      const was=list.scrollTop;list.scrollTop=1e6;if(box(last).bottom>box(b).top)out.push('it lies on the last picture');list.scrollTop=was;return out;})()`, chosenNow = '[...selected].sort().join()';
+      const was=list.scrollTop;list.scrollTop=1e6;if(box(last).bottom>box(b).top)out.push('it lies on the last picture: '+[box(last).bottom,box(b).top]);list.scrollTop=was;return out;})()`, chosenNow = '[...selected].sort().join()';
     for (const [w, h, big] of [[320, 640], [360, 740, 1], [390, 844], [844, 390], [412, 836]]) {
-      await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${big ? '130%' : '100%'}')`); await sleep(200); assert.deepEqual(await p.run(bulk), [], `the bar at ${w}`); await calm(`the bar of the library at ${w}`); await look(`library-bar-${w}`);
+      await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${big ? '130%' : '100%'}')`); await p.run(`document.querySelector('#bulkTalk').hidden=false`); await sleep(200); assert.deepEqual(await p.run(bulk), [], `the bar at ${w}`); await calm(`the bar of the library at ${w}`); await look(`library-bar-${w}`);
       // Up to 820 px the search has a row to itself, and its words can be read whole.
       if (w < 800) assert.deepEqual(await p.run(`(s=>{const was=s.value;s.value='黃昏的車站';const whole=s.scrollWidth<=s.clientWidth;s.value=was;const low=s.getBoundingClientRect().bottom;return [whole,['#filter','.filters .stack-switch','#manage'].every(q=>document.querySelector(q).getBoundingClientRect().top>=low)];})(document.querySelector('#search'))`), [true, true], `the search at ${w}`);
     }
@@ -1216,7 +1224,7 @@ const flows = {
     await pictures(); await p.until(`${tiles}===5`, 'the wall'); assert.deepEqual(await p.run(state), [true, true, 'a green apple'], 'the newest one is the current one, with its words'); await tidy('the wall'); await look('wall'); await phones('the wall');
     for (const [w, h, most] of [[390, 844, 7], [1366, 768, 7]]) {
       await p.size(w, h); await sleep(200);
-      const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`);
+      const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel,#bigOpen')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`);
       assert.ok(press.length <= most, `beside the pictures there are ${press.length} things to press at ${w}: ${press}`);
       assert.equal(await p.run(`(a=>a.bottom<=document.querySelector('#nextRow').getBoundingClientRect().top)(document.querySelector('#aboutWords').getBoundingClientRect())`), true, 'its words are on the first screen');
     }
@@ -1877,8 +1885,24 @@ const flows = {
     await p.click('#viewBase');
     assert.equal(await p.run(`document.querySelector('#viewBase').getAttribute('aria-pressed')`), 'true');
     await p.until(`document.querySelector('#canvasPhoto').src.includes('/reference/')&&${shown('#canvasPhoto')}`);
-    await p.click('#viewResult');
+    // Escape goes to what became of it first, and only then back to where one came from.
+    await p.key('Escape', 27); await p.until(`document.querySelector('#canvasPhoto').src.includes('/image/')||!document.querySelector('#canvasPhoto').src.includes('/reference/')`, 'the changed picture'); assert.equal(await p.run(`${shown('#canvasLarge')}&&studio.current()===data.jobs[0].id&&!studio.home()&&!studio.onWall()`), true);
+    await p.click('#viewBase'); await p.click('#viewResult');
     await tidy('edited');
+    // The button with three dots has the menu of the right button, with what this picture was before on top and its size at the end. A second press closes it.
+    const dots = '#deeds>summary', menu = `document.querySelector('#pictureMenu')`, list = await rightMenu.open('#canvasPhoto'); await p.key('Escape', 27); assert.deepEqual(list.slice(0, 3), ['改之前', '對照', '打開大圖']); assert.match(list.at(-1), /^\d+ × \d+$/);
+    for (const [w, h, letters] of [[1440, 900], [1366, 768], [390, 844], [360, 740, 1], [844, 390]]) {
+      w > 1000 ? await p.size(w, h) : await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ? '130%' : '100%'}')`); await sleep(200); await p.click(dots); await p.until(shown('#pictureMenu'));
+      assert.deepEqual(await p.run(rightMenu.rows), list, 'one menu, ' + w); assert.deepEqual(await p.run(`(m=>{const r=m.getBoundingClientRect(),low=${w < 1000 ? 44 : 32};return [r.left>=0,r.top>=0,r.right<=innerWidth,r.bottom<=innerHeight,[...m.querySelectorAll('.menu-row')].every(b=>b.getBoundingClientRect().height>=low),document.querySelector('#deeds').open];})(${menu})`), [true, true, true, true, true, false], 'it fits ' + w);
+      if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `dots-${w}.png`));
+      if (w === 390) { await p.key('Escape', 27); } else { const [x, y] = await p.run(`(r=>[r.x+6,r.y+r.height/2])(document.querySelector('${dots}').getBoundingClientRect())`), covered = await p.run(`!!document.elementFromPoint(${x},${y})?.closest('#pictureMenu')`); if (covered) await p.key('Escape', 27); else await p.press(x, y); } await p.until(`!${menu}`, 'and closed again');
+    }
+    await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await p.touch(false); await p.size(1366, 768); await sleep(200);
+    // Among the versions the one that was changed is named so.
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#about .version')].map(b=>b.textContent)`), ['這張', '改之前 · a red fox in a forest']); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'versions-before.png'));
+    // A film of it is offered only where the model for it is.
+    assert.equal(list.includes('做成影片'), !!await p.run('document.documentElement.dataset.video||""')); await p.run(`document.documentElement.dataset.video='1'`); assert.ok((await rightMenu.open('#canvasPhoto')).includes('做成影片')); await p.key('Escape', 27);
+    await p.click('#canvasLarge'); await p.until('imagePreview.open'); await p.click('#imagePreviewMenu>summary'); await p.until(shown('#previewVideo')); assert.equal(await p.run(text('#previewVideo')), '做成影片'); await tidy('a film from the large view'); await p.key('Escape', 27); await p.key('Escape', 27); await p.until('!imagePreview.open'); await p.run('delete document.documentElement.dataset.video');
     await p.click('#canvasCompare');
     await p.until(`document.querySelector('#compareDialog').open&&document.querySelector('#compareAfter').naturalWidth>0`);
     await sleep(200);
@@ -2971,7 +2995,7 @@ const flows = {
     // A favourite has a small star on the wall, which is no button.
     const star = `#reel .tile-slot.starred>.tile-star`; assert.deepEqual(await p.run(`[document.querySelectorAll('${star}').length,document.querySelector('${star}').checkVisibility(),document.querySelector('${star}').getAttribute('aria-hidden'),getComputedStyle(document.querySelector('${star}')).pointerEvents,/收藏：/.test(document.querySelector('#reel .starred .tile').getAttribute('aria-label'))]`), [1, true, 'true', 'none', true]);
     await rightMenu.on('#bigOpen', '收藏'); await p.until(`${kept}===2&&${shown('#canvasSurface>.tile-star')}`, 'also on the large picture'); await p.run('hideToast()'); await look('wall-stars');
-    for (const w of [390, 1366]) { await p.size(w, w < 500 ? 844 : 768); await sleep(200); const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`); assert.ok(press.length <= 7, press.join()); }
+    for (const w of [390, 1366]) { await p.size(w, w < 500 ? 844 : 768); await sleep(200); const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel,#bigOpen')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`); assert.ok(press.length <= 7, press.join()); }
     await rightMenu.on('#bigOpen', '取消收藏'); await p.until(`${kept}===1&&${text('#toastText')}==='已取消收藏。'`); await p.run('hideToast()');
     await p.run('studio.show(data.jobs[1])'); await sleep(200); await opens('one picture'); assert.equal(await p.run('prompt.value'), ''); await p.click('#canvasLarge'); await p.until('imagePreview.open'); await opens('the large view'); assert.equal(await p.run('imagePreview.open'), true, 'which stays'); await p.key('Escape', 27); await p.until('!imagePreview.open');
     // The group window.

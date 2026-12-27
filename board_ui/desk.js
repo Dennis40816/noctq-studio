@@ -6,7 +6,7 @@ window.noctqDesk=(()=>{
  const PATHS={
   open:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',again:'M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400',
   star:'M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.700-5 2.700 1.100-5.500L4 9.700 9.600 9z',copy:'M9 9h11v11H9zM15 9V4H4v11h5',words:'M5 6h14M5 11h14M5 16h8',save:'M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4',
-  folder:'M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',pick:'M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',back:'M4 5v5h5M4.600 10a8 8 0 1 1-.6 4',
+  size:'M4 6h16v12H4z',folder:'M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',pick:'M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',back:'M4 5v5h5M4.600 10a8 8 0 1 1-.6 4',
  };
 
  // ---- an arrow at each side of the picture, for a mouse. The keys do the same, so they are no stops for the Tab key.
@@ -71,9 +71,18 @@ window.noctqDesk=(()=>{
   else if(at.matches('.job'))openImagePreview(j,at.querySelector('.preview'),cardsWith(shown,j));
   else studio.open(j,at);
  }
+ // What the picture on the page has beside all others: a way to what it was, and to what is known about it. The size only tells.
+ const ofStage=()=>['viewBase','canvasCompare','canvasMask','viewReport'].map(id=>by(id)).filter(b=>!b.hidden).map(b=>[b.textContent,b.querySelector('path').getAttribute('d'),()=>b.click()]);
+ // A button with three dots opens the same list at its place, and a second press on it closes the list. id: another picture than the one on the page.
+ let dotted={},pressedAt=null;
+ addEventListener('pointerdown',()=>{pressedAt=menu&&dotted.menu===menu?dotted.button:null;},true);
+ function dots(button,id){
+  const again=pressedAt===button;pressedAt=null;const j=jobOf(id??studio.current()),r=button.getBoundingClientRect();if(again||!j)return;
+  show({clientX:r.right,clientY:r.top,target:button},id?{j}:{j,at:null,stage:true});dotted={menu,button};
+ }
  // [[name, sign, what it does, may it be pressed]], in groups. null: this one is not offered here.
  function entries(about){
-  const {j,at,large,many:tile=1,sure=true}=about;
+  const {j,at,large,stage,many:tile=1,sure=true}=about;
   const chosen=at&&noctqChoose.chosen(at),busy=sending||restoring||pollingError;
   if(chosen?.length>1&&chosen.includes(j.id)){
    const all=chosen.map(jobOf).filter(Boolean),drawn=all.filter(x=>x.result).map(x=>x.id),starred=drawn.length>0&&drawn.every(id=>jobOf(id)?.starred);
@@ -87,7 +96,7 @@ window.noctqDesk=(()=>{
   const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   const many=groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
-  return [[
+  return [stage?ofStage():[],[
    !large&&['打開大圖',PATHS.open,()=>open(about)],
    ready&&['改這張',PATHS.edit,away(()=>studio.change(j))],
    ready&&['再畫一張',PATHS.again,away(()=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again')),!busy],
@@ -105,12 +114,13 @@ window.noctqDesk=(()=>{
   ],[
    many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
    ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
+   ready&&!!document.documentElement.dataset.video&&['做成影片',sign('previewVideo'),()=>location.assign('/video?from='+j.id)],
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
   ],[
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
    eligible(j)&&sure&&[tile>1?'只把'+one+'移到垃圾桶':'把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
    tile>1&&['整組 '+tile+' 張移到垃圾桶',PATHS.drop,()=>void trashFamily(familyOf(j),at,null,placeOf(j))],
-  ]];
+  ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,()=>{},false]]];
  }
  function close(back=false){
   const m=menu;if(!m)return;menu=null;m.remove();
@@ -163,5 +173,5 @@ window.noctqDesk=(()=>{
   document.addEventListener('close',e=>{if(menu&&e.target.contains?.(menu))close();},true);
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
- return Object.freeze({sync,free});
+ return Object.freeze({sync,free,dots});
 })();

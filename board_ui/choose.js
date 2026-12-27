@@ -54,6 +54,7 @@ const noctqChoose=(()=>{
   }
   bar.hidden=!on;if(!on)return;
   const n=ids.size,all=everyOne();parts.count.textContent=n+' 張';parts.folder.disabled=parts.drop.disabled=!n;
+  parts.more.hidden=n!==1;bar.querySelector('.stack-switch').hidden=n===1; // The menu of the one that is chosen takes the place of the switch, so no other button moves.
   const full=all.length>0&&all.every(j=>state(j,!apart,ids)==='true');parts.all.title=full?'全部不選':'全選';parts.all.setAttribute('aria-label',parts.all.title);parts.all.setAttribute('aria-pressed',String(full));
  }
  const everyOne=()=>{const seen=new Set();return [...document.querySelectorAll('#reel .tile'),by('bigOpen')].map(jobAt).filter(j=>j&&members(j,!apart).length&&!seen.has(keyOf(j))&&seen.add(keyOf(j)));};
@@ -142,11 +143,12 @@ const noctqChoose=(()=>{
   const count=document.createElement('b');count.setAttribute('role','status');
   const sign=(id,says,path,go)=>{const b=setIcon(btn('',go,'ghost'),says,path);b.id=id;return b;};
   parts={count,all:sign('chooseAll','全選','M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',()=>quick(()=>{const list=everyOne();void put(list,!apart,!list.every(j=>state(j,!apart,ids)==='true'),ids,paint);})),
+   more:sign('chooseMore','更多','M5.500 12h.01M12 12h.01M18.500 12h.01',()=>noctqDesk.dots(parts.more,[...ids][0])),
    folder:sign('chooseFolder','移到資料夾','M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',()=>noctqFolders.several([...ids])),
    drop:sign('chooseDrop','移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',()=>confirmArchive([...ids],true))};
-  bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.folder,parts.drop);by('nextRow').append(bar);
+  bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.more,parts.folder,parts.drop);by('nextRow').append(bar);
   by('manage').before(stackSwitch('ghost'));
-  backCloses(bar,()=>on,end);
+  parts.more.setAttribute('aria-haspopup','menu');backCloses(bar,()=>on,end);
  }
  document.addEventListener('DOMContentLoaded',wire);
  return Object.freeze({

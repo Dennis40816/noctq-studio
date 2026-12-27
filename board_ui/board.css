@@ -641,8 +641,8 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .trash-tools,.bulk{display:flex;align-items:center;gap:var(--s2);margin:0 var(--side);font-size:14px}
 .trash-tools p{margin-right:auto}
 .history.for-talk :is(#bulkFolder,#bulkAction){display:none}
-/* It has a row of its own after the last picture, and until then it stays at the lower right. */
-#purgeAll:not([hidden]){position:sticky;bottom:var(--side);z-index:3;align-self:flex-end;justify-self:end;margin:auto var(--side) 0 auto;color:var(--error)}
+/* It has a row of its own after the last picture, and until then it stays at the lower right. The room below comes from the padding of the list. */
+#purgeAll:not([hidden]){position:sticky;bottom:0;z-index:3;align-self:flex-end;justify-self:end;margin:auto var(--side) 0 auto;color:var(--error)}
 #purgeAll:disabled{opacity:.5}
 #purgeAll>span{position:absolute;right:0;top:0;min-width:var(--s5);height:var(--s5);padding:0 var(--s1);border-radius:999px;background:var(--error);color:var(--night);font-size:var(--badge-size);font-weight:600;line-height:var(--s5);text-align:center}
 .bulk{position:sticky;top:calc(var(--side) + var(--control));z-index:3;background:var(--raised2);border-radius:14px;padding:var(--s2) var(--s4)}
@@ -651,7 +651,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .bulk svg,.bulk>#bulkEnd{display:none}
 /* On a phone what is chosen has the bar of the picture wall, at the bottom. So nothing above the pictures moves when it comes. */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
- .bulk:not([hidden]){order:9;top:auto;bottom:var(--s2);flex:none;margin:auto var(--s2) calc(var(--s2) - var(--side));min-height:56px;padding:0 var(--s2);border-radius:28px;box-shadow:var(--lift)}
+ .bulk:not([hidden]){order:9;top:auto;bottom:calc(var(--s2) - var(--side));flex:none;margin:auto var(--s2) calc(var(--s2) - var(--side));min-height:56px;padding:0 var(--s2);border-radius:28px;box-shadow:var(--lift)}
  .bulk>button{display:grid;place-items:center;flex:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--text)}
  .bulk>button:disabled{opacity:.35}
  .bulk svg{display:block;width:var(--icon-size);height:var(--icon-size)}
@@ -663,7 +663,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
  .history.for-talk #bulkTalk>span{position:static;width:auto;height:auto;clip-path:none}
  .history.is-managing #manage{visibility:hidden} /* The cross of the bar does it. */
  .history #purgeAll:not([hidden]){order:8}
- .history.is-managing #purgeAll:not([hidden]){bottom:calc(var(--s2) + 56px + var(--s4))}
+ .history.is-managing #purgeAll:not([hidden]){bottom:calc(var(--s2) + 56px + var(--s4) - var(--side))}
 }
 @media(max-width:359px){.bulk:not([hidden]){padding:0 var(--s1)}#selectedCount>:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 #jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:var(--s2);padding:0 var(--side)}
@@ -1071,6 +1071,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .menu-row svg{flex:none;width:18px;height:18px;color:var(--dim)}
 .menu-row:is(:hover,:focus-visible){background:var(--press);outline:none}
 .menu-row:disabled{opacity:.45}
+@media(pointer:coarse){.menu-row{min-height:44px}}
 #pictureMenu>hr{width:auto;height:1px;margin:var(--s1) var(--s2);border:0;background:var(--hair)}
 #picStrip{display:flex;gap:var(--s2);padding:var(--s1);overflow:auto hidden;scrollbar-width:thin}
 .pic-thumb{position:relative;flex:none;width:60px;height:60px;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--night)}

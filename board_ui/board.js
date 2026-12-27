@@ -1753,7 +1753,7 @@ const about=(()=>{
  // One that did not come out shows what it was made from.
  const setPicture=(img,j)=>{const src=j.result?j.result.thumb_url||j.result.url:j.reference_thumb_url||j.reference_url||'';img.classList.toggle('none',!src);if(img.getAttribute('src')!==src)img.src=src;};
  function line(j){
-  const b=btn('',()=>openImagePreview(j,b,()=>studio.pictures(placeOf(j))),'version'),img=document.createElement('img'),said=document.createElement('span');img.alt='';img.draggable=false;setPicture(img,j);said.textContent=(noPicture(j)&&noPicture(j)+'：')+saysOf(j);b.append(img,said);b.dataset.job=j.id;if(j===job){b.setAttribute('aria-current','true');said.textContent='這張';}b.title=shorten(saysOf(j),300);return b;
+  const b=btn('',()=>openImagePreview(j,b,()=>studio.pictures(placeOf(j))),'version'),img=document.createElement('img'),said=document.createElement('span');img.alt='';img.draggable=false;setPicture(img,j);said.textContent=(j.id===job?.options?.previous?'改之前 · ':'')+(noPicture(j)&&noPicture(j)+'：')+saysOf(j);b.append(img,said);b.dataset.job=j.id;if(j===job){b.setAttribute('aria-current','true');said.textContent='這張';}b.title=shorten(saysOf(j),300);return b;
  }
  function show(j){
   if(j?.id!==job?.id&&familyOf(j??{})!==familyOf(job??{}))all=false;
@@ -4540,6 +4540,7 @@ function createStudio(){
   else if(!el('setBox').hidden){openSet(false);el('setOpen').focus({preventScroll:true});}
   else if(!el('wideBar').hidden)el('wideDone').click();
   else if(making)el('backToLook').click();
+  else if(!home&&!onWall()&&!coming&&job?.result&&!resultView)el('viewResult').click(); // From what it was before to what became of it.
   else if(!home&&!coming)stepBack();
   else return;
   e.preventDefault(); // Else a phone with a keyboard goes back one step more.
@@ -4637,7 +4638,7 @@ function createStudio(){
   showClear(photo,resultView?job.result:null);
   // File actions belong here until the local photo has a job of its own.
   const local=!job&&!!slots[0]&&!isTile(slots[0]);
-  el('deeds').hidden=!src;
+  el('deeds').hidden=!src;if(job)el('deeds').firstElementChild.setAttribute('aria-haspopup','menu');else el('deeds').firstElementChild.removeAttribute('aria-haspopup');
   el('deedMake').hidden=el('extendDeed').hidden=!local;
   el('canvasLarge').hidden=!src;
   el('bigDrop').title=related>1?allToTrash(related):'移到垃圾桶';el('bigDrop').ariaLabel=el('bigDrop').title;
@@ -4672,6 +4673,8 @@ function createStudio(){
   el('extendRatios').replaceChildren(...Object.keys(ASPECT_NAMES).filter(ratio=>extendSize(p,w,h,ratio)).map(ratio=>btn(ratio,()=>act({extend:ratio}),'button direct')));
   el('extendRatios').parentElement.hidden=!el('extendRatios').children.length;setButton();
  }
+ // A picture of the history has one menu everywhere. A file of one's own has only what can be done without a job.
+ el('deeds').firstElementChild.onclick=e=>{if(!job)return;e.preventDefault();noctqDesk.dots(e.currentTarget);};
  const act=body=>{el('deeds').open=false;void sendNow({...(previous?.id?{previous:previous.id}:{file:slots[0].file}),...body});};
  el('deeds').addEventListener('toggle',()=>{if(!el('deeds').open)return;renderDeeds();if(el('undoArchive').hidden&&el('toastClose').hidden)hideToast();}); // A message that was only told lies on the last deed.
  // The words of a new picture describe it. An instruction for an edit does not.

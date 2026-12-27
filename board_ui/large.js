@@ -25,6 +25,7 @@ window.noctqLarge=(()=>{
   previewUse:['用寫好的那句改這張','M9 5H5v15h14V5h-4M9 3h6v4H9zM8 12h8M8 16h5'],
   previewInfo:['詳細','M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18m0-10v6m0-9.500v.500'],
   previewTalk:['加入對話','M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'],
+  previewVideo:['做成影片','M3.500 8.500a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3zM10.500 9.500v5l4-2.500z'],
   previewDiagnose:['診斷','M3 12h4l2.500-6 5 12 2.500-6h4'],
   imagePreviewOriginal:['另開原圖','M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
  };
@@ -58,6 +59,7 @@ window.noctqLarge=(()=>{
   by('previewTiles').hidden=!pattern;by('previewTiles').setAttribute('aria-pressed',String(pattern&&menu.open&&!by('previewPattern').hidden));
   by('previewInfo').hidden=!j?.id;
   by('previewTalk').hidden=!ready||!by('previewTalk').onclick;
+  by('previewVideo').hidden=!ready||!document.documentElement.dataset.video;
   by('previewDiagnose').hidden=!here||!window.noctqDiagnose;
   by('previewGroup').hidden=many<2;if(many>1)sign('previewGroup','整組 '+many+' 張');
   const sizes=size?Object.keys(ASPECT_NAMES).filter(r=>extendSize(presets[preset.value],...size,r)):[];
@@ -88,6 +90,7 @@ window.noctqLarge=(()=>{
   by('previewRoot').onclick=go(j=>void noctqChain.fromRoot(j));by('previewSame').onclick=go(redo);
   by('previewStyle').onclick=go(j=>{studio.change(j);by('intentStyle').click();});
   by('previewUse').onclick=go(j=>studio.useHere(j));
+  by('previewVideo').onclick=()=>location.assign('/video?from='+previewJob.id);
   by('previewTiles').onclick=tile;
   by('previewInfo').onclick=showDetails;
   by('previewGroup').onclick=by('previewTurn').onclick=group;
