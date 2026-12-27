@@ -22,11 +22,17 @@ import noctq_video as video
 import noctq_act as act  # noqa: E402
 import noctq_dummy as dummy
 import noctq_reel as reel
+import noctq_story as story
 from lab import Environment
 
 MODELS = {'unet': 'h3.safetensors', 'clip': 'reader.safetensors', 'clip_free': 'free.safetensors', 'vae': 'pictures.safetensors', 'sound': 'sound.safetensors', 'lora': 'fast.safetensors', 'grow': 'grow.safetensors'}
 TOLD = ('integrated_multimodal_description: [Shot 1] Watercolor style, a teapot on a table. Steam rises.\n\n'
         'overall_soundscape: Quiet bubbling.\n\nnon_diegetic_music: N/A')
+
+PLAN = {'look': 'Watercolor style, a teapot on a table.',
+        'steps': [{'from': 0, 'to': 2, 'zh': '蒸气慢慢升起，鸟飞过来。', 'en': 'Steam rises slowly.'}, {'from': 2, 'to': 5, 'zh': '壺蓋抖動。', 'en': 'The lid shakes.'}],
+        'camera': {'zh': '鏡頭不動。', 'en': 'The camera holds a static shot.'}, 'sound': {'zh': '水聲。', 'en': 'Bubbling, loud and close.'}, 'speech': {'zh': '', 'en': ''}, 'music': {'zh': '', 'en': ''}}
+WRITTEN = '```json\n' + json.dumps(PLAN, ensure_ascii=False) + '\n```'
 
 
 def png(size=(400, 600)):
@@ -207,6 +213,68 @@ class Loud(unittest.TestCase):
         self.assertTrue(.6 < out[3] < .9 and -.9 <= out[4] < -.89)
 
 
+class Story(unittest.TestCase):
+    """The plan of a video, line by line."""
+
+    def test_an_answer_becomes_a_plan_and_the_words_of_h3(self):
+        plan = story.read(WRITTEN, 5)
+        self.assertEqual(plan['steps'][0]['zh'], '蒸氣慢慢升起，鳥飛過來。', 'always in traditional Chinese')
+        self.assertEqual(story.told(plan), 'integrated_multimodal_description: [Shot 1] Watercolor style, a teapot on a table. From 0 to 2 seconds, Steam rises slowly. From 2 to 5 seconds, The lid shakes. The camera holds a static shot.\n\noverall_soundscape: Bubbling, loud and close.\n\nnon_diegetic_music: N/A')
+        self.assertTrue(video.parts(story.told(plan)))
+        self.assertEqual(story.read(WRITTEN.replace('}]', '},]'), 5), plan, 'a comma too much')
+        for text in ('I cannot help with that.', '{}', '{"steps": []}', '{"steps": 3}', '{"steps": [{"from": 0}]}', '[1]', '{"steps": [{', ''):
+            self.assertIsNone(story.read(text, 5), text)
+
+    def test_the_steps_fill_the_time(self):
+        def marks(*rows, seconds=5):
+            plan = story.read(json.dumps({'steps': [{'from': a, 'to': b, 'en': 'x'} for a, b in rows]}), seconds)
+            return [(s['from'], s['to']) for s in plan['steps']]
+        self.assertEqual(marks((0, 2), (2, 5)), [(0, 2), (2, 5)])
+        self.assertEqual(marks((0, 2), (2.5, 5)), [(0, 2.5), (2.5, 5)], 'no gap')
+        self.assertEqual(marks((0, 2), (2, 4), seconds=10), [(0, 5), (5, 10)], 'too short')
+        self.assertEqual(marks((0, 2), (1, None)), [(0, 2.5), (2.5, 5)], 'no numbers')
+        self.assertEqual(marks((3, 2), (1, 0)), [(0, 2.5), (2.5, 5)], 'not in order')
+
+    def test_a_line_that_the_person_wrote(self):
+        plan = story.read(WRITTEN, 5)
+        after = story.edited(plan, {'s1': '壺蓋跳起來。', 'camera': '鏡頭不動。', 'speech': '她說：「好了。」'}, 5)
+        self.assertEqual(story.waiting(after), ['s1', 'speech'])
+        self.assertEqual(story.waiting(plan), [], 'the plan before stays')
+        self.assertIn('壺蓋跳起來。', story.told(after), 'without English it goes as it is')
+        less = story.edited(plan, {'s0': ' '}, 5)
+        self.assertEqual([(s['from'], s['to'], s['zh']) for s in less['steps']], [(0, 5, '壺蓋抖動。')])
+        for wrong in ({'s0': '', 's1': ''}, {'s9': 'a'}, {'look': 'a'}, {'s0': 3}, []):
+            with self.assertRaises(ValueError):
+                story.edited(plan, wrong, 5)
+
+    def test_only_what_the_answer_names_changes(self):
+        plan = story.read(WRITTEN, 5)
+        after, fresh = story.merged(plan, '{"steps": [{"n": 2, "zh": "壺蓋飛起。", "en": "The lid flies up."}, {"n": 7, "zh": "x"}]}', 5)
+        self.assertEqual((fresh, after['steps'][1]['en'], after['steps'][0]), (['s1'], 'The lid flies up.', plan['steps'][0]))
+        after, fresh = story.merged(plan, '{"camera": {"zh": "推近。", "en": "The camera pushes in."}}', 5)
+        self.assertEqual((fresh, after['steps']), (['camera'], plan['steps']))
+        mine = story.edited(plan, {'s1': '壺蓋跳起來。'}, 5)
+        after, fresh = story.merged(mine, '{"steps": [{"n": 2, "zh": "別的字", "en": "The lid jumps."}]}', 5, ['s1'])
+        self.assertEqual((after['steps'][1]['zh'], after['steps'][1]['en'], story.waiting(after)), ('壺蓋跳起來。', 'The lid jumps.', []))
+        three = [{'from': n, 'to': n + 1, 'zh': '步', 'en': f'step {n}'} for n in range(3)]
+        after, fresh = story.merged(plan, json.dumps({'all': True, 'steps': three}), 5)
+        self.assertEqual((fresh, after['steps'][-1]['to']), (['s0', 's1', 's2'], 5))
+        after, fresh = story.merged(plan, '{"steps": [{"n": 2, "from": 4}]}', 5)
+        self.assertEqual([(s['from'], s['to']) for s in after['steps']], [(0, 4), (4, 5)])
+        self.assertEqual(story.merged(plan, 'I cannot help with that.', 5), (None, []))
+        self.assertEqual(story.merged(plan, '{}', 5), (plan, []))
+
+    def test_what_the_helper_is_told(self):
+        for more in ({}, {'picture': False}, {'ending': True}, {'picture': False, 'ending': True}, {'onward': True}, {'onward': True, 'ending': True}, {'poses': True, 'ending': True}):
+            text = story.system(5, **more)
+            self.assertNotRegex(text, r'\{(?:seconds|count|beginning)\}')
+            self.assertEqual(text.count('last frame') > 0, bool(more.get('ending') or more.get('onward')), more)
+        self.assertIn('There is no picture', story.system(5, False))
+        self.assertIn('5 or 6 steps', story.system(10))
+        self.assertNotRegex(story.change(10), r'\{(?:seconds|count)\}')
+        self.assertIn('慢一點', story.question(story.read(WRITTEN, 5), '蒸氣上升', '慢一點'))
+
+
 class Making(unittest.TestCase):
     """What is sent, without a workbench."""
 
@@ -284,9 +352,17 @@ class Making(unittest.TestCase):
         self.assertEqual(video.sent(item()), video.FIRST + '\n\n' + TOLD)
         self.assertEqual(video.sent(item(picture=False)), TOLD)
         self.assertEqual(video.sent(item(text='蒸氣上升')), '蒸氣上升', 'an own sentence goes as it is')
-        self.assertNotIn('{', video.system(5) + video.system(10))
-        self.assertIn('There is no picture', video.system(5, False))
-        self.assertNotIn('The picture you see', video.system(5, False))
+
+    def test_a_video_that_ends_with_a_picture(self):
+        both, last = item(ending='x'), item(ending='x', picture=False)
+        self.assertTrue(video.sent(both).startswith('How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 5.00-second mark of the target video.\n\nint'))
+        self.assertTrue(video.sent(last).startswith('How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the 5.00-second mark of the target video.\n\nint'))
+        self.assertIn('(from Shot 2)', video.sent({**both, 'text': TOLD.replace('Steam', '[Shot 2] At 00:03.000, steam')}))
+        self.assertIn('<Picture 1> (from [Shot 1]) aligns with the 5.92', video.sent({**both, 'before': [{}]}), 'a part that goes on has its beginning from the part before')
+        for picture, images in ((True, ['1.png', '2.png']), (False, [])):
+            made = video.graph(item(picture=picture, size='large', ending='x'), images, ends=['e.png', 'f.png'])
+            self.assertEqual((made['start']['inputs']['last_frame'], made['start2']['inputs']['last_frame'], made['end1']['inputs']['image']), (['end0', 0], ['end1', 0], 'f.png'))
+            self.assertEqual('first_frame' in made['start']['inputs'], picture)
 
     def test_the_settings(self):
         self.assertEqual(noctq_config.Config({'video_models': MODELS}).public()['video'], '1')
@@ -337,6 +413,7 @@ class Page(unittest.TestCase):
         code, larger = self.lab.call('/api/videos/' + jid, {'what': 'larger'})
         self.assertEqual((code, larger['size'], larger['seed'], larger['sent']), (200, 'large', found['seed'], found['sent']))
         self.assertNotEqual(larger['id'], jid, 'the draft stays')
+        self.assertEqual(larger['family'], jid, 'they are versions of one wish')
         self.assertEqual(self.until(larger['id'], 'done', 'failed')['state'], 'done')
         code, again = self.lab.call('/api/videos/' + jid, {'what': 'again'})
         self.assertNotEqual(again['seed'], found['seed'])
@@ -353,6 +430,78 @@ class Page(unittest.TestCase):
         self.lab.call('/api/videos/' + jid, {'what': 'plain'})
         found = self.until(jid, 'done', 'failed')
         self.assertEqual((found['state'], found['sent']), ('done', '蒸氣上升'), found)
+
+    def test_a_plan_is_read_changed_and_made(self):
+        self.engine(film=WRITTEN, plan='{"steps": [{"n": 1, "zh": "蒸氣很快升起。", "en": "Steam shoots up."}]}')
+        jid = self.ask()
+        found = self.until(jid, 'written', 'odd', 'failed')
+        self.assertEqual((found['state'], len(found['plan']['steps']), found['waits']), ('written', 2, False), found)
+        self.assertIn('From 0 to 2 seconds, Steam rises slowly.', found['sent'])
+        self.assertIn('3 or 4 steps', self.lab.control()['last_writer']['29']['inputs']['value'])
+        # One sentence changes one line, and the page can show which.
+        self.assertEqual(self.lab.call('/api/videos/' + jid, {'what': 'revise', 'say': ' '})[0], 400)
+        self.lab.call('/api/videos/' + jid, {'what': 'revise', 'say': '快一點'})
+        found = self.until(jid, 'written', 'failed')
+        self.assertEqual((found['fresh'], found['plan']['steps'][0]['en'], found['plan']['steps'][1]['en']), (['s0'], 'Steam shoots up.', 'The lid shakes.'), found)
+        self.assertIn('快一點', json.dumps(self.lab.control()['last_writer'], ensure_ascii=False))
+        # An answer that is no plan changes nothing, and is shown.
+        self.engine(plan='I cannot help with that.')
+        self.lab.call('/api/videos/' + jid, {'what': 'revise', 'say': '慢一點'})
+        after = self.until(jid, 'written', 'failed')
+        self.assertEqual((after['plan'], after['miss'], after['fresh']), (found['plan'], 'I cannot help with that.', []))
+        # What the person wrote gets its English before the video is made, or goes as it is.
+        code, kept = self.lab.call('/api/videos/' + jid, {'what': 'keep', 'rows': {'s1': '壺蓋跳起來。'}})
+        self.assertEqual((code, kept['waits'], kept['state']), (200, True, 'written'))
+        self.assertEqual(self.lab.call('/api/videos/' + jid, {'what': 'keep', 'rows': {'s9': 'x'}})[0], 409)
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        done = self.until(jid, 'done', 'failed')
+        self.assertIn('壺蓋跳起來。', done['sent'])
+        self.assertFalse(done['miss'])
+        self.engine(plan='{"steps": [{"n": 2, "zh": "x", "en": "The lid jumps."}]}')
+        code, other = self.lab.call('/api/videos/' + jid, {'what': 'make', 'rows': {'s1': '壺蓋跳很高。'}})
+        self.assertNotEqual(other['id'], jid, 'the finished one stays')
+        other = self.until(other['id'], 'done', 'failed')
+        self.assertEqual((other['family'], other['plan']['steps'][1]['zh'], other['plan']['steps'][1]['en']), (jid, '壺蓋跳很高。', 'The lid jumps.'))
+        self.assertIn('The lid jumps.', other['sent'])
+        # The English can be changed too. Then it alone counts.
+        code, plain = self.lab.call('/api/videos/' + jid, {'what': 'keep', 'text': TOLD})
+        self.assertEqual((plain['state'], plain['text'], 'plan' in plain), ('written', TOLD, False))
+
+    def test_several_at_once_have_the_same_words_and_other_seeds(self):
+        self.engine(film=WRITTEN)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(many=3)
+        self.until(jid, 'written')
+        self.engine(steps_delay=.05)
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        self.until(jid, 'done', 'failed')
+        rows = [v for v in self.lab.call('/api/videos')[1]['videos'] if v['family'] == jid]
+        self.assertEqual((len(rows), len({v['seed'] for v in rows}), len({v['sent'] for v in rows})), (3, 3, 1))
+        for v in rows:
+            self.assertEqual(self.until(v['id'], 'done', 'failed')['state'], 'done')
+        lively = self.ask(way='lively', many=2)
+        self.until(lively, 'done', 'failed')
+        self.assertEqual(sum(v['family'] == lively for v in self.lab.call('/api/videos')[1]['videos']), 2)
+
+    def test_the_last_picture(self):
+        self.engine(film=WRITTEN)
+        jid = self.ask(last=png((600, 400)), seconds=10)
+        found = self.until(jid, 'written', 'failed')
+        self.assertEqual((found['state'], found['ending'], found['plan']['steps'][-1]['to']), ('written', True, 10), found)
+        self.assertIn('two halves', self.lab.control()['last_writer']['29']['inputs']['value'])
+        code, data = self.lab.call(f'/api/videos/{jid}/ending.jpg', raw=True)
+        self.assertEqual((code, Image.open(io.BytesIO(data)).size), (200, (600, 400)))
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        self.assertEqual(self.until(jid, 'done', 'failed')['state'], 'done')
+        graph = self.lab.control()['last_film']
+        self.assertEqual((graph['start']['inputs']['last_frame'], graph['start']['inputs']['length']), (['end0', 0], 243))
+        self.assertIn('10.00-second mark', graph['start']['inputs']['prompt'])
+        large = self.until(self.lab.call('/api/videos/' + jid, {'what': 'larger'})[1]['id'], 'done', 'failed')
+        self.assertEqual(large['state'], 'done', large)
+        self.assertIn('last_frame', self.lab.control()['last_film']['start2']['inputs'])
+        alone = self.until(self.ask(picture=None, last=png((600, 400)), way='lively'), 'done', 'failed')
+        self.assertGreater(alone['drawn'][0], alone['drawn'][1], 'its shape is that of the last picture')
+        self.assertEqual(self.lab.call(f"/api/videos/{self.ask(way='lively')}/ending.jpg", raw=True)[0], 404)
 
     def test_an_engine_that_is_still_busy_is_waited_for(self):
         self.engine(film=TOLD, others=True)
@@ -424,7 +573,8 @@ class Page(unittest.TestCase):
         # The second part begins with the end of the first, and the words tell what was there until now.
         two = self.ask(after=one, picture=None, words='蒸氣變大', size='large', poses=poses())
         found = self.until(two, 'written', 'failed')
-        self.assertEqual((found['state'], found['size'], len(found['before'])), ('written', 'draft', 1), found)
+        self.assertEqual((found['state'], found['size'], len(found['before']), found['family']), ('written', 'draft', 1, one), found)
+        self.assertEqual((found['before'], found['begins']), ([{'words': '蒸氣上升', 'at': 0}], round(video.length(5) / 24, 2)))
         writer = self.lab.control()['last_writer']
         self.assertIn('last frame of the video until now', writer['29']['inputs']['value'])
         self.assertIn('蒸氣上升', json.dumps(writer, ensure_ascii=False))
@@ -486,7 +636,7 @@ class Page(unittest.TestCase):
         self.assertNotIn('first_frame', graph['start']['inputs'])
 
     def test_wrong_requests(self):
-        for more in ({'words': ' '}, {'size': 'x'}, {'seconds': 99}, {'way': 'x'}, {'seed': -1}, {'picture': '!'}, {'picture': base64.b64encode(b'no').decode()}):
+        for more in ({'words': ' '}, {'size': 'x'}, {'seconds': 99}, {'way': 'x'}, {'seed': -1}, {'many': 0}, {'many': 4}, {'last': '!'}, {'picture': '!'}, {'picture': base64.b64encode(b'no').decode()}):
             self.assertEqual(self.lab.call('/api/videos', {'words': 'a', **more})[0], 400, more)
         code, body = self.lab.call('/video', raw=True)
         self.assertEqual(code, 200)

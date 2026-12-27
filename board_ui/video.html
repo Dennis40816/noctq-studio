@@ -14,37 +14,71 @@
 <script defer src="/static/windows.js?t={{assets}}"></script>
 </head>
 <body>
-<header>
- <a class="icon" href="/" title="回主頁" aria-label="回主頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.200 12 4.500l8 6.700M6 9.800V19.500h4.300v-5h3.400v5H18V9.800"/></svg></a>
- <h1>影片</h1>
-</header>
 <main>
- <form id="ask" class="card">
-  <div id="first">
-   <img id="firstShown" alt="開頭的畫面" hidden>
-   <p id="firstNone">選一張圖當開頭，或只照文字做。</p>
-   <p id="onward" hidden>接在這一刻後面，不會斷開。</p>
-   <div class="row">
-    <button type="button" class="icon" id="mine" title="從畫好的圖選" aria-label="從畫好的圖選"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></svg></button>
-    <button type="button" class="icon" id="upload" title="上傳照片" aria-label="上傳照片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 15v2.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V15"/></svg></button>
-    <button type="button" class="icon" id="firstOff" title="拿掉這張圖" aria-label="拿掉這張圖" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    <button type="button" class="icon" id="dummyOpen" title="擺動作" aria-label="擺動作" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v7m-6-5 6 2 6-3M12 14l-4 6m4-6 4 6"/></svg></button>
+ <section id="works">
+  <header>
+   <a class="icon" href="/" title="回主頁" aria-label="回主頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.200 12 4.500l8 6.700M6 9.800V19.500h4.300v-5h3.400v5H18V9.800"/></svg></a>
+   <h1>影片</h1>
+  </header>
+  <form id="ask" class="card">
+   <div id="slots">
+    <button type="button" class="slot" id="first"><img id="firstShown" alt="" hidden><span class="face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>開頭圖</span></span></button>
+    <button type="button" class="slot" id="last"><img id="lastShown" alt="" hidden><span class="face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>最後一格</span></span></button>
+    <button type="button" class="slot" id="dummyOpen" hidden><canvas id="dummyMini" width="120" height="180" hidden></canvas><span class="face"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v7m-6-5 6 2 6-3M12 14l-4 6m4-6 4 6"/></svg><span>擺動作</span></span></button>
     <input id="file" type="file" accept="image/*" hidden>
    </div>
+   <div id="onward" hidden><p>接在這一刻後面，不會斷開。</p><button type="button" class="button" id="onwardOff">不接了</button></div>
+   <p class="quiet" id="dummyNote" hidden>句子要和動作一樣。</p>
+   <textarea id="words" rows="3" aria-label="影片裡發生什麼" placeholder="影片裡發生什麼？例如：她抬頭看煙火，慢慢笑起來。"></textarea>
+   <p class="error" role="alert" data-problem hidden></p>
+   <div id="start"><button type="button" class="button" id="setOpen" title="設定"></button><span class="quiet" id="lasts"></span><button class="icon go" id="go" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+  </form>
+  <div id="list" aria-label="做過的影片" role="group"></div>
+ </section>
+ <section id="plan" hidden>
+  <header>
+   <button type="button" class="icon" data-back title="回上一頁" aria-label="回上一頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5-7 7 7 7"/></svg></button>
+   <img id="planPicture" alt="" hidden><h1>看過再做</h1>
+   <button type="button" class="icon" id="rewrite" title="整份重寫" aria-label="整份重寫"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19 4.500v4h-4"/></svg></button>
+  </header>
+  <p class="wish" id="planWish"></p>
+  <div id="planState" role="status"><p></p><progress hidden></progress></div>
+  <div id="bar" aria-hidden="true"></div>
+  <div id="beats"></div>
+  <details id="planMore"><summary>送給 H3 的英文</summary><textarea id="planText" rows="8" aria-label="送給 H3 的英文"></textarea></details>
+  <div id="planFoot">
+   <p class="error" role="alert" data-problem hidden></p>
+   <div id="quick" role="group" aria-label="常用的修改"><button type="button" class="button">動作大一點</button><button type="button" class="button">慢一點</button><button type="button" class="button">鏡頭不動</button><button type="button" class="button" data-line="speech">加台詞</button></div>
+   <form id="fix"><input id="say" type="text" enterkeyhint="go" autocomplete="off" placeholder="說一句要改哪裡" aria-label="說一句要改哪裡"><button class="icon" type="submit" title="照這句改" aria-label="照這句改"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+   <div id="planMake"><button type="button" class="primary" id="make"></button><button type="button" class="icon" id="planStop" title="停止" aria-label="停止" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 7.500h9v9h-9z"/></svg></button></div>
   </div>
-  <div id="dummyChosen" hidden><canvas id="dummyMini" width="120" height="180" aria-label="動作預覽" role="img"></canvas><div class="row"><button type="button" class="button" id="dummyChange">改動作</button><button type="button" class="icon" id="dummyOff" aria-label="拿掉動作" title="拿掉動作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
-  <label class="block"><strong id="wordsTitle">影片裡發生什麼</strong><textarea id="words" rows="3" placeholder="例如：她抬頭看煙火，慢慢笑起來，風吹動頭髮。"></textarea></label>
-  <div class="line"><strong id="wayTitle">怎麼做</strong><div class="switch" id="way" role="group" aria-labelledby="wayTitle"><button type="button" data-is="told" aria-pressed="true">照描述</button><button type="button" data-is="lively" aria-pressed="false">活潑</button></div></div>
-  <div class="line"><strong id="sizeTitle">大小</strong><div class="switch" id="size" role="group" aria-labelledby="sizeTitle"><button type="button" data-is="draft" aria-pressed="true">試看</button><button type="button" data-is="fast" aria-pressed="false">中</button><button type="button" data-is="tall" aria-pressed="false">800 × 1200</button><button type="button" data-is="large" aria-pressed="false">大</button></div></div>
-  <div class="line" id="readerBox" hidden><strong id="readerTitle">讀描述</strong><div class="switch" id="readBy" role="group" aria-labelledby="readerTitle"><button type="button" data-is="usual" aria-pressed="true">官方版</button><button type="button" data-is="free" aria-pressed="false">去審查版</button></div></div>
-  <p class="quiet"><span id="wayNote"></span><br><span id="sizeNote"></span></p>
-  <p class="quiet" id="dummyNote" hidden>句子要和動作一樣。</p>
-  <p id="problem" class="error" role="alert" hidden></p>
-  <button class="primary" id="go" type="submit">先寫描述</button>
- </form>
- <section id="list" aria-label="做過的影片"></section>
+ </section>
+ <section id="watch" hidden>
+  <header>
+   <button type="button" class="icon" data-back title="回上一頁" aria-label="回上一頁"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5-7 7 7 7"/></svg></button>
+   <h1 id="which"></h1>
+   <button type="button" class="icon wide" id="older" title="較早的一版" aria-label="較早的一版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5-7 7 7 7"/></svg></button><button type="button" class="icon wide" id="newer" title="較新的一版" aria-label="較新的一版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.500 5 7 7-7 7"/></svg></button>
+   <button type="button" class="icon" id="reuse" title="把句子和圖放回輸入框" aria-label="把句子和圖放回輸入框"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h3.500L18.500 9 15 5.500 5 15.500zM13 7.500l3.500 3.500"/></svg></button>
+   <button type="button" class="icon" id="bin" title="刪除這支影片" aria-label="刪除這支影片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>
+  </header>
+  <div id="snap" tabindex="0" role="group" aria-label="同一句話的每一版，左右滑"></div>
+  <p class="error" role="alert" data-problem hidden></p>
+  <p id="watchState" role="status"></p>
+  <div id="tools"></div>
+  <div id="segments" role="group" aria-label="片段"></div>
+  <p class="wish" id="watchWish"></p>
+  <details id="watchMore"><summary>描述</summary><div id="watchBeats"></div><p class="sent" id="watchSent"></p></details>
+ </section>
 </main>
-<dialog id="pick" aria-labelledby="pickTitle"><header><h2 id="pickTitle">從畫好的圖選</h2><button type="button" class="icon" id="pickClose" title="關閉" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div id="pickGrid"></div><button type="button" id="pickMore" class="button" hidden>更多</button><p id="pickNone" class="quiet" hidden>還沒有畫好的圖。</p></dialog>
+<dialog id="set" aria-labelledby="setTitle"><header><h2 id="setTitle">設定</h2><button type="button" class="icon" id="setClose" title="關閉" aria-label="關閉" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+  <section class="set"><h3 id="wayTitle">怎麼做</h3><div class="switch" id="way" role="group" aria-labelledby="wayTitle"><button type="button" data-is="told" aria-pressed="true">照描述<small>先看描述</small></button><button type="button" data-is="lively" aria-pressed="false">活潑<small>直接做</small></button></div></section>
+  <section class="set"><h3 id="longTitle">長度</h3><div class="switch" id="long" role="group" aria-labelledby="longTitle"><button type="button" data-is="5" aria-pressed="true">5 秒</button><button type="button" data-is="10" aria-pressed="false">10 秒</button></div></section>
+  <section class="set"><h3 id="sizeTitle">大小</h3><div class="switch" id="size" role="group" aria-labelledby="sizeTitle"><button type="button" data-is="draft" aria-pressed="true">試看<small> </small></button><button type="button" data-is="fast" aria-pressed="false">中<small> </small></button><button type="button" data-is="tall" aria-pressed="false">直式<small> </small></button><button type="button" data-is="large" aria-pressed="false">大<small> </small></button></div></section>
+  <section class="set"><h3 id="manyTitle">一次做幾支</h3><div class="switch" id="many" role="group" aria-labelledby="manyTitle"><button type="button" data-is="1" aria-pressed="true">1</button><button type="button" data-is="2" aria-pressed="false">2</button><button type="button" data-is="3" aria-pressed="false">3</button></div></section>
+  <section class="set" id="readerBox" hidden><h3 id="readByTitle">讀描述的模型</h3><div class="switch" id="readBy" role="group" aria-labelledby="readByTitle"><button type="button" data-is="usual" aria-pressed="true">官方版</button><button type="button" data-is="free" aria-pressed="false">去審查版</button></div></section>
+  <p class="quiet" id="setNote"></p>
+</dialog>
+<dialog id="pick" aria-labelledby="pickTitle"><header><h2 id="pickTitle"></h2><button type="button" class="icon" id="pickOff" title="拿掉這張圖" aria-label="拿掉這張圖"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button><button type="button" class="icon" id="upload" title="上傳照片" aria-label="上傳照片"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 15v2.500A1.500 1.500 0 0 0 6.500 19h11a1.500 1.500 0 0 0 1.500-1.500V15"/></svg></button><button type="button" class="icon" id="pickClose" title="關閉" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header><div id="pickGrid"></div><button type="button" id="pickMore" class="button" hidden>更多</button><p id="pickNone" class="quiet" hidden>還沒有畫好的圖。</p></dialog>
 <dialog id="dummy" aria-labelledby="dummyTitle">
  <header><h2 id="dummyTitle">擺動作</h2><button type="button" class="icon" id="dummyHelp" title="怎麼擺" aria-label="怎麼擺" aria-expanded="false" aria-controls="dummyHint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v.1"/></svg></button><button type="button" class="icon" id="dummyClose" title="關閉" aria-label="關閉" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
  <div id="dummyBody">
@@ -61,7 +95,7 @@
    <div id="dummyPresets" class="row" role="group" aria-label="起始動作"><button type="button" class="button" data-move="stand">站著</button><button type="button" class="button" data-move="wave">揮手</button><button type="button" class="button" data-move="squat">蹲下再站起</button><button type="button" class="button" data-move="walk">走路</button><button type="button" class="button" data-move="jump">跳起來</button><button type="button" class="button" data-move="sit">坐下</button></div>
   </div>
  </div>
- <footer><button type="button" class="icon" id="dummyUndo" title="復原" aria-label="復原"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12"/></svg></button><button type="button" class="primary" id="dummyDone">完成</button></footer>
+ <footer><button type="button" class="icon" id="dummyUndo" title="復原" aria-label="復原"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12"/></svg></button><button type="button" class="icon" id="dummyOff" title="拿掉動作" aria-label="拿掉動作"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button><button type="button" class="primary" id="dummyDone">完成</button></footer>
 </dialog>
 </body>
 </html>

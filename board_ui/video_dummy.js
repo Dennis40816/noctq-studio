@@ -8,7 +8,7 @@ window.videoDummy=(()=>{
  const shape=()=>{const c=by('dummyCanvas');c.width=Math.round(832*draft.ratio);c.height=832;by('dummyStage').style.setProperty('--shape',draft.ratio);by('dummySeek').max=by('dummyTime').max=draft.seconds;};
  function refresh(){
   if(!enabled)return;
-  const picture=by('firstShown'),ratio=picture.hidden?2/3:picture.naturalWidth/picture.naturalHeight,size=document.querySelector('#size [aria-pressed=true]')?.dataset.is||'draft';
+  const picture=by('firstShown').hidden?by('lastShown'):by('firstShown'),ratio=picture.hidden?2/3:picture.naturalWidth/picture.naturalHeight,size=document.querySelector('#size [aria-pressed=true]')?.dataset.is||'draft';
   const even=n=>{const f=Math.floor(n);return n-f===.5?f+(f%2):Math.round(n);};
   let w,h;if(size==='tall'){w=800;h=1216;}else{const r=Math.min(2.4,Math.max(1/2.4,ratio)),pixels=size==='fast'?864*480:1344*768;w=Math.max(256,even(Math.sqrt(pixels*r)/32)*32);h=Math.max(256,even(w/r/32)*32);if(size==='draft'){w=Math.max(256,even(w/64)*32);h=Math.max(256,even(h/64)*32);}}
   if(['tall','large'].includes(size)&&document.documentElement.dataset.grow){w=Math.max(256,even(w/64)*32);h=Math.max(256,even(h/64)*32);}
@@ -17,7 +17,7 @@ window.videoDummy=(()=>{
   shape();preview();
  }
  function preview(){
-  const on=enabled&&!!draft.poses.length;by('dummyChosen').hidden=by('dummyNote').hidden=!on;
+  const on=enabled&&!!draft.poses.length;by('dummyMini').hidden=by('dummyNote').hidden=!on;by('dummyOpen').classList.toggle('full',on);by('dummyOpen').title=by('dummyOpen').ariaLabel=on?'改動作':'擺動作';
   const c=by('dummyMini'),width=Math.round(180*draft.ratio);if(c.width!==width)c.width=width;if(c.height!==180)c.height=180;
   if(on)P.draw(c,P.between(draft.poses,((performance.now()-miniBegan)/1000)%draft.seconds));
  }
@@ -66,12 +66,12 @@ window.videoDummy=(()=>{
  function init(tools){
   page=tools;
   by('dummyOpen').hidden=!enabled;if(!enabled)return;
-  for(const b of document.querySelectorAll('#dummy button,#dummyChosen button')){if(!b.title)b.title=b.textContent;if(!b.ariaLabel)b.ariaLabel=b.textContent;}
-  by('dummyOpen').onclick=by('dummyChange').onclick=show;
+  for(const b of document.querySelectorAll('#dummy button')){if(!b.title)b.title=b.textContent;if(!b.ariaLabel)b.ariaLabel=b.textContent;}
+  by('dummyOpen').onclick=show;
   by('dummyHelp').onclick=()=>{by('dummyHint').hidden=!by('dummyHint').hidden;by('dummyHelp').setAttribute('aria-expanded',String(!by('dummyHint').hidden));};
   by('dummyClose').onclick=()=>by('dummy').close();by('dummy').onclose=()=>{stop();save();gesture=null;grab=-1;pointers.clear();};
   by('dummyDone').onclick=()=>{save();by('dummy').close();};
-  by('dummyOff').onclick=()=>{snapshot();draft.poses=[];save();};
+  by('dummyOff').onclick=()=>{snapshot();stop();draft.poses=[];save();by('dummy').close();};
   by('dummyUndo').onclick=()=>{const was=history.pop();if(!was)return;stop();draft=was.draft;at=was.at;if(!draft.poses.length)draft.poses=P.preset('stand',draft.ratio,draft.seconds);time=draft.poses[at].time;shape();changed();};
   by('dummyAdd').onclick=()=>{stop();snapshot();const a=draft.poses[at],b=draft.poses[at+1];let t=b?(a.time+b.time)/2:(a.time+draft.seconds)/2;if(!b&&a.time===draft.seconds){a.time=((draft.poses[at-1]?.time||0)+a.time)/2;t=draft.seconds;}draft.poses.splice(++at,0,{...P.copy(a),time:t});time=t;changed();by('dummyPoses').children[at].scrollIntoView({block:'nearest',inline:'nearest'});};
   by('dummyDelete').onclick=()=>{stop();snapshot();draft.poses.splice(at,1);if(!draft.poses.length){save();by('dummy').close();return;}draft.poses[0].time=0;at=Math.min(at,draft.poses.length-1);time=draft.poses[at].time;changed();};
@@ -114,5 +114,8 @@ window.videoDummy=(()=>{
   const end=e=>{if(!pointers.has(e.pointerId))return;pointers.delete(e.pointerId);gesture=null;grab=-1;changed();};
   c.onpointerup=c.onpointercancel=c.onlostpointercapture=end;
  }
- return {init,refresh,get:()=>enabled?P.copy(draft.poses):[],seconds:()=>draft.seconds,restore(poses,seconds=5){draft.poses=P.copy(poses||[]);draft.seconds=seconds;at=0;save();refresh();}};
+ return {init,refresh,get:()=>enabled?P.copy(draft.poses):[],
+  // Another length: the same movement, faster or slower.
+  lasts(seconds){if(seconds===draft.seconds)return;for(const p of draft.poses)p.time=Math.min(seconds,p.time*seconds/draft.seconds);draft.seconds=seconds;history=[];at=0;save();refresh();},
+  restore(poses,seconds=5){draft.poses=P.copy(poses||[]);draft.seconds=seconds;at=0;save();refresh();}};
 })();
