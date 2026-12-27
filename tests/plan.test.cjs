@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const {read, without, letters} = new Function(source + 'return {read,without,letters};')();
+const {read, without, letters, promise} = new Function(source + 'return {read,without,letters,promise};')();
 const NAMES = [...['水墨畫', '水彩', '油畫', '鉛筆素描', '童書繪本', '浮世繪', '黑白漫畫', '日系動畫', '紙雕', '像素畫', '復古海報', '底片攝影'].map(name => ({name, key: 's:' + name})), {name: '狐狸', key: 'm:狐狸', own: true}, {name: '夏日', key: 'm:夏日', own: true}];
 const said = text => { const {pieces, ...rest} = read(text, NAMES); return rest; };
 
@@ -29,6 +29,7 @@ test('the words for the model lose the settings, and never all of them', () => {
   assert.equal(cut('一隻狐狸，直式，水彩'), '一隻狐狸'); assert.equal(cut('直式，一隻狐狸在雪地裡。'), '一隻狐狸在雪地裡。'); assert.equal(cut('一隻狐狸，直式，在雪地裡'), '一隻狐狸，在雪地裡'); assert.equal(cut('一隻狐狸。直式。'), '一隻狐狸。');
   assert.equal(cut('一隻狐狸，給我四張圖'), '一隻狐狸，給我四張圖', 'a number stays until somebody measured it'); assert.equal(cut('直式，水彩'), '直式，水彩', 'nothing else was said'); assert.equal(cut('一隻狐狸'), '一隻狐狸');
 });
+test('a text that is long enough gets no promise of more words', () => { assert.equal(promise(true, true), promise(true, false)); assert.match(promise(true, false), /照你寫的畫/); assert.match(promise(false, false), /補上細節/); assert.match(promise(false, true), /正在想/); });
 test('added words are no wish of the person', () => {
   const own = '一隻狐狸，直式', text = own + '，站在雪地裡，水彩，方形的圖'; assert.deepEqual(read(text, NAMES, own.length).pieces.map(p => p.text), ['直式']);
   assert.deepEqual(read(text, NAMES, 0).pieces, []);

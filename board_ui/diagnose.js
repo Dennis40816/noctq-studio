@@ -309,7 +309,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  function open(job,trigger=null,ids=null){
   if(dialog.open||!job)return;
   family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;nodes=new Map();grid.replaceChildren();
-  note.value=mine.note;dialog.showModal();draw();
+  note.value=mine.note;dialog.showModal();draw();watch();
   const near=()=>{if(!mine.picked)cast.find(i=>i.now)?.node?.scrollIntoView({block:'nearest'});},mark=family;near();
   void wholeFamily(family).then(()=>false,()=>true).then(missing=>{
    if(family!==mark||!dialog.open||!loading)return;const goes=due&&!missing;loading=due=false;lost=missing;draw();near();if(!cast.length){dialog.close();toast('這組圖已經不在圖庫裡。');}else if(goes)send();
@@ -340,6 +340,18 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  el('diagnoseShow').onclick=()=>{reading=!reading;draw();words.scrollTop=0;};el('diagnoseCopy').onclick=()=>void copy(plan().text,'已複製。');
  size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};
  go.onclick=e=>{if(!(e.detail>1))send();};
+ // By whom, and what the card says to it. It is the choice of the conversation itself, so a change here also shows there.
+ const by=el('diagnoseModel'),there=el('talkModel'),tells=el('diagnoseCard'),free=el('diagnoseFree');let glance=0;
+ const same=()=>{by.value=there.value;showCard();if(dialog.open)draw();};
+ function showCard(){const line=talk.card();put(tells,line.text);tells.parentElement.classList.toggle('error',!!line.warn);free.hidden=!line.button;put(free,line.button??'');free.disabled=line.busy;free.onclick=line.press;}
+ by.onchange=()=>{there.value=by.value;there.dispatchEvent(new Event('change'));};there.addEventListener('change',same);
+ // The conversation is read after this file, and fills its own list.
+ document.addEventListener('DOMContentLoaded',()=>{
+  by.replaceChildren(...[...there.options].map(o=>nameOption(o.text,o.value,34)));by.value=there.value;
+  effortChoice(el('diagnoseThink'),{model:()=>by.value,chosen:id=>talkLevels.of(id),choose:(id,level)=>{talkLevels.choose(id,level);draw();}});
+ },{once:true});
+ const watch=()=>{clearInterval(glance);if(!dialog.open)return;metricsNext=0;void refreshHardware();showCard();glance=setInterval(()=>{if(!document.hidden){void refreshHardware();showCard();}},1500);};
+ dialog.addEventListener('close',()=>clearInterval(glance));
  // They go on at the canvas or in the conversation, so this window makes way first.
  for(const id of ['previewEdit','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
  el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job,previewTrigger);};

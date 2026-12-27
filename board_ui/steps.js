@@ -236,7 +236,7 @@ async function ask(again=false){
  if(document.hidden||!lastBoardRead||pollingError)return;
  const body=draft(),key=JSON.stringify([body,card()]);if(key===asked&&again!==true)return drawLine(); // The first word brings the line back, see idle().
  asked=key;clearTimeout(later);const turn=++serial;
- try{const out=await post(body);if(turn!==serial)return;plan={...out,steps:named(out.steps)};if(out.until)later=setTimeout(()=>ask(true),out.until*1000+500);}
+ try{const out=await post(body);if(turn!==serial)return;plan={...out,steps:named(out.steps),count:body.count};if(out.until)later=setTimeout(()=>ask(true),out.until*1000+500);}
  catch{if(turn===serial){asked='';plan=null;later=setTimeout(ask,5000);}} // The line stays empty until somebody knows it.
  drawLine();
 }
@@ -248,7 +248,7 @@ function drawLine(){
  candidateNotice();showPace(); // They name the same time.
 }
 // The time of what stands in the composer: all its pictures, from the moment when the card is free. Every other place takes it from here.
-const expected=()=>plan&&total(plan.steps),pace=()=>plan&&expected()!=null?planned(plan.steps):'';
+const expected=()=>plan&&total(plan.steps),many=()=>plan?.count??1,pace=()=>plan&&expected()!=null?planned(plan.steps):'';
 const drawBefore=()=>{if(plan)put(el('wayPlan'),beforeHTML(plan.steps,{instead:plan.instead,size:el('sizenote').textContent,from:plan.own?'時間照這台電腦最近的圖估算':'畫圖的時間照 RTX 5060 Ti 16 GB 估算'}));};
 
 // ---------- the table ----------
@@ -284,5 +284,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){asked='';changed();}}); // Nothing was asked meanwhile.
  changed();
 });
-return {of,show,present,remains,expected,pace,total,used,answer,about,changed,table,put,sign,STEPS};
+return {of,show,present,remains,expected,many,pace,total,used,answer,about,changed,table,put,sign,STEPS};
 })();

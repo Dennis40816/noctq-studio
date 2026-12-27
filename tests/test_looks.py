@@ -133,9 +133,20 @@ class Folders(unittest.TestCase):
         for text in ('a', 'b'):
             kept = looks.save({'name': '水彩', 'text': text, 'pictures': [RED]})
             whole = self.files('水彩')
-            looks.throw_away({'name': '水彩', 'version': kept['version']})
+            self.assertEqual(looks.throw_away({'name': '水彩', 'version': kept['version']}), {'trash': '水彩' + ('' if text == 'a' else '-2')})
             self.assertEqual(self.names(), [])
             self.assertEqual(self.files(f'{looks.TRASH}/水彩' + ('' if text == 'a' else '-2')), whole)
+        # The page takes it back. Another style may have its name and its folder by now, and both are kept.
+        looks.save({'name': '水彩', 'text': 'c'})
+        back = looks.bring_back({'trash': '水彩-2'})
+        self.assertEqual((back['name'][:2], back['text'], len(back['pictures'])), ('水彩', 'b', 1))
+        self.assertEqual({x['text'] for x in looks.listed()['styles']}, {'b', 'c'})
+        self.assertEqual(self.files(back['folder']), whole)
+        for trash in ('水彩-2', '..', '../水彩', ''):
+            with self.assertRaises(ValueError):
+                looks.bring_back({'trash': trash})
+        for x in looks.listed()['styles']:
+            shutil.rmtree(self.home / x['folder'])
         os.rename(self.home / looks.TRASH / '水彩', self.home / '水彩')
         self.assertEqual(looks.listed()['styles'][0]['text'], 'a', 'the folder can be put back by hand')
 
@@ -376,7 +387,11 @@ class Service(unittest.TestCase):
         self.send('/save', 400, name='沒有字')
         self.send('/save', 400, name='壞圖', text='a', cover='no base64')
         self.send('/delete', 409, name='夜/雨')
-        self.send('/delete', name='夜/雨', version=kept['version'])
+        gone = self.send('/delete', name='夜/雨', version=kept['version'])
+        back = self.send('/back', **gone)
+        self.assertEqual(back['name'], '夜/雨')
+        self.send('/back', 400, **gone)
+        self.send('/delete', name='夜/雨', version=back['version'])
         self.assertEqual(self.board.call('/api/styles')[1], {'styles': [], 'broken': []})
 
     def test_the_page_opens_while_nobody_can_see_the_styles(self):

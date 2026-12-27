@@ -130,7 +130,10 @@ span.sq{background:#ffffff08}
 [data-sheet] #setBox>#setTitle{top:0;padding:var(--s4) 0 0;font:600 14px/1.4 var(--face);color:var(--dim)}
 #setTitle::before{content:"";position:absolute;top:var(--s2);left:50%;width:38px;height:4px;translate:-50% 0;border-radius:2px;background:#ffffff40}
 [data-sheet] #setBox>#setEnd{bottom:0;padding-block:calc(var(--s4) - var(--setting-row)) var(--floor)}
-#setGo{width:100%;min-height:var(--go-height);font-size:16px}
+[data-sheet] #setBox>#setEnd{display:flex;gap:var(--s4)}
+#setGo,#setOk{min-height:var(--go-height);font-size:16px}
+#setGo{flex:1;min-width:0}
+#setOk{flex:none;min-width:calc(var(--go-height) + var(--s4))}
 [data-sheet] #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 [data-sheet] #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))} /* One more on a phone, and still two rows. */
 [data-sheet] .shape{min-width:0;padding-inline:var(--s1)}
@@ -191,6 +194,9 @@ span.sq{background:#ffffff08}
  /* Reserve space for the settings under the box without shifting it when they open. */
  /* Reserve room for extra settings and their message even before they appear. */
  #desktop[data-view=home]{--room:calc(clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))) + var(--set-room,0px));--tile:min(83px,(min(var(--width),(100vw - var(--right) + var(--width))/2 - 88px) - 7*var(--s2))/8)}
+ /* The line about what is added stands in the empty part of the box. So the first letter moves neither the title nor itself, see plan.js. */
+ [data-view=home] #form>#prompt{min-height:max(2lh + 16px,clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px) - var(--adds,0px))}
+ [data-view=home][data-tight] #form>#prompt{min-height:max(2lh + 16px,4lh + 16px - var(--adds,0px))}
  [data-view=home]>.composer>#homeLow{transition:opacity .15s}
  /* On a low screen the box gives three of its lines to them. Its upper edge stays where it is. */
  #desktop[data-view=home]:has(#setBox:not([hidden])){--set-room:clamp(0px,calc(3*var(--control) + 7*var(--s4)) - clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))),90px)}
@@ -285,3 +291,10 @@ span.sq{background:#ffffff08}
  html:not(.motion-off) [data-sheet] #setBox:not(:has(.pop[open])){animation:rise .2s var(--ease)}
 }
 @media(forced-colors:active){.sq,#chips>*{border:1px solid ButtonText}}
+
+/* What a dragged picture is for, see drops.js. The halves touch, so no place between them does something else. */
+#dropFields:not([hidden]){position:fixed;z-index:75;inset:0;display:grid;grid-template-columns:1fr 1fr;background:#0c0c0df2}
+#dropFields>div{display:grid;padding:var(--s2)}
+#dropFields>div>div{display:grid;place-content:center;justify-items:center;gap:var(--s4);border-radius:26px;background:var(--raised);box-shadow:inset 0 0 0 2px var(--hair);color:var(--dim);font-size:19px;pointer-events:none}
+#dropFields svg{width:44px;height:44px;stroke-width:1.4}
+#dropFields>.over>div{background:var(--raised2);box-shadow:inset 0 0 0 2px var(--hue);color:var(--text)}

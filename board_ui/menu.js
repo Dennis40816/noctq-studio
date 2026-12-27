@@ -1,0 +1,136 @@
+'use strict';
+/* One menu for everything that has one: a picture, a style, a folder, a conversation, a video. It looks the same everywhere.
+   It opens under the right button, under a finger that rests, with Shift+F10 or the menu key, and at a button with three dots.
+   Used by the main page and by /video, so it knows no name of either. Read before both of them.
+
+   A menu is {label, at, groups, id, beside}. beside: it stands at the left of its button, and not below it. groups: [[[name, sign, what it does, may it be pressed, words]]]. An entry that is null is left out, and so is an empty group.
+   The dangerous entry is the last, in a group of its own. words: what it asks first; only a second press does it. */
+const noctqMenu=(()=>{
+ const EDGE=8,HOLD=450,MOVED=10,DOTS='M5.500 12h.01M12 12h.01M18.500 12h.01';
+ const things=new WeakMap(),seekers=[];
+ let menu=null,from=null,place=null,thing=null,knob=null,by='',lifts=false,opened=0; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down.
+ const byHand=()=>by==='touch';
+
+ const signed=d=>{
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d',d);
+  for(const [name,is] of Object.entries({fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(name,is);
+  svg.append(path);return svg;
+ };
+ // What stands under a press, or null. The nearest thing counts.
+ function about(t){
+  for(let n=t instanceof Element?t:null;n;n=n.parentElement)if(things.has(n)){const made=things.get(n)();return made?{at:n,...made}:null;}
+  for(const seek of seekers){const made=t instanceof Element&&seek(t,by);if(made)return made;}
+  return null;
+ }
+ const writes=n=>n?.matches?.('textarea,[contenteditable],input:not([type=radio],[type=checkbox],[type=range],[type=file])');
+ function close(back=false){
+  const m=menu;if(!m)return;menu=knob=null;m.remove();
+  if(back&&from?.isConnected&&!(byHand()&&writes(from)))from.focus({preventScroll:true}); // No keyboard comes back by itself.
+ }
+ function lay(){
+  const r=menu.getBoundingClientRect(),inside=(v,size,room)=>Math.max(EDGE,Math.min(v,room-size-EDGE));
+  if(place.x!==undefined){
+   menu.style.left=Math.max(EDGE,place.x+r.width+EDGE>innerWidth?place.x-r.width:place.x)+'px';menu.style.top=inside(place.y,r.height,innerHeight)+'px';return;
+  }
+  // At a button or under a finger: below the thing, or above it, and never under the finger when there is another place.
+  const a=place.at.getBoundingClientRect(),below=a.bottom+EDGE,above=a.top-EDGE-r.height,left=a.left-EDGE-r.width;
+  if(place.beside&&left>=EDGE){menu.style.left=left+'px';menu.style.top=inside(a.top,r.height,innerHeight)+'px';return;}
+  menu.style.left=inside(a.left+a.width/2>innerWidth/2?a.right-r.width:a.left,r.width,innerWidth)+'px';
+  menu.style.top=(below+r.height+EDGE<=innerHeight?below:above>=EDGE?above:inside(below,r.height,innerHeight))+'px';
+ }
+ // e: the press of the mouse, whose place it takes. Without one it stands at the thing.
+ function show(e,{label,groups,at,id='',beside=false}){
+  close();const focused=document.activeElement;
+  const node=document.createElement('div');node.id=id;node.className='context-menu';node.setAttribute('role','menu');node.setAttribute('aria-label',label);
+  for(const group of typeof groups==='function'?groups():groups){
+   const list=group.filter(Boolean);if(!list.length)continue;
+   if(node.children.length)node.append(document.createElement('hr'));
+   for(const [name,path,run,can=true,words=''] of list){
+    const b=document.createElement('button'),says=document.createElement('span');b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can;says.textContent=name;b.append(signed(path),says);
+    let asked=0; // The second half of a quick double press is no answer to what the first one asked.
+    b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');says.textContent=words;lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
+    node.append(b);
+   }
+  }
+  if(!node.children.length)return;
+  node.addEventListener('pointerdown',e=>e.stopPropagation()); // What stands behind it does not take the press for one beside itself, and stays open.
+  menu=node;thing=at;from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at,beside};opened=performance.now();
+  // A window makes everything outside it deaf, so the menu goes into the one on top.
+  ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(node);
+  lay();node.querySelector('.menu-row:not(:disabled)')?.focus({preventScroll:true});
+ }
+
+ // The menu of a button. A second press on it closes the menu, and opens no new one.
+ function press(button,made){button.focus({preventScroll:true});if(made){show(null,{at:button,...made});knob=button;}}
+
+ // ---- the finger that rests. One that moves scrolls, and the lift of the one that opened the menu presses nothing.
+ let timer=0,start=null,swallow=false;
+ const forget=()=>{clearTimeout(timer);start=null;};
+ document.addEventListener('pointerdown',e=>{
+  by=e.pointerType;forget();swallow=lifts=false;
+  if(menu&&!menu.contains(e.target)){swallow=!!knob?.contains(e.target);close();if(byHand()){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
+  if(!byHand()||!e.isPrimary||menu)return;
+  const t=e.target;start={x:e.clientX,y:e.clientY,t};
+  timer=setTimeout(()=>{
+   start=null;const what=t.isConnected&&about(t);if(!what)return;
+   swallow=lifts=true;navigator.vibrate?.(12);show(null,what);
+  },HOLD);
+ },true);
+ document.addEventListener('pointermove',e=>{if(start&&(!e.isPrimary||Math.hypot(e.clientX-start.x,e.clientY-start.y)>MOVED))forget();},true);
+ for(const kind of ['pointerup','pointercancel'])document.addEventListener(kind,()=>{forget();lifts=false;},true);
+ document.addEventListener('touchmove',e=>{if(lifts)e.stopImmediatePropagation();},{capture:true,passive:true}); // It does not pull the page behind the menu shut.
+ document.addEventListener('click',e=>{if(!swallow||!e.detail)return;swallow=false;e.preventDefault();e.stopImmediatePropagation();},true);
+
+ // ---- the right button, and the key for it. With Shift the browser shows its own menu, and words that are marked keep it as well.
+ document.addEventListener('contextmenu',e=>{
+  const finger=e.pointerType==='touch'||!e.pointerType&&byHand();
+  if(menu?.contains(e.target)||finger&&menu){e.preventDefault();return;}
+  if(finger){if(about(e.target))e.preventDefault();return;} // The browser means the same rest of the finger.
+  close();if(e.defaultPrevented||e.shiftKey||!getSelection().isCollapsed)return;
+  const what=about(e.target);if(!what)return;
+  e.preventDefault();show(by===''?null:e,what);
+ });
+ document.addEventListener('wheel',e=>{forget();if(menu&&!lifts&&!menu.contains(e.target))close();},{capture:true,passive:true});
+ // Only when the thing itself moved away under the menu. A text box that loses the focus also scrolls, and so does an answer that is being written.
+ document.addEventListener('scroll',e=>{const moves=n=>n&&e.target.contains(n);if(moves(start?.t))forget();if(!lifts&&moves(thing))close();},{capture:true,passive:true});
+ for(const kind of ['blur','popstate'])addEventListener(kind,()=>close());
+ // The keyboard of a phone goes when the menu comes, and the page grows. The menu stays and takes its new place.
+ addEventListener('resize',()=>{if(menu)if(byHand()||performance.now()-opened<HOLD)lay();else close();});
+ document.addEventListener('keydown',e=>{
+  if(!menu){by='';return;}
+  const rows=[...menu.querySelectorAll('.menu-row:not(:disabled)')],at=rows.indexOf(document.activeElement),to={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:-1}[e.key];
+  if(e.key==='Escape'||e.key==='Tab')close(true);else if(to!==undefined)rows.at(to%rows.length)?.focus();else if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+  e.preventDefault();e.stopImmediatePropagation();
+ },true);
+ // A window that closes takes the menu along.
+ document.addEventListener('close',e=>{if(menu&&e.target.contains?.(menu))close();},true);
+
+ // ---- a name is asked in a small window, #nameDialog of the page. save(name) tells what is wrong with it, or nothing.
+ const node=id=>document.getElementById(id);
+ function name({title,name:was,save}){
+  const dialog=node('nameDialog'),field=node('nameField'),wrong=node('nameWrong'),keep=node('nameSave');
+  node('nameTitle').textContent=title;field.value=was;wrong.hidden=true;keep.disabled=false;field.oninput=()=>{wrong.hidden=true;};node('nameClose').onclick=()=>dialog.close();
+  node('nameForm').onsubmit=async e=>{
+   e.preventDefault();const to=field.value.trim().replace(/\s+/g,' ');if(!to){field.focus();return;}
+   if(to===was)return dialog.close();
+   keep.disabled=true;const bad=await save(to);keep.disabled=false;if(!bad)return dialog.close();
+   wrong.textContent=bad;wrong.hidden=false;
+  };
+  dialog.showModal();if(matchMedia('(pointer:coarse)').matches)keep.focus({preventScroll:true});else field.select();
+ }
+
+ return Object.freeze({
+  show,close,name,DOTS,
+  // make(): the menu of this node, or null when it has none now.
+  of:(node,make)=>{things.set(node,make);node.classList.add('has-menu');return node;},
+  // seek(what is under the press, 'touch', 'mouse' or ''): for things that are not nodes of their own.
+  seek:find=>void seekers.push(find),
+  // A button with three dots. It opens the menu that make() tells, and a second press closes it.
+  dots(button,make){
+   if(!button.firstElementChild)button.append(signed(DOTS));
+   button.setAttribute('aria-haspopup','menu');button.addEventListener('click',()=>press(button,make()));return button;
+  },
+  press,
+ });
+})();

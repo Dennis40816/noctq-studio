@@ -71,9 +71,9 @@ function candidateNotice(){
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
-quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();planAhead();};
+quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();taskSteps.changed();planAhead();}; // More pictures take longer.
 for(const x of countChoices)x.onclick=()=>{quantity.value=x.dataset.count;quantity.oninput();};
-quantity.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(quantity.reportValidity())el('setOpen').focus();}};
+quantity.onkeydown=e=>{if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();if(quantity.reportValidity())el('setOpen').focus();}};
 let studio=null,talk=null,island=null;
 // BEGIN PURE
 // No page access in here. tests/ui-logic.test.cjs runs these blocks on their own.
@@ -81,7 +81,7 @@ const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upr
 // Closed, the list has room for the numbers alone on a phone. Open, board.css adds the name.
 const ratioOption=k=>{const short=matchMedia(PHONE).matches&&CSS.supports('appearance','base-select'),name=ASPECT_NAMES[k],o=new Option(short?k:k+' '+name,k);if(short){o.dataset.name=name;o.setAttribute('aria-label',k+' '+name);}return o;};
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
-const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
+const TASK_NAMES={image:'生圖',film:'做影片',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
 // A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
 // quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
@@ -440,7 +440,7 @@ function err(t='',unsure=false){el('error').textContent=t;if(unsure)el('error').
 let undoAction=null,placeMessage=()=>{}; // placeMessage: where a message goes now, see the composer.
 let toastSince=0;
 // A window lies over the whole page, so a message stands in the one on top.
-const TOPMOST=['#info','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#curveDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
+const TOPMOST=['#info','#folderDialog','#picDialog,#imagePreview','#diagnoseDialog','#trialDialog,#compareDialog,#readDialog,#curveDialog,#queueDialog,#importDialog,#packDialog','.batch-dialog,#trainDialog,#styleDialog,#draftsDialog,#placesDialog','#settingsDialog'];
 function hostToast(){const host=TOPMOST.map(list=>document.querySelector(':is('+list+')[open]')).find(Boolean)??document.body;if(el('toast').parentElement!==host)host.append(el('toast'));}
 document.addEventListener('close',e=>{if(e.target.contains(el('toast')))hostToast();},true); // It goes on without the window.
 function hideToast(){
@@ -563,7 +563,7 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:/^等待顯卡/.test(job.stage??'')?'畫圖，等顯示卡空下來':'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
@@ -585,8 +585,8 @@ const queue=(()=>{
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
    title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
-   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;
-    if(x.word==='停止'){b.className='icon';const label=document.createElement('span');label.className='visually-hidden';label.append(b.firstChild);setIcon(b,x.word,stopPath).append(label);}
+   if(x.word){const b=document.createElement('button'),label=document.createElement('span');b.type='button';b.className='icon';b.dataset.row=x.id;
+    label.className='visually-hidden';label.textContent=x.word;setIcon(b,x.word,x.word==='停止'?stopPath:'M6 6l12 12M18 6 6 18').append(label);
     b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
    return row;
   }));
@@ -650,7 +650,7 @@ function setButton(){
  // A sign says that it starts. Only a reason why it does not is written out, for no sign tells that.
  for(const b of [submit,el('wideGo')]){b.lastElementChild.textContent=does;b.classList.toggle('says',why);b.classList.toggle('busy',busy);b.setAttribute('aria-label',does);}
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
- {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setGo').disabled=submit.disabled&&!only;}
+ {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setOk').hidden=only;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.dataset.hint||b.getAttribute('aria-label')||b.textContent;}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
@@ -730,7 +730,7 @@ const refsUsed=()=>intent==='style'||ownPhoto(slots[0])||!!slots[1]||!!regionFil
 function foldRefs(){
  const plus=el('addImage'),atHome=!!studio?.home(),off=atHome||!slots[0]&&intent!=='style';
  el('refGrid').classList.toggle('folded',!refsOpen&&!refsUsed());plus.hidden=!off&&refsUsed();plus.setAttribute('aria-pressed',String(!off&&refsOpen));
- plus.title=atHome?'加一張圖':off?'加入底圖':'參考圖、只改一部分、分析';plus.setAttribute('aria-label',plus.title);
+ plus.title=atHome?finger.matches?'加一張圖':'加一張圖，可貼上或拖進來':off?'加入底圖':'參考圖、只改一部分、分析';plus.setAttribute('aria-label',plus.title);
 }
 el('addImage').onclick=()=>{if(studio.home()||!slots[0]&&intent!=='style')return el('pick1').click();refsOpen=!refsOpen;foldRefs();};
 for(let i=0;i<2;i++){
@@ -747,6 +747,11 @@ for(let i=0;i<2;i++){
 }
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
+// What can be done with the picture in a slot. A press on it takes another one, as before.
+for(let i=0;i<2;i++){const n=i+1,box=el('drop'+n),title=['底圖','參考圖'][i];noctqMenu.of(box,()=>slots[i]&&!el('thumb'+n).hidden?{label:title,at:el('pick'+n),groups:[[
+ ['看大圖','M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',()=>openImagePreview(data.jobs.find(j=>j.result?.url===slots[i].url)??{title,result:{url:slots[i].url}},el('pick'+n))],
+ ['換一張','M4 8h13l-3-3M20 16H7l3 3',()=>el('pick'+n).click()],
+],[['移除','M6 6l12 12M18 6 6 18',()=>el('rm'+n).click()]]]}:null);}
 var desktopRoleText;
 function effectiveEdit(){
  const text=noctqPlaces.sent(noctqPlan.words(prompt.value.trim()));return desktopRoleText?desktopRoleText(text):text;
@@ -874,10 +879,12 @@ function count(){
 }
 prompt.onkeydown=e=>{
  if(e.key==='ArrowUp'&&!prompt.value&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&lastWords()){e.preventDefault();sayAgain(lastWords());return;}
- if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.repeat&&!e.isComposing&&!submit.disabled){
-  e.preventDefault();el('form').requestSubmit(submit);
- }
 };
+// From the words and from every setting around them. What a field does with Enter alone stays as it is.
+el('form').addEventListener('keydown',e=>{
+ if(!(e.ctrlKey||e.metaKey)||e.key!=='Enter'||e.repeat||e.isComposing||submit.disabled)return;
+ e.preventDefault();e.stopPropagation();openSet(false);el('form').requestSubmit(submit);
+},true);
 prompt.oninput=()=>{touchComposer();count();save();setButton();planAhead();noctqApart.draw(!!studio?.making()&&!prompt.value.trim());};
 preset.onchange=()=>{touchComposer();wantedPreset=preset.value;renderChoices();controls(true);save();planAhead();};
 aspect.onchange=()=>{noctqPlan.tap('shape');touchComposer();const own=aspect.value==='own';wantedAspect=own?(ownNow()??presets[preset.value]?.text[wantedAspect]??[1024,1024]).join('x'):aspect.value==='phone'?PHONE_SIZE:aspect.value;controls(true);save();planAhead();if(own&&caret(el('ownWidth')))el('ownWidth').select();};
@@ -1067,7 +1074,17 @@ async function keepLook(path,body){
 const addLook=({cover,pictures,taken,...look})=>inTurn(()=>keepLook('/add',{...styleTemplates.clean(look),cover,pictures,taken}));
 // was: the look that it replaces, as this page read it. Without one the name must be new.
 const saveLook=(look,was)=>inTurn(()=>keepLook('/save',{...look,version:was?.version}));
-const deleteLook=look=>inTurn(async()=>{await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();});
+// It gives the place in the trash folder, from where bringLook() takes it back.
+const deleteLook=look=>inTurn(async()=>{const {trash}=await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();return trash;});
+const bringLook=trash=>inTurn(()=>keepLook('/back',{trash}));
+// Whatever remembers a look by its name goes along with a new one.
+const renameLook=(look,to)=>inTurn(async()=>{
+ const old=look.name,now=asOwn(await askLooks('/save',{was:old,name:to,version:look.version})),key='m:'+old,next='m:'+now.name;
+ for(const name in look)delete look[name];Object.assign(look,now);if(!ownLooks.includes(look))ownLooks=[...ownLooks.filter(x=>x.name!==old&&x.name!==now.name),look];
+ for(const [place,from,into] of [[ART_USED,key,next],['noctq-style-pins-v154',old,now.name]])try{const kept=JSON.parse(localStorage.getItem(place));if(Array.isArray(kept))localStorage.setItem(place,JSON.stringify(kept.map(x=>x===from?into:x)));}catch{}
+ artOrder=artOrder.map(x=>x===key?next:x);if(artBefore?.art.key===key)artBefore={art:{...artBefore.art,key:next}};if(art.key===key){art={...art,key:next};save();}
+ lookWritten();return look;
+});
 // A change that fits every version of the look, such as another file in use. When somebody else wrote it meanwhile, theirs gets the change.
 const changeLook=(name,change)=>inTurn(async()=>{
  for(let again=false;;again=true){
@@ -1252,8 +1269,41 @@ function lookItem(key,name,picture){
  label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio&&key!==artUse().key)radio.onchange(); // The browser tells of the change only after this, and what follows asks for the new one.
   if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry(),atHome=studio.home();if(!artKeys().length&&!(ownLooks.includes(entry)&&(atHome||loraOffers(entry).length>1))){artMenu.open=false;if(!atHome)caret();}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
- label.append(radio,shown,said);return label;
+ label.append(radio,shown,said);return noctqMenu.of(label,()=>lookMenu(key));
 }
+let editLook=()=>{}; // see the window of styles
+// ---- what can be done with a look, on its tile and at the dots of the one that is chosen. See menu.js.
+const LOOK_SIGNS={use:'M5 12.500l4.500 4.500L19 7.500',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',name:'M4 7V5h16v2M12 5v14M9 19h6',copy:'M9 9h11v11H9zM15 9V4H4v11h5',out:'M12 15V3m-5 5 5-5 5 5M5 16v4h14v-4',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',own:'M12 5v14M5 12h14'};
+function wearNow(key){
+ if(key===art.key){if(!usesText())setArt({...art,anew:true});}else setArt({key,values:art.values});
+ const atHome=studio.home();if(!artKeys().length){artMenu.open=false;if(!atHome)caret();}
+}
+const lookTry=(work,failed)=>work().catch(e=>{if(e.changed)void readOwnLooks().catch(()=>{});toastError(failed+reason(e,'請再試一次。'));});
+const nameLook=look=>noctqMenu.name({title:'改畫風的名稱',name:look.name,save:async to=>{
+ if([GAME_LOOK,...looks,...ownLooks].some(x=>x!==look&&x.name===to))return '已經有同名的畫風，請換一個名稱。';
+ try{const was=look.name;await renameLook(look,to);toast('已改名為「'+to+'」',()=>lookTry(()=>renameLook(look,was),'沒有改回來。'));}
+ catch(e){if(e.changed)void readOwnLooks().catch(()=>{});return '沒有改名。'+reason(e,'請再試一次。');}
+}});
+const copyLook=look=>lookTry(async()=>{
+ const [cover,...pictures]=await Promise.all([look.cover,...look.pictures??[]].map(x=>x&&bytes(x)));
+ const made=await addLook({...look,cover,pictures,taken:[GAME_LOOK,...looks,...ownLooks].map(x=>x.name)});
+ toast('已複製成「'+made.name+'」',()=>nameLook(made),'改名');
+},'沒有複製。');
+const dropLook=look=>lookTry(async()=>{
+ const worn=art,{name}=look,trash=await deleteLook(look),off=worn.key==='m:'+name;if(off)setArt(NO_ART);const left=art;
+ toast('已移除畫風「'+name+'」',()=>lookTry(async()=>{const back=await bringLook(trash);if(off&&art===left)setArt({...worn,key:'m:'+back.name});toast('已復原「'+back.name+'」。');},'沒有復原。'));
+},'沒有移除。');
+// A window takes the place of the menu of styles, and the focus comes back to that menu.
+const fromArts=open=>()=>{if(artMenu.open){artMenu.open=false;artMenu.back=true;}open();};
+function lookMenu(key){
+ const look=artEntry(key),mine=ownLooks.includes(look),use=['用這個畫風',LOOK_SIGNS.use,()=>wearNow(key)];
+ if(!look||key==='once')return null;
+ return {label:'畫風「'+look.name+'」',groups:mine?[[use],[
+  ['編輯',LOOK_SIGNS.edit,fromArts(()=>editLook(key))],['改名',LOOK_SIGNS.name,()=>nameLook(look)],
+  ['複製一份',LOOK_SIGNS.copy,()=>void copyLook(look)],['匯出',LOOK_SIGNS.out,fromArts(()=>void openPack(look))],
+ ],[['移除',LOOK_SIGNS.drop,()=>void dropLook(look)]]]:[[use,['用它做一個自己的',LOOK_SIGNS.own,fromArts(()=>editLook(key))]]]};
+}
+noctqMenu.dots(el('artMore'),()=>lookMenu(artUse().key));
 let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
@@ -1271,7 +1321,7 @@ function renderArt(){
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
  el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
- if(mine){nameEnds(el('artOwnName'),entry.name);el('artEdit').title='編輯「'+entry.name+'」';}
+ if(mine){nameEnds(el('artOwnName'),entry.name);el('artMore').title='「'+entry.name+'」的選單';el('artMore').setAttribute('aria-label',el('artMore').title);}
  if(artShownLoras!==loras){artShownLoras=loras;list.replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
   const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
@@ -2456,7 +2506,7 @@ function usualSeconds(){
  const grown=extendTo()&&extendSize(presets[preset.value],...own,extendTo());
  return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],...own)));
 }
-const showPace=()=>{const said=['畫質',presets[preset.value]?.note,taskSteps.pace()].filter(Boolean).join('。');if(preset.title!==said)preset.title=said;const s=taskSteps.expected(),lease=hardware?.lease;noctqHow.pace(lease?.state==='busy'&&(!lease.mine||lease.task==='chat')?'等待顯卡':s?taskSteps.about(s):'');}; // Nobody knows how long the work of another program takes.
+const showPace=()=>{const said=['畫質',presets[preset.value]?.note,taskSteps.pace()].filter(Boolean).join('。');if(preset.title!==said)preset.title=said;const s=taskSteps.expected(),lease=hardware?.lease;noctqHow.pace(lease?.state==='busy'&&(!lease.mine||lease.task==='chat')?'等待顯卡':s?(taskSteps.many()>1?'全部':'')+taskSteps.about(s):'');}; // Nobody knows how long the work of another program takes.
 function plannedJob(){
  const edit=!usesText();
  return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
@@ -2691,7 +2741,7 @@ async function refreshHardware(){
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
   if(!response.ok&&response.status!==404)throw Error();
-  hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
+  hardware=response.ok?await response.json():null;if(hardware){hardware.at=Date.now();hardware.lease=noctqFilms.named(hardware.lease);}if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   cardSilent=!hardware;metricsNext=response.status!==404&&island?.isOpen()?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{ // One reading that got lost changes nothing. The last one counts until it is as old as showRuntime() allows.
@@ -2745,10 +2795,10 @@ async function poll(hold=0){
    if(!reading&&data.analyzing&&data.vision?.stage!=='prompt')updateVisionProgress();
    return;
   }
-  const next=JSON.parse(body);applied=seq;
+  const next=JSON.parse(body);applied=seq;for(const j of next.jobs??[])if(j.id===next.active)j.stage=noctqFilms.waits(j.stage);
   if(next.steps){ // Nothing but the running picture went on.
    const going=Object.entries(next.steps).map(([id,now])=>[data.jobs.find(j=>j.id===id),now]);
-   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now);
+   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
    // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
    const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
    reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
@@ -3271,7 +3321,7 @@ imagePreview.addEventListener('keydown',e=>{
 },true);
 // Delete does what the bin does, with its question for a group. The answer that takes one picture has the keyboard then.
 imagePreview.addEventListener('keydown',e=>{
- if(e.key!=='Delete'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||detailsSheet.open||menuOfPicture.open||document.querySelector('#pictureMenu,.context-menu')||isField(e.target)||el('previewDrop').hidden||el('previewDrop').disabled)return;
+ if(e.key!=='Delete'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||detailsSheet.open||menuOfPicture.open||document.querySelector('.context-menu')||isField(e.target)||el('previewDrop').hidden||el('previewDrop').disabled)return;
  e.preventDefault();e.stopPropagation();el('previewDrop').click();if(!el('previewDelete').hidden)el('previewOnly').focus({preventScroll:true});
 });
 // A single tap hides or shows the controls. Wait for a possible second tap first.
@@ -3410,7 +3460,7 @@ el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();}
 el('keysDialog').addEventListener('close',()=>{if(document.activeElement===document.body)restingPlace().focus({preventScroll:true});});
 // ? opens the list wherever pictures are looked at. The box for the words keeps the cursor while nobody sees it, and then nobody writes.
 document.addEventListener('keydown',e=>{
- if(e.key!=='?'||e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!(e.target instanceof Element)||document.querySelector('dialog[open]:not(.batch-dialog,#imagePreview),#pictureMenu,.context-menu'))return;
+ if(e.key!=='?'||e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!(e.target instanceof Element)||document.querySelector('dialog[open]:not(.batch-dialog,#imagePreview),.context-menu'))return;
  const box=e.target.closest('textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable]:not([contenteditable="false"])');if(box&&(box!==prompt||studio.making()||studio.home()))return;
  e.preventDefault();el('keys').click();
 });
@@ -3774,7 +3824,7 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
  el('wayFailed').onclick=()=>{failures.read(...failures.unread());studio.library(true);switchHistory(false);el('filter').value='failed';el('filter').dispatchEvent(new Event('change'));};
  el('wayTrash').onclick=()=>{studio.library(true);switchHistory(true);};
  el('wayTrain').onclick=()=>el('trainOpen').click();
- el('wayCard').onclick=()=>island?.open();
+ el('wayCard').onclick=()=>island?.open();el('wayFilm').onclick=()=>location.assign('/video');el('wayFilm').hidden=!document.documentElement.dataset.video;
  // Something in there waits to be seen.
  const calls=()=>el('moreOpen').classList.toggle('calls',!!el('moreBox').querySelector('.news,.warned'));
  new MutationObserver(calls).observe(el('moreBox'),{subtree:true,attributes:true,attributeFilter:['class']});calls();
@@ -4530,7 +4580,7 @@ function createStudio(){
  el('bigCount').onclick=e=>{if(!samePress(e)&&job)window.noctqBatchView.openVersions(job.id,el('bigCount'));};
  el('bigDrop').onclick=e=>{if(!samePress(e)&&job)void trashFamily(familyOf(job),el('bigDrop'),()=>el('bigOpen'));};
  document.addEventListener('pointerdown',e=>{
-  if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!e.target.closest('[data-way=historyToggle]')&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!e.target.closest('#pictureMenu,.context-menu')&&!document.querySelector('dialog[open]'))openHistory(false); // The menu of a picture belongs to where it was opened.
+  if(!history.hidden&&!history.contains(e.target)&&!el('historyToggle').contains(e.target)&&!e.target.closest('[data-way=historyToggle]')&&!el('reelAll').contains(e.target)&&!el('toast').contains(e.target)&&!e.target.closest('.context-menu')&&!document.querySelector('dialog[open]'))openHistory(false); // The menu of a picture belongs to where it was opened.
  });
  // A press in the free strip above the conversation closes it on a phone.
  document.addEventListener('click',e=>{
@@ -4698,14 +4748,14 @@ function createStudio(){
  }
  // With a mouse the cursor waits in the box, also while nobody sees it. The first key, or the first stroke of a Chinese keyboard, opens the panel and is not lost.
  const settle=()=>{if(hasKeys.matches&&!finger.matches&&!making&&(document.activeElement===document.body||!document.activeElement?.checkVisibility())&&!document.querySelector('dialog[open]')&&history.hidden&&el('talk').hidden)HTMLElement.prototype.focus.call(prompt,{preventScroll:true});};
- for(const kind of ['beforeinput','compositionstart'])prompt.addEventListener(kind,()=>{if(!making&&!home)begin();});
+ for(const kind of ['beforeinput','compositionstart'])prompt.addEventListener(kind,()=>{if(!making&&!home)write();});
  prompt.addEventListener('keydown',e=>{
   if(making||home||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
-  if(e.key==='Process')return begin(); // A Chinese keyboard starts with the next event, and the box has to hold the right sentence by then.
+  if(e.key==='Process')return write(); // A Chinese keyboard starts with the next event, and the box has to hold the right sentence by then.
   const by={ArrowUp:-90,ArrowDown:90,PageUp:-innerHeight*.8,PageDown:innerHeight*.8,Home:-1e6,End:1e6}[e.key],to={ArrowLeft:-1,ArrowRight:1}[e.key];
   if(by===undefined&&!to&&e.key!=='Enter')return;
   e.preventDefault();e.stopImmediatePropagation();
-  if(e.key==='Enter')begin();else if(by)desktop.scrollBy({top:by,behavior:calm.matches?'auto':'smooth'});else if(!onWall()&&resultView)turnTo(to);
+  if(e.key==='Enter')write();else if(by)desktop.scrollBy({top:by,behavior:calm.matches?'auto':'smooth'});else if(!onWall()&&resultView)turnTo(to);
  },true);
  setIcon(el('backToLook'),'收起','M6 9.500l6 6 6-6');el('backToLook').onclick=()=>{if(finger.matches)prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
@@ -4729,11 +4779,17 @@ function createStudio(){
   else if(j&&!resultView&&j===job)resultView=true;
   caret();
  }
- el('canvasEdit').onclick=begin;document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
+ // Where the bar leads, for a press and for the first letter: to the picture on the screen, or to the next sentence while that one is drawn.
+ function write(){if(!onward)return begin();toHome();prompt.focus({preventScroll:true});}
+ // The one press that also opens the keyboard: it asks for a place to write.
+ el('canvasEdit').onclick=from=>{const next=onward;write();if(!next)return;
+  // Home has pictures in the same place. The second half of a quick double press opens none of them, and the keyboard stays.
+  const over=performance.now()+400,rest=e=>{if(performance.now()<over){if(Math.hypot(e.clientX-from.clientX,e.clientY-from.clientY)<24){e.preventDefault();e.stopPropagation();}}else for(const kind of ['mousedown','click'])removeEventListener(kind,rest,true);};for(const kind of ['mousedown','click'])addEventListener(kind,rest,true);};document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
  // The switch is the only thing that turns a sentence from one picture to a new one.
  el('modeNew').onclick=()=>toNew();el('modeEdit').onclick=begin;
  el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
  // The bar, and what stands above the words. While a picture is edited, the box itself says when it would change another one.
+ let onward=false; // The picture is still drawn, so the bar leads to the next sentence.
  function renderNext(){
   const on=resultView&&!job.archived_at,j=editable(),words=shorten(wordsFor(j),120),here=wall||!j||ours(j);
   desktop.classList.toggle('looking',on&&!making);el('backToLook').hidden=!making;
@@ -4749,9 +4805,9 @@ function createStudio(){
   el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j?'改這張':'改照片';el('circleOpen').hidden=!editing;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈一塊';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   noctqApart.draw(making&&!prompt.value.trim());el('modeNew').classList.toggle('waits',!!base&&!!aside.text.trim());
-  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
+  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',again=onward=!words&&(drawn&&!j||!onWall()&&!!asWhole()),kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(again?'再寫一句':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),here&&(words||keptBase())?small??'':!job&&base?small:j?thumb(j):'');
-  bar.disabled=waits;bar.hidden=!words&&(!onWall()&&!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
+  bar.hidden=!words&&!again&&!j&&!base;el('barMark').hidden=again;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base||!here?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   const unsent=!home&&!!aside.text.trim(),way='回主頁'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
@@ -4820,13 +4876,6 @@ function createStudio(){
  el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
- // A picture can be dropped anywhere. The two tiles take their own drops first.
- desktop.ondragover=e=>{if(!e.defaultPrevented&&e.dataTransfer?.types?.includes('Files')){e.preventDefault();desktop.classList.add('drag')}};
- desktop.ondragleave=e=>{if(!desktop.contains(e.relatedTarget))desktop.classList.remove('drag')};
- desktop.ondrop=e=>{
-  desktop.classList.remove('drag');if(e.defaultPrevented||!e.dataTransfer.files?.length)return;
-  e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
- };
  // The base picture, or the sentence, is another one than a moment ago, and nobody here did that.
  function refresh(){if(quietly)return;if(making&&!slots[0])make(false);if(home||!job&&(slots[0]||making))paint(false);else if(!job&&!wall)source();else renderNext();}
  if(home)paint(false);else{desktop.dataset.view='stage';desktop.classList.add('coming');}
@@ -4834,7 +4883,9 @@ function createStudio(){
  function change(j){show(j);begin();}
  // The picture that an arrow would turn to, or nothing where none turns.
  const next=by=>making||home||onWall()||!resultView||!cells.hidden||el('canvasZoom').value!=='fit'?null:beside(by);
- return {change,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
+ // Whether a second picture has one to help: the base of the open panel, and else the picture that the bar means.
+ const changes=()=>!home&&!onWall()&&(making||!job?!!slots[0]&&intent==='edit':!!editable());
+ return {change,changes,begin,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
@@ -5836,7 +5887,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const clear=el('trainClear');clear.hidden=!full.length;clear.disabled=busy;clear.textContent=armed==='**'?'再按一次，'+full.length+' 張的描述都清空':'全部清空';
   const none=el('trainEmpty');none.hidden=!now.pictures.length;none.disabled=busy;none.textContent=armed==='***'?'再按一次，'+now.pictures.length+' 張都移除':'全部移除';
   showHarness();
-  compare.hidden=!some.length;compare.disabled=busy||!left;compare.textContent=left?'檢查有沒有寫錯 · '+left+' 張':'都檢查過了';
+  compare.hidden=busy||!left;if(left)compare.textContent='檢查有沒有寫錯 · '+left+' 張'; // In the line at the bottom, which speaks of it.
   el('trainAll').hidden=!now.pictures.length;
   if(!bad)grid.classList.remove('doubted');const on=grid.classList.contains('doubted');
   const drop=el('trainDrop'),n=now.pictures.reduce((sum,p)=>sum+p.doubts.length,0);drop.hidden=!n;drop.disabled=busy;drop.textContent='可能寫錯的都拿掉 · '+n+' 句';
@@ -6462,17 +6513,17 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   }
   dialog.querySelector('.style-editor').scrollTop=0;
  }
- // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
- let editing=false;
- el('artEdit').onclick=()=>{editing=true;el('styleOpen').click();};
+ // 新增 starts with an empty look, or with the shipped one that is chosen. editLook() opens the one that it is told: one's own to change it, a shipped one to begin with it.
+ let editing='';
+ editLook=key=>{editing=key;el('styleOpen').click();if(!ownNamed(key.slice(2))){el('recipeEdit').open=true;caret(name);}};
  el('styleOpen').onclick=()=>{
-  const change=editing;editing=false;examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
+  const change=editing,from=change||art.key;editing='';examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
   for(const o of mode.options)o.hidden=o.disabled=o.value==='field'?!artAllowed():o.value==='append'&&!before.trim();
   mode.value=artAllowed()?'field':before.trim()?'append':'replace';
   entries=[...ownLooks];notify('');
-  const mine=change?entries.findIndex(x=>'m:'+x.name===art.key):-1,key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name?'preset':'new';
-  fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
-  if(mine>=0){el('recipeEdit').open=true;if(art.lora!==undefined)useLora(art.lora);}
+  const mine=change?entries.findIndex(x=>'m:'+x.name===change):-1,key=mine>=0?String(mine):shipped(from)?from:from==='m:'+GAME_LOOK.name?'preset':'new';
+  fillChoices(key);if(from===art.key&&artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
+  if(mine>=0){el('recipeEdit').open=true;if(from===art.key&&art.lora!==undefined)useLora(art.lora);}
   dialog.showModal();dialog.scrollTop=0;void readTrained().then(()=>{if(dialog.open){stow();showLoras();}});
  };
  choice.onchange=()=>choose(choice.value);

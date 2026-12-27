@@ -39,7 +39,6 @@ window.noctqDesk=(()=>{
  }
 
  // ---- the menu under the right button
- let menu=null,from=null;
  const jobOf=id=>data.jobs.find(j=>j.id===id)??everyJob().find(j=>j.id===id);
  // While the page shows what it was before the change, the menu is about that one. Nobody throws away a picture that he does not see.
  function onStage(){
@@ -78,15 +77,6 @@ window.noctqDesk=(()=>{
  }
  // What the picture on the page has beside all others: a way to what it was, and to what is known about it. The size only tells.
  const ofStage=()=>['viewBase','canvasCompare','canvasMask','viewReport'].map(id=>by(id)).filter(b=>!b.hidden).map(b=>[b.textContent,b.querySelector('path').getAttribute('d'),()=>b.click()]);
- // A button with three dots opens the same list at its place, and a second press on it closes the list. id: another picture than the one on the page.
- let dotted={},pressedAt=null;
- addEventListener('pointerdown',()=>{pressedAt=menu&&dotted.menu===menu?dotted.button:null;},true);
- function dots(button,id){
-  const again=pressedAt===button;pressedAt=null;const j=jobOf(id??studio.current()),r=button.getBoundingClientRect();if(again||!j)return;
-  show({clientX:r.right,clientY:r.top,target:button},id?{j}:onStage());dotted={menu,button};
-  // Beside the button and not on it, or the second of two quick presses would do what lies there.
-  const left=r.left-8-menu.getBoundingClientRect().width;if(left>=8)menu.style.left=left+'px';
- }
  // [[name, sign, what it does, may it be pressed]], in groups. null: this one is not offered here.
  function entries(about){
   const {j,at,large,stage,many:tile=1,sure=true}=about;
@@ -130,29 +120,9 @@ window.noctqDesk=(()=>{
    tile>1&&['整組 '+tile+' 張移到垃圾桶',PATHS.drop,()=>void trashFamily(familyOf(j),at,null,placeOf(j))],
   ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,()=>{},false]]];
  }
- function close(back=false){
-  const m=menu;if(!m)return;menu=null;m.remove();
-  if(back&&from?.isConnected)from.focus({preventScroll:true});
- }
- function show(e,about){
-  close();from=document.activeElement;
-  menu=document.createElement('div');menu.id='pictureMenu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','對這張圖');
-  for(const group of entries(about)){
-   const list=group.filter(Boolean);if(!list.length)continue;
-   if(menu.children.length)menu.append(document.createElement('hr'));
-   for(const [name,path,run,can=true] of list){
-    const b=setIcon(btn('',()=>{close(true);run();},'menu-row'),name,path),says=document.createElement('span');
-    b.removeAttribute('title');b.setAttribute('role','menuitem');b.disabled=!can;says.textContent=name;b.append(says);menu.append(b);
-   }
-  }
-  // A window makes everything outside it deaf, so the menu goes into the one on top.
-  ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(menu);
-  // The keyboard asks for it without a place.
-  const r=menu.getBoundingClientRect(),place=e.clientX||e.clientY?[e.clientX,e.clientY]:(b=>[b.left+b.width/2,b.top+b.height/2])((about.at??e.target).getBoundingClientRect()),EDGE=8;
-  menu.style.left=Math.max(EDGE,place[0]+r.width+EDGE>innerWidth?place[0]-r.width:place[0])+'px';
-  menu.style.top=Math.max(EDGE,Math.min(place[1],innerHeight-r.height-EDGE))+'px';
-  menu.querySelector('.menu-row:not(:disabled)')?.focus({preventScroll:true});
- }
+ const menuOf=about=>({id:'pictureMenu',label:'對這張圖',at:about.at,groups:entries(about)});
+ // A button with three dots opens the same list. It stands beside the button, so it hides as little of the picture as it can. id: another picture than the one on the page.
+ function dots(button,id){const j=jobOf(id??studio.current());if(j)noctqMenu.press(button,{...menuOf(id?{j}:onStage()),at:button,beside:true});}
  function wire(){
   side(by('canvasSurface'),step=>studio.next(step),step=>studio.turn(step));
   const frame=imagePreview.querySelector('.image-preview-frame');
@@ -160,25 +130,11 @@ window.noctqDesk=(()=>{
   for(const [node,names] of [[by('desktop'),['class','data-view']],[by('canvasPhoto'),['src','hidden','style']],[by('canvasSet'),['hidden']],[previewPhoto,['src','hidden','style']],[imagePreview,['open']]])new MutationObserver(sync).observe(node,{attributes:true,attributeFilter:names});
   for(const id of ['canvasZoom','previewZoom'])by(id).addEventListener('change',sync);
   document.addEventListener('keydown',onTheWall);
-  // With Shift the browser shows its own menu, and words that are marked keep it as well.
-  document.addEventListener('contextmenu',e=>{
-   if(menu?.contains(e.target)){e.preventDefault();return;}
-   close();const t=e.target;
-   if(e.defaultPrevented||e.shiftKey||e.pointerType==='touch'||!e.pointerType&&lastPointer==='touch'||!(t instanceof Element)||t.closest('input,textarea,select,a')||!getSelection().isCollapsed)return;
-   const about=pictureAt(t);if(!about.j?.id)return;
-   e.preventDefault();show(e,about);
+  // On the wall a finger that rests begins to choose, so the menu of a picture is one for the mouse and the keyboard.
+  noctqMenu.seek((t,by)=>{
+   if(by==='touch'||t.closest('input,textarea,select,a'))return null;
+   const about=pictureAt(t);return about.j?.id?{...menuOf(about),at:about.at??t}:null;
   });
-  document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))close();},true);
-  for(const kind of ['wheel','scroll'])document.addEventListener(kind,e=>{if(menu&&!menu.contains(e.target))close();},{capture:true,passive:true});
-  for(const kind of ['resize','blur'])addEventListener(kind,()=>close());
-  document.addEventListener('keydown',e=>{
-   if(!menu)return;const rows=[...menu.querySelectorAll('.menu-row:not(:disabled)')],at=rows.indexOf(document.activeElement);
-   const to={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:-1}[e.key];
-   if(e.key==='Escape'||e.key==='Tab')close(true);else if(to!==undefined)rows.at(to%rows.length).focus();else if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
-   e.preventDefault();e.stopImmediatePropagation();
-  },true);
-  // A window that closes takes the menu along.
-  document.addEventListener('close',e=>{if(menu&&e.target.contains?.(menu))close();},true);
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
  return Object.freeze({sync,free,dots});

@@ -184,7 +184,7 @@ const noctqHome=(()=>{
   addEventListener('click',e=>{const go=beside;beside=null;if(go&&e.detail){e.preventDefault();e.stopImmediatePropagation();go();}},true);
   for(const kind of ['focusin','focusout'])document.addEventListener(kind,()=>setTimeout(look));addEventListener('resize',()=>{look();setTimeout(look);});window.visualViewport?.addEventListener('resize',look);
   by('homeOn').onclick=()=>studio.goOn();by('homeAll').onclick=()=>{if(first)samples(true);else studio.toAll();};
-  by('setGo').onclick=()=>{openSet(false);if(!submit.disabled)submit.click();};
+  by('setGo').onclick=()=>{openSet(false);if(!submit.disabled)submit.click();};by('setOk').onclick=()=>openSet(false);
   // The styles directly, without the settings around them. Whatever closes them leads to home.
   const form=by('form'),menu=by('artMenu');
   by('homeArt').onclick=()=>{if(stylesOpen){stylesOpen=false;openSet(false);return;}if(finger.matches)prompt.blur();openSet(true);form.classList.add('direct');menu.open=true;by('homeArt').setAttribute('aria-expanded','true');(menu.querySelector('input:checked')??menu.querySelector('.sheet-back')).focus({preventScroll:true});};

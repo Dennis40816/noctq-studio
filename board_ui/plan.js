@@ -58,6 +58,8 @@ const noctqPlan=(()=>{
  }
  // What stands in 「」 is written into the picture.
  const letters=text=>[...text.matchAll(/「([^「」\n]{1,40})」/g)].map(m=>m[1]);
+ // What happens to the words before they are drawn. Nothing is added to a text that has the chosen length.
+ const promise=(enough,going)=>enough?'字數夠了，會照你寫的畫':going?'正在想要寫什麼…':'會補上細節，輪到時才寫';
  // END PURE
 
  const by=id=>document.getElementById(id),KEPT='noctq.plan.over';
@@ -82,27 +84,29 @@ const noctqPlan=(()=>{
  function tap(what){if(heard().said[what]&&!over[what]){over[what]=true;keepOver();}}
  const words=text=>text===prompt.value.trim()?without(text,heard().pieces.map(p=>({...p,from:p.from-lead(),to:p.to-lead()}))):text,lead=()=>prompt.value.length-prompt.value.trimStart().length;
 
- // ---- the line below the words: what will be added to them
+ // ---- the line below the words: what will be added to them, see promise()
  let added='';const shownWords=text=>text.replace(/^[\s，、。,.;；]+/,'').trim(); // It goes on after the sentence, often with a comma.
  function adds(){
-  const box=by('addsRow'),said=prompt.value.trim(),writes=usesText()&&!!said&&writesDetails(),ready=writes&&aheadReady()&&!!ahead.text,inside=usesText()?letters(said.slice(0,written?written.own??0:said.length)):[],gaps=artNow()?.gaps??[];
+  const box=by('addsRow'),said=prompt.value.trim(),writes=usesText()&&!!said&&writesDetails(),enough=writes&&longEnough(),ready=writes&&!enough&&aheadReady()&&!!ahead.text,inside=usesText()?letters(said.slice(0,written?written.own??0:said.length)):[],gaps=artNow()?.gaps??[];
   added=ready?ahead.text:'';
   const anew=ready&&ahead.anew,busy=writingWords,done=usesText()&&!!said&&!!written&&reviewed(); // done: the box holds a written text, which can be written again.
-  const line=busy?'正在寫，還不會開始畫…':[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、'),ready?(anew?'會改寫成：':'會補上：')+shownWords(added).replace(/\s+/g,' '):writes&&(ahead.going?'正在想要寫什麼…':'會補上細節，輪到時才寫'),done&&!writes&&'不滿意？告訴它怎麼改'].filter(Boolean).join(' · ');
+  const line=busy?'正在寫，還不會開始畫…':[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、'),ready?(anew?'會改寫成：':'會補上：')+shownWords(added).replace(/\s+/g,' '):writes&&promise(enough,ahead.going),done&&!writes&&'不滿意？告訴它怎麼改'].filter(Boolean).join(' · ');
   const can=writes||done,page=by('addsDialog');box.hidden=!line;
   // What was written is there to be checked: it stands in the box as a card with its first lines, also while the keyboard is open and on a low screen.
-  box.classList.toggle('ready',ready&&!busy);by('addsHead').hidden=!ready||busy;by('writeFirst').hidden=by('addsFirst').hidden=!writes||ready||busy||ahead.going||by('writePreview').disabled;
+  box.classList.toggle('ready',ready&&!busy);by('addsHead').hidden=!ready||busy;by('writeFirst').hidden=by('addsFirst').hidden=!writes||ready||busy||ahead.going&&!enough||by('writePreview').disabled;
   if(by('addsSays').textContent!==line)by('addsSays').textContent=line;by('addsOpen').disabled=!can;by('addsOpen').setAttribute('aria-expanded',String(page.open));if(!can&&page.open)page.close();
   // The whole text has a page of its own. Below a sentence there is no room to read it on a phone.
   const put=(id,text)=>{if(by(id).textContent!==text)by(id).textContent=text;by(id).hidden=!text;};
   by('addsPut').parentElement.hidden=!writes&&!done;for(const id of ['addsPut','addsNone'])by(id).hidden=!writes;by('addsGo').hidden=!ready&&!done;by('addsGo').disabled=by('submit').disabled;by('addsHintRow').hidden=!ready&&!done;by('addsRewrite').disabled=by('writePreview').disabled;
-  put('addsTitle',busy?'正在寫…':writes?anew?'會改寫成這樣':'會補上的字':'寫好的字');
+  put('addsTitle',busy?'正在寫…':enough?'字數夠了':writes?anew?'會改寫成這樣':'會補上的字':'寫好的字');
   const from=writes?said:written?.from??'';put('addsAsked',from&&from!==said||writes?'你寫的：'+from:'');
-  put('addsEach',usesText()&&(countNow()??1)>1&&varies()&&varyWords.checked?'這是第 1 張的字。其他每張另外寫，畫的時候點上面的進度，再點圖就能看。':'');
-  put('addsText',ready?shownWords(added):writes?ahead.going?'正在想要寫什麼…':'輪到這張時，模型會先補上光線、構圖和材質再畫。想先看，按「先寫好」。':said);
+  put('addsEach',usesText()&&!enough&&(countNow()??1)>1&&varies()&&varyWords.checked?'這是第 1 張的字。其他每張另外寫，畫的時候點上面的進度，再點圖就能看。':'');
+  put('addsText',ready?shownWords(added):enough?'會照你寫的畫。想讓模型再補一些，按「先寫好」。':writes?ahead.going?'正在想要寫什麼…':'輪到這張時，模型會先補上光線、構圖和材質再畫。想先看，按「先寫好」。':said);
   by('addsPut').textContent=ready?'改這些字':'先寫好';by('addsPut').disabled=!ready&&by('writePreview').disabled;by('addsOther').hidden=!ready||testSeed.value!=='';
  }
  function wire(){
+  // Before anything is painted, so that nothing jumps.
+  new ResizeObserver(()=>{const box=by('addsRow'),high=box.offsetHeight;by('desktop').style.setProperty('--adds',high?high+parseFloat(getComputedStyle(by('form')).rowGap||0)+'px':'0px');}).observe(by('addsRow'));
   const page=by('addsDialog');by('addsOpen').onclick=()=>{adds();page.showModal();adds();by('addsMore').scrollTop=0;};page.addEventListener('close',adds);
   by('addsFirst').onclick=()=>by('writePreview').click();by('writeFirst').onmousedown=e=>e.preventDefault();by('writeFirst').onclick=()=>{prompt.blur();by('writePreview').click();}; // The keyboard goes, and what is written has the room. Not before the press is over: the button goes with it.
   by('addsGo').onclick=()=>{page.close();by('submit').click();};
