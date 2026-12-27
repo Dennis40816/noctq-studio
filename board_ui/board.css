@@ -649,6 +649,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .preview:hover img{scale:1.03}
 .job-blank{display:block;padding:var(--s4);font-size:14px}
 .job.selected .preview{box-shadow:0 0 0 3px var(--hue)}
+.job :is(.prompt-preview,.failure){cursor:pointer}
 .job .prompt-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ::highlight(found){color:var(--hue)}
 .job-meta{display:flex;gap:var(--s2);font-size:13px;color:var(--dim)}
@@ -898,6 +899,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 /* A trial picture in the whole window. Nothing lies on it, so all of it can be seen. */
 #trialDialog{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:var(--s2) var(--s4)}
 #trialDialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:var(--s2);overflow:hidden}
+#trialDialog .image-preview-head{align-items:start} /* The way out stays where it is when the words are opened. */
 .trial-told{min-width:0}
 #trialWords{-webkit-line-clamp:1}
 #trialStage{--cut:50%;position:relative;display:grid;grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));gap:var(--s1) var(--s2);min-height:0}
@@ -1379,6 +1381,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-dialog-head{flex:none;min-width:0}
 .batch-dialog-head h2,.batch-dialog-head .quiet,.batch-name .quiet{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-dialog-head h2{flex:1;min-width:0}
+.batch-dialog-head h2[tabindex="-1"]{cursor:auto}
+.batch-dialog-head:has(>h2.open){align-items:start} /* The same as in the window of a trial picture. */
 .batch-dialog-head .quiet{max-width:60%;font-size:var(--caption-size)}
 .batch-dialog-head .button,.batch-actions .button,.batch-name button{flex:none;display:grid;place-items:center;width:var(--hit);height:var(--hit);min-height:var(--hit);padding:0;background:none;color:var(--dim)}
 .batch-dialog-head .button:is(:hover,:focus-visible),.batch-actions .button:is(:hover,:focus-visible),.batch-name button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}

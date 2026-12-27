@@ -26,8 +26,8 @@ const noctqHow=(()=>{
   const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value,negative,same:sameWords()},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
-   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
-   by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常：'+words;return b;}));
+   by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+brief(from,9)+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
+   by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常';return b;}));
   }
   picks();
  }

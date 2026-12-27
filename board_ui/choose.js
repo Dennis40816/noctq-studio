@@ -79,8 +79,10 @@ const noctqChoose=(()=>{
  }
 
  // ---- a mouse, as in the Explorer: Ctrl takes one more, Shift takes the whole row, and Ctrl+A takes all of them.
+ // The words of a card count as well, unless some of them are marked.
+ const WORDS='#jobs :is(.prompt-preview,.failure)',keyed=e=>{const t=e.closest(PLACES+',.batch-open,'+WORDS);return t?.matches(WORDS)&&!getSelection().isCollapsed?null:t;};
  function withKeys(e){
-  const t=e.target.closest(PLACES+',.batch-open');if(!t)return false;
+  const t=keyed(e.target);if(!t)return false;
   const box=t.closest('.batch-card')?.querySelector('.batch-pick input'),row=t.closest('#jobs .job');
   if(t.matches('.batch-open')){if(!box)return false;box.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,shiftKey:e.shiftKey}));return true;}
   if(row){
@@ -94,7 +96,7 @@ const noctqChoose=(()=>{
   if(!reelStands()){const j=jobAt(tile);if(!j||!eligible(j))return false;inLibrary(j);last=j.id;return true;}
   if(!on)start();if(e.shiftKey)upTo(tile);else press(tile);return true;
  }
- document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&e.target.closest(PLACES+',.batch-open'))e.preventDefault();},true); // Or the browser marks the words in between.
+ document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&keyed(e.target))e.preventDefault();},true); // Or the browser marks the words in between.
  // For the menu under the right button. at: the tile, the row or the card.
  const chosen=at=>at.matches('.batch-card')?[...at.closest('.batch-dialog').querySelectorAll('.batch-card')].filter(c=>c.querySelector('.batch-pick input')?.checked).map(c=>c.dataset.id):at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
  function pick(at,j){

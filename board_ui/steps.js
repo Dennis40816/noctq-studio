@@ -248,7 +248,7 @@ function drawLine(){
  candidateNotice();showPace(); // They name the same time.
 }
 // The time of what stands in the composer: all its pictures, from the moment when the card is free. Every other place takes it from here.
-const expected=()=>plan&&total(plan.steps),pace=()=>plan&&expected()!=null?planned(plan.steps):'';
+const expected=()=>plan&&total(plan.steps);
 const drawBefore=()=>{if(plan)put(el('wayPlan'),beforeHTML(plan.steps,{instead:plan.instead,size:el('sizenote').textContent,from:plan.own?'時間照這台電腦最近的圖估算':'畫圖的時間照 RTX 5060 Ti 16 GB 估算'}));};
 
 // ---------- the table ----------
@@ -284,5 +284,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){asked='';changed();}}); // Nothing was asked meanwhile.
  changed();
 });
-return {of,show,present,remains,expected,pace,total,used,answer,about,changed,table,put,sign,STEPS};
+return {of,show,present,remains,expected,total,used,answer,about,changed,table,put,sign,STEPS};
 })();

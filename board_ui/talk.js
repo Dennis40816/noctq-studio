@@ -141,7 +141,7 @@ function treeOf(block,open=false){
     ['div',[['span',block.title?[block.title]:PLAIN_CODE.test(block.lang)?[]:[block.lang]],...(grows?[]:[['button',['複製'],{type:'button',class:'text-action','data-do':'copy'}]])],{class:'code-head'}],
     ...only&&!none?[]:[['pre',[text||block.text]]],
     ...avoid.length?[['div',[['b',['不要出現']],['p',own?[avoid.join('、')]:[near+'寫的會一起放：'+avoid.join('、')]]],{class:'code-out'}]]:[],
-    ...grows||none?[]:[['div',[],{class:'code-go'}]]],{class:'code','data-raw':block.text,'data-avoid':avoid.join('、')}];
+    ...grows||none||text.startsWith('=')?[]:[['div',[],{class:'code-go'}]]],{class:'code','data-raw':block.text,'data-avoid':avoid.join('、')}];
   }
   case 'next':return nextTree(block); // The new prompt of a diagnosis, see diagnose.js.
   case 'heading':return [block.level<3?'h3':'h4',inlineOf(block.text,open)];

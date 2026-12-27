@@ -111,6 +111,7 @@ test('a block shows both parts, and copying gives the words as they were written
   assert.equal(tag, 'div'); assert.equal(about['data-raw'], written); assert.equal(about['data-avoid'], '文字、浮水印');
   assert.deepEqual(children.slice(1), [['pre', [cat]], ['div', [['b', ['不要出現']], ['p', ['文字、浮水印']]], {class: 'code-out'}], ['div', [], {class: 'code-go'}]]);
   const only = plain(ui.treeOf(ui.markPrompts(ui.blocksOf('```\n不要出現：文字\n```'))[0])); assert.equal(only[1].some(x => x[0] === 'pre'), false, 'there is nothing for the box');
+  const sum = plain(ui.treeOf(ui.markPrompts(ui.blocksOf('```\n=A1&B1\n```'))[0])); assert.equal(sum[1].some(x => x[2]?.class === 'code-go'), false, 'the formula of a table is no picture');
   const grows = plain(ui.treeOf({...ui.blocksOf('```\n' + written, true)[0]}, true)); assert.deepEqual(grows[1][1], ['pre', [written]], 'while it is written nothing moves about');
   // Nothing of an answer is slow to read.
   for (const text of [' '.repeat(50000) + 'x', '*'.repeat(50000), '不要出現'.repeat(12000), '負面提示詞 '.repeat(9000), '「'.repeat(30000), (cat + '\n').repeat(3000), '提示詞'.repeat(15000), '不要出現：文字\n'.repeat(3000), '，不要出現：狗。'.repeat(1500), '版本一：貓\n'.repeat(1500)]) {

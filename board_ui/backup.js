@@ -67,7 +67,7 @@ const backups=(()=>{
   setTip('backupTip','把畫風、訓練、歷史'+(all.videos?'、影片':'')+'和畫好的圖複製到另一個地方，每天一次。','只有你確認刪除時，工作台才會刪掉備份。','用不到顯示卡，畫圖不會變慢。');
   el('backupVideoItem').textContent=el('backupVideoPrivate').textContent=all.videos?'、做好的影片':'';
   place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),new Option('自己填路徑…',OWN));
-  place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=folder.title=now.folder;
+  place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=now.folder;
   say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。沒有加密的檔案，'+(now.where==='google'?'Google':'Microsoft')+' 讀得到。'+(now.done||!all.names.length?'':'私人的畫風請先在下面勾起來。')
    :at?'檔案放在 '+now.folder+'。'+(at.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':''):'');
   el('backupItems').replaceChildren(...all.items.map(item=>{
@@ -201,7 +201,7 @@ const backups=(()=>{
   const name=kindName(group.kind),button=make('button'),cover=make('span');
   button.className='backup-entry';cover.className='folder-cover';
   setIcon(cover,name,'M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z');
-  button.append(cover,describe(name,amount(group)));setIcon(button,'開啟'+name+'，'+amount(group),'m9 6 6 6-6 6');
+  button.append(cover,describe(name,amount(group)));setIcon(button,'開啟'+name+'，'+amount(group),'m9 6 6 6-6 6').title='開啟'+name;
   button.onclick=()=>enter(group);return button;
  }
  function folders(){
@@ -239,7 +239,7 @@ const backups=(()=>{
   };
   if(row.picture){
    const label=make('label'),look=make('button');
-   label.append(check);setIcon(look,'查看'+row.name,'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M15 8h.01');look.append(words);
+   label.append(check);setIcon(look,'查看'+row.name,'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M15 8h.01').title='看這張圖';look.append(words);
    look.onclick=()=>openImagePreview({title:'備份裡的圖',result:{url:'/api/backup/picture?'+new URLSearchParams({at:row.at})}},look);
    item.append(label,look);
   }else item.append(check,words);
