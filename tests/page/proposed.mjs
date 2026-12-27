@@ -79,4 +79,8 @@ export async function proposed({p, control, ollama, make, HOME}) {
   await p.run(`putWords('',null);asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`${goes}.join()==='用來改畫面上的圖,用來畫新圖'`, 'a picture came into the box'); await press('用來改畫面上的圖'); await p.until(`wantedAvoid==='招牌、電線桿'`); await calm('an edit on a computer'); await look('taken-edit-1440');
   await p.click('#undoArchive'); await p.click('#newPicture'); await p.until(`${goes}.join()==='用來畫新圖'`, 'and it is gone again');
   await p.phone(412, 836); await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click()`); await opens(); await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(street)}`); await calm('taken at 412'); await look('taken-412');
+  // A long proposal on a low screen: what came along is still seen beside the words.
+  const long = '雨後的老街，石板路映著暖黃的燈籠，屋簷滴著水，遠處一座木橋。'.repeat(14); await ask('寫長一點', fence(long + '\n\n不要出現：招牌、電線桿、路邊停著的腳踏車、看著鏡頭的人')); await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(long)}`);
+  const seen = {}; for (const [w, h] of [[390, 844], [390, 664], [412, 700], [320, 568]]) { await p.phone(w, h); await sleep(250); await look(`long-${w}x${h}`); seen[w + 'x' + h] = await p.run(`[${chips}.join(),document.querySelector('#oddCount').checkVisibility(),desktop.dataset.low??'']`); await calm(`a long one at ${w}x${h}`); }
+  for (const size of ['390x844', '412x700']) assert.deepEqual(seen[size].slice(0, 1), ['不要出現：招牌、電線桿、路邊停著的腳踏車、看著鏡頭的人 ×'], JSON.stringify(seen)); for (const size of ['390x664', '320x568']) assert.ok(seen[size][0] || seen[size][1], 'where the box has no room the line of the settings has their number, as for every sign');
 }
