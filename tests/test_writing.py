@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import alone  # noqa: E402, F401
 from lab import Environment, _open, picture, png
 from programs import Together, own_folder
 from scenes import fill

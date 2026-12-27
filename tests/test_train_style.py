@@ -3712,9 +3712,9 @@ class TrainStyle(unittest.TestCase):
         (place / 'comfy/main.py').write_text(f"import runpy, sys\nsys.argv = ['', sys.argv[sys.argv.index('--port') + 1], {str(place / 'comfy')!r}]\n"
                                              f"runpy.run_path({str(source / 'tests/fake_comfy.py')!r}, run_name='__main__')\n", 'utf-8')
         board, comfy, ollama, basalt = (free_port() for _ in range(4))
-        (place / 'noctq.local.json').write_text(json.dumps({
+        (place / 'noctq.local.json').write_text(json.dumps(alone.own_ports({
             'python': sys.executable, 'board_port': board, 'comfy_url': f'http://127.0.0.1:{comfy}', 'comfy_dir': 'comfy', 'data_dir': str(self.root), 'gpu_lease_dir': str(self.root / 'lease'),
-            'gpu_admission_mib': 0, 'ollama_url': f'http://127.0.0.1:{ollama}', 'ollama_autostart': False, 'other_ollama_url': '', 'basalt_url': f'http://127.0.0.1:{basalt}', 'vision_model': ''}), 'utf-8')
+            'gpu_admission_mib': 0, 'ollama_url': f'http://127.0.0.1:{ollama}', 'ollama_autostart': False, 'other_ollama_url': '', 'basalt_url': f'http://127.0.0.1:{basalt}', 'vision_model': ''})), 'utf-8')
         env, said = {**os.environ, 'NOCTQ_CONFIG': str(place / 'noctq.local.json')}, self.root / 'said.txt'
 
         def script(name, *words):

@@ -1,3 +1,4 @@
+// Old conversations that begin with the same words can be told apart in the list.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';

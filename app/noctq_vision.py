@@ -1,3 +1,4 @@
+"""Read a picture that the person chose: its style, or one thing in it, as words for a new picture."""
 import asyncio, io, json, time
 from PIL import Image, ImageOps
 import noctq_script

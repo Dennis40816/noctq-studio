@@ -2,6 +2,8 @@
 
 這個專案採用快速迭代：小步提交，直接推到 `main`，由 CI 在推送後把關。
 
+和 AI 代理一起開發時的共用規則在 [AGENTS.md](../AGENTS.md)：踩過的坑、怎麼避免，和哪個工具會檢查。
+
 ## 資料夾
 
 | 資料夾或檔案 | 內容 |
@@ -9,7 +11,7 @@
 | `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
 | `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
 | `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
-| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度、手機的測試頁 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查 repo 有沒有漏登記、擋下代理的危險指令、檢查測試環境、查訓練進度、手機的測試頁 |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
 | `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
@@ -21,7 +23,7 @@
 ## 一次修改的流程
 
 1. 只改一件事。
-2. 執行和修改有關的測試。
+2. 執行和修改有關的測試，和 `python tools/check_repo.py`。
 3. 掃描個人資料。
 4. 提交並推送。
 5. 看 CI 結果。失敗時，下一個提交就修好它，或還原造成失敗的提交。
@@ -90,41 +92,22 @@ python tests/run_all.py
 ```
 
 ```powershell
-node --check board_ui/board.js
-node --check board_ui/chain.js
-node --check board_ui/apart.js
-node --check board_ui/shared.js
-node --check board_ui/draft.js
-node --check board_ui/repair.js
-node --check board_ui/plan.js
-node --check board_ui/paper.js
-node --check board_ui/take.js
-node --check board_ui/howto.js
-node --check board_ui/room.js
-node --check board_ui/diagnose.js
-node --check board_ui/record.js
-node --check board_ui/talk.js
-node --check board_ui/models.js
-node --check board_ui/steps.js
-node --check board_ui/backup.js
-node --check board_ui/phone.js
-node --check board_ui/island.js
-node --check board_ui/four.js
-node --check board_ui/desk.js
-node --check board_ui/choose.js
-node --check board_ui/form.js
+python tools/check_repo.py --syntax
 ```
 
 ```powershell
 node --test "tests/*.test.cjs"
 ```
 
+- `check_repo.py` 找忘了一起改的地方：新的網頁檔案沒有登記、設定沒有說明、文件的連結失效、測試可能連到日常環境、流程沒有登記。加上 `--syntax` 會用 Node 檢查 `board_ui/` 的每一個 JavaScript 檔，所以新增檔案時不用再改這份文件。整套測試也會執行這些檢查。
 - 測試不需要模型、GPU 或執行中的服務。
 - 測試只用自己產生的假資料，不使用真實圖片、提示詞或歷史紀錄。
-- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。
+- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。第一行會寫出正在測試哪個資料夾、分支和提交。
+- 失敗的測試不超過 6 組時，最後會單獨再跑一次。單獨跑會過的標成 `UNSTEADY`，表示當時電腦太忙，或那個測試沒有等到該等的事。再失敗的才算失敗。重跑超過 2 分鐘就不再重跑下一組，剩下的算失敗。在 GitHub Actions 上，`UNSTEADY` 會顯示成警告。
+- 測試的設定要寫明每一個位址。少寫一個，或寫到日常環境的埠，`tests/alone.py` 的 `own_ports()` 會停下來說是哪一個。測試自己寫設定檔時，也要經過它。
 - 需要服務的測試會啟動真的工作台，搭配模擬的 ComfyUI（`tests/fake_comfy.py`）。埠由系統分配，資料放在暫存資料夾。
 - 請在 Windows 執行。GPU 租約使用 Windows 的檔案鎖。
-- 網頁的流程各開一個無畫面的瀏覽器。整台電腦同時最多開「核心數除以 4」個，至少 4 個，所有工作樹一起算。名額是暫存資料夾裡的鎖檔（`noctq-test-browsers`），滿了就等，等待不算進流程的時限。要改數量就設環境變數 `NOCTQ_TEST_BROWSERS`，或在那個資料夾的 `room` 檔寫一個數字，正在等的測試也會照新的數量。
+- 網頁的流程各開一個無畫面的瀏覽器。整台電腦同時最多開「核心數除以 4」個，至少 4 個，所有工作樹一起算。名額是暫存資料夾裡的鎖檔（`noctq-test-browsers`），滿了就等，等待不算進流程的時限。多人共用的電腦要改數量，就在那個資料夾的 `room` 檔寫一個數字，正在等的測試也會照新的數量。環境變數 `NOCTQ_TEST_BROWSERS` 會蓋過它，只用在自己一個人的電腦，例如 CI。
 - 測試結束、逾時、被中斷或被砍掉時，它開的瀏覽器、node 和服務都會一起結束（`tests/programs.py`）。新的測試要開程式時，請用 `Together().run()` 或 `lab.py` 的 `Service`。流程執行期間，自己開的程式若優先權比測試低，會提到和測試一樣，不然電腦忙時它們會停住很久。
 - 網頁的流程也要能從手機用。先設環境變數 `NOCTQ_PAGE_AWAY=1`，再執行 `python tests/run_all.py test_page`，每個流程就會改走 HTTPS 的 tailnet 網址，中間經過仿照 Tailscale Serve 的代理（`tests/page/serve.mjs`）。發布前做一次，可以找出只在電腦本機有效的地方。
 - 流程偶爾失敗時，設環境變數 `NOCTQ_PAGE_SLOW=4` 再執行，那個分頁的處理器就會慢四倍，不影響電腦上的其他工作。
@@ -144,7 +127,9 @@ python tools/scan_private.py --untracked --commits
 | `--commits` | 也檢查提交的作者、信箱和訊息 |
 | `--require-words` | 沒有個人字詞清單就視為失敗，第一次公開前請使用 |
 
-請在專案根目錄建立 `.private-words.local`，一行寫一個不能公開的字詞，例如姓名、帳號、私人資料夾名稱。Git 會忽略這個檔案。CI 沒有這份清單，所以個人字詞只能在本機攔下。最新提交的 GitHub 帳號名可以出現在檔案裡，例如授權聲明與 repo 網址，因為它本來就是公開的。姓名單獨出現仍會被擋下。
+請在主資料夾的根目錄建立 `.private-words.local`，一行寫一個不能公開的字詞，例如姓名、帳號、私人資料夾名稱。Git 會忽略這個檔案。在其他工作樹掃描時，也會用主資料夾的這一份。CI 沒有這份清單，所以個人字詞只能在本機攔下。最新提交的 GitHub 帳號名可以出現在檔案裡，例如授權聲明與 repo 網址，因為它本來就是公開的。姓名單獨出現仍會被擋下。
+
+用 `--commits` 掃描、沒有命中，而且修改都已經提交時，掃描器會在 Git 的資料夾記下最新的那個提交。AI 代理推送前，hook 會看這個記錄。所以要先提交，再掃描，再推送。
 
 掃描的限制：
 
