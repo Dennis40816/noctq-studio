@@ -19,9 +19,11 @@ NEGATIVE = ('blurry subject, extra limbs, duplicate animal, malformed paws, over
             'oversaturation, text, watermark')
 
 
-def to_avoid(negative):
-    """What the person added to the excluded words, for the writer of the details. The usual ones are only about flaws of a picture."""
-    usual = {word.strip().casefold() for word in NEGATIVE.split(',')}
+def to_avoid(negative, every=False):
+    """What the person added to the excluded words, for the writer of the details. The usual ones are only about flaws of a picture.
+
+    every: nothing stood there before the person wrote, as with an edit, so all of it counts."""
+    usual = set() if every else {word.strip().casefold() for word in NEGATIVE.split(',')}
     words = [word.strip() for word in re.split('[,，、;；\n]', negative or '')]
     return '、'.join(dict.fromkeys(word for word in words if word and word.casefold() not in usual))
 

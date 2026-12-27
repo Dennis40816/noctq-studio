@@ -45,7 +45,8 @@
   d.addEventListener('touchstart',e=>{
    if(layerAt(e.target)!==d)return; // A menu in a drawer: the drawer hears of the finger too, and leaves it to the menu.
    if(pull?.on)leave(pull.d,pull.far,false);pull=null;
-   if(e.touches.length!==1||!narrow.matches||!open()||e.target.closest(OWN))return;
+   const phone=document.documentElement.classList.contains('video-page')?matchMedia('(max-width:820px),(pointer:coarse)').matches:narrow.matches;
+   if(e.touches.length!==1||!phone||!open()||e.target.closest(OWN))return;
    const t=e.touches[0],lists=t.clientY-d.getBoundingClientRect().top<EDGE&&(!d.scrollTop||stays(d,e.target))?[]:listsAt(d,e.target);if(!lists)return;
    pull={d,x:t.clientX,y:t.clientY,on:false,far:0,was:[],list:lists.some(n=>performance.now()-(moved.get(n)??-1e9)<CALM),from:e.timeStamp};
   },{passive:true});
@@ -78,6 +79,7 @@
  // The window of the folders is made when the page is ready.
  document.addEventListener('DOMContentLoaded',()=>{
   for(const d of document.querySelectorAll('dialog'))pulls(d);
+  if(document.documentElement.classList.contains('video-page'))return;
   pulls(el('previewMoreList'),()=>menuOfPicture.open,()=>{menuOfPicture.open=false;});
   pulls(el('previewDelete'),()=>!el('previewDelete').hidden,()=>previewDelete(false));
   for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});

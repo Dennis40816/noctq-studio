@@ -289,7 +289,7 @@ def add_ollama_model(path, tag, name=None):
 
 
 VIDEO_FILES = {'unet': ('diffusion_models', '*h3*fl2va*'), 'clip': ('text_encoders', '*minimax_h3*'), 'vae': ('vae', '*h3_video_vae*'), 'sound': ('vae', '*h3_audio_vae*'),
-               'lora': ('loras', '*h3*turbo*'), 'grow': ('latent_upscale_models', '*h3*')}
+               'lora': ('loras', '*h3*turbo*'), 'grow': ('latent_upscale_models', '*h3*'), 'control': ('model_patches', '*controlnet_union_2.0*')}
 FREE = ('heretic', 'uncensored', 'abliterated', 'unbound')
 
 

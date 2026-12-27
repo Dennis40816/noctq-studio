@@ -34,7 +34,28 @@ def judged(request, verdicts):
     return '\n'.join(f"{n}｜{told.get(n, '對')}" for n in re.findall(r'^(\d+)\. ', request, re.M))
 
 
-state = {'film': 'I cannot help with that.', 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
+def real_film(wish):
+    """Plain pictures that change slowly and a tone, in the size and the length that the graph asks for."""
+    import av
+    import io
+    import numpy as np
+    data = io.BytesIO()
+    with av.open(data, 'w', format='mp4') as out:
+        shown, heard = out.add_stream('libx264', rate=24), out.add_stream('aac', rate=48000, layout='stereo')
+        shown.width, shown.height, shown.pix_fmt = wish['width'], wish['height'], 'yuv420p'
+        for n in range(wish['length']):
+            out.mux(shown.encode(av.VideoFrame.from_ndarray(np.full((wish['height'], wish['width'], 3), 40 + n, np.uint8), 'rgb24')))
+        out.mux(shown.encode(None))
+        tone = np.tile(np.sin(np.arange(wish['length'] * 2000, dtype=np.float32) / 20) * .2, (2, 1))
+        for at in range(0, tone.shape[1], 1024):
+            piece = av.AudioFrame.from_ndarray(np.ascontiguousarray(tone[:, at:at + 1024]), 'fltp', 'stereo')
+            piece.sample_rate, piece.pts = 48000, at
+            out.mux(heard.encode(piece))
+        out.mux(heard.encode(None))
+    return data.getvalue()
+
+
+state = {'film': 'I cannot help with that.', 'plan': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'real_film': False, 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -190,7 +211,7 @@ async def work():
                 seen = state['seen']
                 if isinstance(seen, list) and system.startswith('You check whether'):
                     seen = seen.pop(0) if len(seen) > 1 else seen[0]
-                usual = state['film'] if system.startswith('You turn one short wish') else seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith(('You compare a description', '你要比對描述和圖片')) else state['instead'] if system.startswith(('Each numbered phrase', '每一句有編號的短句')) else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
+                usual = state['film'] if system.startswith('You plan a short video') else state['plan'] if system.startswith('You change the plan of a short video') else state['dummy'] if system.startswith('You set the poses of a dummy') else seen if system.startswith('You check whether') else state['texts'] if system.startswith('You read the text') else judged(graph[writer]['inputs']['prompt'], state['verdicts']) if system.startswith(('You compare a description', '你要比對描述和圖片')) else state['instead'] if system.startswith(('Each numbered phrase', '每一句有編號的短句')) else state['pointer'] if system.startswith('A picture was drawn') and state['pointer'] else state['writer'] or graph[writer]['inputs']['prompt'].split('\n')[0] + WRITTEN
                 if isinstance(usual, str):  # which picture of a batch the words are for
                     usual = usual.replace('<number>', (re.search(r'This is number ([0-9]+)', graph[writer]['inputs']['prompt']) or [0, '1'])[1])
                 outputs = {k: {'text': [usual]}
@@ -207,7 +228,7 @@ async def work():
             else:
                 state['last_film'] = graph
                 name = graph['save']['inputs']['filename_prefix'] + '_00001_.mp4'
-                (folder / 'output' / name).write_bytes(b'film')
+                (folder / 'output' / name).write_bytes(real_film(graph['start']['inputs']) if state['real_film'] else b'film')
                 outputs = {'save': {'images': [{'filename': name, 'subfolder': '', 'type': 'output'}], 'animated': [True]}}
             await end(client, pid, prompt=[number, pid, graph, extra, []], outputs=outputs, status=status)
             continue

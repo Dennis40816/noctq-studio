@@ -48,7 +48,7 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
   ...followPoints(r?.followed).map(p=>p.want+'，'+VERDICTS[p.verdict][1]+(p.verdict!=='yes'&&p.seen?'，看到的是'+p.seen.replace(/[。.]$/,''):'')),
   ...checks?.items.length?[checks.items.map(x=>[x.title,x.detail.split('。')[0]].filter(t=>t&&!t.startsWith('請')).join('：')).join('；')+(checks.share?'，'+checks.share:'')]:[]].join('；');
  return [[name,...head].filter(Boolean).join('｜'),
-  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),long&&long!==typed?'補寫後送出的：'+cutAt(long,short):'',!job.reference_url&&o.negative?'排除詞：'+o.negative:''],added,
+  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),long&&long!==typed?'補寫後送出的：'+cutAt(long,short):'',o.negative?'排除詞：'+o.negative:''],added,
   saw?'工作台核對：'+saw:'',none?'沒有成品：'+none+(job.error&&none!=='已停止'?'，'+job.error.replace(/\s+/g,' ').trim():''):shown?'':'（這張只附文字，沒有附圖）'].filter(Boolean).join('\n');
 }
 // The names and values that this page really has.
@@ -57,10 +57,10 @@ function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
  return ['改圖和畫新圖都有：','- 畫質：'+quality.join('／')+'。',
   turbo&&'- 步數：完整／加速。在「進階」裡。畫新圖預設是完整，加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。改圖預設是加速，改動作、顏色和表情都比完整準。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不指定'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
-  '- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
+  '- 不要出現：寫不要的東西。改圖時由補寫改成那裡應該是什麼樣子。','- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
   '只有改圖時有：','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 局部：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
   '- 畫面範圍：原圖比例，或延伸到 '+list(ratios)+'。','- 拿來：改這張／學畫風／寫成文字。',
-  '只有畫新圖時有：','- 形狀：'+list(ratios)+'。','- 不要出現：寫不要的東西。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
+  '只有畫新圖時有：','- 形狀：'+list(ratios)+'。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
 }
 // How this model edits. docs/GUIDE.md says the same to the person.
 const EDITS=`- 每次改圖，它都看得到底圖，也會照著底圖畫。要求寫得含糊時，它就照抄底圖，看起來像沒有改。
@@ -87,7 +87,7 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 重新畫時：寫出整張圖完成後的樣子。
 - 每個還算數的要求都要寫進去，照我的意思，不減弱，也不加強。前後衝突時，以後面的為準。用我寫要求時用的語言。
 - 底圖優先選我比較喜歡的那張。選別張時，在第 4 點說明為什麼。
-- 只有「底圖：無」可以用排除詞，改圖用不到。圖上一直多出我沒要的東西時，第二行寫「不要出現：」和那幾樣東西的名稱，用、分開，提示詞從下一行開始。沒有就不要寫這一行。
+- 圖上一直多出我沒要的東西時，第二行寫「不要出現：」和那幾樣東西的名稱，用、分開，提示詞從下一行開始。沒有就不要寫這一行。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
 // All that the model reads beside the pictures. cast: what goes along. shown: the tags of those whose picture does. liked: tags. total: the versions of the whole group.
 // tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
@@ -130,7 +130,7 @@ const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩�
 // A line that only says what comes next, and the same words in front of the prompt itself.
 const LABEL=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:新的?|new\s+)?(?:提示[詞词]|prompt)(?:如下)?[\s*_]*[:：]?[\s*_]*/i,isLabel=line=>LABEL.test(line)&&!line.replace(LABEL,'').trim();
 const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
-// The line that names what is to be left out of a new picture. It stands first or last among the words of the block.
+// The line that names what is to be left out. It stands first or last among the words of the block.
 const AVOID_LINE=/^[\s>*_`#•-]*(?:不要出[現现]|排除[詞词]|negative(?: prompt)?|exclude)[\s*_]*[:：][\s*_]*(.*)$/i;
 function avoidOf(text){
  const lines=text.split('\n'),at=[0,lines.length-1].find(n=>AVOID_LINE.test(lines[n])),rest=lines.filter((_,n)=>n!==at).join('\n').trim();
@@ -147,8 +147,8 @@ function nextOf(blocks,{cast={},now='',ended=true}={}){
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.
   const versions=Object.keys(cast).filter(tag=>/^\d+$/.test(tag)&&tag!=='0'),base=said===''||said!==null&&cast[said]?said:cast[now]?now:versions.at(-1)??(cast[0]?'0':'');
   const instead=!base?'所以會畫新圖。':base===now?'先用你正在看的'+castName(base)+'。':'先用'+(base==='0'?'':'最新的')+castName(base)+'。';
-  const told=avoidOf(text),left=base&&told.avoid.length?'改圖用不到排除詞，沒有帶上：'+told.avoid.join('、')+'。':'';
-  return {at,base,text:told.text,...!base&&told.avoid.length?{avoid:told.avoid}:{},...left?{left}:{},name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
+  const told=avoidOf(text);
+  return {at,base,text:told.text,...told.avoid.length?{avoid:told.avoid}:{},name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
  };
  const read=b=>{ // The line can also stand behind the marks that open the block.
   const lines=b.text.split('\n'),n=lines.findIndex(l=>l.trim()),lang=baseOf(b.lang);if(lang!==null)return [lang,bare(b.text.trim())];
@@ -167,11 +167,11 @@ function markNext(blocks,turn,ended){
  const next=turn?.cast?nextOf(blocks,{cast:turn.cast,now:turn.now,ended}):null;if(!next)return blocks;
  return blocks.map((b,at)=>at===next.at?{...next,family:turn.group?.family??'',kind:'next',src:b.src+'\n'+JSON.stringify(next)}:b);
 }
-function nextTree({name,text,note,id,of,family,avoid,left}){
+function nextTree({name,text,note,id,of,family,avoid}){
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
  Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??'',...avoid?{'data-avoid':avoid.join('、')}:{}});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],
-  ['p',[text]],...avoid?[['p',['不要出現：'+avoid.join('、')],{class:'quiet'}]]:[],...left?[['p',[left],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
+  ['p',[text]],...avoid?[['p',['不要出現：'+avoid.join('、')],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
 }
 // END PURE
 
