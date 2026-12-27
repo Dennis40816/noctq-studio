@@ -806,6 +806,25 @@ class Helpers(unittest.TestCase):
                 helper.ask_during_job('', '', helper='ollama:gone:7b', seed=1, temperature=.1, tokens=9, look=.8)
             released.assert_not_called()
 
+    def test_a_model_that_is_missing_names_the_place_that_changes_it(self):
+        """The page calls it 模型. No part of it is called 助手."""
+        async def gone(work):
+            async with TestServer(web.Application()) as server, ClientSession() as session:  # It knows no address, so every question gets 404.
+                with mock.patch.object(ollama, 'HOST', str(server.make_url('')).rstrip('/')), mock.patch.object(ollama, 'CONFIG', mock.Mock(ollama_autostart=False)):
+                    await work(session)
+        told = [noctq_basalt.NO_ENGINE]
+        for work in (ollama.ensure, lambda session: ollama.about(session, 'gone:7b')):
+            with self.assertRaises(RuntimeError) as why:
+                asyncio.run(gone(work))
+            told.append(str(why.exception))
+        for words in told:
+            self.assertRegex(words, '[可或]到「設定」的「模型」改選')
+        for name in ('basalt:gone', 'nothing'):
+            with self.assertRaises(ValueError) as why:
+                helper.chosen(name)
+            told.append(str(why.exception))
+        self.assertNotIn('助手', ''.join(told))
+
 
 class WaitingForARestart(unittest.TestCase):
     """With a stand-in for the registry."""
