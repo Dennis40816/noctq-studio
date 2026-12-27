@@ -196,7 +196,9 @@ def aimed(plan, choice, ending=False):
 def told(plan):
     """The words as H3 was trained on them."""
     en = lambda line: line['en'] or line['zh']
-    said = ' '.join(filter(None, [plan['look'], *(f"From {s['from']:g} to {s['to']:g} seconds, {en(s)}" for s in plan['steps']), en(plan['speech']), en(plan['camera'])]))
+    # Behind a full description of the action H3 follows such a movement late or hardly, so it stands in front as well. Measured on 2026-12-27.
+    first = en(plan['camera']) if any(c[3] and en(plan['camera']).startswith(c[2] + ' until ') for c in CAMERAS.values()) else ''
+    said = ' '.join(filter(None, [first, plan['look'], *(f"From {s['from']:g} to {s['to']:g} seconds, {en(s)}" for s in plan['steps']), en(plan['speech']), en(plan['camera'])]))
     return f"integrated_multimodal_description: [Shot 1] {said}\n\noverall_soundscape: {en(plan['sound']) or 'N/A'}\n\nnon_diegetic_music: {en(plan['music']) or 'N/A'}"
 
 

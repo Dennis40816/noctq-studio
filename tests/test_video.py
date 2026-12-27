@@ -341,6 +341,11 @@ class Story(unittest.TestCase):
         self.assertEqual(story.aimed(story.aimed(turned, 'up'), '')['camera'], PLAN['camera'])
         self.assertEqual(story.aimed(plan, '')['camera'], {'zh': '', 'en': ''}, 'the helper wrote none')
         self.assertNotIn('The camera', story.told(story.aimed(plan, '')))
+        for way, times in (('left', 2), ('right', 2), ('up', 2), ('down', 2), ('static', 1), ('in', 1), ('out', 1), ('around', 1)):
+            aimed = story.aimed(plan, way)
+            self.assertEqual(story.told(aimed).count(aimed['camera']['en']), times, way)
+        self.assertIn('[Shot 1] The camera pans left', story.told(story.aimed(plan, 'left')), 'a slow movement to one side is told first and last')
+        self.assertEqual(story.told(story.aimed(plan, 'left', True)).count('The camera'), 1, 'the last picture tells the end')
         asked, fresh = story.merged(turned, '{"camera": {"zh": "跟著它。", "en": "The camera follows it."}}', 5)
         self.assertEqual((fresh, story.aimed(story.aimed(asked, 'in'), '')['camera']['en']), (['camera'], 'The camera follows it.'))
         # The helper repeats the line that was chosen: the choice stays, and the way back too. Another main subject has its name in it.
