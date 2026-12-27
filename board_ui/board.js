@@ -2908,11 +2908,11 @@ function bulkUI(){
 function barSays(id,words,path){
  const b=el(id);if(b.title===words)return;b.title=words;b.setAttribute('aria-label',words);b.lastElementChild.textContent=words;if(path)b.querySelector('path').setAttribute('d',path);
 }
-// Who looks into the trash comes back to what was chosen, as far as it is still there.
-let aside=null;
+// Who looks into the trash comes back to what was chosen, as far as it is still there. A library that was closed begins anew.
+let chosenBefore=null;
 function switchHistory(trash){
  if(showTrash===trash)return;
- const back=trash?null:aside;aside=trash&&managing?[...selected]:null;
+ const back=trash?null:chosenBefore;chosenBefore=trash&&managing?[...selected]:null;
  showTrash=trash;managing=!!back;selected.clear();el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;
  if(back){const here=new Set(data.jobs.map(j=>j.id));for(const id of back)if(here.has(id))selected.add(id);}
  draw();
@@ -4470,7 +4470,7 @@ function createStudio(){
  function openHistory(open){
   const was=!history.hidden;history.hidden=!open;el('historyToggle').setAttribute('aria-expanded',String(open));
   if(open){openMore(false);report.hidden=true;openInfo(false);}
-  else if(was&&managing&&!history.classList.contains('for-talk')){managing=false;selected.clear();draw();}
+  else if(was){chosenBefore=null;if(managing&&!history.classList.contains('for-talk')){managing=false;selected.clear();draw();}}
  }
  function openInfo(open){
   if(!open)return detailsSheet.close();
