@@ -30,8 +30,9 @@
 .slot :is(img,canvas){display:block;width:100%;height:100%;object-fit:cover}
 .slot canvas{object-fit:contain;background:#000}
 .slot:disabled{cursor:default}
-#onward{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
-#onward .button{flex:none}
+#onward,#undone{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+:is(#onward,#undone) :is(.button,.icon){flex:none}
+#undone p{flex:1;min-width:0}
 #start{display:flex;align-items:center;gap:var(--s2)}
 #setOpen{min-width:0;min-height:var(--tap);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lasts{flex:none;white-space:nowrap}

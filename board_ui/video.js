@@ -91,14 +91,37 @@
   return new Promise(done=>canvas.toBlob(done,'image/jpeg',.95));
  }
  async function take(which,blob){
-  const img=by(which+'Shown');let data=null;
-  if(blob){const small=await smaller(blob);data=await new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsDataURL(small);});data=data.slice(data.indexOf(',')+1);
-   if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(small);await img.decode();}
+  let data=null;
+  if(blob){const small=await smaller(blob);data=await new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result);r.readAsDataURL(small);});data=data.slice(data.indexOf(',')+1);}
+  await put(which,data);
+  if(which==='first'){after=null;onwards();}
+  await keep();
+ }
+ async function put(which,data){
+  const img=by(which+'Shown');
+  if(data){if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/jpeg'}));await img.decode();}
   pictures[which]=data;img.hidden=!data;by(which).classList.toggle('full',!!data);
   const name=which==='first'?'開頭圖':'最後一格';by(which).title=by(which).ariaLabel=data?'換'+name:name;
-  if(which==='first'){after=null;onwards();}
   videoDummy.refresh();
  }
+ // ---- the form as it is. The words, the choices and the movement lie in localStorage, and the pictures are too large for it.
+ let aside=null,undone=null,filled=''; // aside: what waits while a video goes on. undone: what somebody wrote and something else took the place of. filled: what is in the form and would be no loss, because it was sent or belongs to a video.
+ const store=(act,value)=>new Promise(done=>{setTimeout(done,3000,null);try{ // A browser that does not answer keeps nobody waiting.
+  const r=indexedDB.open('noctq.video',1);r.onupgradeneeded=()=>r.result.createObjectStore('form');r.onerror=()=>done(null);
+  r.onsuccess=()=>{const t=r.result.transaction('form','readwrite'),got=t.objectStore('form')[act](...(act==='put'?[value,'now']:['now']));t.oncomplete=()=>{r.result.close();done(got.result);};t.onerror=t.onabort=()=>{r.result.close();done(null);};};
+ }catch{done(null);}});
+ function keep(){by('undone').hidden=!undone;return store('put',{...pictures,after,aside,undone,filled});}
+ const held=()=>({words:by('words').value,first:pictures.first,last:pictures.last,after,aside,way:chosen.way,size:chosen.size,long:chosen.long,poses:videoDummy.get()});
+ const holds=d=>!!(d.words.trim()||d.first&&!d.after||d.last||d.poses.length),mark=data=>data&&data.length+data.slice(-60),content=d=>JSON.stringify([d.words,mark(d.first),mark(d.last),d.after,d.poses]);
+ const unsent=d=>holds(d)&&content(d)!==filled;
+ async function fill(d){
+  await put('first',d.first);await put('last',d.last);after=d.after;aside=d.aside;onwards();by('words').value=d.words;by('words').oninput();
+  for(const name of ['way','size','long'])choose(name,d[name]);videoDummy.restore(d.poses,Number(d.long));filled='';await keep();
+ }
+ // The video goes on no more: what waited comes back.
+ async function giveBack(){const d=aside;aside=null;if(d?.unsent)return fill(d);await take('first',null);if(d)choose('size',d.size);}
+ by('undoneBack').onclick=()=>run(by('undoneBack'),async()=>{const now=held(),d=undone,lost=unsent(now);await fill(d);undone=lost&&!(aside&&content(aside)===content(now))?now:null;await keep();});
+ by('undoneOff').onclick=()=>{undone=null;void keep();};
  // A video goes on: its last picture takes the place of the first one, and its size stays.
  const HINT=by('words').placeholder;
  function onwards(){
@@ -107,9 +130,11 @@
  }
  async function goOn(v){
   const reply=await fetch(at(v)+'/end.png');if(!reply.ok)throw new Error('這支影片的最後一格拿不到，請再按一次。');
-  await take('first',await reply.blob());await take('last',null);after=v.id;choose('size',v.size);videoDummy.restore([],Number(chosen.long));onwards();by('words').value='';by('words').oninput();go('works');scrollTo(0,0);
+  const now=held(),end=await reply.blob(),lost=unsent(now);await take('first',end);await take('last',null);
+  if(!now.after)aside={...now,unsent:lost};else if(lost)undone=now;
+  after=v.id;choose('size',v.size);videoDummy.restore([],Number(chosen.long));onwards();by('words').value='';by('words').oninput();filled=content(held());await keep();go('works');scrollTo(0,0);
  }
- by('onwardOff').onclick=()=>run(null,()=>take('first',null));
+ by('onwardOff').onclick=()=>run(null,async()=>{const now=held();if(aside?.unsent&&unsent(now))undone=now;await giveBack();});
  const fromBoard=async(which,id)=>{const reply=await fetch('/image/'+id);if(!reply.ok)throw new Error('這張圖拿不到，請換一張。');await take(which,await reply.blob());};
  by('upload').onclick=()=>by('file').click();
  by('file').onchange=()=>{const f=by('file').files[0];by('file').value='';if(f){by('pick').close();run(by(pickFor),()=>take(pickFor,f));}};
@@ -146,13 +171,15 @@
  // The sentence and the pictures of a video go back into the form, to be tried in another way.
  async function reuse(v){
   const picture=async name=>{const r=await fetch(at(v)+'/'+name);if(!r.ok)throw new Error('這張圖拿不到，請換一張。');return r.blob();};
-  await take('first',v.picture?await picture('first.png'):null);await take('last',v.ending?await picture('ending.jpg'):null);
-  by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('size',v.size);choose('long',String(v.seconds));videoDummy.restore(v.poses,v.seconds);go('works');scrollTo(0,0);
+  const now=held(),lost=unsent(now),first=v.picture?await picture('first.png'):null,last=v.ending?await picture('ending.jpg'):null;
+  await take('first',first);await take('last',last);if(lost)undone=now;aside=null;
+  by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('size',v.size);choose('long',String(v.seconds));videoDummy.restore(v.poses,v.seconds);filled=content(held());await keep();go('works');scrollTo(0,0);
  }
 
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
   const poses=videoDummy.get(),got=await call('/api/videos',{words:by('words').value,...(after?{after}:{picture:pictures.first}),last:pictures.last,way:chosen.way,size:chosen.size,seconds:Number(chosen.long),many:Number(chosen.many),...(poses.length?{poses}:{}),reader:FREE?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
-  if(after){await take('first',null);await take('last',null);videoDummy.restore([],Number(chosen.long));}
+  const waited=after&&aside?.unsent;if(after){await take('last',null);videoDummy.restore([],Number(chosen.long));await giveBack();}
+  if(!waited){filled=content(held());await keep();}
   document.activeElement.blur();await look();go(got.way==='told'?'plan':'watch',got.id);
  });};
 
@@ -302,5 +329,14 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look().catch(()=>{});});
  videoDummy.init({call,problem,picture:()=>pictures.first});
  show();look().catch(e=>problem(plain(e)));
- const from=new URLSearchParams(location.search).get('from');if(from)run(by('first'),()=>fromBoard('first',from));
+ // The pictures of the last time come back. A picture that the page was opened with takes the place of the first one only.
+ store('get').then(async was=>{
+  const from=new URLSearchParams(location.search).get('from');
+  if(was){
+   if(!pictures.first&&was.first){await put('first',was.first);after=was.after;aside=was.aside;onwards();}
+   if(!pictures.last&&was.last)await put('last',was.last);
+   undone=was.undone;filled=was.filled;if(from&&after){const now=held();undone=unsent(now)?now:aside?.unsent?aside:undone;aside=null;}by('undone').hidden=!undone;
+  }
+  if(from)await run(by('first'),()=>fromBoard('first',from));
+ });
 })();
