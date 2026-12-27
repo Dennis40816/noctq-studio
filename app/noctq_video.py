@@ -39,7 +39,8 @@ import noctq_stop
 import noctq_story
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
-from noctq_gpu import IMAGE_WAIT, LEASE, RELEASE_WAIT, GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_gpu import IMAGE_WAIT, LEASE, OUTSIDE, RELEASE_WAIT, Away, Busy, GpuAdmissionError, image_slot, keep_warm, release_memory, require_idle, standing_by
+from noctq_lease import LANGUAGE
 from noctq_reference import flatten
 
 log = logging.getLogger('noctq-board')
@@ -52,6 +53,7 @@ USES = {'model': 'MiniMax H3 · ComfyUI', 'use': '做影片'}
 BUSY = ('writing', 'line', 'drawing')
 GONE = 'deleted'  # An empty file in the folder of a video that was deleted while somebody still had its film open.
 CUT = '工作台中途重新啟動，這支沒有做完。請再做一次。'
+BACK = '接回先前的工作'
 OWN = ('peak', 'back', 'before', 'asked', 'part', 'pid')  # What the page has no use for.
 # The sides have to be divisible by 32. pixels: about so many, in the shape of the picture. show: what is left after the cut.
 # draft: the small video that a large one begins with. With the same seed the large one moves the same way.
@@ -60,7 +62,8 @@ SECONDS = (5, 10)
 MANY = 3  # videos of one press
 WAYS = ('told', 'lively')
 KEEP = 120  # seconds that the models stay for the next video, unless somebody else asks for the card
-PATIENCE = 60  # Seconds to wait for an engine that is still busy with the work of somebody else.
+PATIENCE = 60  # Seconds to try again when the card cannot be had for another reason than in patiently().
+AWAY = 'ComfyUI 沒有回應，連上後會自動接著做'
 PARTS = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
 FIRST = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
 BOTH = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot {shot}) aligns with the {at}-second mark of the target video.'
@@ -275,6 +278,8 @@ class Videos:
         self.items, self.tasks, self.handles, self.clearing = {}, {}, {}, set()
         self.after = None  # The last picture that ComfyUI drew when a video left its models there.
         self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
+        self.behind = set()  # The videos that stand in that line.
+        self.gate = asyncio.Lock()  # Where they wait for ComfyUI, in their order.
         self.pen = threading.Lock()  # The page and the thread that draws both write notes.
         self.waiting, self.cut, self.over = [], set(), False  # What goes on after a restart, and of these the videos that ComfyUI may still draw. over: the workbench closes.
         self.load()
@@ -317,7 +322,7 @@ class Videos:
             asked['tried'] = True
         elif state == 'drawing':
             self.cut.add(item['id'])
-        item.update(note='接回先前的工作' if state == 'drawing' else '', step=0, steps=0)
+        item.update(note=BACK if state == 'drawing' else '', step=0, steps=0)
         self.waiting.append(item)
         return True
 
@@ -350,7 +355,8 @@ class Videos:
         task.add_done_callback(self.clearing.discard)
 
     def busy(self):
-        return any(not task.done() for task in self.tasks.values())
+        """Whether a restart would cut something off. What only waits for ComfyUI, and what stands behind that, goes on after it."""
+        return any(not task.done() and jid not in self.behind and self.handles.get(jid) not in standing_by for jid, task in self.tasks.items())
 
     def place(self, item):
         return self.folder / item['id']
@@ -403,9 +409,9 @@ class Videos:
             handle = self.handles[item['id']] = noctq_stop.Generation(item['id'])
             noctq_stop.current.set(handle)
             try:
-                for left in range(PATIENCE, -1, -1):  # Work that was just stopped may take the engine a moment longer.
+                for left in range(PATIENCE, -1, -1):
                     try:
-                        await work(item)
+                        await self.patiently(item, lambda: work(item))
                         break
                     except GpuAdmissionError:
                         if not left:
@@ -414,6 +420,9 @@ class Videos:
                         await asyncio.sleep(1)
             except (asyncio.CancelledError, noctq_stop.Stopped):
                 if not self.over and not noctq_stop.closing.is_set():
+                    if item['id'] in self.cut:  # It was stopped before anybody could ask ComfyUI about it.
+                        self.cut.discard(item['id'])
+                        threading.Thread(target=noctq_comfy.clear_staged, args=(item['id'],), daemon=True).start()
                     self.say(item, state=item.pop('back', 'stopped'), note='')
             except noctq_stop.Detached:
                 pass  # The next start goes on with it, see goes_on().
@@ -422,6 +431,53 @@ class Videos:
             finally:
                 self.handles.pop(item['id'], None)
         self.tasks[item['id']] = asyncio.create_task(run())
+
+    def hindered(self, item):
+        """In a thread: why this has to wait for ComfyUI, or None. A video that it may still draw since before a restart only needs an answer. Where nothing listens, nothing is drawn."""
+        cut = item['id'] in self.cut
+        try:
+            require_idle(noctq_comfy.api)
+        except Busy:
+            now = LEASE.describe()
+            if cut or now['state'] == 'busy' and now['mine'] and now['task'] not in ('train', *LANGUAGE):
+                return None  # Our own work, so it stands in the line of the card like everybody else.
+            return '' if self.cut or self.board.recovering else OUTSIDE  # '': it still draws something of ours from before the restart.
+        except Away as exc:
+            return None if cut and exc.nobody else AWAY
+        except noctq_comfy.ComfyUnavailable:
+            return AWAY
+        except (OSError, ValueError, RuntimeError):
+            pass  # The work itself says what is wrong.
+        return None
+
+    async def wait(self, item):
+        """Until ComfyUI is there and free, and the page shows why. The work was not begun, so a stop ends it at once and a restart costs nothing."""
+        handle, cut, told = noctq_stop.current.get(), item['id'] in self.cut, None
+
+        async def hindered():
+            nonlocal told
+            why = await asyncio.to_thread(self.hindered, item)
+            if why is not None and why != told:
+                told = why
+                self.say(item, **({} if cut else {'state': 'line'}), note=why)  # The note on the disk goes on saying that ComfyUI may have it.
+            return why is not None
+        standing_by.add(handle)
+        try:
+            if await hindered():
+                async with contextlib.nullcontext() if cut else self.gate:
+                    while await hindered():
+                        await asyncio.sleep(.5)
+                self.say(item, note=BACK if cut else '')
+        finally:
+            standing_by.discard(handle)
+
+    async def patiently(self, item, work):
+        """Like a picture, a video waits as long as ComfyUI is away or at work for somebody else."""
+        while True:
+            try:
+                return await work()
+            except (Busy, Away):
+                await self.wait(item)
 
     async def write(self, item):
         self.say(item, state='writing', error='', note='', miss='', fresh=[], began=time.time())
@@ -496,13 +552,20 @@ class Videos:
     async def draw(self, item):
         if item['id'] not in self.cut:
             self.say(item, state='line', error='', note='', step=0, steps=0)
-        async with self.turn:
-            noctq_stop.check()
-            watch = asyncio.create_task(self.watch(item))
-            try:
-                await asyncio.to_thread(self.make, item)
-            finally:
-                watch.cancel()
+        self.behind.add(item['id'])
+        try:
+            async with self.turn:
+                self.behind.discard(item['id'])
+                noctq_stop.check()
+                if item['id'] in self.cut:
+                    await self.wait(item)
+                watch = asyncio.create_task(self.watch(item))
+                try:
+                    await self.patiently(item, lambda: asyncio.to_thread(self.make, item))  # It keeps its turn, so the order stays.
+                finally:
+                    watch.cancel()
+        finally:
+            self.behind.discard(item['id'])
         self.say(item, state='done', note='')
 
     def parts(self, item):
@@ -567,6 +630,7 @@ class Videos:
         """In a thread, after a restart: the part that ComfyUI still draws or has finished, as part() returns it. None when it has to be drawn."""
         if item['id'] not in self.cut:
             return None
+        later = False
         try:
             if item.get('part') != number:  # That one was finished, and nothing was sent since.
                 return None
@@ -579,8 +643,11 @@ class Videos:
                     release_memory(noctq_comfy.api)
                     raise
                 release_memory(noctq_comfy.api, wait_seconds=RELEASE_WAIT if found else 0)
+        except Away:
+            later = True  # It is asked again, see patiently().
+            raise
         finally:
-            if not noctq_stop.closing.is_set():
+            if not later and not noctq_stop.closing.is_set():
                 self.cut.discard(item['id'])
                 noctq_comfy.clear_staged(item['id'])
         if not found:
@@ -592,10 +659,15 @@ class Videos:
     def left(self, item):
         """(file, seconds, peak) of the graph that was sent before the restart. None when ComfyUI was started again too and no whole film is there."""
         pid, peak = item.get('pid'), 0
-        if not pid:  # The workbench ended before it could note the number.
-            with contextlib.suppress(OSError, noctq_comfy.ComfyUnavailable):
-                queue = noctq_comfy.api('/queue')
+        try:
+            queue = noctq_comfy.api('/queue')
+            if not pid:  # The workbench ended before it could note the number.
                 pid = next((row[1] for key in ('queue_running', 'queue_pending') for row in queue.get(key, []) if len(row) > 3 and row[3].get('client_id') == item['id']), '')
+        except (OSError, ValueError, noctq_comfy.ComfyUnavailable) as exc:
+            if isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+                pid = ''  # Nothing listens there, so nothing is drawn any more.
+            elif not pid:
+                raise Away(str(exc)) from None
         path = None
         if pid:
             try:
@@ -607,6 +679,8 @@ class Videos:
                 path = next((where(row) for row in files(record.get('outputs') or {})), None)
             except noctq_comfy.JobLost:
                 pass
+            except noctq_comfy.Unreachable as exc:
+                raise Away(str(exc)) from None
         if not path or not path.is_file():
             path = max((film for film in CONFIG.comfy_output.glob(f"noctq-video-{item['id']}_*.mp4") if newer(film, item) and noctq_reel.whole(film)), key=lambda film: film.stat().st_mtime, default=None)
         return (path, max(0, path.stat().st_mtime - item['began']), peak) if path else None
@@ -928,7 +1002,7 @@ def mount_video(app, board):
         item = one(req)
         if handle := videos.handles.get(item['id']):
             handle.request()
-            if item['state'] != 'drawing':  # Nothing of it is in ComfyUI yet.
+            if item['state'] != 'drawing' or handle in standing_by:  # Nothing of it is in ComfyUI yet, or nobody can be asked about it.
                 videos.tasks[item['id']].cancel()
         return board.reply(videos.shown(item))
 

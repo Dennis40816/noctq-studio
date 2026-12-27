@@ -1,10 +1,12 @@
 """Short videos: the words first, then the video, and always a way on when the model writes something else."""
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import math
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,8 +21,11 @@ from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
+import noctq_comfy as comfy
 import noctq_config
+import noctq_gpu as gpu
 import noctq_louder
+import noctq_stop
 import noctq_video as video
 import noctq_act as act  # noqa: E402
 import noctq_dummy as dummy
@@ -1072,6 +1077,151 @@ class Page(unittest.TestCase):
         self.lab.call('/api/videos/' + jid, {'what': 'make'})
         self.assertEqual(self.until(jid, 'done', 'failed')['state'], 'done')
         self.assertNotIn('tried', self.kept(jid)['asked'], 'a press begins anew')
+
+    def shows(self, jid, note, *states):
+        """It waits, says why, and holds up no update."""
+        for _ in range(500):
+            found = next(v for v in self.lab.call('/api/videos')[1]['videos'] if v['id'] == jid)
+            if found['note'] == note or found['state'] == 'failed':
+                break
+            time.sleep(.03)
+        self.assertEqual((found['note'], found['state'] in states), (note, True), found)
+        for _ in range(100):  # The other videos have only just begun to wait.
+            health = self.lab.call('/health')[1]
+            if not health['busy']:
+                break
+            time.sleep(.03)
+        self.assertEqual((health['busy'], health['working']), (False, False))
+
+    def stopped_at_once(self, jid):
+        self.lab.call(f'/api/videos/{jid}/stop', {})
+        time.sleep(1)
+        self.assertEqual(self.until(jid, 'line', 'writing', 'drawing', 'stopped', 'failed')['state'], 'stopped')
+
+    def test_videos_wait_for_the_work_of_somebody_else_in_their_order(self):
+        self.engine(film=TOLD, others=True)
+        self.addCleanup(self.engine, others=False)
+        ids = [self.ask(way='lively', words=f'第 {n} 支') for n in range(4)]
+        words = self.ask()
+        for _ in range(2):
+            self.shows(ids[0], gpu.OUTSIDE, 'line')
+            self.shows(words, gpu.OUTSIDE, 'line')
+            self.again()
+        self.shows(ids[0], gpu.OUTSIDE, 'line')
+        self.stopped_at_once(ids[1])
+        self.stopped_at_once(ids[0])
+        self.shows(ids[2], gpu.OUTSIDE, 'line')
+        self.engine(others=False)
+        self.assertEqual([self.until(jid, 'done', 'failed')['state'] for jid in ids[2:]], ['done', 'done'])
+        self.assertLess(self.kept(ids[2])['began'], self.kept(ids[3])['began'])
+        self.assertEqual(self.until(words, 'written', 'odd', 'failed')['state'], 'written')
+
+    def test_a_video_behind_a_picture_from_before_the_restart_keeps_its_place(self):
+        """ComfyUI still draws that picture. This is our own work, so the video stands in the line of the card and blames nobody else."""
+        self.engine(steps_delay=.3)
+        self.addCleanup(self.engine, steps_delay=.01)
+        first = self.lab.submit(prompt='a boat')
+        self.lab.wait(first, ('running',), where=lambda job: job['step'])
+        jid = self.ask(way='lively')
+        later = [self.lab.submit(prompt=f'a boat {n}') for n in range(3)]
+        self.again()
+        notes = set()
+        for _ in range(600):
+            found = next(v for v in self.lab.call('/api/videos')[1]['videos'] if v['id'] == jid)
+            if found['state'] != 'line':
+                break
+            notes.add(found['note'])
+            time.sleep(.03)
+        self.assertNotIn(gpu.OUTSIDE, notes)
+        self.assertNotEqual(self.lab.job(later[1])['status'], 'done', 'the video had its turn')
+        self.engine(steps_delay=.01)
+        self.assertEqual(self.until(jid, 'done', 'failed')['state'], 'done')
+        self.assertEqual([self.lab.wait(p)['status'] for p in (first, *later)], ['done'] * 4)
+
+    def cut(self, jid, deaf=False):
+        """Both programs ended while this one was drawn, and only the workbench is back. deaf: ComfyUI is up too, but does not answer yet."""
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.lab.board.kill()
+        self.lab.comfy.kill()
+        self.addCleanup(lambda: self.lab.comfy.process or self.lab.comfy.start())
+        if deaf:
+            deaf = socket.create_server(('127.0.0.1', self.lab.comfy.port))
+            self.addCleanup(deaf.close)
+        self.lab.board.start()
+        return deaf
+
+    def test_a_video_waits_for_a_comfyui_that_is_not_there_yet(self):
+        self.engine(steps_delay=.4)
+        first, second = self.ask(way='lively'), self.ask(way='lively', words='第二支')
+        self.cut(first)
+        self.shows(first, video.AWAY, 'line')
+        self.again()  # That costs no try.
+        self.shows(first, video.AWAY, 'line')
+        self.lab.comfy.start()
+        self.assertEqual([self.until(jid, 'done', 'failed')['state'] for jid in (first, second)], ['done', 'done'])
+        self.assertEqual(self.lab.control()['prompt'], 2)
+
+    def test_a_video_waits_for_a_comfyui_that_does_not_answer_yet(self):
+        self.engine(steps_delay=.4)
+        jid = self.ask(way='lively')
+        deaf = self.cut(jid, deaf=True)
+        self.shows(jid, video.AWAY, 'drawing')
+        self.assertEqual((self.kept(jid)['state'], 'tried' in self.kept(jid)['asked']), ('drawing', False), 'ComfyUI may still have it')
+        self.stopped_at_once(jid)
+        deaf.close()
+        self.lab.comfy.start()
+        self.engine(steps_delay=.4)
+        jid = self.ask(way='lively')
+        deaf = self.cut(jid, deaf=True)
+        self.shows(jid, video.AWAY, 'drawing')
+        deaf.close()
+        self.lab.comfy.start()
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.lab.control()['prompt']), ('done', 1), 'the one more try')
+
+    def test_a_film_that_is_on_the_disk_needs_no_comfyui(self):
+        self.engine(real_film=True, steps_delay=.1)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.lab.board.kill()
+        until = time.monotonic() + 20
+        while not (films := list(self.lab.folder.glob(f'comfy/output/noctq-video-{jid}_*.mp4'))) and time.monotonic() < until:
+            time.sleep(.05)
+        time.sleep(.5)
+        self.assertTrue(films)
+        self.lab.comfy.kill()
+        self.addCleanup(self.lab.comfy.start)
+        self.lab.board.start()
+        self.assertEqual(self.until(jid, 'done', 'failed', 'line')['state'], 'done')
+
+    def test_a_comfyui_that_falls_silent_while_it_is_asked_keeps_the_video(self):
+        """It answered once and then not for UNREACHABLE_LIMIT. The film that it still draws is collected afterwards."""
+        videos = video.Videos.__new__(video.Videos)
+        videos.cut, videos.gate, told = {'a'}, asyncio.Lock(), []
+        videos.say = lambda item, **news: (item.update(news), told.append(news))
+        item, asked = {'id': 'a', 'state': 'drawing', 'note': '', 'began': 0, 'pid': 'p', 'part': 0, 'asked': {'work': 'draw'}}, []
+
+        def wait_for(pid, limit):
+            asked.append(pid)
+            if len(asked) == 1:
+                raise comfy.Unreachable('silent')
+            return {'status': {'completed': True}, 'outputs': {'save': {'images': [{'filename': 'x.mp4'}]}}}, 0
+        silent = [gpu.Away('silent'), None]
+
+        def idle(api):
+            if problem := silent.pop(0) if silent else None:
+                raise problem
+
+        async def run():
+            noctq_stop.current.set(noctq_stop.Generation('a'))
+            return await videos.patiently(item, lambda: asyncio.to_thread(videos.collect, item, 0))
+        self.enterContext(mock.patch.multiple(video, where=lambda row: Path(folder) / 'x.mp4', require_idle=idle, release_memory=lambda *_, **__: None))
+        self.enterContext(mock.patch.multiple(comfy, wait_for=wait_for, api=lambda *_: {}, clear_staged=lambda uid: None))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(video.LEASE, 'hold', lambda *_, **__: contextlib.nullcontext()):
+            (Path(folder) / 'x.mp4').write_bytes(b'film')
+            found = asyncio.run(run())
+        self.assertEqual((found[0].name, asked, item['state'], 'tried' in item['asked'], [n['note'] for n in told]), ('x.mp4', ['p', 'p'], 'drawing', False, [video.AWAY, video.BACK]))
 
     def test_words_that_waited_for_the_engine_are_written_after_a_restart(self):
         self.engine(film=TOLD, others=True)

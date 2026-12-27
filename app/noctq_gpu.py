@@ -40,6 +40,14 @@ class NoRoom(GpuAdmissionError):
         self.used, self.limit = used, limit
 
 
+class Away(GpuAdmissionError):
+    """ComfyUI does not answer. nobody: nothing listens on its port, so it has nothing of ours either."""
+
+    def __init__(self, text, nobody=False):
+        super().__init__(text)
+        self.nobody = nobody
+
+
 class Busy(GpuAdmissionError):
     """ComfyUI works on something that this workbench does not wait for: a graph of its own page, or a video from before a restart."""
 
@@ -64,9 +72,10 @@ def require_idle(api, needed=True):
     try:
         queue = api('/queue')
     except OSError as exc:
-        if not needed and isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+        nobody = isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError)
+        if not needed and nobody:
             return False
-        raise GpuAdmissionError('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。') from None
+        raise Away('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。', nobody) from None
     if not isinstance(queue, dict) or 'queue_running' not in queue or 'queue_pending' not in queue:
         raise GpuAdmissionError('無法確認 Noct-Q 的工作佇列，這次未送出。')
     if queue['queue_running'] or queue['queue_pending']:
@@ -201,7 +210,7 @@ def image_slot(api, task='image', uses=None):
                     raise
                 full = exc
             except Busy:
-                if task != 'image' or noctq_stop.current.get() is None or notify.get(None) is None:  # A video asks again by itself, see start() in noctq_video.py.
+                if task != 'image' or noctq_stop.current.get() is None or notify.get(None) is None:  # A video waits by itself, see patiently() in noctq_video.py.
                     raise
                 full = None
             wait_for_room(full) if full else wait_for_queue(api)
