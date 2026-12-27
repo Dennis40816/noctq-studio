@@ -64,12 +64,24 @@ class Rewriting(unittest.TestCase):
     def test_a_gap_in_other_brackets_or_characters_is_the_same_gap(self):
         got, asked = self.ask(SPOKEN, said(FORMED.replace('[髮色]', '【发色】').replace('[場景]', '［場景］')))
         self.assertEqual((got['text'], len(asked)), (FORMED, 1))
+        # It stands where the trained sentence is put back, so it goes with it. It is asked for again, and then named.
+        text = '日系厚塗插畫，[髮色]頭髮，偏暖'
+        got, asked = self.ask(text, said('[髮色]日系的厚塗插畫。偏暖。'), lora=True, trained='日系厚塗插畫')
+        self.assertEqual((got['text'], got['missing'], len(asked)), ('日系厚塗插畫。偏暖。', ['[髮色]'], 2))
+        got, _ = self.ask(text, said('[髮色]日系的厚塗插畫。偏暖。'), said('日系的厚塗插畫。[髮色]頭髮，偏暖。'), lora=True, trained='日系厚塗插畫')
+        self.assertEqual((got['text'], got['missing']), ('日系厚塗插畫。[髮色]頭髮，偏暖。', []))
         got, _ = self.ask('水彩，[发色]的人', said('水彩。\n[髮色]的人。'))
         self.assertEqual(got['text'], '水彩。\n[发色]的人。', 'as the person wrote it, or what was filled in finds its gap no more')
 
     def test_the_characters_are_those_of_the_person(self):
         self.assertEqual(self.ask('水彩，顏色很淡，線條很細', said('水彩畫。线条很细，颜色很淡。'))[0]['text'], '水彩畫。線條很細，顏色很淡。')
         self.assertEqual(self.ask('水彩，颜色很淡，线条很细', said('水彩画。线条很细，颜色很淡。'))[0]['text'], '水彩画。线条很细，颜色很淡。')
+
+        # Most characters are the same in both. Each one that the person wrote stays, in Japanese too.
+        for text in ('水彩插画，柔和光影，暖色，背景留白，古典', '水彩画風、線は細い、淡い色'):
+            got = self.ask(text, said(text.replace('，', '。', 1), ['插画']))[0]
+            self.assertEqual((got['text'], got['lost']), (text.replace('，', '。', 1), []))
+        self.assertEqual(self.ask('水彩插畫，粗紋畫紙，一張画', said('水彩插画。粗纹画纸，一張画。'))[0]['text'], '水彩插畫。粗紋畫紙，一張畫。', 'one slip does not count')
 
     def test_reference_pictures_and_quotations_are_kept_too(self):
         text = '和參考圖相同的畫法：線條照 pic1，顏色照 pic2，右下角有「夏」字'
@@ -105,6 +117,39 @@ class Rewriting(unittest.TestCase):
         self.assertEqual(self.ask('Oil paint, visible brush strokes and 3 colours', said('Oil paint. Visible strokes.'))[0]['lost'], ['brush', '3', 'colours'])
         self.assertEqual(self.ask(SPOKEN, said(FORMED))[0]['lost'], [])
 
+    def test_a_not_that_went_is_missing(self):
+        text = '水彩，沒有輪廓線，沒有陰影，不是黑色，不太亮'
+        wrong, right = '水彩畫。輪廓線，沒有陰影，黑色，不太亮。', '水彩畫。沒有輪廓線、陰影，不是黑色，不太亮。'
+        got, asked = self.ask(text, said(wrong), said(right))
+        self.assertEqual((got['text'], got['missing'], got['lost'], len(asked)), (right, [], [], 2))
+        self.assertIn('letter by letter: 沒有輪廓線, 不是黑色', asked[1]['user'])
+        got, _ = self.ask(text, said(wrong))
+        self.assertEqual((got['missing'], got['lost']), (['沒有輪廓線', '不是黑色'], []))
+        self.assertEqual(self.ask('no outlines, not too dark, no texture', said('Outlines, dark. No texture.'))[0]['missing'], ['no outlines', 'not too dark'])
+        # Said in other words it is there, and a word like 不過, 非常 or 特別 is none.
+        for text, new in (('水彩，不要太多顏色，沒有輪廓線', '水彩畫。無輪廓線，顏色不多。'), ('邊邊不要太整齊', '邊緣不太整齊。'), ('Flat, no outlines', 'Flat. Without any outline.'), ('没有轮廓线', '没有轮廓线。'),
+                          ('線條非常細，不過特別柔和，不同的粗細', '線條細，柔和，粗細有變化。')):
+            got, asked = self.ask(text, said(new))
+            self.assertEqual((got['missing'], len(asked)), ([], 1), text)
+        # Gone altogether it is among the lost words, with its "not".
+        self.assertEqual(self.ask('水彩，沒有輪廓線，暖色', said('水彩畫。暖色。'))[0]['lost'], ['沒有輪廓線'])
+
+    def test_a_number_is_a_whole_number(self):
+        for text, new, missing in (('只用3種顏色', '只用13種顏色。', ['3種顏色']), ('只用3種顏色，線寬13px', '只用13種顏色。線寬13px。', ['3種顏色']), ('水彩，三種顏色', '水彩畫。五種顏色。', ['三種顏色']), ('線寬2.5px', '線寬25px。', ['2.5px'])):
+            got, asked = self.ask(text, said(new))
+            self.assertEqual((got['missing'], len(asked)), (missing, 2), text)
+        for text, new in (('只用3種顏色', '只用三種顏色。'), ('十二種顏色', '12種顏色。'), ('2 tones', 'Two tones.')):
+            self.assertEqual([self.ask(text, said(new))[0][k] for k in ('missing', 'lost', 'fresh')], [[], [], []], text)
+
+    def test_new_words_are_named(self):
+        got = self.ask('水彩，淡淡的', said('水彩畫。色調淡淡的，金色長髮的少女，霓虹燈，5種顏色。', ['穿著制服']))[0]
+        self.assertEqual(got['fresh'], ['金色長髮的少女', '霓虹燈', '5種顏色'], 'what belongs to the form is not among them')
+        self.assertEqual(got['apart'], [], 'nobody wrote it, so it is not shown as words of the person')
+        self.assertEqual(self.ask(SPOKEN, said(FORMED))[0]['fresh'], [])
+        # An invented piece does not hide what is really lost. A piece that was only turned round is still one of the person.
+        got = self.ask('水彩，一個女生穿紅外套，黃昏在海邊', said('水彩畫。', ['女生穿著藍色制服', '海邊、黃昏']))[0]
+        self.assertEqual((got['apart'], got['lost']), (['海邊、黃昏'], ['女生穿紅外套']))
+
     def test_an_answer_of_another_shape(self):
         got = self.ask('水彩，一隻貓', {'text': ' 水彩畫。 \n\n', 'apart': '一隻貓', 'open': None, 'more': 1})[0]
         self.assertEqual((got['text'], got['apart'], got['open']), ('水彩畫。', ['一隻貓'], []))
@@ -116,8 +161,10 @@ class Rewriting(unittest.TestCase):
 
     def test_a_long_text_gets_room(self):
         _, short = self.ask('水彩', said('水彩'))
-        _, long = self.ask('水彩，' * 1300, said('水彩'))
-        self.assertEqual([(a[0]['tokens'], a[0]['context']) for a in (short, long)], [(600, 8192), (11700, 32768)])
+        text = '水彩，' * 1299 + '最後一句'
+        _, long = self.ask(text, said('水彩，最後一句'))
+        self.assertEqual(long[0]['user'], 'Text:\n' + text, 'all of it is sent')
+        self.assertEqual([(a[0]['tokens'], a[0]['context']) for a in (short, long)], [(600, 8192), (11703, 32768)])
 
 
 if __name__ == '__main__':

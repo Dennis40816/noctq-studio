@@ -1325,7 +1325,7 @@ class Helpers(unittest.TestCase):
         self.answers({'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條']})
         for helper in ('builtin', 'clip', 'ollama'):
             code, out = self.main.call('/api/style-form', {'text': '淡淡的水彩，一隻貓，[髮色]頭髮', 'helper': helper})
-            self.assertEqual((code, out), (200, {'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條'], 'missing': [], 'added': [], 'lost': [], 'same': False}), helper)
+            self.assertEqual((code, out), (200, {'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條'], 'missing': [], 'added': [], 'lost': [], 'fresh': [], 'same': False}), helper)
         chats = self.main.control('ollama_url')['chats']
         code, out = self.main.call('/api/style-form', {'text': '淡淡的水彩，[場景]', 'helper': 'ollama'})
         self.assertEqual((code, out['missing'], out['added'], self.main.control('ollama_url')['chats'] - chats), (200, ['[場景]'], ['[髮色]'], 2), 'it asked once more')

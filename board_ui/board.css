@@ -940,14 +940,15 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .recipe{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0}
 #recipeEdit[open]::details-content{gap:var(--s2)}
 #recipeSource{field-sizing:content;resize:none}
-/* What the sparkle wrote. The switch stands right below the field, so before and after are read at the same place. */
-#formBox,#formNotes{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);justify-items:start}
-#formNotes{gap:var(--s1);font-size:14px;overflow-wrap:anywhere}
-#formSay{font-size:14px}
+/* What the sparkle wrote. The switch, what it says and what is missing stand between its button and the field: with the keyboard of a phone open, what is below the field is out of sight. */
+#formBox{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);font-size:14px}
+#formMissing{flex:1 0 100%}
+#formChoice{flex-wrap:wrap}
 #formChoice label{position:relative}
-#formApart{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s4)}
-#formApart>p{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
-#formBack{min-height:var(--control)}
+#formNotes{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);justify-items:start;font-size:14px;overflow-wrap:anywhere}
+:is(#formApart,#formLost){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s4)}
+:is(#formApart,#formLost)>p{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+:is(#formBack,#formLostBack){min-height:var(--control)}
 #formGo.works{color:var(--hue)}
 #recipeLora{width:auto;justify-self:start;max-width:100%}
 .lora-row,.pack-row{display:flex;align-items:center;gap:var(--s2);min-height:var(--control)}
@@ -1641,7 +1642,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #liveCurveOpen{display:none} /* a press on the chart does the same */
  #talk:has(#talkText:is(:focus,:not(:placeholder-shown)),#talkPictures:not([hidden]))>#talkCard:not(.warn){display:none} /* Not only while the box has the focus: a press on the button takes it, and the button would move away under the finger. */
  #talkForm>.row{position:sticky;z-index:1;bottom:calc(-1*var(--s4));margin-bottom:calc(-1*var(--s4));padding-bottom:var(--s4);--under:color-mix(in srgb,var(--raised),#000 24%);background:linear-gradient(var(--under),var(--under)) 0 0/100% calc(100% - 1px) no-repeat} /* A long question scrolls under the buttons, and they stay. */
- #styleDialog:has(.style-editor :is(input,textarea):focus)>:is(#recipeUnsaved,.recipe-footer),#styleDialog:has(#recipeSource:focus) #formNotes{display:none}
+ #styleDialog:has(.style-editor :is(input,textarea):focus)>:is(#recipeUnsaved,.recipe-footer){display:none}
 }
 /* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
 @media(min-width:560px) and (max-width:960px) and (max-height:500px){
