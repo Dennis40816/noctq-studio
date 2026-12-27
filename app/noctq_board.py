@@ -62,6 +62,7 @@ import noctq_steps
 import noctq_stop
 import noctq_styles as styles
 import noctq_underway as underway
+import noctq_vary
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle, revise
 from noctq_gpu import LEASE, OUTSIDE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
@@ -553,8 +554,8 @@ def _details_for(opts, prompt, pictures, number):
 def put_details(opts, prompt, pictures=(), number=0):
     """Returns the text for the image model and what the job is called from now on, or None when its name stays. opts then say how it was written."""
     del opts['expand']
-    opts.pop('vary', None)
-    alone = opts.get('style_only')
+    vary, alone = opts.pop('vary', None), opts.get('style_only')
+    opts.pop('apart', None)
     try:
         text = details_for(opts, prompt, pictures, number)
         opts.pop('first', None)
@@ -569,6 +570,8 @@ def put_details(opts, prompt, pictures=(), number=0):
     if opts.get('typed'):
         opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
     opts.update(expanded=True, typed=opts.get('typed') or prompt)
+    if vary and not pictures and not opts.get('hint'):  # What the page says below this one of several pictures. Nothing that draws reads it.
+        opts['apart'] = noctq_vary.says(number, prompt, opts.get('backdrop'), (opts.get('style') or {}).get('text'))
     return text, text
 
 
@@ -648,7 +651,7 @@ def write_further(jid, run, number, pictures=()):
                 _, name = put_details(opts, run['prompt'], pictures, number + len(ready))
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
-            ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}})
+            ready.append({'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed', 'apart') if k in opts}})
             noctq_steps.told.get()('made', made=1 + len(ready))
             bump()  # The page shows them under the pictures that still wait.
     except Dropped:
@@ -657,7 +660,7 @@ def write_further(jid, run, number, pictures=()):
         noctq_stop.current.reset(token)
 
 
-AS_ASKED = 'expand', 'vary', 'first', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+AS_ASKED = 'expand', 'vary', 'first', 'expanded', 'typed', 'composed', 'apart'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
 
 
 def seen_by(opts, reference):
@@ -706,7 +709,7 @@ def write_waiting(jid, opts, clock=None):
                         if 'write_note' in theirs or not name and (ready or not pictures):  # Something is wrong with the model. The job tries it again when it is its turn.
                             break
                         first = first or theirs  # Of an edit it may be drawn from the words as they were typed, and has no other name then.
-                        ready.append({'prompt': name or row['prompt'], **{k: theirs[k] for k in ('expanded', 'typed', 'composed') if k in theirs}})
+                        ready.append({'prompt': name or row['prompt'], **{k: theirs[k] for k in ('expanded', 'typed', 'composed', 'apart') if k in theirs}})
                         written += 1
             finally:
                 noctq_stop.current.reset(token)
