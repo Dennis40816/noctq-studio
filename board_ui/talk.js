@@ -569,7 +569,7 @@ function createTalk(){
   else{
    const turn=[...views].find(([,v])=>v.node.contains(b))?.[0],one=views.get(turn)?.one;
    if(code)toPrompt(words,code.dataset.avoid,aimsOf(turn)[b.dataset.aim]);
-   else if(one?.whole){const {text,avoid=[]}=promptParts(views.get(turn).answer.innerText);toPrompt(text,avoid.join('、'),aimsOf(turn)[b.dataset.aim]);}
+   else if(one?.whole){const {text,avoid=[]}=promptParts(views.get(turn).answer.innerText);toPrompt(text,avoid.join('、'),aimsOf(turn).find(a=>a.to.here&&(studio.making()||prompt.value.trim())));}
    else if(one)toPrompt(one.text,one.avoid.join('、'),aimsOf(turn)[b.dataset.aim]);
   }
  };
@@ -579,12 +579,12 @@ function createTalk(){
  const pictureHere=()=>{const id=studio?.picture()&&studio.current();return id&&data.jobs.find(j=>j.id===id&&j.result&&!j.archived_at)||null;};
  function aimsOf(turn){
   const fresh={label:'用來畫新圖',to:{}};if(!studio)return [fresh];
-  const seen=pictureHere(),base=!studio.home()&&!!slots[0]&&!usesText()&&(!studio.onWall()||!!prompt.value.trim()||ownPhoto(slots[0])),id=base?previous?.id:studio.home()?'':seen?.id,out=[];
-  if(base)out.push({label:!seen||seen.id===id?'用來改畫面上的圖':'用來改輸入框的圖',to:{here:true,name:'原本那張'}});
-  else if(id)out.push({label:'用來改畫面上的圖',to:{id,of:'result',family:familyOf(seen),name:'畫面上的圖'}});
+  const seen=pictureHere(),base=!studio.home()&&!!slots[0]&&!usesText()&&(!studio.onWall()||!!prompt.value.trim()||ownPhoto(slots[0])),ids=new Set(base?[previous?.id]:[]),out=[];
+  if(base)out.push({label:!seen||ids.has(seen.id)?'用來改畫面上的圖':'用來改輸入框的圖',to:{here:true}});
+  if(seen&&!studio.home()&&!ids.has(seen.id)){ids.add(seen.id);out.push({label:'用來改畫面上的圖',to:{id:seen.id,of:'result',family:familyOf(seen),name:'畫面上的圖'}});}
   const at=now.turns.indexOf(turn),asked=now.turns.slice(0,at+1).findLast(t=>t.pictures.length&&!t.cast),many=(asked?.pictures.length??0)>1;
   asked?.pictures.forEach((picture,n)=>{
-   const from=asked.of?.[n];if(from&&from.id===id||!from&&!isBlob(picture))return; // Its bytes are not here yet.
+   const from=asked.of?.[n];if(from&&ids.has(from.id)||!from&&!isBlob(picture))return; // Its bytes are not here yet.
    const name='附上的'+(many?'第 '+(n+1)+' 張圖':'圖');out.push({label:'用來改'+name,to:{...from?{id:from.id,of:'result',family:from.family}:{},photo:isBlob(picture)?picture:null,name}});
   });
   return [...out,fresh];

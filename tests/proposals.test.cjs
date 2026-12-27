@@ -48,6 +48,7 @@ test('what is left out is read apart from the words, however a model writes it',
     'positive and negative': `正面：${cat}\n負面：文字、浮水印`,
     'all of it in one line': `${cat}。負面提示詞：文字、浮水印`,
     'one line, plain words': `${cat}。不要出現：文字、浮水印。`,
+    'in the middle of a sentence': `${cat}，不要出現：文字、浮水印`,
     'the same thing twice': `${cat}\n不要出現：文字、浮水印、文字`,
     'with "and" before the last': `${cat}\n不要出現：文字、以及浮水印`,
   };
@@ -57,6 +58,7 @@ test('what is left out is read apart from the words, however a model writes it',
   for (const text of [`${boat}\nNegative prompt: text, watermark`, `Prompt: ${boat}\n\nNegative Prompt:\ntext, watermark`, `**Prompt:** ${boat}\n**Negative prompt:** text, watermark`, `${boat} Negative prompt: text, watermark`, `Positive prompt: ${boat}\nNegative prompt: (text, watermark:1.3)`, `${boat}\nExclude: text, watermark`, `${boat}\nAvoid: text and watermark`.replace(' and ', ', ')])
     assert.deepEqual(parts(text), [boat, ['text', 'watermark']], text);
   assert.deepEqual(parts(`${cat}\n不要出現：無`), [cat, []], 'there is nothing'); assert.deepEqual(parts(`${cat}\nNegative prompt: none`), [cat, []]);
+  assert.deepEqual(parts('一台 24" 螢幕，旁邊 27" 螢幕和 32" 電視\n不要出現："文字"、浮水印')[1], AB, 'inches are no quotation marks');
   assert.deepEqual(parts('不要出現：文字、浮水印'), ['', AB], 'nothing but exclusions'); assert.deepEqual(parts('負面提示詞：\n文字、浮水印'), ['', AB]);
   // What follows them is the picture again.
   assert.deepEqual(parts(`${cat}\n不要出現：文字、浮水印\n風格：水彩`), [`${cat}\n風格：水彩`, AB]);
@@ -95,6 +97,7 @@ test('exclusions below a block belong to it', () => {
   for (const between of ['負面提示詞：', '**負面提示詞**', '### 負面提示詞', '### Negative prompt', '不要出現：', '再加上反向提示詞：', '### 2. 負面提示詞（Negative）']) assert.deepEqual(codes(`${first}\n\n${between}\n\n${second}`), [[cat, AB, '下面'], ['', AB, '']], between);
   assert.deepEqual(codes(`${first}\n\n${block('不要出現：文字、浮水印')}`), [[cat, AB, '下面'], ['', AB, '']], 'the second one says it itself');
   assert.deepEqual(codes(`${first}\n${block('文字、浮水印', 'negative prompt')}`), [[cat, AB, '下面'], ['', AB, '']], 'by the name of the block');
+  assert.deepEqual(codes('1. 提示詞：\n   ```\n   一片海\n   ```\n2. 負面提示詞：\n   ```\n   文字、浮水印\n   ```'), [['一片海', AB, '下面'], ['', AB, '']], 'in a numbered list');
   assert.deepEqual(codes(`負面提示詞：\n${second}\n\n提示詞：\n${first}`), [['', AB, ''], [cat, AB, '上面']], 'the other way round');
   assert.deepEqual(codes(`${first}\n\n不要出現：文字、浮水印`), [[cat, AB, '下面']], 'a line'); assert.deepEqual(codes(`${first}\n\n**不要出現：**\n\n- 文字\n- 浮水印`), [[cat, AB, '下面']], 'a list');
   assert.deepEqual(codes(`${first}\n\n負面提示詞：可以留空，因為工作台已經有了。`), [[cat, [], '']], 'an explanation is no list');

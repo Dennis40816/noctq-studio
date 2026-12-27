@@ -139,7 +139,7 @@ const OUT_NOUN='(?:(?:負面|负面|反向|負向|负向|反面|拒絕|拒绝|�
 const OUT_VERB='(?:(?:不要|避免|禁止|不希望|不想看到)出[現现](?:的)?(?:東西|东西|內容|内容|元素|[詞词])?|避免|排除(?:項目|项目|內容|内容)?|負面|负面|反向|negatives?|excludes?|avoid)';
 const OUT_NAME=OUT_NOUN+'|'+OUT_VERB,ASIDE='(?:\\s?[（(【][^（()）【】\\n]{0,30}[)）】])?',COLON='[:：﹕]';
 const OUT_HEAD=new RegExp('^[\\s>*_`#•\\-【\\[]*(?:\\d{1,3}[.)、]\\s*)?([\\s*_`#【\\[]*)(?:(?:以下|下面)是?)?(?:('+OUT_NOUN+')|'+OUT_VERB+')'+ASIDE+'(?:如下)?([\\s*_`】\\]]*)('+COLON+'?)[\\s*_`]*','i');
-const OUT_INSIDE=new RegExp('(?:[。.！!；;][\\s*_【]{0,6}(?:'+OUT_NAME+')|[，,、\\s][*_【]{0,4}'+OUT_NOUN+')'+ASIDE+'[\\s*_】]{0,6}'+COLON,'gi');
+const OUT_INSIDE=new RegExp('(?:[。.！!；;，,][\\s*_【]{0,6}(?:'+OUT_NAME+')|[、\\s][*_【]{0,4}'+OUT_NOUN+')'+ASIDE+'[\\s*_】]{0,6}'+COLON,'gi');
 // The label at the start of this line, or null. noun: no picture has such a word by itself. rest: what follows it.
 function outHead(line){
  const text=line.trim(),m=OUT_HEAD.exec(text.slice(0,100));if(!m)return null;
@@ -148,7 +148,7 @@ function outHead(line){
 }
 const signsIn=(text,sign)=>text.split(sign).length-1;
 // Words in quotation marks that did not end yet: they stand in the picture.
-const inQuotes=(before,after)=>[['「','」'],['『','』'],['“','”'],['《','》']].some(([a,b])=>signsIn(before,a)>signsIn(before,b)&&after.includes(b))||signsIn(before,'"')%2===1&&after.includes('"');
+const inQuotes=(before,after)=>[['「','」'],['『','』'],['“','”'],['《','》']].some(([a,b])=>signsIn(before,a)>signsIn(before,b)&&after.includes(b))||signsIn(before.replace(/\d"/g,''),'"')%2===1&&after.includes('"'); // 24" is a size.
 const WRITTEN=/(?:寫|写|字|標語|标语|牌|說|说|says?|reads?|sign|words|text)[^。.]{0,30}[:：]\s*$/i; // What follows such a line is written in the picture.
 const OTHER_LABEL=/^[\s*#>_\-]*(?:[^\s:：,，、。()（）[\]*]{1,8}|[a-z][a-z ]{0,20})[\s*_]{0,4}[:：]/i,isBullet=line=>/^\s*(?:[-*+•]|\d{1,2}[.)])\s/.test(line),goesOn=line=>/[、,，;；]\s*$/.test(line);
 function itemsOf(text){
@@ -218,7 +218,7 @@ const addedOut=(now,usual)=>now===null?'':(usual&&now.trim().startsWith(usual)?n
 // Of a diagnosis: a block with nothing else in it is the prompt itself.
 const avoidOf=text=>{const parts=promptParts(text);return parts.text?parts:{text};};
 // A block that has only exclusions, by its own words, its name, or the line right above it. Gives them, or null.
-const plainEnd=block=>['words','heading'].includes(block?.kind)?block.text.split('\n').at(-1).trim():'';
+const plainEnd=block=>{const text=['words','heading'].includes(block?.kind)?block.text:block?.kind==='list'&&!block.items.at(-1).list?block.items.at(-1).text:'';return text.split('\n').at(-1).trim();};
 const callsOut=line=>{const head=outHead(line);return !!head&&!head.rest||/[:：][\s*_]*$/.test(line)&&new RegExp(OUT_NOUN,'i').test(line)&&!new RegExp('(?:沒有|没有|不用|不需要|without|no)\\s?(?:'+OUT_NOUN+')','i').test(line)&&!/提示[詞词]|prompt/i.test(line.replace(new RegExp(OUT_NOUN,'gi'),''));}; // A line that names both says what the next words are of neither.
 const EXPLAINS=/因為|因为|可以|如果|所以|工作台|欄|栏|建議|建议|because|you can|\bif\b/i; // Not a list, but a sentence about it.
 function onlyOut(blocks,at){
