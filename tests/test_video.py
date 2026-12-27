@@ -540,6 +540,12 @@ class Page(unittest.TestCase):
         found = self.until(self.ask(way='lively', picture=None), 'done', 'failed')
         self.assertEqual((found['state'], found['sent'], found['picture']), ('done', '蒸氣上升', False), found)
 
+    def test_half_an_emoji_does_not_take_the_page_away(self):
+        jid = self.ask(way='lively', picture=None, words='貓 \ud83d')
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['words']), ('done', '貓 \ud83d'), found)
+        self.assertEqual(self.kept(jid)['words'], '貓 \ud83d')
+
     def test_stop(self):
         self.engine(steps_delay=.3)
         self.addCleanup(self.engine, steps_delay=.01)

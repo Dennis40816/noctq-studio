@@ -33,6 +33,7 @@ import noctq_dummy
 import noctq_helper
 import noctq_louder
 import noctq_reel
+import noctq_shared
 import noctq_stop
 import noctq_story
 from noctq_comfy import node
@@ -295,7 +296,7 @@ class Videos:
             place.mkdir(parents=True, exist_ok=True)
             fresh = place / f'about.{uuid.uuid4().hex[:8]}.new'
             try:
-                fresh.write_text(json.dumps(item, ensure_ascii=False, indent=1), 'utf-8')
+                fresh.write_text(noctq_shared.written(item), 'utf-8')
                 os.replace(fresh, place / 'about.json')
             except OSError:
                 with contextlib.suppress(OSError):
