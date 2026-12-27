@@ -277,6 +277,7 @@ class BoardFlow(unittest.TestCase):
             job = self.main.wait(self.main.submit(prompt='一碗拉麵', expand=True))
             self.assertEqual((job['status'], job['prompt']), ('done', '一碗拉麵'), job)
             self.assertIn('已用原句生圖', job['options']['write_note'])
+            self.assertNotIn('。，', job['options']['write_note'])
 
     def test_a_failed_writer_belongs_to_one_job_and_keeps_the_notes_about_the_picture(self):
         self.main.control(writer='broken')

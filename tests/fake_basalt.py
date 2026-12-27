@@ -10,8 +10,12 @@ import math
 import re
 import sys
 import time
+from pathlib import Path
 
 from aiohttp import web
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scenes  # noqa: E402
 
 config = json.loads(open(sys.argv[3], encoding='utf-8').read())
 known = [entry['alias'] for entry in config['models']]
@@ -79,7 +83,7 @@ async def chat(request):
     state.update(most=max(state['most'], state['busy']), seats=[*state['seats'], (request.headers.get('x-session-id'), request.headers.get('x-session-conversations'))])
     try:
         asked = str(body.get('messages'))
-        answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer']
+        answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else scenes.told(state['answer'], asked)
         if not body.get('stream'):
             await asyncio.sleep(state['delay'])
             return web.json_response({'choices': [{'message': {'content': answer}, 'finish_reason': 'stop'}]})

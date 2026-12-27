@@ -381,11 +381,12 @@ def messages(system, text, pictures, first):
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': [*shown, {'type': 'text', 'text': text}] if shown else text}]
 
 
-async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None, begun=None):
+async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, temperature=.2, seed=None, timeout=340, keep=False, odds=False, first=None, think=None, seat=None, spoiled=None, begun=None, heard=None):
     """Return (answer, its tokens with their probabilities, finished). See noctq_ollama.chat().
 
     seat: a number for a row of questions about the same pictures, when others are asked at the same time. The engine keeps what it has read for every seat, so none of them pushes out the pictures of another.
-    Every question still brings all of its own words and pictures. spoiled: called instead of an unload, because others may still wait for their answers."""
+    Every question still brings all of its own words and pictures. spoiled: called instead of an unload, because others may still wait for their answers.
+    heard(text, thought, anew): called with every piece as it comes, see Live.heard(). Of a thought it only hears that there is one."""
     # Written word by word, so that the engine notices at once when nobody listens any more.
     much = how_much(think, model)
     request = {'model': model, 'stream': True, **much, 'max_tokens': tokens + (CLOSING if 'reasoning_budget_tokens' in much else 0), 'temperature': temperature, 'messages': messages(system, text, pictures, first)}
@@ -399,7 +400,7 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
         request.update(logprobs=True, top_logprobs=12)
     # Without the second one the engine may take another place that is free, and read the pictures again there.
     place = {} if seat is None else {'x-session-id': f'noctq-{seat}', 'x-session-conversations': '1'}
-    said, weights, ended = [], [], None
+    said, weights, ended, last, thought = [], [], None, '', None  # last, thought: as in write().
     async with ClientSession(timeout=ClientTimeout(total=timeout), read_bufsize=2 ** 20) as session:
         try:
             await ensure(session)
@@ -422,7 +423,20 @@ async def chat(system, text, *, model, pictures=(), schema=None, tokens=600, tem
                     if begun and not said:
                         begun()
                     for choice in part.get('choices') or ():
-                        said.append((choice.get('delta') or {}).get('content') or '')
+                        said.append(text := (choice.get('delta') or {}).get('content') or '')
+                        if heard and (choice.get('delta') or {}).get('reasoning_content'):
+                            heard(thought=True)
+                        if heard and text:
+                            if thought is None:
+                                _, mark, after = (last + text).partition(THOUGHT)
+                                last = (last + text)[-len(THOUGHT):]
+                                if mark:
+                                    thought, text = True, after
+                            if not thought:
+                                heard(text)
+                            elif text := text.lstrip():
+                                thought = False
+                                heard(text, anew=True)
                         weights += (choice.get('logprobs') or {}).get('content') or ()
                         ended = choice.get('finish_reason') or ended
                     if part.get('usage'):  # Only numbers. They tell whether the pictures were read once or again.

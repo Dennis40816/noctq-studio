@@ -35,7 +35,7 @@ window.noctqRead=(()=>{
   fold('readLead',sent?.lead?'前 '+sent.lead.steps+' 步只看這段字':'',sent?.lead?.text);
   fold('readNegative','',(sent?sent.negative??'':typeof r?.negative==='string'?r.negative:'').trim());
   // The decisions say most of this already when there is a record.
-  const notes=[...(o.notes??[]),...kept?[]:[o.missed?.length?'這張是補畫的。第一張沒有照做：'+o.missed.join('、')+'。':o.round===0?(o.broken==='unchanged'?'第一張看不出有改動':'第一張是壞的')+'，所以換種子重畫了這張。':'',o.write_note,o.same_note,seedNote(o)],r?.extended?.kept?'只補了外圍，中間是原圖的像素。':''].filter(Boolean).join('\n');
+  const notes=[...(o.notes??[]),...kept?[]:[o.missed?.length?'這張是補畫的。第一張沒有照做：'+o.missed.join('、')+'。':o.round===0?(o.broken==='unchanged'?'第一張看不出有改動':'第一張是壞的')+'，所以換種子重畫了這張。':'',o.unwritten,o.write_note,o.same_note,seedNote(o)],r?.extended?.kept?'只補了外圍，中間是原圖的像素。':''].filter(Boolean).join('\n');
   put(el('readNotes'),notes);el('readNotes').hidden=!notes;
   noctqRecord.draw(el('readWay'),j?.id??'',wayRows(steps,later?'':main));
   el('readWayRow').hidden=!j||j.status==='waiting'&&!steps.length&&!notes;

@@ -110,6 +110,8 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
         add('again', '再畫一張', '只換種子', '你要再畫一張')
     if opts.get('write_note'):
         add('words', '補寫', '沒有採用', opts['write_note'])
+    elif opts.get('unwritten'):
+        add('words', '補寫', '先寫的那次沒有寫成', opts['unwritten'])
     elif fixed:
         add('words', '送出的字', '用固定的句子', '這個做法不需要你寫字')
     elif not written and not opts.get('style_only') and not opts.get('typed'):

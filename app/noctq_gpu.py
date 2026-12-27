@@ -198,12 +198,12 @@ def wait_for_queue(api, *, sleep=time.sleep):
 
 
 @contextmanager
-def image_slot(api, task='image', uses=None):
+def image_slot(api, task='image', uses=None, wait=IMAGE_WAIT):
     """The card for one piece of work, see one_slot. A picture that stands in the line waits until there is room and ComfyUI is free. Everything else ends with the reason."""
     with ExitStack() as held:
         while True:
             try:
-                slot = held.enter_context(one_slot(api, task, uses))
+                slot = held.enter_context(one_slot(api, task, uses, wait))
                 break
             except NoRoom as exc:
                 if task != 'image' or noctq_stop.current.get() is None:
@@ -218,7 +218,7 @@ def image_slot(api, task='image', uses=None):
 
 
 @contextmanager
-def one_slot(api, task='image', uses=None):
+def one_slot(api, task='image', uses=None, wait=IMAGE_WAIT):
     """Queue for the card, check memory, and decide what happens to the models afterwards.
 
     Loading the models costs several seconds, so after a finished image they stay for keep_warm_seconds.
@@ -227,7 +227,7 @@ def one_slot(api, task='image', uses=None):
     uses: the model, from noctq_names, when it is not the image model alone.
     """
     global _idle_mib
-    with LEASE.hold(task, wait=IMAGE_WAIT, check=noctq_stop.check, uses=uses or noctq_names.drawing()) as held:
+    with LEASE.hold(task, wait=wait, check=noctq_stop.check, uses=uses or noctq_names.drawing()) as held:
         if held.warm:
             require_idle(api)
             baseline = used_vram_mib(quiet=True) or 0

@@ -222,7 +222,7 @@ const post=async body=>{
 };
 // What stands in the composer, as the server keeps it with a job.
 function draft(){
- const job=plannedJob(),many=countNow()||1,vary=many>1&&varyWords.checked&&varies(),writes=vary||willWrite()&&!longEnough(),look=artNow();
+ const job=plannedJob(),many=countNow()||1,vary=many>1&&varyWords.checked&&varies(),read=noctqPaper.version()?.texts,there=!!read&&(!vary||read.filter(Boolean).length>=many),writes=!there&&(vary||willWrite()&&!longEnough()),look=artNow(); // there: words that he read already take no more time.
  return {reference:!!job.reference_url,count:many,ready:writes&&aheadWrites()&&aheadReady(),draw:measuredSeconds()||undefined,
   options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:vary||many>1&&usesText()&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
 }

@@ -7,7 +7,7 @@ import {OVERLAPS, SMALL} from './phones.mjs';
 function kit({p, control, ollama}) {
   const model = values => control(values, ollama).then(r => r.json()), text = id => `document.querySelector('${id}').textContent`, shots = process.env.NOCTQ_PAGE_SHOTS;
   const look = async name => { if (shots) { await sleep(300); await p.shot(path.join(shots, `proposed-${name}.png`)); } }, calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where);
-  const last = part => `document.querySelector('.turn:last-child ${part}')`, goes = `[...${last('.code-go')}.querySelectorAll('button')].map(b=>b.textContent)`, chips = `[...document.querySelectorAll('#oddThings .chip')].filter(b=>b.checkVisibility()).map(b=>b.textContent)`, said = text('#toastText');
+  const last = part => `document.querySelector('.turn:last-child ${part}')`, goes = `[...${last('.code-go')}.querySelectorAll('button')].map(b=>b.textContent)`, out = text('#avoidOpen'), said = text('#toastText');
   const opens = async () => { if (await p.run(`document.querySelector('#talk').hidden`)) { await p.run('hideToast()'); await p.click('#talkOpen'); } await p.until(`!document.querySelector('#talk').hidden`); };
   const ask = async (question, answer, pictures = 0) => {
     await opens(); if (pictures) await p.until(`document.querySelectorAll('#talkPictures .ref.has-file').length===${pictures}`, 'the picture is there'); await model({answer, pace: 0, delay: 0}); const turns = await p.run(`document.querySelectorAll('.turn').length`);
@@ -15,11 +15,11 @@ function kit({p, control, ollama}) {
   };
   const press = async (label, where = '.code-go') => { await p.run(`${last(where)}.scrollIntoView({block:'center'})`); await p.run(`[...${last(where)}.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).id='pressed'`); await p.click('#pressed'); await p.run(`document.querySelectorAll('#pressed').forEach(b=>b.removeAttribute('id'))`); };
   const fence = (words, lang = '') => '```' + lang + '\n' + words + '\n```', now = `[prompt.value,wantedNegative,wantedAvoid]`;
-  return {text, look, calm, last, goes, chips, said, opens, ask, press, fence, now};
+  return {text, look, calm, last, goes, out, said, opens, ask, press, fence, now};
 }
 
 export async function proposed({p, control, ollama, make, HOME}) {
-  const {text, look, calm, last, goes, chips, said, opens, ask, press, fence, now} = kit({p, control, ollama}), big = async (w, h) => { await p.touch(false); await p.size(w, h); };
+  const {text, look, calm, last, goes, out, said, opens, ask, press, fence, now} = kit({p, control, ollama}), big = async (w, h) => { await p.touch(false); await p.size(w, h); };
   const street = '雨後的老街，石板路映著暖黃的燈籠，遠處一座木橋，水彩風格', written = `提示詞：${street}\n**不要出現**：招牌、電線桿`;
 
   await p.phone(390, 844); await p.go(HOME); await p.until('negativePrompt.length>0', 'the usual words are known'); const usual = await p.run(`negativePrompt.trim()`), first = usual.split(/[,，、]/)[0].trim();
@@ -32,7 +32,7 @@ export async function proposed({p, control, ollama, make, HOME}) {
   await p.phone(390, 844); await p.run(`window.copied='';navigator.clipboard.writeText=async t=>{window.copied=t}`); await p.click('.turn:last-child .code [data-do=copy]'); await p.until(`window.copied!==''`); assert.equal(await p.run('window.copied'), written, 'copied as the model wrote it');
   await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(street)}`);
   assert.equal(await p.run('wantedNegative'), usual + '，招牌，電線桿', 'the usual words stay, his own of before make room'); assert.equal(await p.run(`document.querySelector('#talk').hidden&&studio.home()&&!slots[0]`), true);
-  assert.match(await p.run(said), /已放進輸入框，會畫新圖。不要出現：招牌、電線桿。原本的「貓」換掉了。還沒開始畫。/); assert.deepEqual(await p.run(chips), ['不要出現：招牌、電線桿 ×'], 'the sign beside the box names what came along'); await calm('taken'); await look('taken-390');
+  assert.match(await p.run(said), /已放進輸入框，會畫新圖。不要出現：招牌、電線桿。原本的「貓」換掉了。還沒開始畫。/); assert.deepEqual(await p.run(out), '不要出現：招牌、電線桿', 'the line below the sentence names what came along'); await calm('taken'); await look('taken-390');
   assert.equal(await p.run(`draftBody(prompt.value).then(b=>[b.prompt.includes('招牌'),b.negative].join())`), `false,${usual}，招牌，電線桿`, 'this is what is sent');
   await p.click('#undoArchive'); await p.until(`prompt.value==='我自己寫的一句話'`); assert.deepEqual(await p.run(now), before, 'one press gives both back');
   // The sign for 復原 in the box does the same, after the message is gone, and forward again.
@@ -57,7 +57,7 @@ export async function proposed({p, control, ollama, make, HOME}) {
   await p.click('#canvasEdit'); await p.until('studio.making()&&!!slots[0]'); await p.type('#prompt', '我想改的地方'); await p.run(`wantedAvoid='狗';renderNegative()`); const edit = await p.run(now);
   await ask('怎麼把它改亮', fence('把檯燈打開，桌面只剩木紋\n拒絕詞：杯子、文字')); assert.deepEqual(await p.run(goes), ['用來改畫面上的圖', '用來畫新圖']); await calm('two ways'); await look('two-ways-390');
   await press('用來改畫面上的圖'); await p.until(`prompt.value==='把檯燈打開，桌面只剩木紋'`); assert.deepEqual(await p.run(`[wantedAvoid,previous.id,!!slots[0],usesText(),wantedNegative,writesDetails()]`), ['杯子、文字', lamp, true, false, null, true], 'the field of the edit, the same base, and the writer deals with it');
-  assert.match(await p.run(said), /已放進輸入框，底圖沒有換。不要出現：杯子、文字，由補寫避開。原本的「狗」換掉了。還沒開始畫。/); assert.deepEqual(await p.run(chips), ['不要出現：杯子、文字 ×']); await calm('taken for the edit'); await look('taken-edit-390');
+  assert.match(await p.run(said), /已放進輸入框，底圖沒有換。不要出現：杯子、文字，由補寫避開。原本的「狗」換掉了。還沒開始畫。/); assert.deepEqual(await p.run(out), '不要出現：杯子、文字'); await calm('taken for the edit'); await look('taken-edit-390');
   assert.equal(await p.run(`draftBody(prompt.value).then(b=>[b.prompt.includes('杯子'),b.negative].join())`), 'false,杯子、文字', 'this is what is sent, and the writer reads it'); await p.click('#undoArchive'); await p.until(`prompt.value==='我想改的地方'`); assert.deepEqual(await p.run(now), edit, 'one press gives both back'); assert.equal(await p.run('!studio.home()&&previous.id'), lamp);
   // The same proposal for a new picture leaves the change alone.
   await opens(); await press('用來畫新圖'); await p.until(`studio.home()&&prompt.value==='把檯燈打開，桌面只剩木紋'`); assert.deepEqual(await p.run(`[wantedNegative,studio.box().text]`), [usual + '，杯子，' + (usual.includes('文字') ? '' : '文字') || usual, '我想改的地方'].map((x, i) => i ? x : x.replace(/，$/, ''))); await p.click('#undoArchive'); await p.until(`!studio.home()&&prompt.value==='我想改的地方'`);
@@ -78,7 +78,7 @@ export async function proposed({p, control, ollama, make, HOME}) {
 
   // ---- a computer: the conversation stays beside the box
   await big(1440, 900); await p.go(HOME); await p.type('#prompt', 'mine'); await opens(); await p.click('#talkNew'); await ask('老街', `可以這樣寫：\n\n${fence(written)}`); await p.run(`${last('.code')}.scrollIntoView({block:'center'})`); await calm('beside the box'); await look('block-1440');
-  await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(street)}&&document.activeElement===prompt`); assert.equal(await p.run(`!document.querySelector('#talk').hidden`), true); assert.deepEqual(await p.run(chips), ['不要出現：招牌、電線桿 ×']); await calm('taken on a computer'); await look('taken-1440');
+  await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(street)}&&document.activeElement===prompt`); assert.equal(await p.run(`!document.querySelector('#talk').hidden`), true); assert.deepEqual(await p.run(out), '不要出現：招牌、電線桿'); await calm('taken on a computer'); await look('taken-1440');
   await p.click('#undoArchive'); await p.until(`prompt.value==='mine'&&wantedNegative===null`);
   // The buttons follow what lies in the box while the conversation stays open.
   await p.run(`putWords('',null);asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`${goes}.join()==='用來改畫面上的圖,用來畫新圖'`, 'a picture came into the box'); await press('用來改畫面上的圖'); await p.until(`wantedAvoid==='招牌、電線桿'`); await calm('an edit on a computer'); await look('taken-edit-1440');
@@ -86,20 +86,20 @@ export async function proposed({p, control, ollama, make, HOME}) {
   await p.phone(412, 836); await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click()`); await opens(); await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(street)}`); await calm('taken at 412'); await look('taken-412');
   // A long proposal on a low screen: what came along is still seen beside the words.
   const long = '雨後的老街，石板路映著暖黃的燈籠，屋簷滴著水，遠處一座木橋。'.repeat(14); await ask('寫長一點', fence(long + '\n\n不要出現：招牌、電線桿、路邊停著的腳踏車、看著鏡頭的人')); await press('用來畫新圖'); await p.until(`prompt.value===${JSON.stringify(long)}`);
-  const seen = {}; for (const [w, h] of [[390, 844], [390, 664], [412, 700], [320, 568]]) { await p.phone(w, h); await sleep(250); await look(`long-${w}x${h}`); seen[w + 'x' + h] = await p.run(`[${chips}.join(),document.querySelector('#oddCount').checkVisibility(),desktop.dataset.low??'']`); await calm(`a long one at ${w}x${h}`); }
-  for (const size of ['390x844', '412x700']) assert.deepEqual(seen[size].slice(0, 1), ['不要出現：招牌、電線桿、路邊停著的腳踏車、看著鏡頭的人 ×'], JSON.stringify(seen)); for (const size of ['390x664', '320x568']) assert.ok(seen[size][0] || seen[size][1], 'where the box has no room the line of the settings has their number, as for every sign');
+  const seen = {}; for (const [w, h] of [[390, 844], [390, 664], [412, 700], [320, 568]]) { await p.phone(w, h); await sleep(250); await look(`long-${w}x${h}`); seen[w + 'x' + h] = await p.run(`[${out},document.querySelector('#avoidOpen').checkVisibility(),desktop.dataset.low??'']`); await calm(`a long one at ${w}x${h}`); }
+  for (const size in seen) assert.deepEqual(seen[size].slice(0, 2), ['不要出現：招牌、電線桿、路邊停著的腳踏車、看著鏡頭的人', true], 'its line stays also where the box has little room: ' + JSON.stringify(seen));
 }
 
 // What came along stays where it belongs: after a reload, with several versions, and when one goes back.
 export async function proposedStays({p, control, ollama, make, HOME}) {
-  const {text, look, calm, last, goes, chips, said, opens, ask, press, fence, now} = kit({p, control, ollama}), blocks = `[...document.querySelectorAll('.turn:last-child .code')].map(c=>[c.querySelector('pre')?.textContent??'',c.querySelector('.code-out p')?.textContent??''])`, taken = words => p.until(`prompt.value===${JSON.stringify(words)}`);
+  const {text, look, calm, last, goes, out, said, opens, ask, press, fence, now} = kit({p, control, ollama}), blocks = `[...document.querySelectorAll('.turn:last-child .code')].map(c=>[c.querySelector('pre')?.textContent??'',c.querySelector('.code-out p')?.textContent??''])`, taken = words => p.until(`prompt.value===${JSON.stringify(words)}`);
   const whole = `[...${last('.talk-deeds')}.querySelectorAll('[data-do=prompt]')].map(b=>b.textContent)`;
   await p.phone(390, 844); await p.go(HOME); await p.until('negativePrompt.length>0', 'the usual words are known'); const usual = await p.run('negativePrompt.trim()');
 
   // ---- a new picture with exclusions of its own, and the page is loaded again
   await make('窗邊的紙船'); await p.click('#newPicture'); await p.until('studio.home()'); await p.run('hideToast()');
   await ask('一座山', fence('一座山\n不要出現：狗')); await press('用來畫新圖'); await taken('一座山'); assert.equal(await p.run('wantedNegative'), usual + '，狗');
-  for (const turn of [1, 2]) { await p.go(HOME); assert.deepEqual(await p.run(`[prompt.value,wantedNegative,data.jobs.length>0,studio.home()]`), ['一座山', usual + '，狗', true, true], 'after reload ' + turn); assert.deepEqual(await p.run(chips), ['不要出現：狗 ×']); }
+  for (const turn of [1, 2]) { await p.go(HOME); assert.deepEqual(await p.run(`[prompt.value,wantedNegative,data.jobs.length>0,studio.home()]`), ['一座山', usual + '，狗', true, true], 'after reload ' + turn); assert.deepEqual(await p.run(out), '不要出現：狗'); }
 
   // ---- several versions
   const [low, near] = ['海邊的日落，遠處的地平線', '沙灘上的人影，濕沙映著天空'], shared = `**版本一**\n${fence(low)}\n\n**版本二**\n${fence(near)}\n\n**不要出現（兩個版本共用）：** 欄杆、可以辨讀的文字\n這樣畫面會比較乾淨。`;

@@ -11,7 +11,7 @@ import json
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
 BROKEN = ('black', 'flat', 'noise', 'unchanged')  # What the pixel check calls a picture that came out broken.
-FIRST = ('mend', 'round', 'broken', 'sent', 'asked_seed', 'write_note', 'same_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
+FIRST = ('mend', 'round', 'broken', 'sent', 'asked_seed', 'write_note', 'unwritten', 'same_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain', 'writing', 'texts')
 
 
 def missed(followed):
@@ -65,8 +65,8 @@ def instead(row):
     """The same for a picture that failed, to draw it at its place. When it was itself drawn because another one missed something, it still is."""
     old = json.loads(row['options'])
     prompt, opts = again(row)
-    # line: it was taken out of the line before it began. So all of its pictures are still to be drawn, and with the seed that was asked for.
-    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', 'broken', *(('line', 'asked_seed') if old.get('line') else ())) if old.get(k) is not None}}
+    # line: it was taken out of the line before it began. So all of its pictures are still to be drawn, with the seed that was asked for and the words that were read.
+    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', 'broken', *(('line', 'asked_seed', 'writing', 'texts') if old.get('line') else ())) if old.get(k) is not None}}
 
 
 def stressed(text, points, editing):

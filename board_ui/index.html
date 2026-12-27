@@ -25,10 +25,12 @@
 <link rel="stylesheet" href="/static/four.css?v={{assets}}">
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
 <link rel="stylesheet" href="/static/places.css?v={{assets}}">
+<link rel="stylesheet" href="/static/paper.css?v={{assets}}">
 <script defer src="/static/pick.js?v={{assets}}"></script>
 <script defer src="/static/shared.js?v={{assets}}"></script>
 <script defer src="/static/choose.js?v={{assets}}"></script>
 <script defer src="/static/plan.js?v={{assets}}"></script>
+<script defer src="/static/paper.js?v={{assets}}"></script>
 <script defer src="/static/take.js?v={{assets}}"></script>
 <script defer src="/static/howto.js?v={{assets}}"></script>
 <script defer src="/static/ways.js?v={{assets}}"></script>
@@ -112,7 +114,7 @@
   <button type="button" id="bigCount" title="看整組圖" hidden></button>
   <div class="blank"><span id="canvasStatus" role="status" hidden></span><div id="canvasNext" class="row" hidden><button type="button" id="canvasRetry" class="button">帶回設定</button><button type="button" id="canvasWhy" class="ghost named">查看詳情</button></div></div>
  </div>
- <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>重畫修正</button></div></section>
+ <section id="said" aria-label="原句與核對結果" hidden><button type="button" id="saidWords" class="sent-note" title="放回輸入框"></button><div id="saidRow"><div class="advice"><div id="canvasChecks" class="checks" role="status" hidden></div><span id="weakEdit" role="status" hidden></span><span id="unwritten" role="status" hidden></span><ul id="saidPoints" class="points" role="status"></ul><span id="saidMore" class="quiet" hidden></span><span id="repairSays" role="status" hidden></span></div><button type="button" id="canvasRedraw" class="button" hidden>重畫修正</button></div></section>
  <section id="lost" aria-label="為什麼沒有畫成" hidden><p id="lostWhy" role="status"></p></section>
  <div id="canvasToolbar" hidden>
   <button type="button" id="toWall" class="ghost named" aria-label="全部圖片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span><b>全部</b><i>圖片</i></span></button>
@@ -242,7 +244,7 @@
   <label for="prompt" id="promptLabel" class="visually-hidden">提示詞</label>
   <textarea id="prompt" aria-labelledby="promptLabel" rows="2" required placeholder="描述你想要的畫面。"></textarea>
   <div id="wideBar" hidden><span id="wideCount" role="status"></span><button type="button" id="wideBack" class="button" hidden>復原</button><button type="button" id="wideClear" class="button">清空</button><button type="button" id="wideCopy" class="ghost">複製</button><button type="button" id="wideDone" class="ghost"></button><button type="button" id="wideGo" class="primary go-sign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg><span></span></button></div>
-  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。會整段重寫；想保留原句，就在這一頁打開「原話也放進去」。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;有好幾個模型可以選時，Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。&#10;先看補寫：只寫文字，改好再畫。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫"></select></label><button type="button" id="writePreview" class="text-action">先看補寫</button><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
+  <div id="shortText" hidden><label><input type="checkbox" id="writeDetails" checked> 自動補寫細節</label><button type="button" class="tip" aria-label="說明：畫新圖時，把短句補成完整的畫面，例如光線、構圖和材質。會整段重寫；想保留原句，就在這一頁打開「原話也放進去」。&#10;改圖時預設關閉，照你的原句改。想留下的東西直接說出來最準，例如「腳踏車還停在他旁邊」。&#10;字數算的是整段，包含你寫的原句。原句已經夠長時就不再補。&#10;有好幾個模型可以選時，Qwen4 這類大模型寫得比較細，也比較容易寫到你要的字數。&#10;想先看：按「開始」旁邊的筆，寫好的字會出現在句子下面。"></button><small id="shortTextNote" class="quiet" role="status"></small><span id="lengthPick"><label class="opt"><span class="visually-hidden">補寫長度</span><select id="writeLength" class="plain-select" title="補寫的長度與細節多寡"><option value="brief">精簡</option><option value="usual" selected>一般</option><option value="rich">詳細</option><option value="300-500">300 到 500 字</option><option value="400-600">400 到 600 字</option><option value="500-800">500 到 800 字</option><option value="800-1000">800 到 1,000 字</option><option value="1000-1500">1,000 到 1,500 字</option><option value="own">自己填字數</option></select></label><span id="writeSpan" hidden><input type="number" id="writeFew" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="next" aria-label="最少幾個字"><span aria-hidden="true">到</span><input type="number" id="writeMost" min="50" max="4000" step="1" inputmode="numeric" enterkeyhint="done" aria-label="最多幾個字"><span aria-hidden="true">字</span></span></span><label class="opt" id="writerPick" hidden><span class="visually-hidden">由哪個模型寫</span><select id="writer" class="plain-select" title="由哪個模型寫"></select></label><small id="maskAdvice" hidden>選區需涵蓋原位置和改動後的範圍。</small></div>
   <p id="editHint" class="quiet" hidden></p>
   <div id="afterRow" hidden><span id="afterSays" role="status"></span><button type="button" id="afterFlip" class="text-action">分開改</button></div>
   <div id="apartRow" hidden><span id="apartSays"></span><button type="button" id="apartHere" class="text-action">拿來這裡</button><button type="button" id="apartBack" class="text-action">回到那張</button></div>
@@ -298,7 +300,17 @@
    <div id="setEnd"><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
-  <div id="addsRow" hidden><button type="button" id="addsOpen" aria-haspopup="dialog" aria-expanded="false" aria-controls="addsDialog"><b id="addsHead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><span>補寫好了</span><i>看全文</i></b><span id="addsSays"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button><button type="button" id="addsFirst" class="button" title="先寫好，看過再畫" hidden>先寫給我看</button></div>
+  <div id="addsRow" hidden><span id="addsSays" hidden></span><button type="button" id="avoidOpen" class="ghost" aria-expanded="false" aria-controls="negativeBox"></button></div>
+  <section id="paper" aria-label="補寫的字" hidden>
+   <div id="paperHead"><button type="button" id="paperTitle" aria-expanded="false" aria-controls="paperText"><i id="paperLight" aria-hidden="true"></i><span id="paperSays"></span><span id="paperNote"></span></button><button type="button" id="paperEdit" class="ghost" aria-pressed="false" hidden></button><button type="button" id="paperWide" class="ghost" aria-pressed="false" hidden></button><button type="button" id="paperMore" class="ghost" title="更多" aria-label="補寫的更多做法" aria-haspopup="menu" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button><button type="button" id="paperStop" class="ghost" title="停止補寫" aria-label="停止補寫" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+   <p id="paperTell" class="visually-hidden" role="status"></p>
+   <div id="paperSet" role="group" aria-label="第幾張的字" hidden></div>
+   <div id="paperText" tabindex="0" role="region" aria-label="補寫的內容" aria-live="off"></div>
+   <textarea id="paperHand" aria-label="改補寫的字" spellcheck="false" hidden></textarea>
+   <ol id="paperList" aria-label="所有版本" hidden></ol>
+   <div id="paperFoot"><div id="paperTurn" role="group" aria-label="版本"><button type="button" id="paperPrev" class="ghost" title="上一版（←）" aria-label="上一版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" id="paperNow" class="ghost" aria-expanded="false" aria-controls="paperList"></button><button type="button" id="paperNext" class="ghost" title="下一版（→）" aria-label="下一版"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div><button type="button" id="paperFresh" class="ghost" hidden></button><input type="text" id="paperHint" placeholder="想怎麼改？" aria-label="想怎麼改" autocomplete="off" enterkeyhint="send"><button type="button" id="paperAgain" class="ghost"></button></div>
+   <div id="paperSent" hidden><button type="button" id="sentOpen" aria-expanded="false" aria-controls="sentBody"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg><span id="sentName">實際送出的字</span></button><button type="button" id="sentCopy" class="ghost" hidden></button><div id="sentBody" hidden></div></div>
+  </section>
   <div id="setRow">
    <button type="button" id="setOpen" class="ghost" aria-expanded="false" aria-controls="setBox"><i id="ratioMark" aria-hidden="true"></i><span id="setWords"></span><span id="setTime"></span><span id="oddCount" hidden></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 6l6 6-6 6"/></svg></button>
    <div id="oddRow"><span id="oddThings"></span><button type="button" id="backdropChip" class="chip" hidden></button><button type="button" id="stepsChip" class="chip" title="改回平常的步數" hidden>加速 8 步 ×</button></div>
@@ -309,7 +321,7 @@
    <button type="button" id="homeArt" class="ghost" aria-haspopup="true" aria-expanded="false"></button>
    <button type="button" id="circleOpen" class="ghost" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.200c4.900 0 8.700 2.300 8.700 5.400S16.900 15 12 15 3.300 12.700 3.300 9.600 7.100 4.200 12 4.200z" stroke-dasharray="3.400 2.500"/><path d="M6.800 14.600c-1.900.700-2.300 2.500-.800 3.200 1.500.700 1.700 1.900.500 2.900"/></svg><span>圈一塊</span></button>
    </div>
-   <button type="button" id="writeFirst" class="ghost" title="先寫給我看" aria-label="先寫給我看，看過再畫" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M4 12h6M4 17h5M12.500 19.500l.8-3.200 5.400-5.400 2.400 2.400-5.400 5.400zM18 3v4M16 5h4"/></svg></button>
+   <button type="button" id="writeFirst" class="ghost" title="先補寫" aria-label="先補寫，看過再畫" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M4 12h6M4 17h5M12.500 19.500l.8-3.200 5.400-5.400 2.400 2.400-5.400 5.400zM18 3v4M16 5h4"/></svg></button>
    <button id="submit" class="primary go-sign" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.500M6 11l6-6 6 6"/></svg><span>開始畫</span></button>
   </div>
  </form>
@@ -755,7 +767,6 @@
  <details id="placesWords" class="more" hidden><summary>會加在你的句子後面</summary><p id="placesText"></p></details>
  <form method="dialog" class="places-foot"><button class="primary">好了</button></form>
 </dialog>
-<dialog id="addsDialog" class="reading" aria-labelledby="addsTitle"><header><h2 id="addsTitle">會補上的字</h2><form method="dialog"><button class="image-preview-close" aria-label="關閉" title="關閉（Esc）" autofocus>×</button></form></header><div id="addsMore" class="read-body"><p id="addsEach" class="quiet" hidden></p><p id="addsAsked" class="read-asked" hidden></p><p id="addsText" tabindex="0"></p></div><div class="read-foot"><div class="row"><button type="button" id="addsPut" class="text-action">改這些字</button><button type="button" id="addsOther" class="text-action">換一種寫法</button><button type="button" id="addsNone" class="text-action">不補寫</button><button type="button" id="addsGo" class="primary" hidden>照這樣畫</button></div><div class="row" id="addsHintRow" hidden><input type="text" id="addsHint" placeholder="想怎麼改？例如：改成夜景" aria-label="想怎麼改" enterkeyhint="send"><button type="button" id="addsRewrite" class="text-action">照這樣重寫</button></div></div></dialog>
 <dialog id="curveDialog" aria-labelledby="curveTitle">
  <header><div><h2 id="curveTitle">誤差曲線</h2><p id="curveState" class="quiet"></p></div><form method="dialog"><button class="ghost" title="關閉（Esc）" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form></header>
  <div id="curveView" class="curve-large" role="slider" tabindex="0" autofocus aria-label="誤差曲線，左右鍵看每一步，加號和減號縮放，0 看整條">

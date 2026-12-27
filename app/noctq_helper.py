@@ -27,6 +27,7 @@ from noctq_config import CONFIG
 from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
 from noctq_lease import Together
+from noctq_live import hears, settled  # noqa: F401  The writer takes settled() from here.
 
 BUILT_IN, OTHER_CLIP, OLLAMA, BASALT = 'builtin', 'clip', 'ollama', 'basalt'
 WRITER = '30'
@@ -174,9 +175,9 @@ def still_there():
 
 
 @contextmanager
-def shown_text(helper):
+def shown_text(helper, wait=IMAGE_WAIT):
     """The card for a text of a large model that is only shown. The model stays for a moment. Whoever else asks for the card ends that at once."""
-    with LEASE.hold('vision', wait=IMAGE_WAIT, check=noctq_stop.check, uses=noctq_names.helper(helper)) as held:
+    with LEASE.hold('vision', wait=wait, check=noctq_stop.check, uses=noctq_names.helper(helper)) as held:
         if not held.warm:
             admit_gpu(api)
         there = [held.model] if held.model else []
@@ -202,7 +203,11 @@ def noted(system, text, helper, pictures, *, seed, temperature, tokens, look=Non
 
 def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tokens, look):
     """(answer, whether it is whole). ComfyUI does not say when an answer was cut off."""
+    if live := hears.get():
+        live.asks(bool(pictures))
     if not is_large(helper):
+        if live:  # ComfyUI gives the whole answer at once.
+            live.ready()
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look), True
     model = noctq_ollama.MODELS.get(current(helper))
     if not model:  # The settings changed while the job waited in line.
@@ -210,14 +215,23 @@ def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tok
     there = _there.get()
     if there != [model]:
         noctq_steps.told.get()('load', current(helper))
+        if live:
+            live.tell('load', helper=current(helper))
+    elif live:
+        live.ready()
     if not there:
         release_memory(api)
     elif there != [model]:
         noctq_ollama.unload(there.pop())
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
     q.really(think=think)
+
+    def begun():
+        noctq_steps.told.get()('write', current(helper))
+        if live:
+            live.ready()
     try:
-        answer, done = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))
+        answer, done = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=begun, **({'heard': live.heard} if live else {}))))
     except noctq_effort.TooLong:
         if there is not None:
             there[:] = [model]
