@@ -1363,6 +1363,7 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-dialog-head h2,.batch-dialog-head .quiet,.batch-name .quiet{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-dialog-head h2{flex:1;min-width:0}
 .batch-dialog-head h2[tabindex="-1"]{cursor:auto}
+.batch-dialog-head:has(>h2.open){align-items:start} /* The same as in the window of a trial picture. */
 .batch-dialog-head .quiet{max-width:60%;font-size:var(--caption-size)}
 .batch-dialog-head .button,.batch-actions .button,.batch-name button{flex:none;display:grid;place-items:center;width:var(--hit);height:var(--hit);min-height:var(--hit);padding:0;background:none;color:var(--dim)}
 .batch-dialog-head .button:is(:hover,:focus-visible),.batch-actions .button:is(:hover,:focus-visible),.batch-name button:is(:hover,:focus-visible){background:var(--hover);color:var(--text)}

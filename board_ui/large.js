@@ -42,7 +42,7 @@ window.noctqLarge=(()=>{
   const many=here?window.noctqBatchView?.position(j.id)?.[1]??groupAll(familyOf(j),placeOf(j)):0;
   const repeatRefine=ready&&j.options?.refine&&!to;
   by('previewRefine').hidden=!to&&!repeatRefine;
-  by('previewRefine').ariaLabel=repeatRefine?'再精修一次':'放大精修';
+  by('previewRefine').ariaLabel=repeatRefine?'再精修一次':'放大精修'+(to?'（'+to.join(' × ')+'）':'');
   by('previewRefine').onclick=repeatRefine?go(redo):send(x=>({refine:true,prompt:x.reference_url?'':x.prompt}));
   by('previewCut').hidden=!plain;
   by('previewRedo').hidden=by('previewStyle').hidden=!ready;

@@ -540,6 +540,8 @@ function unfolds(words){
 }
 // What a mouse that rests on something is shown: its name. Never a sentence, and never all the words of somebody, which stand on the page or one press away. tests/page/titles.mjs looks after that.
 const brief=(text,most=14)=>{let n=0;const all=[...String(text??'').replace(/\s+/g,' ').trim().replace(/[。；]+$/,'').replace(/[。；]/g,'，')],end=all.findIndex(c=>(n+=c>'\u2e80'?1:.5)>most);return end<0?all.join(''):all.slice(0,end-1).join('')+'…';};
+// How large 放大精修 makes a picture, and how long that takes.
+const refineTells=to=>to.join(' × ')+'，約 '+(PAGE.turboLora?'20 秒':'1 分鐘');
 const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();return t.length>size?t.slice(0,size)+'…':t;};
 const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
 async function leaveLine(ids){
@@ -1568,7 +1570,7 @@ const endOffer=()=>{clearTimeout(offerEnds);el('starTo').hidden=true;};
 function offerFolder(j){
  endOffer();const list=(data.folders??[]).filter(f=>f.id!==placeOf(j));if(!list.length)return;
  const say=document.createElement('span'),row=document.createElement('div');say.textContent='已收藏。也移到資料夾？';
- row.append(...list.slice(0,narrow.matches?2:3).map(f=>named(btn('',()=>{endOffer();void noctqFolders.into(j,f.id);}),'移到「'+f.name+'」',FOLDER,nameEnds(document.createElement('span'),f.name))),btn('其他…',()=>{endOffer();noctqFolders.one(j);},'button'));
+ row.append(...list.slice(0,narrow.matches?2:3).map(f=>Object.assign(named(btn('',()=>{endOffer();void noctqFolders.into(j,f.id);}),'移到「'+f.name+'」',FOLDER,nameEnds(document.createElement('span'),f.name)),{title:'移到這個資料夾'})),btn('其他…',()=>{endOffer();noctqFolders.one(j);},'button'));
  el('starTo').replaceChildren(say,row);el('starTo').hidden=false;offerEnds=setTimeout(()=>{if(!el('starTo').matches(':hover,:focus-within'))endOffer();},7000);
 }
 document.addEventListener('pointerdown',e=>{if(!el('starTo').hidden&&!el('starTo').contains(e.target))endOffer();});
@@ -1847,7 +1849,7 @@ function fillParts(j,same){
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
  refs.hidden=!refs.children.length;
- const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
+ const r=j.result,seed=r?.seed??j.options?.seed,larger=!j.archived_at&&r?.size&&!r.alpha&&j.options?.backdrop!=='tile'&&refineSize(limits.refine,...r.size),facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['放大精修後',larger?refineTells(larger):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
   deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['畫法',[j.options?.sampler,j.options?.schedule].filter(Boolean).join(' · ')],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['不要出現',typeof r?.negative==='string'?r.negative||'不使用':''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
  for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{
   const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;
@@ -4618,7 +4620,7 @@ function createStudio(){
  function renderDeeds(){
   if(job||el('deedMake').hidden)return;
   const [w,h]=trueSize(),larger=refineSize(limits.refine,w,h),p=presets[preset.value];
-  el('refineNow').hidden=!larger;el('refineNote').textContent=larger?'構圖不變，細節重新畫過，放大到 '+larger.join(' × ')+(PAGE.turboLora?'。約 20 秒。':'。約 1 分鐘。'):'';
+  el('refineNow').hidden=!larger;el('refineNote').textContent=larger?refineTells(larger):'';
   el('extendRatios').replaceChildren(...Object.keys(ASPECT_NAMES).filter(ratio=>extendSize(p,w,h,ratio)).map(ratio=>btn(ratio,()=>act({extend:ratio}),'button direct')));
   el('extendRatios').parentElement.hidden=!el('extendRatios').children.length;setButton();
  }
@@ -4703,7 +4705,7 @@ function createStudio(){
  }
  setIcon(el('bigDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
  {const sign=(id,name,path,word)=>named(el(id),name,path,word);
-  sign('canvasCompare','和前一張對照。按住圖片也看得到改之前','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');setIcon(el('canvasLarge'),'看圖',expand);
+  sign('canvasCompare','和前一張對照','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z','對照');sign('viewBase','看改之前的圖','M4 12a8 8 0 1 0 2.300-5.600L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2','改之前');sign('viewResult','回到改好的圖','M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3','看改好的圖');setIcon(el('canvasLarge'),'看圖',expand);
   sign('canvasMask','修改選區','M8.500 19c-3.500-1-5-3.600-5-6.500C3.500 7.700 7.300 4.500 12 4.500s8.500 3.200 8.500 7.500-3.800 7-8 7c-1.200 0-1.500 1.500-.500 2.200','修改選區');sign('viewReport','中英分析','M5 5h14M5 10h14M5 15h9M5 20h6','中英分析');}
  el('deedRow').addEventListener('click',e=>{if(e.target.closest('.way'))el('deeds').open=false;});
  // Without a base picture there is nothing of its own to show, so the person is back among the pictures.
@@ -5592,7 +5594,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   }
   order.forEach((file,i)=>{
    const b=strip.children[i],p=now.pictures.find(p=>p.file===file),n=p?.doubts.length,state=isInWork(file)?'doing':!p?.words?'empty':n?'doubt':'';
-   b.dataset.state=state;b.dataset.count=n;b.title=file;b.setAttribute('aria-label',file+{doing:'，正在處理',empty:'，還沒有描述',doubt:'，'+n+' 句可能寫錯','':''}[state]);
+   b.dataset.state=state;b.dataset.count=n;b.title=brief(file);b.setAttribute('aria-label',file+{doing:'，正在處理',empty:'，還沒有描述',doubt:'，'+n+' 句可能寫錯','':''}[state]);
    if(file===shown.file)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
   });
  }
