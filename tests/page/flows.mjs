@@ -365,6 +365,7 @@ const flows = {
   async leftSigns() { const {leftSigns} = await import('./leftSigns.mjs'); await leftSigns({p, control, ollama, shown, make, isle, send}); },
   async proposed() { const {proposed} = await import('./proposed.mjs'); await proposed({p, control, ollama, make, HOME}); },
   async proposed2() { const {proposedStays} = await import('./proposed.mjs'); await proposedStays({p, control, ollama, make, HOME}); },
+  async recent() { const {recent} = await import('./recent.mjs'); await recent({p, control, shown, text, isle, send, tidy, phones, fingersOf}); },
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
   async leftPage() { const {leftPage} = await import('./leftPage.mjs'); await leftPage({p, control, shown, text, circle, send}); },
@@ -444,7 +445,7 @@ const flows = {
       await p.type('#talkText', '這幅畫可以怎麼改？'); await press('#talkSend');
       await p.until("document.querySelector('.turn:last-child .answer')?.textContent.includes('暖黃色')");
       await p.run('document.activeElement.blur()'); await see('talk', '#talkSend'); assert.ok(await p.run(`(()=>{const at=[...document.querySelector('#talkForm>.row').children].filter(e=>e.checkVisibility()).map(e=>(r=>r.top+r.height/2)(e.getBoundingClientRect()));return Math.max(...at)-Math.min(...at)})()`) < 20, 'the buttons under the box of the conversation are one row'); await press('#talkClose');
-      await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet');
+      await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet'); await press('#isleTasks .i-task'); await see('task', '#isleBack'); await press('#isleBack');
       await start(); await p.run("toast('提示詞已放回輸入框。')"); await see('message', '#toast');
       await press('#trainOpen'); await p.until(shown('#trainDialog'));
       if (w === 412 && scale === 100) {
@@ -1401,7 +1402,7 @@ const flows = {
     await tidy('workflow while it draws');
     await p.key('Escape', 27);
     await p.until(`!document.querySelector('#workflowInspector').open&&document.querySelector('#info').open&&imagePreview.open`);
-    await p.click('#infoClose'); await p.until('imagePreview.open'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&${shown('#isleSheet')}`); await isle.shut();
+    await p.click('#infoClose'); await p.until(`!imagePreview.open&&${shown('#isleSheet')}`, 'one step leads back to the island'); await isle.shut();
     await control({steps_delay: .01});
     await p.until(finished(1));
     await p.until(shown('#canvasPhoto'), 'the result replaces the waiting frame');
@@ -1703,7 +1704,7 @@ const flows = {
     const moves = on => p.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: on ? 'no-preference' : 'reduce'}]});
     const light = `[...document.querySelectorAll('#islePill .i-ring.live')].filter(e=>e.checkVisibility()).flatMap(e=>{const a=e.getAnimations({subtree:true})[0],s=getComputedStyle(e,'::before'),how=e.matches('.calm')?'calm':'work';if(!a)return [how,'still',s.opacity>.5];a.pause();a.currentTime=0;const from=+s.opacity;a.currentTime=a.effect.getTiming().duration-50;const to=+s.opacity;a.play();return [how,a.animationName,to-from>.5];})`;
     for (const [name, value, says, share, colour] of [['free', free, '顯卡空閒', 10, 'run'], ['kept', kept, '模型還留著', 80, 'run'], ['other and crowded', {...other, outside: crowded.outside}, '顯存被佔用', 88, 'need'], ['worked hard by nobody who says so', {...free, gpu: {...gpu, util: 97}}, '顯卡使用中', 10, 'run'], ['still at work', {...free, gpu: {...gpu, util: 45}}, '顯卡使用中', 10, 'run'], ['free again', free, '顯卡空閒', 10, 'run'], ['a little work', {...free, gpu: {...gpu, util: 45}}, '顯卡空閒', 10, 'run'], ['other', other, '顯卡使用中', 88, 'run'], ['crowded', crowded, '顯存被佔用', 80, 'need'], ['silent', silent, '顯卡未回報', 0, 'run']]) {
-      await given(value, says); await at([390, 844]); assert.equal(await p.run(isle.rest), true, name); assert.deepEqual([await p.run(ring), await p.run(tone)], [share, colour], name); assert.equal(await p.run(`document.querySelector('#runtimeOpen').getAttribute('aria-label')`), says + '，打開詳細'); await moves(true); assert.deepEqual(await p.run(light), says === '顯卡使用中' ? ['work', 'breathe', true] : ['顯卡空閒', '模型還留著'].includes(says) ? ['calm', 'breathe', true] : [], 'the light, ' + name); await moves(false); await lone(name); await tidy(name); await look(name.replaceAll(' ', '-') + '-390x844');
+      await given(value, says); await at([390, 844]); assert.equal(await p.run(isle.rest), true, name); assert.deepEqual([await p.run(ring), await p.run(tone)], [share, colour], name); assert.equal(await p.run(`document.querySelector('#runtimeOpen').getAttribute('aria-label')`), says + '，打開詳細和最近的任務'); await moves(true); assert.deepEqual(await p.run(light), says === '顯卡使用中' ? ['work', 'breathe', true] : ['顯卡空閒', '模型還留著'].includes(says) ? ['calm', 'breathe', true] : [], 'the light, ' + name); await moves(false); await lone(name); await tidy(name); await look(name.replaceAll(' ', '-') + '-390x844');
     }
     // One reading that gets lost changes nothing. After 25 seconds without one nobody knows any more.
     await given(other, '顯卡使用中'); assert.deepEqual(await p.run(light), ['work', 'still', true], 'without motion it only shines'); await moves(true); await p.run(`document.documentElement.classList.add('motion-off')`); assert.deepEqual(await p.run(light), ['work', 'still', true]); await p.run(`document.documentElement.classList.remove('motion-off')`); await moves(false);
@@ -3746,7 +3747,7 @@ const flows = {
     // The sign at the top tells who has the card, and its page has the way to a training.
     const pill = async (value, words) => { await card(value); await p.until(`(metricsNext=0,void refreshHardware(),${shown('#runtimeOpen')}&&${text('#runtimeState')}.includes(${JSON.stringify(words)}))`, 'the pill says ' + words); };
     await pill(other, '「test」環境使用中（讀圖'); await tidy('the pill');
-    assert.equal(await p.run(`document.querySelector('#runtimeOpen').getAttribute('aria-label')`), '顯卡使用中，打開詳細');
+    assert.equal(await p.run(`document.querySelector('#runtimeOpen').getAttribute('aria-label')`), '顯卡使用中，打開詳細和最近的任務');
     await isle.open(); assert.match(await p.run(text('#leaseLine')), /「test」環境使用中（讀圖/); await tidy('the page of the card'); await isle.shut();
     await pill({...other, mine: true, label: '讀圖'}, '本工作台使用中（讀圖'); await isle.open(); assert.equal(await p.run(text('#isleFoot')), '', 'no training runs, so there is no way to one'); await isle.shut();
     await pill({...other, mine: true, task: 'train', label: '訓練畫風'}, '本工作台使用中（訓練畫風'); await isle.open(); assert.equal(await p.run(text('#isleFoot .main')), '打開訓練視窗');

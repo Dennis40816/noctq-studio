@@ -2116,11 +2116,11 @@ def file_name(result):
 def read_jobs(before, query, trash=False, starred=False, folder='', held=(), also=()):
     """One page of the history or of the trash. Search runs over every row, not only the newest page.
 
-    The history is what no folder has. folder: only this one, or 'any' of them. The first page also brings the newest pictures of the
+    The history is what no folder has. folder: only this one, 'any' of them, or 'all' for every row wherever it lies, alone. The first page also brings the newest pictures of the
     folders in held, and the jobs in also wherever they are. Every page but that of the trash brings in brothers what the groups on it need besides."""
     key, side = ('archived_at', 'archived_at IS NOT NULL') if trash else ('created', 'archived_at IS NULL')
     where, values = [side, *(['starred = 1'] if starred else [])], []
-    if not trash:
+    if not trash and folder != 'all':
         where.append('folder IS NULL' if not folder else 'folder IS NOT NULL' if folder == 'any' else 'folder = ?')
         values += [folder] if folder not in ('', 'any') else []
     with db() as c:
@@ -2146,6 +2146,8 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
         if trash:
             return {'trash': page, 'trash_more': more}
         found = {'jobs': page, 'has_more': more}
+        if folder == 'all':
+            return found
 
         def beside(shown):
             """Not in also: a page of an older release puts every row from there on its list once more with each answer."""
@@ -2198,7 +2200,7 @@ async def listing(req):
     opened, also = (list(dict.fromkeys(ID.findall(req.headers.get(f'X-NoctQ-{name}', '')))) for name in ('Folders', 'Also'))
     if before and not ID.fullmatch(before):
         return error(400, '找不到這一頁。')
-    if folder and folder != 'any' and not ID.fullmatch(folder):
+    if folder and folder not in ('any', 'all') and not ID.fullmatch(folder):
         return error(400, '找不到這個資料夾。')
 
     def around():

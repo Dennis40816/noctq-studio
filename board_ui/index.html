@@ -59,11 +59,12 @@
 <div id="isle" data-form="none" data-tone="run">
  <div id="isleShade"></div>
  <div id="islePill" hidden>
-  <button id="runtimeOpen" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
+  <button id="runtimeOpen" type="button" title="工作和最近的任務" aria-haspopup="dialog" aria-expanded="false" aria-controls="isleSheet"></button>
   <div id="isleRow"><span id="isleMark"></span><span class="i-say"><b id="isleGhost" aria-hidden="true"></b><b id="isleSay"></b></span><span id="isleStep"></span><span id="isleOf"></span><span id="isleMore"></span><span id="isleSigns"></span><span id="isleGpu"></span><button id="emergencyStop" type="button" hidden><span id="stopLabel" class="visually-hidden">停止</span></button></div>
  </div>
  <section id="isleSheet" class="i-glass" role="dialog" aria-label="現在的工作" tabindex="-1" hidden>
-  <header id="isleHead"><div class="i-big"><b id="isleBig"></b></div><p id="stopMessage" hidden></p><p id="isleSub"></p><progress id="stageBar" class="visually-hidden" hidden aria-label="取樣進度"></progress><button id="isleShut" type="button" aria-label="收起"></button></header>
+  <div id="isleNow"></div>
+  <header id="isleHead"><div class="i-big"><b id="isleBig"></b></div><p id="stopMessage" hidden></p><p id="isleSub"></p><progress id="stageBar" class="visually-hidden" hidden aria-label="取樣進度"></progress><button id="isleBack" type="button" data-act="back" title="回到列表" aria-label="回到列表"></button><button id="islePast" type="button" data-act="recent" title="最近的任務" aria-label="最近的任務"></button><button id="isleShut" type="button" aria-label="收起"></button></header>
   <div id="isleScroll">
    <div id="isleLeft"><div id="islePic"></div><div id="isleAsked"></div><div id="isleWhat"></div></div>
    <ol id="isleWay" aria-label="步驟"></ol>
@@ -78,13 +79,16 @@
     <div class="holder"><p id="outsideLine" hidden></p><button id="outsideFree" type="button" class="i-act" hidden>請它讓出</button></div>
     <div id="isleRare" hidden><p id="runtimeQueue"></p><p id="flowModels"></p><p id="runtimeLoaded"></p><p id="ramLeft"></p><p id="runtimeTime"></p><a id="comfyHome" href="{{comfy-url}}/" target="_blank" rel="noopener">ComfyUI 首頁 ↗</a></div>
    </section>
+   <div id="isleChecks"></div>
    <div id="isleNeeds"></div>
    <section id="isleSeries" aria-label="這一組"></section>
    <section id="isleAfter" aria-labelledby="isleNext"><header><h3 id="isleNext">其他工作</h3><button type="button" id="lineOpen" aria-haspopup="dialog">排隊清單</button></header><div id="isleRows"></div></section>
+   <section id="isleRecent" aria-labelledby="isleOver" tabindex="-1"><h3 id="isleOver">最近</h3><p id="isleNone" hidden>畫過的圖、影片和訓練會列在這裡。</p><div id="isleTasks"></div><button type="button" id="isleEnd" class="i-more" data-act="onward" hidden></button></section>
   </div>
   <footer id="isleFoot"></footer>
  </section>
  <p id="runtimeState" class="visually-hidden" role="status">連線中</p>
+ <button type="button" id="isleLater" class="i-side" tabindex="-1" hidden></button><button type="button" id="isleEarlier" class="i-side" tabindex="-1" hidden></button>
  <p id="isleTell" class="visually-hidden" role="status"></p>
 </div>
 

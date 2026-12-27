@@ -149,6 +149,18 @@ class Folders(unittest.TestCase):
         self.ask('/move', ids=[ids[200]], to=made)
         self.assertNotEqual(self.now()['placed'], before)
 
+    def test_the_last_tasks_wherever_they_lie(self):
+        ids = fill(self.lab.folder, 130)[::-1]
+        made = self.ask('', name='風景', ids=ids[1:120:2])['id']
+        self.lab.call('/api/archive', {'ids': [ids[4]], 'archive': True})
+        kept = [i for i in ids if i != ids[4]]
+        first = self.lab.call('/api/jobs?folder=all')[1]
+        self.assertEqual(([j['id'] for j in first['jobs']], first['has_more'], [k for k in ('held', 'also', 'brothers') if k in first]), (kept[:100], True, []), 'in the order of time, without the trash')
+        self.assertEqual({j.get('folder') for j in first['jobs']}, {None, made})
+        rest = self.lab.call(f'/api/jobs?folder=all&before={kept[99]}')[1]
+        self.assertEqual(([j['id'] for j in rest['jobs']], rest['has_more']), (kept[100:], False))
+        self.assertNotIn(ids[1], self.ids(), 'the ordinary answer is the same as before')
+
     def test_what_a_list_of_a_page_lacks(self):
         ids = fill(self.lab.folder, 30)[::-1]
         made = self.ask('', name='風景', ids=ids[10:20])['id']
