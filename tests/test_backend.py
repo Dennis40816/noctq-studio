@@ -307,6 +307,22 @@ class ShortPrompts(unittest.TestCase):
         self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
         self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
 
+    def test_the_page_can_name_the_way_of_each_picture(self):
+        self.assertEqual({len(choices): len(names) for choices, names in vary.NAMES.items()}, {len(choices): len(choices) for choices in vary.NAMES})
+        self.assertEqual({choices for choices in vary.NAMES}, {vary.CAMERA, vary.LIGHT, vary.SURROUNDINGS, vary.COLOURS, vary.VIEW, vary.MOTIFS}, 'a list that is told to the helper has names for the page')
+        for how in ((None, None), ('tile', None), ('none', None), (None, '厚塗，夕陽的暖光')):
+            for request in ('一碗拉麵', '夜晚的老街', '貓的特寫', '水墨畫，山谷', '一隻狗，白底，側面，陽光，冷色調'):
+                for n in range(1, 36):
+                    told, names = vary.direction(n, request, *how), vary.says(n, request, *how)
+                    meant = [choices[(n - 1) % len(choices)] for choices in vary.NAMES if choices[(n - 1) % len(choices)] in told]
+                    known = {choices[i]: name for choices, all_of in vary.NAMES.items() for i, name in enumerate(all_of)}
+                    self.assertEqual(sorted(names), sorted(name for name in map(known.get, meant) if name in names))
+                    self.assertEqual(len(names), min(2, len(meant)), (how, request, n))
+        self.assertEqual(vary.says(1, '一碗拉麵'), ['遠景', '黃昏'])
+        self.assertEqual(vary.says(1, '夜晚的老街'), ['遠景', '周圍有東西'], 'silent for what the request says')
+        self.assertEqual(vary.says(0, '夜晚的老街'), ['照原句'])
+        self.assertTrue(all(len(name) <= 7 for names in vary.NAMES.values() for name in names))
+
     def test_what_the_request_says_is_never_changed(self):
         said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
                                       'colours': 'these colours:'}[name] in vary.direction(2, request, *how)]

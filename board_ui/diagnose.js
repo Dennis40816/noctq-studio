@@ -92,16 +92,16 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 這兩行的下一行才開始寫提示詞。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
 // All that the model reads beside the pictures. cast: what goes along. shown: the tags of those whose picture does. liked: tags. total: the versions of the whole group.
-// tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
-function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={},whole=true,known=[]}){
+// origin: how the versions came about, or the mark that stands for it, see record.js. tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
+function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={},whole=true,known=[],origin=''}){
  const versions=cast.filter(isVersion),pictures=cast.filter(i=>shown.includes(i.tag)),brought=pictures.filter(i=>!isVersion(i)),styles=new Map(versions.map(i=>i.job.options?.style).filter(s=>s?.name&&s.text&&!known.includes(s.name)).map(s=>[s.name,s.text]));
  const full=new Set([...liked,now,...versions.slice(-2).map(i=>i.tag)]);
  const own=i=>i.tag==='0'?'0 是起始圖，是我自己加進來的，不是這裡畫的。':i.tag[0]==='B'?i.tag+' 是'+castName(i.tag)+'，它已經不在這組。':i.tag+' 是'+castName(i.tag)+'。';
  const parts=[['圖',[...pictures.length?['每張圖上方黑條裡的編號是工作台加的，不屬於圖的內容。'+(pictures.some(isVersion)?'編號 '+pictures.find(isVersion).tag+' 就是'+castName(pictures.find(isVersion).tag)+'。':''),...brought.map(own)]:['這次沒有附圖，請看文字和工作台的核對。'],
    (total>versions.length?'這組有 '+total+' 個版本，這裡是其中 '+versions.length+' 個，由舊到新':'由舊到新共 '+versions.length+' 個版本')+'，附上 '+pictures.length+' 張圖。'].join('\n')+'\n\n'
    +[...versions.map(i=>factsOf(i,versions,{...tell,liked:liked.includes(i.tag),shown:shown.includes(i.tag),short:whole||full.has(i.tag)?0:200})),...[...styles].map(([name,text])=>'畫風「'+name+'」的內容：'+cutAt(text.trim(),whole?0:200))].join('\n\n')],
-  ['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
- return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(([name,text])=>'【'+name+'】\n'+text).join('\n\n');
+  origin,['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
+ return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(p=>typeof p==='string'?p:'【'+p[0]+'】\n'+p[1]).join('\n\n');
 }
 // How large the pictures may be, and which of them go along. sizes: the tokens that each would take. order: which matter most. forced: those that the person put back.
 // First all get smaller, down to a size where one still sees what is on them. Then the last in the order stay out. Whatever the person puts back goes along, and all get smaller for it.
@@ -209,13 +209,13 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
 
 ;(()=>{
  if(!LARGE.length)return; // Nobody could answer.
- const dialog=el('diagnoseDialog'),grid=el('diagnosePictures'),hint=el('diagnoseHint'),note=el('diagnoseNote'),way=el('diagnoseWay'),size=el('diagnoseSize'),words=el('diagnoseWords'),go=el('diagnoseGo');
+ const dialog=el('diagnoseDialog'),grid=el('diagnosePictures'),hint=el('diagnoseHint'),note=el('diagnoseNote'),way=el('diagnoseWay'),size=el('diagnoseSize'),words=el('diagnoseWords'),go=el('diagnoseGo'),rulesRow=el('diagnoseRulesRow'),rulesBox=el('diagnoseRules');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  // What was chosen for a group stays until the page is loaded again, so a window that was closed by mistake loses nothing.
  // out: taken out. put: pictures that go along although there is little room. marks: liked here. ours: those whose star was set here. off: a star that does not count this time.
  // busy: how many stars are on their way, by picture. picked: the ones that were ticked in the window of the group. only: those of them that go along, or null for the whole group.
- const kept=new Map(),fresh=()=>({note:'',out:new Set(),put:new Set(),marks:new Set(),ours:new Set(),off:new Set(),busy:new Map(),every:null,whole:false,line:false,picked:null,only:null});
- let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve();
+ const kept=new Map(),fresh=()=>({note:'',out:new Set(),put:new Set(),marks:new Set(),ours:new Set(),off:new Set(),busy:new Map(),every:null,whole:false,line:false,picked:null,only:null,rules:null}); // rules: whether those of the writer go along, or null for as long as there is room.
+ let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve(),story={key:'',found:null};
  const jobs=()=>data.jobs.filter(j=>familyOf(j)===family&&!j.archived_at),lined=()=>{const j=jobs().find(j=>j.id===now);return j?stepsTo(j).filter(x=>familyOf(x)===family&&!x.archived_at).map(x=>x.id):[];};
  // The server knows how many there are. So many older ones are not loaded yet.
  const older=()=>{const all=jobs();return loading||lost?Math.max(0,groupAll(family,all.map(placeOf).find(Boolean))-all.length):0;},groupSize=()=>jobs().length+older();
@@ -227,17 +227,25 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  const belongs=(item,to)=>to.has(item.key)||!isVersion(item)&&cast.some(i=>isVersion(i)&&to.has(i.key)&&(i.base===item.tag||'R'+i.tag===item.tag));
  const chosen=item=>mine.only?mine.only.has(item.key)||!mine.out.has(item.key)&&belongs(item,mine.only)&&!isVersion(item):!mine.out.has(item.key);
  const starred=item=>!!item.job?.starred&&!mine.every&&!mine.off.has(item.key)&&!mine.busy.has(item.key),likes=item=>isVersion(item)&&!item.none&&(mine.marks.has(item.key)||starred(item));
+ // How the pictures came about. The window does not wait for it: the question brings it along by itself when it goes out.
+ function bringStory(){
+  const ids=cast.filter(isVersion).map(i=>i.id),key=JSON.stringify(ids);if(loading||!ids.length||story.key===key)return;
+  story={key,found:null};const mine=story;void noctqRecord.fetched(ids,true).then(found=>{if(story!==mine)return;mine.found=found??{};draw();});
+ }
  // Counts what would be sent. The model reads the words first, and the pictures get the room that is left.
  function plan(){
   const model=el('talkModel').value,level=talkLevels.sent(model),sent=cast.filter(chosen),pictures=sent.filter(i=>!i.none),liked=sent.filter(likes).map(i=>i.tag),at=cast.find(i=>i.now);
   const known=[...looks.map(x=>x.name),GAME_LOOK.name],settings=settingsText({quality:Object.values(presets).map(p=>p.label),turbo:!!PAGE.turboLora,styles:[...known,...ownLooks.map(x=>x.name)],ratios:Object.keys(ASPECT_NAMES),pose:!!PAGE.pose});
   const about={cast:sent,liked,now:at&&chosen(at)?at.tag:'',total:groupSize(),note:note.value,settings,known,tell:{quality:key=>presets[key]?.label??'',lora:file=>loraName(file),turbo:!!PAGE.turboLora}};
-  const room=talkRoom.free(model,level)-4100,text=(shown,whole)=>askText({...about,shown,whole}),all=pictures.map(i=>i.tag); // 4000 for the questions that follow.
+  const versions=sent.filter(isVersion).map(i=>({id:i.id,tag:i.tag})),{found}=story,plain=found?originText(found,versions,false):'',ruled=found?originText(found,versions,true):'',told=versions.length>0&&(!found||!!plain);
+  const text=(shown,whole,origin='')=>askText({...about,shown,whole,origin}),all=pictures.map(i=>i.tag);let room=talkRoom.free(model,level)-4100-wordTokens(plain); // 4000 for the questions that follow.
   const long=wordTokens(text(all,true)),less=wordTokens(text(all,false)),cuts=long>room/3&&less<long,whole=!cuts||mine.whole,left=room-(whole?long:less);
   const line=lined().reverse(),place=i=>likes(i)?0:i.now?1:isVersion(i)&&line.includes(i.id)?2+line.indexOf(i.id)/1e4:i.tag==='0'||i.tag==='1'?3:4,order=pictures.map((_,n)=>n).sort((a,b)=>place(pictures[a])-place(pictures[b])||b-a);
-  const sizes=pictures.map(i=>talkRoom.shotTokens({area:2100,size:i.job?.result.size},model)),{area,shown}=fitCast(sizes,left,order,pictures.flatMap((i,n)=>mine.put.has(i.key)?[n]:[]));
+  const sizes=pictures.map(i=>talkRoom.shotTokens({area:2100,size:i.job?.result.size},model)),forced=pictures.flatMap((i,n)=>mine.put.has(i.key)?[n]:[]);let {area,shown}=fitCast(sizes,left,order,forced);
+  // The rules of the writer go along as long as no picture has to stay out for them, or gets hard to see. The switch decides otherwise.
+  const extra=wordTokens(ruled)-wordTokens(plain),tight=extra>0&&(fit=>fit.shown.length<shown.length||fit.area<Math.min(area,900))(fitCast(sizes,left-extra,order)),rules=mine.rules??!tight;if(rules&&extra>0)({area,shown}=fitCast(sizes,left-extra,order,forced));
   const tags=shown.map(n=>pictures[n].tag),first=pictures.find(i=>i.job?.result.size),[w,h]=first?sizeAt(...first.job.result.size,area,true):[0,0],round=n=>n>=100?Math.round(n/10)*10:n;
-  return {sent,pictures,liked,cuts,whole,area,tags,text:sent.length?text(tags,whole):note.value.trim(),bare:sent.length?text([],true):'',each:w?round(w)+' × '+round(h):'',shots:shown.map(n=>({id:pictures[n].id,of:pictures[n].of,tag:pictures[n].tag,area,...pictures[n].job?{size:pictures[n].job.result.size}:{}}))};
+  return {sent,pictures,liked,cuts,whole,area,tags,rules,ruled:ruled!==plain,record:told?{versions,rules}:null,text:sent.length?text(tags,whole,rules?ruled:plain):note.value.trim(),question:sent.length?text(tags,whole,told?ORIGIN_MARK:''):note.value.trim(),bare:sent.length?text([],true,told?ORIGIN_MARK:''):'',each:w?round(w)+' × '+round(h):'',shots:shown.map(n=>({id:pictures[n].id,of:pictures[n].of,tag:pictures[n].tag,area,...pictures[n].job?{size:pictures[n].job.result.size}:{}}))};
  }
  // ---------- the pictures ----------
  function like(item){
@@ -294,7 +302,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const all=jobs(),line=lined(),total=groupSize(),away=older();
   for(const id of mine.ours)if(!mine.busy.has(id)&&all.length&&!all.find(j=>j.id===id)?.starred){mine.ours.delete(id);mine.marks.delete(id);} // Its star was taken away somewhere else.
   if(mine.every===null&&!loading){const done=all.filter(j=>j.result&&!j.missing);mine.every=done.length>1&&done.every(j=>j.starred&&!mine.ours.has(j.id));} // A star on every one says nothing about them, unless one was only given here.
-  cast=castNow();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
+  cast=castNow();bringStory();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
   put(el('diagnoseTitle'),total<2?'診斷這張圖':!count||count===total||loading&&!mine.only&&count===all.length?'診斷這組圖':count>1?'診斷這 '+count+' 張':'診斷其中 1 張');
   const part=mine.picked?.size??line.length,some=mine.picked?!!mine.only:mine.line;way.hidden=!part||part>=total;
   [...way.children].forEach((b,i)=>{put(b,!i?'整組 '+total+' 張':mine.picked?'勾選的 '+(mine.only?count:part)+' 張':'這張的來歷 '+part+' 張');b.setAttribute('aria-pressed',String(some===!!i));});
@@ -303,6 +311,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.hidden=!size.children[0].textContent;
   const wish=total<2?'想改善哪裡？':'哪裡一直改不好？';if(!note.placeholder.startsWith(wish)){note.placeholder=wish+'可以不寫';note.setAttribute('aria-label',wish);}
   put(go,due?'等圖載入…':'開始診斷');
+  rulesRow.hidden=!p.ruled;rulesBox.checked=p.rules;
   grid.hidden=reading;words.hidden=!reading;put(el('diagnoseShow'),reading?'回到圖片':'會送出的內容');el('diagnoseCopy').hidden=!reading;if(reading)put(el('diagnoseText'),p.text);else drawTiles(p);
  }
  // job: the picture that is looked at. ids: only these, the others are shown as taken out.
@@ -319,10 +328,11 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   if(loading){due=true;draw();return;} // The numbers and the older pictures are not there yet. It goes out by itself when they are.
   const p=plan(),names=p.liked.map(castName).join('、'),wish=note.value.trim(),total=groupSize(),away=older();
   if(!p.text){toast('先點 ＋ 放回一張圖，或寫一句話。');return;}
-  dialog.close();document.querySelector('.batch-dialog[open]')?.close();
+  dialog.close();document.querySelector('.batch-dialog[open]')?.close();if(window.noctqBatchView?.railed())imagePreview.close();
+  noctqRead.leave(); // They go on in the conversation.
   if(!p.sent.length){talk.diagnose({question:p.text});return;}
   const versions=p.sent.filter(isVersion),count=versions.length,at=cast.find(i=>i.now),topic=wish||saysOf((versions.find(i=>i.now)??versions.at(-1))?.job??{});
-  talk.diagnose({question:p.text,shown:'診斷'+(total<2?'這張圖':count<total?' '+total+' 張中的 '+count+' 張':'這組 '+count+' 張'),topic,bare:p.shots.length?p.bare:'',
+  talk.diagnose({question:p.question,...p.record?{record:p.record}:{},shown:'診斷'+(total<2?'這張圖':count<total?' '+total+' 張中的 '+count+' 張':'這組 '+count+' 張'),topic,bare:p.shots.length?p.bare:'',
    about:[names&&'比較喜歡：'+names,wish&&'想改善：'+wish,away>0&&'較早的 '+away+' 張沒有載入，所以沒有一起看。'].filter(Boolean).join('\n'),shots:p.shots,group:{family,id:now},
    now:at&&!at.none?at.tag:'',cast:Object.fromEntries(cast.filter(i=>!i.none&&i.of!=='reference2').map(({tag,id,of,base})=>[tag,{id,of,...base?{from:base}:{}}]))});
  }
@@ -339,6 +349,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  [...way.children].forEach((b,i)=>{b.onclick=()=>{if(mine.picked)mine.only=i?new Set(mine.picked):null;else mine.line=!!i;draw();grid.scrollTop=0;};});
  el('diagnoseShow').onclick=()=>{reading=!reading;draw();words.scrollTop=0;};el('diagnoseCopy').onclick=()=>void copy(plan().text,'已複製。');
  size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};
+ rulesBox.onchange=()=>{mine.rules=rulesBox.checked;draw();};
  go.onclick=e=>{if(!(e.detail>1))send();};
  // By whom, and what the card says to it. It is the choice of the conversation itself, so a change here also shows there.
  const by=el('diagnoseModel'),there=el('talkModel'),tells=el('diagnoseCard'),free=el('diagnoseFree');let glance=0;
@@ -360,7 +371,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // ---------- in the conversation ----------
  // The question of a diagnosis: not the long text, but what was chosen.
  function card(turn){
-  const node=make('div','asked-card'),row=make('div','asked-pictures'),text=make('div','asked-text'),most=8;text.hidden=true;text.append(make('p','',turn.question));
+  const node=make('div','asked-card'),row=make('div','asked-pictures'),text=make('div','asked-text'),most=8,whole=make('p','',turn.question);text.hidden=true;text.append(whole);
   const shotOf=({id,of,tag})=>everyJob().find(j=>of==='result'&&j.id===id&&j.result)??{title:castName(tag),result:{url:'/'+(of==='result'?'image':of)+'/'+id}},shots=()=>turn.shots.map(shotOf);
   const add=list=>{for(const shot of list){const {id,of,tag}=shot;
    const b=make('button'),img=make('img'),name=castName(tag);b.type='button';b.title=name;b.setAttribute('aria-label','放大看：'+name);img.alt=name;
@@ -369,7 +380,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   }};
   add(turn.shots.slice(0,most));
   if(turn.shots.length>most){const rest=btn('還有 '+(turn.shots.length-most)+' 張',()=>{rest.remove();add(turn.shots.slice(most));row.children[most].focus({preventScroll:true});},'text-action');row.append(rest);}
-  const unfold=()=>{text.hidden=!text.hidden;more.textContent=text.hidden?'看送出的全文':'收起';},more=btn('看送出的全文',unfold,'text-action');
+  const unfold=()=>{text.hidden=!text.hidden;if(!text.hidden)void noctqRecord.wordsOf(turn).then(t=>{whole.textContent=t;});more.textContent=text.hidden?'看送出的全文':'收起';},more=btn('看送出的全文',unfold,'text-action');
   text.append(btn('收起',()=>{unfold();more.focus({preventScroll:true});node.scrollIntoView({block:'nearest'});},'button')); // It stays at the lower edge while the text is read, which is many screens long.
   const again=btn('重新診斷',()=>open(data.jobs.find(j=>j.id===turn.group.id)??{id:turn.group.id,family:turn.group.family},again),'text-action'),deeds=make('div','row');
   const words=make('p');words.append(make('b','',turn.shown),turn.about?'\n'+turn.about:'');deeds.append(more,again);

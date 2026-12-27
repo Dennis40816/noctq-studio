@@ -1745,17 +1745,11 @@ function updateRow(t,j,group={}){
 // What was asked for, from the first picture of a group to this one.
 function stepsTo(j){const all=[];for(let at=j;at&&!all.includes(at);at=everyJob().find(x=>x.id===at.options?.previous))all.unshift(at);return all;}
 const saysOf=j=>{const o=j.options??{};return o.refine||o.extend_only||o.cutout_only?kindName(j):asked(j).trim()||kindName(j)+(o.style?.name?'：'+o.style.name:'');};
-// Keep just the first and latest requests here. The reader holds the full chain.
+// His words for this one. What is different from the picture before stands below them, see change.js, and the reader holds the full chain.
 function previewCaption(job){
- const steps=stepsTo(job),many=steps.length>1,turn=turnOf(job),words=el('previewWords');
- el('previewFacts').textContent=[noctqFolders.says(job),kindName(job),turn?'版本 '+turn.join(' / '):'',job.options?.style?.name,new Date(job.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
- const line=(j,label)=>{
-  const p=document.createElement('p');
-  if(label){const b=document.createElement('b');b.textContent=label;p.append(b);}
-  const text=document.createElement('span');showRequest(text,j,saysOf(j));p.append(text);return p;
- };
- words.classList.toggle('steps',many);
- words.replaceChildren(...(many?[line(steps[0],'原圖'),line(job,'這次改')]:[line(job)]));
+ const words=el('previewWords');
+ el('previewFacts').textContent=[noctqFolders.says(job),kindName(job),job.options?.style?.name,new Date(job.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
+ const p=document.createElement('p');showRequest(p,job,saysOf(job));words.replaceChildren(p);noctqChange.show(job,{lit:!!window.noctqBatchView?.railed()||!!document.querySelector('.batch-dialog[open]')});
 }
 // Underline the words the check missed, both in the caption and while reading.
 function showRequest(node,j,said){
@@ -1871,7 +1865,7 @@ function showFollowed(j){
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||j.result.checks?.level==='warn'||!noctqRepair.canFix(j));
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'重畫修正';again.onclick=()=>{if(other){detailsSheet.close();fillPreview(other);}else fixLarge(j);};
 }
-setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
+named(el('infoHow'),'怎麼畫的','M5 6h14M5 11h14M5 16h8','怎麼畫的');
 // The steps of this picture. While it is drawn they are open and go on by themselves. Afterwards one line says how long it took and whether a model had to be loaded.
 function showWay(j,same){
  const box=el('infoWay'),rows=taskSteps.show(el('infoWayList'),j);box.hidden=!rows.length;
@@ -1885,29 +1879,21 @@ function fillInfo(j){
 }
 function fillParts(j,same){
  showWay(j,same);
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
- const words=el('infoTyped'),more=el('infoTypedMore');
- requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});
- readFrom(words,more,()=>j);
-
+ el('infoHow').onclick=()=>noctqRead.from(j);
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
- el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
- el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
- el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
  refs.hidden=!refs.children.length;
- const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
-  deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['畫法',[j.options?.sampler,j.options?.schedule].filter(Boolean).join(' · ')],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['不要出現',typeof r?.negative==='string'?r.negative||'不使用':''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
+ const r=j.result,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
+  deep=[['畫質',presets[j.options?.preset]?.label],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
  for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{
   const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;
   if(name==='資料夾'&&!j.archived_at)b.append(btn(value,()=>{noctqLarge.leave();noctqFolders.show(placeOf(j));},'text-action'));
   else b.textContent=value;
   return [a,b];
  }));
- const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const extra=el('infoExtra');extra.replaceChildren();
  el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
@@ -2297,7 +2283,8 @@ function pastPage(rows,page,key){
 // How many of a group are at one place, and at all of them. '' is the place of the finished ones, else it is a folder, see folders.js.
 const groupAt=(id,place='')=>data.spread?.[id]?data.spread[id][place]??0:place?noctqFolders.sizes(place)[id]??1:data.families?.[id]??1;
 // Which one of its group a picture is, counted from the oldest as everywhere, and how many lie there. null for one that stands alone.
-const turnOf=j=>{const b=data.batch;if(b?.total>1&&b.ids?.includes(j.id))return [b.ids.indexOf(j.id)+1,b.total];const size=groupAt(familyOf(j),placeOf(j)),at=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)).findIndex(o=>o.id===j.id):-1;return at<0||at>=size?null:[size-at,size];}; // While a series is drawn, all that were asked for count, as on the way back.
+const newerFirst=(a,b)=>a.created<b.created?1:a.created>b.created?-1:a.id<b.id?1:a.id>b.id?-1:0; // As the workbench sorts them. The base of the next change may stand at the end of the list, and once more in it.
+const turnOf=j=>{const b=data.batch;if(b?.total>1&&b.ids?.includes(j.id))return [b.ids.indexOf(j.id)+1,b.total];const size=groupAt(familyOf(j),placeOf(j)),all=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)):[],at=all.some(o=>o.id===j.id)?new Set(all.filter(o=>newerFirst(o,j)<0).map(o=>o.id)).size:-1;return at<0||at>=size?null:[size-at,size];}; // While a series is drawn, all that were asked for count, as on the way back.
 const groupAll=(id,place)=>data.spread?.[id]?Object.values(data.spread[id]).reduce((a,b)=>a+b,0):groupAt(id,place);
 // Rows loaded beyond the newest page of the history and of the trash.
 const pastRows=(key,more,size)=>({key,more,size,rows:[],query:'',left:null,cursor:Object.create(null)});
@@ -3004,7 +2991,7 @@ function goBeside(seen,ids){
 }
 function backInView({page,view,left}){
  const back=id=>id&&data.jobs.find(j=>j.id===id&&j.result&&!j.missing),one=back(page),large=back(view),away=studio.home()||studio.onWall();
- if(one&&!away){studio.advance(studio.current(),one);if(previewFrom)previewFrom=one.id;}else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
+ if(one&&!away){studio.advance(studio.current(),one);if(fromPage)fromPage=one.id;}else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
  if(large&&imagePreview.open)fillPreview(large);
 }
 async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,kept=0){
@@ -3013,7 +3000,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
  if(archive&&imagePreview.open&&ids.includes(previewJob?.id))afterDrop(ids);
  const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
  const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(previewFrom===seen.page)previewFrom=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
+ for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(fromPage===seen.page)fromPage=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
  let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
@@ -3056,7 +3043,7 @@ el('purgeDialog').addEventListener('close',async()=>{
   if(request.ids)forget(request.ids);
   selected.clear();if(request.mode==='all')managing=false;lastArchive=null;el('trash').focus({preventScroll:true}); // In an empty trash there is nothing to choose.
   const note=request.delete_owned_png&&Number.isInteger(result.removed_png)?'刪除成品 '+result.removed_png+' 張，保留 '+result.kept_png+' 張。':'保留所有圖片。';
-  toast('已永久刪除 '+result.changed+' 筆記錄。'+note);
+  toast('已永久刪除 '+result.changed+' 筆記錄。'+note+(result.record_left?'過程紀錄正忙，還沒清掉，下次啟動時會再清。':''));
  }catch(e){toastError('永久刪除沒有確認。'+reason(e,'請查看更新後的垃圾桶。'));}
  finally{archiving=false;await poll();bulkUI();}
 });
@@ -3197,8 +3184,6 @@ let returnToDetails=null,previewTrigger=null,backdropDown=false,previewJob=null,
 const detailsSheet=el('info'),menuOfPicture=el('imagePreviewMenu');
 function showDetails(){
  menuOfPicture.open=false;
- // The same text command belongs to the front layer.
- el('infoSent').after(el('previewCopy'));
  if(!detailsSheet.open)detailsSheet.showModal();
  fillInfo(previewJob);
  el('infoClose').focus({preventScroll:true});
@@ -3206,7 +3191,6 @@ function showDetails(){
 el('infoClose').onclick=()=>detailsSheet.close();
 detailsSheet.addEventListener('close',()=>{
  if(detailsSheet.open)return;
- el('previewMore').after(el('previewCopy'));
  if(imagePreview.open){
   showChecks(el('previewChecks'),previewJob,fixLarge);menuOfPicture.querySelector('summary').focus({preventScroll:true});
  }
@@ -3223,22 +3207,26 @@ function openImagePreview(job,trigger,list=()=>[],here=trigger?.querySelector?.(
  }
  if(imagePreview.open)return;
  if(finger.matches&&isField(document.activeElement))document.activeElement.blur();
- previewTrigger=trigger;previewList=list;backdropDown=false;previewFrom=onOnePicture()&&!trigger?.closest?.('dialog,.side,.history,#isle,#reel')?studio.current():null;
+ previewTrigger=trigger;previewList=list;backdropDown=false;fromPage=onOnePicture()&&!trigger?.closest?.('dialog,.side,.history,#isle,#reel')?studio.current():null;
  imagePreview.classList.remove('bare');
  fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth&&!trigger?.querySelector?.('.mosaic')?here.currentSrc:'');
 }
 // Whoever turned on in the large view finds the last picture on the page, and changes that one. Everywhere else the place stays.
-let previewFrom=null; // The picture of the page from which the large view was opened.
+let fromPage=null; // The picture of the page from which the large view was opened.
 const onOnePicture=()=>!studio.home()&&!studio.onWall()&&!studio.making()&&el('history').hidden&&!document.querySelector('dialog[open]')&&!el('isleSheet')?.checkVisibility();
 function stayWith(id){
- const from=previewFrom;previewFrom=null;if(!from||!id||id===from||data.active||sending||studio.current()!==from||!onOnePicture())return;
+ const from=fromPage;fromPage=null;if(!from||!id||id===from||data.active||sending||studio.current()!==from||!onOnePicture())return;
  const j=studio.pictures().find(x=>x.id===id);if(j)studio.advance(from,j);
 }
 const previewAt=all=>all.findIndex(j=>previewJob?.id?j.id===previewJob.id:!!previewJob&&j.result?.url===previewJob.result?.url);
 function previewPlace(){
  const all=previewList(),at=previewAt(all),size=previewJob.result?.size;
  const turn=previewJob.id&&!previewJob.archived_at?window.noctqBatchView?.position(previewJob.id)??turnOf(previewJob):null;
- el('imagePreviewSize').textContent=[size?.join(' × '),turn?'這組 '+turn.join(' / '):at>=0&&all.length>1?(previewList.fromNewest?all.length-at:at+1)+' / '+all.length:'',narrow.matches?'':noctqFolders.says(previewJob)].filter(Boolean).join(' · ');
+ // Which one of the group it is, is the way to the others, unless they stand beside it.
+ const which=turn?'第 '+turn.join(' / ')+' 張':'',way=!!turn&&!window.noctqBatchView?.railed(),[about,nth,rest]=el('imagePreviewSize').children;
+ const front=[narrow.matches&&previewJob.title,size?.join(' × '),!way&&which,!turn&&!previewJob.title&&at>=0&&all.length>1&&(previewList.fromNewest?all.length-at:at+1)+' / '+all.length].filter(Boolean).join(' · '),where=narrow.matches?'':noctqFolders.says(previewJob);
+ for(const [node,words] of [[about,way?front:[front,where].filter(Boolean).join(' · ')],[nth,way?which:''],[rest,way?where:'']])if(node.textContent!==words)node.textContent=words;
+ about.hidden=!about.textContent;nth.hidden=!way;rest.hidden=!rest.textContent;imagePreview.classList.toggle('in-group',!!turn&&data.jobs.some(j=>j.reference_url&&familyOf(j)===familyOf(previewJob))); // Then room is kept for what a change says.
  el('previewTurn').hidden=!turn;el('previewTurn').textContent=turn?turn.join(' / '):'';el('previewTurn').ariaLabel='看整組';
 }
 readFrom(el('previewWords'),el('previewMore'),()=>previewJob);
@@ -3271,7 +3259,7 @@ function fillPreview(job,open=()=>{},here=''){
  endOffer();if(job.id&&result&&!away)noctqWall.open(job);if(failed)failures.read(job);
  previewJob=job;previewKey=previewKeyOf(job);previewPlace();el('previewAbout').hidden=!job.id;
  compare.hidden=!result||!job.reference_url||away;
- compare.onclick=compare.hidden?null:()=>openCompare(job,compare);
+ compare.onclick=compare.hidden?null:()=>{menuOfPicture.open=false;openCompare(job,menuOfPicture.querySelector('summary'));};
  el('previewDeeds').hidden=!job.id||(away?!eligible(job):!result&&!failed&&job.status!=='waiting');
  for(const id of ['previewStar','previewEdit','previewSave','previewFolder'])el(id).hidden=away||!result;
  el('previewBack').hidden=!away;el('previewRetry').hidden=!failed||away;el('previewRetry').textContent=redoLabel(job,'帶回設定');
@@ -3285,7 +3273,7 @@ function fillPreview(job,open=()=>{},here=''){
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(!result?'這筆任務':job.id?'成品預覽':'底圖預覽');
  showClear(previewPhoto,result);
  previewWiped(result?.url);previewZoom.reset();delete previewPhoto.dataset.whole;
- if(job.id)previewCaption(job);
+ if(job.id)previewCaption(job);window.noctqBatchView?.follow(job);
  if(!result){
   previewProgress(job);open();return;
  }
@@ -3304,7 +3292,7 @@ let heldBefore=false;
 {
  const frame=previewPhoto.parentElement,before=el('previewBefore');
  let from=null,wait=0;
- const end=()=>{clearTimeout(wait);from=null;before.hidden=true;};
+ const end=()=>{clearTimeout(wait);from=null;before.hidden=!noctqChange.pinned();};
  frame.addEventListener('pointerdown',e=>{
   end();heldBefore=false;
   if(e.button||!e.isPrimary||!previewJob?.result||!previewJob.reference_url||el('previewZoom').value!=='fit'||e.target.closest('button'))return;
@@ -3425,7 +3413,7 @@ document.addEventListener('click',e=>{
 // A finger that rests on a picture or a button means nothing by it. The menu of the browser would only be in the way. Words can still be marked.
 let lastPointer='';const byFinger=on=>document.documentElement.classList.toggle('by-finger',on);
 document.addEventListener('pointerdown',e=>{lastPointer=e.pointerType;byFinger(lastPointer!=='mouse');},true);byFinger(finger.matches);
-document.addEventListener('contextmenu',e=>{if(pair||(e.pointerType||lastPointer)==='touch'&&e.target.closest?.('img,svg,canvas,button,a,summary,label,.job,.tile-slot,#canvasSurface,.image-preview-frame,.batch-card'))e.preventDefault();},true);
+document.addEventListener('contextmenu',e=>{if(pair||(e.pointerType||lastPointer)==='touch'&&e.target.closest?.('img,svg,canvas,button,a,summary,label,.job,.tile-slot,#canvasSurface,.image-preview-frame,.batch-card,.vstep'))e.preventDefault();},true);
 document.addEventListener('touchstart',e=>{
  if(pair||e.touches.length!==2||imagePreview.open&&!detailsSheet.open||pageLarge())return;
  const [a,b]=[...e.touches].map(t=>({id:'t'+t.identifier,x:t.clientX,y:t.clientY})),m=between(a,b),img=pictureUnder(m.x,m.y)??pictureUnder(a.x,a.y)??pictureUnder(b.x,b.y);
@@ -6870,11 +6858,11 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
 (() => {
  'use strict';
  const idOk=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
- let dismissed=null,batch=null,series=null,versionRoot=null,versionId=null,versionPlace='',loading=null;
- let toolsKey='',lastKey='',opener=null,selected=new Set(),lastPick=null,cards=new Map();
+ let dismissed=null,batch=null,series=null,versionRoot=null,versionId=null,looked='',versionPlace='',loading=null,lost=false; // looked: the picture that is marked, '' for the photo that everything began with. lost: the older ones did not come.
+ let lastKey='',opener=null,selected=new Set(),lastPick=null,cards=new Map();
  const bar=document.createElement('section');bar.className='batch-strip';bar.hidden=true;bar.setAttribute('aria-label','批次候選');
  const barText=document.createElement('span');barText.setAttribute('role','status');
- const open=btn('挑選',()=>openBatch(batch,open),'text-action');open.title='一次選幾張，拿來對照、下載或移走';
+ const open=btn('挑選',()=>openBatch(batch,open,null,true),'text-action');open.title='一次選幾張，拿來對照、下載或移走';
  const dismiss=btn('×',()=>{dismissed=batch?.id;sync();},'icon');dismiss.ariaLabel=dismiss.title='收起批次列';
  const only=btn('只留這張',()=>retain(studio.current()),'text-action');only.title='同一批的其他張移到垃圾桶，可以復原';
  const others=here=>{
@@ -6886,23 +6874,28 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  const retain=here=>{const rest=others(here);if(rest.length)void archiveNow(rest,true);};
  el('previewKeep').onclick=()=>{menuOfPicture.open=false;retain(previewJob.id);};
  bar.append(barText,open,only,dismiss);el('stage').append(bar);
+ // ---- the window of a group. Its parts stand in the dialog, or on a wide page at the left of the large picture (the rail). They are the same nodes.
  const dialog=document.createElement('dialog');dialog.className='batch-dialog';dialog.setAttribute('aria-labelledby','batchSheetTitle');
- const head=document.createElement('div');head.className='batch-dialog-head';
- const close=setIcon(btn('',()=>dialog.close(),'icon batch-close'),'返回','M20 12H4m7-7-7 7 7 7');
- const title=document.createElement('h2');title.id='batchSheetTitle';
- const note=document.createElement('p');note.className='quiet';note.setAttribute('role','status');
- const tools=document.createElement('div');tools.className='batch-actions';
- const compareNote=document.createElement('p');compareNote.className='quiet';compareNote.setAttribute('role','status');
- const grid=document.createElement('div');grid.className='batch-grid';
- const line=document.createElement('div');line.className='batch-line';line.append(compareNote,tools);
- const places=document.createElement('div');places.className='switch batch-places';places.setAttribute('role','group');places.setAttribute('aria-label','這組放在哪裡');places.hidden=true;
- head.append(close,title,note);dialog.append(head,places,grid,line);document.body.append(dialog);
+ const SIGNS={compare:'M12 4v16M4 6h5v12H4zM15 6h5v12h-5z',all:'M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',more:'M5.500 12h.01M12 12h.01M18.500 12h.01',folder:'M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',trash:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',star:STAR,stars:STAR,whole:'M5.500 12h.01M12 12h.01M18.500 12h.01',download:'M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4',talk:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',diagnose:'M3 12h4l2.500-6 5 12 2.500-6h4',pick:'M4 12.500l2.500 2.500L11 10M4 5.500 6.500 8 11 3M14 6.500h6M14 13.500h6M4 20h16',keep:'M4 12l5 5L20 6'};
+ const part=(tag,cls)=>{const e=document.createElement(tag);e.className=cls;return e;};
+ const sign=(key,label,go)=>{const b=setIcon(btn('',go,'icon'),label,SIGNS[key]);b.dataset.batchFocus=key;return b;};
+ const sheet=part('div','batch-sheet'),head=part('div','batch-dialog-head'),title=document.createElement('h2'),note=part('p','quiet');
+ const close=setIcon(btn('',()=>shut(),'icon batch-close'),'返回','M20 12H4m7-7-7 7 7 7');title.id='batchSheetTitle';note.setAttribute('role','status');
+ const stars=sign('stars','只看收藏的',()=>{gold=!gold;lastKey='';render();list().scrollTop=0;});const starCount=document.createElement('span');
+ const choose=sign('pick','選取',()=>choosing?endChoosing():beginChoosing()),more=sign('whole','對這組圖',()=>noctqDesk.menu(more,'對這組圖',wholeMenu()));more.setAttribute('aria-haspopup','menu');
+ const asks=unfolds(part('p','batch-asks')),same=part('div','batch-same'),told=part('div','batch-told'),sameWords=unfolds(part('p','quiet')),views=part('div','switch batch-views'),asSteps=btn('步驟',()=>turnTo('steps'),''),asPictures=btn('圖片',()=>turnTo('pictures'),'');
+ views.setAttribute('role','group');views.setAttribute('aria-label','怎麼看這組圖');views.append(asSteps,asPictures);told.append(note,sameWords);same.append(told,views);
+ const places=part('div','switch batch-places');places.setAttribute('role','group');places.setAttribute('aria-label','這組放在哪裡');places.hidden=true;
+ const steps=part('div','batch-steps'),grid=part('div','batch-grid');steps.setAttribute('role','group');steps.setAttribute('aria-label','這組圖的每一步，新的在前');
+ const line=part('div','batch-line'),count=document.createElement('b'),tools=part('div','batch-actions');line.setAttribute('role','group');line.setAttribute('aria-label','選好的圖');count.setAttribute('role','status');line.append(count,tools);
+ stars.append(starCount);head.append(close,title,stars,choose,more);sheet.append(head,asks,same,places,steps,grid,line);dialog.append(sheet);document.body.append(dialog);
+ const rail=part('aside','preview-rail');rail.setAttribute('aria-label','這組圖');rail.hidden=true;imagePreview.prepend(rail);
+ // view: steps or pictures. gold: only those with a star. railed: the parts stand beside the large picture.
+ let triedFor=0,view='steps',gold=false,choosing=false,railed=false,touched=false,single=false,begun=null,owns=new Map(); // begun: the picture where choosing took the place of the steps. owns: what each picture has of its own.
+ const wide=noctqVersions.wide,isOpen=()=>dialog.open||railed,list=()=>view==='steps'?steps:grid;
  const jobs=()=>data.jobs??[],find=id=>jobs().find(j=>j.id===id),starred=id=>!!find(id)?.starred;
  function available(j){return !!j&&idOk(j.id)&&j.status==='done'&&!j.archived_at&&!j.missing&&j.result?.url==='/image/'+j.id}
  const pickable=id=>{const j=find(id);return !!j&&eligible(j)&&!j.archived_at};
- function button(text,action,focusKey){const b=btn(text,action);if(focusKey)b.dataset.batchFocus=focusKey;return b}
- const DEEDS={all:'M4 12.500l2.500 2.500L11 10M4 5.500 6.500 8 11 3M14 6.500h6M14 13.500h6M4 20h16',compare:'M12 4v16M4 6h5v12H4zM15 6h5v12h-5z',star:'M12 4l2.500 5.100 5.600.800-4 4 .900 5.600L12 16.900 7 19.500l.900-5.600-4-4 5.600-.800z',download:'M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4',folder:'M3.500 6.500h6l2 2.500h9v10h-17zM12 11.500v5M9.500 14h5',trash:'M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7M10.500 10.500v5.500M13.500 10.500v5.500',talk:'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',diagnose:'M3 12h4l2.500-6 5 12 2.500-6h4'};
- function deed(text,action,key){const b=button('',action,key),said=document.createElement('span');said.className='visually-hidden';said.textContent=text;setIcon(b,text,DEEDS[key]).append(said);return b;}
  function sourceLabel(j){
   if(!j?.reference_url)return '沒有底圖';
   if(j.reference_url!=='/reference/'+j.id)return '底圖來源無法確認';
@@ -6916,79 +6909,158 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   node.replaceChildren();
   const label=document.createElement('span');label.className='quiet';label.textContent=sourceLabel(j);node.append(label);
   if(groupAll(familyOf(j),placeOf(j))<2){
-   const link=button('看整組',()=>{
+   const link=btn('看整組',()=>{
     const trigger=previewTrigger;detailsSheet.close();imagePreview.close();openVersions(j.id,trigger);
    });node.append(link);
   }
  }
  // A request keeps its own IDs even when a new one starts. Only its own updates fill future slots.
- const idsAt=place=>familyIds(jobs().filter(j=>placeOf(j)===place),versionRoot).reverse();
+ const idsAt=place=>[...new Set(familyIds(jobs().filter(j=>placeOf(j)===place).sort(newerFirst),versionRoot))].reverse();
  const live=()=>series&&series.id===data.batch?.id;
- function currentIds(){
+ function everyId(){
   if(!series)return idsAt(versionPlace);
   const left=series.ids.filter(id=>{const j=find(id);return j&&!j.archived_at&&placeOf(j)===versionPlace;});
   return [...left.filter(starred),...left.filter(id=>!starred(id))];
  }
+ const currentIds=()=>gold?everyId().filter(starred):everyId();
  // The local list changes before the server acknowledges a deletion.
- const sizeOfGroup=ids=>loading?Math.max(groupAt(versionRoot,versionPlace),ids.length):ids.length;
+ const short=()=>!!loading||lost&&lacks(versionRoot),sizeOfGroup=ids=>short()?Math.max(groupAt(versionRoot,versionPlace),ids.length):ids.length;
  const position=id=>{
-  if(!dialog.open||!series)return null;
+  if(!isOpen())return null;
+  if(!series){const ids=everyId(),size=sizeOfGroup(ids);return size>1&&ids.includes(id)?[numberIn(id,ids),size]:null;}
   const at=series.ids.indexOf(id);return at<0?null:[at+1,live()?series.total:series.ids.length];
  };
- const nameOf=(id,ids)=>series?'候選 '+(series.ids.indexOf(id)+1):'版本 '+(sizeOfGroup(ids)-ids.indexOf(id));
- function openSheet(trigger,index){
-  opener=trigger;lastKey=toolsKey='';selected.clear();cards.clear();lastPick=null;
+ // Which one it is: of its request, or of its group, where the oldest is the first.
+ const numberIn=(id,ids)=>series?series.ids.indexOf(id)+1:sizeOfGroup(ids)-ids.indexOf(id);
+ const nameOf=(id,ids=everyId())=>'第 '+numberIn(id,ids)+' 張';
+ // ---- the steps
+ // The oldest change of a photo that somebody added. Only when all of the group is here.
+ const ownBase=ids=>series||gold||short()?null:ids.map(find).filter(j=>j?.reference_url&&!j.options?.previous).at(-1)??null;
+ function stepsNow(){
+  const all=everyId(),numbers=new Map(all.map(id=>[id,numberIn(id,all)])),at=new Map([...data.trash??[],...jobs()].map(j=>[j.id,j]));
+  const fromOf=j=>noctqChange.fromOf(j,{find:id=>at.get(id),nth:job=>numbers.get(job.id)??0});
+  const every=noctqChange.stepsIn(all.map(id=>({j:at.get(id),n:numbers.get(id)})),{says:saysOf,fromOf,why:noctqVersions.whyOf});
+  owns=new Map(every.flatMap(s=>s.pics).map(p=>[p.j.id,p.own??'']));
+  // What is said of a favourite does not depend on whether the others are shown.
+  return {list:gold?every.map(s=>({...s,pics:s.pics.filter(p=>p.j.starred)})).filter(s=>s.pics.length):every,own:ownBase(all)};
+ }
+ const oneRequest=({list,own})=>!own&&list.filter(s=>!s.lost).length<2;
+ const listed=noctqVersions.create(steps,{open:(j,b)=>choosing&&j.id?toggle(j.id):showResult(j,b)});
+ // ---- it opens and closes
+ function begin(trigger){
+  opener=trigger;lastKey='';selected.clear();cards.clear();lastPick=begun=null;gold=choosing=touched=false;looked=versionId;
   if(finger.matches&&isField(document.activeElement))document.activeElement.blur();
-  dialog.showModal();render();grid.scrollTop=0;
+ }
+ function openSheet(trigger,index){
+  begin(trigger);single=!!series||oneRequest(stepsNow());view=single?'pictures':'steps';
+  if(!series&&wide.matches)return toRail(find(versionId));
+  dialog.showModal();render();list().scrollTop=0;
   if(index!=null)grid.children[index]?.querySelector('.batch-open')?.focus();
  }
- // When a family spans pages, keep the visible cells usable while the older jobs arrive.
- function loadRest(root){
-  if(!root||jobs().filter(j=>familyOf(j)===root).length>=groupAll(root,versionPlace))return null;
+ // The large picture opens with the list at its left. here: the picture on the page that it grows from.
+ function toRail(j){
+  railed=true;rail.append(sheet);rail.hidden=false;imagePreview.classList.add('railed');dialog.close();
+  if(imagePreview.open)fillPreview(j);else openImagePreview(j,opener,pictures);
+  render();bring(j.id);rowOf(j.id)?.focus({preventScroll:true}); // Up and down go on from there.
+ }
+ function leaveRail(){railed=false;rail.hidden=true;imagePreview.classList.remove('railed');dialog.append(sheet);}
+ function shut(){if(choosing)endChoosing();else if(railed)imagePreview.close();else dialog.close();}
+ function over(){
+  selected.clear();cards.clear();grid.replaceChildren();listed.end();series=versionRoot=loading=begun=null;gold=choosing=lost=false;owns=new Map();
+ }
+ // Both ways of looking at a group stand at the same place, also beside the large picture.
+ function turnTo(to){
+  const middle=inMiddle();touched=true;if(to===view)return;if(choosing)endChoosing(false);view=to;lastKey='';render();bring(middle);
+ }
+ // The picture in the middle of the list, so that the other view begins there.
+ const inMiddle=()=>railed?versionId:middleOf();
+ function middleOf(){
+  const box=list(),r=box.getBoundingClientRect(),y=r.top+r.height/2,off=e=>{const a=e.getBoundingClientRect();return Math.abs(a.top+a.height/2-y);};
+  const at=[...box.querySelectorAll('.vstep,.batch-card')].filter(e=>e.offsetHeight).sort((a,b)=>off(a)-off(b))[0];return at?.dataset.id??at?.querySelector('[data-id]')?.dataset.id??versionId;
+ }
+ const cardOf=id=>grid.querySelector('.batch-card[data-id="'+id+'"]');
+ function bring(id){
+  if(!id)return;const card=view==='pictures'?cardOf(id):steps.querySelector('[data-id="'+id+'"],[data-all~="'+id+'"]')?.closest('.vstep');card?.scrollIntoView({block:'center'});
+ }
+ // What can be pressed for a picture. '' is the photo that everything began with.
+ const rowOf=id=>view==='pictures'?cardOf(id)?.querySelector('.batch-open'):steps.querySelector(id?'[data-id="'+id+'"]':'[data-own]');
+ // Older pictures that the page has not got yet. After an undo they are missing again.
+ const lacks=root=>jobs().filter(j=>familyOf(j)===root).length<groupAll(root,versionPlace);
+ // When a family spans pages, keep the visible rows usable while the older jobs arrive.
+ // opening: the window was opened just now, so the picture that it was opened for may still be brought to the middle.
+ function loadRest(root,opening=false){
+  if(!root||!lacks(root))return null;
+  triedFor=groupAll(root,versionPlace);
   const request=wholeFamily(root).then(()=>true,e=>{toastError(reason(e,'請稍後再試。'));return false;});
-  void request.then(()=>{
-   if(loading!==request||!dialog.open)return;
-   loading=null;render();
-   if(!series&&document.activeElement===close)grid.querySelector('[aria-current]')?.scrollIntoView({block:'center'});
+  void request.then(came=>{
+   if(loading!==request||!isOpen())return;
+   loading=null;lost=!came;lastKey='';if(!series)single=oneRequest(stepsNow());
+   if(!series&&!touched&&!choosing&&view==='pictures'&&!single){turnTo('steps');touched=false;return;}
+   render();if(opening&&!choosing&&document.activeElement===close)bring(versionId);
   });
   return request;
  }
- // A whole-group command must include jobs still in transit. Resolve it against the refreshed row.
- tools.addEventListener('click',async e=>{
-  const key=e.target.closest('button')?.dataset.batchFocus;
-  if(!key||!loading||selected.size)return;
-  e.stopPropagation();
-  const place=versionPlace,source=opener;
-  if(await loading&&dialog.open&&opener===source&&versionPlace===place&&!selected.size)
-   tools.querySelector('[data-batch-focus="'+key+'"]')?.click();
- },true);
+ function loadAgain(){triedFor=0;loading=loadRest(versionRoot);lost=false;lastKey='';render();}
+ // What is done to the whole group must include jobs still in transit. So it waits for them.
+ const settled=run=>async()=>{
+  const place=versionPlace,source=opener;if(loading&&!await loading)return;
+  if(isOpen()&&opener===source&&versionPlace===place)run(everyId());
+ };
  function openVersions(id,trigger){
-  if(!idOk(id)||dialog.open)return;
+  if(!idOk(id)||isOpen())return;
   const j=find(id);if(!j)return;
   series=null;versionId=id;versionPlace=placeOf(j);versionRoot=familyOf(j);
-  loading=loadRest(versionRoot);openSheet(trigger);
-  grid.querySelector('[aria-current]')?.scrollIntoView({block:'center'});
+  loading=loadRest(versionRoot,true);openSheet(trigger);if(!railed)bring(id);
  }
- function openBatch(view,trigger,index){
-  if(!view||dialog.open)return;
-  const current=studio.current(),anchor=view.ids.includes(current)?find(current):view.ids.map(find).find(Boolean);
-  series=view;versionId=current;versionRoot=null;versionPlace=view.place??(anchor?placeOf(anchor):'');
-  loading=anchor&&view.ids.some(id=>!find(id))?loadRest(familyOf(anchor)):null;
-  openSheet(trigger,index);
+ // choose: it begins with choosing.
+ function openBatch(shownBatch,trigger,index,pick=false){
+  if(!shownBatch||isOpen())return;
+  const current=studio.current(),anchor=shownBatch.ids.includes(current)?find(current):shownBatch.ids.map(find).find(Boolean);
+  series=shownBatch;versionId=current;versionRoot=null;versionPlace=shownBatch.place??(anchor?placeOf(anchor):'');
+  loading=anchor&&shownBatch.ids.some(id=>!find(id))?loadRest(familyOf(anchor)):null;
+  openSheet(trigger,index);if(pick)beginChoosing();
  }
- // Ctrl+A chooses what 全選 does. Once more leaves them chosen.
- dialog.addEventListener('keydown',e=>{
-  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=='a'||e.isComposing||isField(e.target))return;
-  e.preventDefault();const all=tools.querySelector('[data-batch-focus=all]');if(all&&all.dataset.full!=='true')all.click();
- });
  grid.addEventListener('keydown',e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.matches('.batch-open'))return;
+  if(railed||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.matches('.batch-open'))return;
   const cells=[...grid.querySelectorAll('.batch-open')],at=cells.indexOf(e.target);
   const cols=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
   const next={Home:0,End:cells.length-1,ArrowLeft:at-1,ArrowRight:at+1,ArrowUp:at-cols,ArrowDown:at+cols}[e.key];
   if(next===undefined)return;
   e.preventDefault();cells[Math.max(0,Math.min(next,cells.length-1))].focus();
  });
+ // ---- choosing
+ function beginChoosing(id=null){
+  if(view!=='pictures'){begun=id??inMiddle();view='pictures';touched=true;choosing=true;lastKey='';render();bring(begun);}
+  else{choosing=true;lastKey='';render();}
+  if(id)toggle(id);
+ }
+ // Whoever began among the steps goes back there, to the same one as long as it is still in sight.
+ function endChoosing(draws=true){
+  let back=null;if(draws&&begun){const a=cardOf(begun)?.getBoundingClientRect(),b=grid.getBoundingClientRect();back=a&&a.bottom>b.top&&a.top<b.bottom?begun:middleOf();}
+  choosing=false;selected.clear();lastPick=begun=null;lastKey='';if(back)view='steps';if(draws)render();if(back)bring(back);
+ }
+ function toggle(id,{range=false,on=!selected.has(id)}={}){
+  if(!pickable(id))return;const ids=currentIds(),from=ids.indexOf(lastPick),to=ids.indexOf(id);
+  for(const at of range&&from>=0?ids.slice(Math.min(from,to),Math.max(from,to)+1):[id])if((range||on)&&pickable(at))selected.add(at);else selected.delete(at);
+  lastPick=id;render();
+ }
+ // From a long press, a key that is held, or the menu.
+ function pick(id,how={}){if(!isOpen()||!pickable(id))return;if(!choosing){beginChoosing(id);}else toggle(id,how);}
+ // This one and everything that was made from it.
+ function madeFrom(id){
+  const all=isOpen()?everyId():[],from=new Set([id]);for(const x of [...all].reverse())if(from.has(find(x)?.options?.previous))from.add(x);
+  return all.filter(x=>from.has(x)&&pickable(x));
+ }
+ function pickAll(ids){if(!choosing)beginChoosing();for(const id of ids)selected.add(id);lastPick=ids.at(-1)??null;render();}
+ dialog.addEventListener('cancel',e=>{if(choosing){e.preventDefault();endChoosing();}});
+ // Beside the large picture these keys count as well, as long as somebody is choosing or is in the list.
+ const pickKeys=e=>{
+  if(e.isComposing||e.defaultPrevented||isField(e.target))return;const key=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&key==='a'){e.preventDefault();pickAll(plainOf(currentIds()));}
+  else if(choosing&&key==='delete'&&!e.repeat&&selected.size){e.preventDefault();tools.querySelector('[data-batch-focus=trash]')?.click();}
+ };
+ dialog.addEventListener('keydown',pickKeys);imagePreview.addEventListener('keydown',e=>{if(railed&&(choosing||rail.contains(e.target)))pickKeys(e);});
+ imagePreview.addEventListener('cancel',e=>{if(railed&&choosing&&e.target===imagePreview&&!e.defaultPrevented){e.preventDefault();endChoosing();}});
  function why(j){
   if(!j)return '';
   if(j.status==='failed')return j.error||(wasStopped(j)?'已停止，沒有畫完。':'沒有回報原因。');
@@ -6997,9 +7069,9 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const row=lineNow().find(x=>x.id===j.id);
   return j.error||(row?.stuck?'等的那張沒畫成':j.options?.needs?'等上一張畫好':plainStage(j.stage)||'輪到就開始畫');
  }
- function stateKey(ids){
-  return JSON.stringify([versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,series?null:sizeOfGroup(ids),ids.map(id=>{
-   const j=find(id);return [id,j.status,j.stage,j.step,j.total,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.result?.seed,j.reference_url,j.options?.previous,j.starred];
+ function stateKey(ids,here){
+  return JSON.stringify([here,view,gold,choosing,railed,single,innerWidth,versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,data.batch?.ids.length,!!loading,lost&&short(),everyId().length,series?null:sizeOfGroup(ids),ids.map(id=>{
+   const j=find(id);return [id,j.status,j.stage,j.step,j.total,j.preview,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.reference_url,j.options?.previous,j.starred];
   }),[...selected]]);
  }
  function imageFor(j){
@@ -7008,9 +7080,12 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   img.addEventListener('error',()=>{if(img.src.endsWith(j.result.url)){img.hidden=true;img.parentElement.dataset.error='圖片無法載入'}});
   return img;
  }
- const pictures=()=>currentIds().map(find).filter(j=>j&&!j.archived_at);
- function showResult(id,trigger){
-  const j=find(id);if(!j||j.archived_at){lastKey='';render();return}
+ // The steps end with the photo that somebody added, so turning ends there too.
+ const pictures=()=>{const all=currentIds().map(find).filter(j=>j&&!j.archived_at),base=view==='steps'?ownBase(everyId()):null;return base?[...all,noctqVersions.ownPhotoOf(base)]:all;};
+ // One press leads to the large picture. In the rail it is there already.
+ function showResult(job,trigger){
+  if(railed)return void fillPreview(find(job.id)??job);
+  const j=job.id?find(job.id):job;if(!j||j.archived_at){lastKey='';render();return}
   openImagePreview(j,trigger,pictures);
  }
  function waiting(i){
@@ -7023,166 +7098,167 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
     if(!show.isConnected&&dialog.open&&series?.id===request)grid.querySelector('[data-batch-focus="view-'+series.ids[i]+'"]')?.focus();
    },{once:true});
   },'batch-open none');
-  const line=document.createElement('div'),name=document.createElement('h3'),prefix=document.createElement('span');
-  line.className='batch-name';prefix.textContent='候選 ';name.append(prefix,i+1);line.append(name);
-  show.ariaLabel=show.title=name.textContent+'，等待中，看它的字';show.dataset.batchFocus='slot-'+i;
-  show.append(...lacking({status:'waiting'}));thumb.append(show);
-  const reason=document.createElement('p');reason.className='quiet batch-reason';reason.textContent='等前面的圖畫好';
-  card.append(thumb,line,reason);return card;
+  show.ariaLabel=show.title='第 '+(i+1)+' 張，等待中，看它的字';show.dataset.batchFocus='slot-'+i;
+  const cap=part('p','quiet batch-cap'),number=part('span','batch-no'),reason=part('span','batch-reason');number.textContent=i+1;
+  show.append(...lacking({status:'waiting'}));thumb.append(show);reason.textContent='等前面的圖畫好';cap.append(number,reason);
+  card.append(thumb,cap);return card;
  }
- function card(j){
+ // own: what this one has that the others of its request have not.
+ function card(j,own=''){
   const {id}=j,ready=available(j),card=document.createElement('article');card.className='batch-card';card.dataset.id=id;
   const thumb=document.createElement('div');thumb.className='batch-thumb';
-  const show=button('',()=>showResult(id,show),'view-'+id);show.className='batch-open';show.title=ready?'看這張圖':'看這筆任務';
+  const show=btn('',e=>choosing?toggle(id,{range:e.shiftKey}):showResult(find(id)??j,show),'batch-open');show.dataset.batchFocus='view-'+id;show.title=ready?'看這張圖':'看這筆任務';
   thumb.append(show);
-  const line=document.createElement('div'),name=document.createElement('h3'),seed=document.createElement('span');line.className='batch-name';
-  const actualSeed=j.result?.seed??j.options?.seed;seed.className='quiet';seed.textContent=Number.isInteger(actualSeed)?'種子 '+actualSeed:'';line.append(name,seed);
-  if(ready){
-   show.append(imageFor(j));
-   const star=button('',()=>void toggleStar(find(id)??j),'star-'+id);star.className='batch-star icon star';showStar(star,j);line.append(star);
-  }else{
+  if(ready)show.append(imageFor(j));
+  else{
    show.classList.add('none');show.append(...lacking(j));
    if(j.status==='running'){
     const progress=document.createElement('span');progress.className='batch-progress';show.querySelector('.lack').append(progress);
    }
   }
-  if(pickable(id)){
-   const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選取。按住 Shift 可以選一整段';box.type='checkbox';box.dataset.batchFocus='pick-'+id;
-   box.onclick=e=>{
-    const ids=currentIds(),from=ids.indexOf(lastPick),to=ids.indexOf(id);
-    for(const at of e.shiftKey&&from>=0?ids.slice(Math.min(from,to),Math.max(from,to)+1):[id])if(box.checked&&pickable(at))selected.add(at);else selected.delete(at);
-    lastPick=id;render();
-   };
-   pick.append(box);thumb.append(pick);
-   let place=0;
-   const drop=archiveIcon(j,false,()=>grid.children[Math.min(place,grid.children.length-1)]?.querySelector('.archive-row'));
-   drop.dataset.batchFocus='trash-'+id;drop.addEventListener('click',()=>{place=[...grid.children].indexOf(card)},true);line.append(drop);
-  }
+  const number=part('span','batch-no');if(j.starred){const s=setIcon(part('span','vstar'),'',STAR);s.removeAttribute('title');s.removeAttribute('aria-label');number.append(s);}number.append(document.createElement('span'));
+  const tick=setIcon(part('span','batch-tick'),'','M5 12.500l4.500 4.500L19 7.500');tick.removeAttribute('title');tick.removeAttribute('aria-label');thumb.append(tick);
   const view=ready&&checkView(j.result.checks,j.result.followed);
-  if(view){const flag=document.createElement('span');flag.className='job-flag';flag.textContent='請確認';flag.title=view.items.map(x=>x.title+(x.detail?'：'+x.detail:'')).join('\n');thumb.append(flag)}
-  card.append(thumb,line);
-  if(!series){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
-  if(why(j)){const reason=document.createElement('p');reason.className='quiet batch-reason';reason.textContent=why(j);card.append(reason)}
-  if(j.status==='failed'){
-   const restore=button('',()=>{const fresh=find(id);if(fresh?.status==='failed'&&!fresh.archived_at){dialog.close();redo(fresh)}},'restore-'+id);
-   setIcon(restore,redoLabel(j,'帶回設定（不送出）'),'M4 11a8 8 0 1 1 2 7M4 5v6h6');line.insertBefore(restore,line.querySelector('.archive-row'));
-  }
+  if(view){const flag=document.createElement('span');flag.className='job-flag';flag.textContent='請確認';thumb.append(flag)}
+  const cap=part('p','quiet batch-cap');cap.append(number);card.append(thumb,cap); // Nothing but a sign that asks for a look lies on the picture.
+  for(const [cls,words] of [['batch-own',own],['batch-reason',why(j)]])if(words){const s=part('span',cls);s.textContent=words;cap.append(s);}
   return card;
  }
- function beside(label,a,b,ids){
-  const apart=!series&&placeOf(a)!==placeOf(b),name=j=>(apart?(noctqFolders.name(j)||'成品')+' · 版本 '+(groupAt(versionRoot,placeOf(j))-idsAt(placeOf(j)).indexOf(j.id)):nameOf(j.id,ids))+(Number.isInteger(j.result.seed)?' · 種子 '+j.result.seed:'');
-  const both=deed(label,()=>openCompare({reference_url:a.result.url,result:b.result},both,[name(a),name(b)]),'compare');return both;
- }
+ // Where a picture lies counts only while the group lies in several folders.
+ const calledIn=(j,ids,far)=>{const at=placeOf(j)===versionPlace?ids:idsAt(placeOf(j));return (!series&&far?(noctqFolders.name(j)||'成品')+' · ':'')+nameOf(j.id,at);};
+ const beside=(a,b,trigger)=>{const ids=everyId(),far=placeOf(a)!==placeOf(b);openCompare({reference_url:a.result.url,result:b.result},trigger,[calledIn(a,ids,far),calledIn(b,ids,far)]);};
  // One after the other, or the browser takes only some of them.
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
- // A request may be only part of a family. Never extend a request action to related edits.
+ const plainOf=ids=>{const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));return plain.length?plain:able;}; // 全選 leaves the favourites out, as long as there are others.
+ const talkOf=ids=>()=>{noctqLarge.leave();talk.bring(ids);};
+ // What can be done with the whole group. A request may be only part of a family, and then it is about the request.
+ function wholeMenu(){
+  const ids=everyId(),able=ids.filter(pickable),ready=able.map(find).filter(available),n=Math.max(able.length,series?0:sizeOfGroup(ids)),kept=able.filter(starred).length,on=!ready.every(j=>j.starred),family=!series,root=versionRoot,place=versionPlace;
+  const those=ids=>ids.filter(pickable).map(find).filter(available);
+  return [[
+   ready.length&&[on?'收藏整組':'取消收藏整組',SIGNS.star,settled(ids=>void starAsked(those(ids).map(j=>j.id),on))],
+   able.length&&['整組移到資料夾',SIGNS.folder,settled(ids=>family?noctqFolders.group(root,place):noctqFolders.several(ids.filter(pickable)))],
+   ready.length&&['整組下載',SIGNS.download,settled(ids=>void saveAll(those(ids)))],
+   ready.length&&talk&&['整組加入對話',SIGNS.talk,settled(ids=>talkOf(ids.filter(pickable))())],
+   ready.length>1&&['對照頭尾',SIGNS.compare,settled(ids=>{const list=series?series.ids.map(find).filter(j=>ids.includes(j?.id)&&available(j)):those(ids).reverse();beside(list[0],list.at(-1),more);})],
+   window.noctqDiagnose&&['診斷',SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(ids[0]),more,series?ids:null)],
+  ],[
+   able.length&&[kept&&kept<able.length?allToTrash(n):'整組 '+n+' 張移到垃圾桶',SIGNS.trash,settled(ids=>{
+    const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
+    if(family&&ids.length>1)void trashFamily(root,more,null,place);else if(plain.length)void archiveNow(plain,true,null,more,able.length-plain.length);else confirmArchive(able,true);
+   })],
+  ]];
+ }
+ // ---- the bar of the chosen ones. The menu of a single one is the menu that a picture has everywhere.
  function renderTools(ids){
-  const able=ids.filter(pickable),plain=able.filter(id=>!starred(id)),kept=able.length-plain.length;
-  const picks=(series?ids:familyIds(jobs(),versionRoot)).filter(id=>selected.has(id)),far=picks.filter(id=>!ids.includes(id)).length;
-  const whole=!picks.length,targets=whole?able:picks,ready=targets.map(find).filter(available);
-  const key=JSON.stringify([versionPlace,ids,able,plain,picks,ready.map(j=>[j.id,j.starred,j.reference_url])]);
-  if(key===toolsKey)return;toolsKey=key;tools.replaceChildren();
-  compareNote.textContent=!whole?'已選 '+picks.length+' 張'+(far?'，'+far+' 張在別的地方':''):kept?plain.length?'整組移到垃圾桶時，收藏的 '+kept+' 張會留下。':'這組都是收藏，移到垃圾桶之前會先問你。':'勾選圖片，就只處理那幾張。';
-  compareNote.classList.toggle('visually-hidden',whole&&!kept);
-  const every=plain.length?plain:able,full=every.every(id=>selected.has(id));
-  if(able.length>1||!whole){
-   const all=deed(full?'取消選取':kept&&plain.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render();},'all');
-   all.dataset.full=String(full);tools.append(all);
-  }
-  head.querySelector('[data-batch-focus=diagnose]')?.remove();
-  if(window.noctqDiagnose){
-   const look=deed(noctqDiagnose.button(picks),()=>noctqDiagnose.open(find(ids.includes(versionId)?versionId:picks[0]??ids[0]),look,whole?series?ids:null:picks),'diagnose');head.append(look);
-  }
-  if(!targets.length)return;
-  if(ready.length){
-   const on=!ready.every(j=>j.starred),label=whole?'整組收藏':'收藏';
-   const star=deed((on?'':'取消')+label,async()=>{
-    if(await setStars(ready.map(j=>j.id),on))toast(on?'已收藏'+(whole?'整組':'')+' '+ready.length+' 張':'已取消'+label);
-   },'star');
-   star.setAttribute('aria-pressed',String(!on));tools.append(star);
-  }
-  if(whole&&ready.length>1){
-   const ordered=series?series.ids.map(find).filter(j=>ready.includes(j)):ready.slice().reverse();
-   const compare=beside('對照頭尾',ordered[0],ordered.at(-1),ids);
-   compare.title=(data.spread?.[versionRoot]?'這裡':'')+'最早的一張和最新的一張並排';tools.append(compare);
-  }else if(picks.length===2&&ready.length===2)tools.append(beside('對照',ready[0],ready[1],ids));
-  else if(picks.length===1&&ready[0]?.reference_url==='/reference/'+picks[0]){
-   const before=deed('和底圖對照',()=>openCompare(ready[0],before),'compare');tools.append(before);
-  }
-  const family=whole&&!series,root=versionRoot,place=versionPlace;
-  tools.append(deed(whole?'整組移到資料夾':'移到資料夾',()=>family?noctqFolders.group(root,place):noctqFolders.several(targets),'folder'));
-  if(ready.length){
-   const save=deed(whole?'整組下載':'下載',()=>void saveAll(ready),'download');
-   save.title='一張一張下載，共 '+ready.length+' 張。瀏覽器可能會先問你要不要允許。';tools.append(save);
-   if(talk)tools.append(deed(whole?'整組加入對話':'加入對話',()=>{noctqLarge.leave();talk.bring(targets);},'talk'));
-  }
-  const bin=deed(whole?'整組移到垃圾桶':'移到垃圾桶',e=>{
-   if(samePress(e))return;
-   if(family&&sizeOfGroup(ids)>1)void trashFamily(root,bin,null,place);
-   else if(!whole)void archiveNow(picks,true);
-   else if(plain.length)void archiveNow(plain,true,null,bin,kept);
-   else confirmArchive(able,true);
-  },'trash');tools.append(bin);
+  line.hidden=!choosing;if(!choosing){tools.replaceChildren();return;}
+  const picks=(series?ids:familyIds(jobs(),versionRoot)).filter(id=>selected.has(id)),far=picks.filter(id=>!ids.includes(id)).length,ready=picks.map(find).filter(available),every=plainOf(ids),full=!!every.length&&every.every(id=>selected.has(id));
+  const said=picks.length+' 張'+(far?'，'+far+' 張在別處':'');if(count.textContent!==said)count.textContent=said;
+  const key=JSON.stringify([picks,full,ready.map(j=>[j.id,j.starred,j.reference_url])]);if(tools.dataset.look===key&&tools.children.length)return;tools.dataset.look=key;
+  const had=tools.contains(document.activeElement)?document.activeElement.dataset.batchFocus:'';
+  const all=sign('all',full?'全部不選':every.length<ids.filter(pickable).length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render();});all.setAttribute('aria-pressed',String(full));
+  const two=picks.length===2&&ready.length===2,base=picks.length===1&&ready[0]?.reference_url==='/reference/'+picks[0];
+  const compare=sign('compare',two?'對照這兩張':'和之前對照',()=>two?beside(ready[0],ready[1],compare):openCompare(ready[0],compare));compare.disabled=!two&&!base;
+  const other=sign('more','更多',()=>picks.length===1?noctqDesk.dots(other,picks[0],cardOf(picks[0])):noctqDesk.menu(other,'對選好的圖',chosenMenu(picks,ready)));other.disabled=!picks.length;other.setAttribute('aria-haspopup','menu');
+  const into=sign('folder','移到資料夾',()=>noctqFolders.several(picks)),bin=sign('trash','移到垃圾桶',e=>{if(!samePress(e))void archiveNow(picks,true);});into.disabled=bin.disabled=!picks.length;
+  tools.replaceChildren(all,compare,other,into,bin);if(had)tools.querySelector('[data-batch-focus='+had+']')?.focus({preventScroll:true});
+ }
+ function chosenMenu(picks,ready){
+  const on=!ready.every(j=>j.starred);
+  return [[
+   ready.length&&[on?'收藏':'取消收藏',SIGNS.star,()=>void starAsked(ready.map(j=>j.id),on)],
+   ready.length&&['下載',SIGNS.download,()=>void saveAll(ready)],
+   ready.length&&talk&&['加入對話',SIGNS.talk,talkOf(picks)],
+   window.noctqDiagnose&&[noctqDiagnose.button(picks),SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(picks[0]),tools.querySelector('[data-batch-focus=more]'),picks)],
+  ]];
  }
  function render(){
-  if(!dialog.open)return;
-  const ids=currentIds(),now=live()?data.active:versionId;
-  if(!ids.length){dialog.close();return}
-  const lost=ids.filter(id=>find(id)?.status==='failed').length,all=series?series.total:sizeOfGroup(ids);
-  const count=live()&&series.ids.length<all?'已開始 '+series.ids.length+' / '+all+' 張':(series?ids.length:all)+' 張';
-  const caption=count+(series?'':'，新的在前')+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&ids.length<all?'。正在載入更早的…':'');
-  if(note.textContent!==caption){
-   const detail=document.createElement('span');detail.textContent=caption.slice(count.length);
-   note.replaceChildren(count,detail);note.title=caption;
-  }
-  selected=new Set([...selected].filter(id=>pickable(id)&&(series?ids.includes(id):familyOf(find(id))===versionRoot)));
-  const key=stateKey(ids);if(key===lastKey)return;lastKey=key;
-  const active=document.activeElement,focus=dialog.contains(active)?active.dataset.batchFocus:null;
-  title.textContent=title.title=series?asked(find(ids[0]))||'這組圖':'這組圖';
-  noctqFolders.places(places,versionRoot,versionPlace,place=>{versionPlace=place;render();grid.scrollTop=0;});
-  const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
-  const countHere=live()?series.total:ids.length;
-  dialog.classList.toggle('wide-pair',shape>1.35);
-  dialog.dataset.size=countHere<=4?String(countHere):countHere<=10?'some':'many';
-  shapeHere=shape;
-  const keep=new Map(),nodes=ids.map(id=>{
-   const j=find(id),own=JSON.stringify([j.status,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.starred]);
-   const old=cards.get(id),entry=old?.own===own?old:{own,node:card(j)};keep.set(id,entry);
-   const name=nameOf(id,ids),node=entry.node,label=node.querySelector('h3'),current=id===now;
-   const number=name.split(' ')[1],prefix=document.createElement('span'),mark=document.createElement('span');
-   prefix.textContent=series?'候選 ':'版本 ';mark.textContent=current?' · 目前':'';label.replaceChildren(prefix,number,mark);
-   label.title=label.ariaLabel=label.textContent;
-   node.classList.toggle('picked',selected.has(id));
-   if(current)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
-   const box=node.querySelector('.batch-pick input');if(box){box.checked=selected.has(id);box.ariaLabel='選取：'+name;}
-   const progress=node.querySelector('.batch-progress');
-   if(progress)progress.textContent=j.total&&j.step?Math.round(100*j.step/j.total)+'%':'…';
-   const state=noPicture(j),show=node.querySelector('.batch-open');
-   show.ariaLabel=name+(state?'，'+state:'')+'：'+(asked(j)||kindName(j));
-   for(const b of node.querySelectorAll('.batch-name button'))b.ariaLabel=b.title+'：'+name;
-   return node;
-  });
-  if(live())for(let i=series.ids.length;i<series.total;i++){
-   const entry=cards.get(i)??{node:waiting(i)};keep.set(i,entry);nodes.push(entry.node);
-  }
-  cards=keep;nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});
-  while(grid.children.length>nodes.length)grid.lastElementChild.remove();
+  if(!isOpen())return;
+  if(gold&&!everyId().some(starred))gold=false;
+  const every=everyId(),ids=currentIds(),here=live()?data.active:looked;
+  if(!every.length){shutAll();return}
+  const all=series?series.total:sizeOfGroup(every);
+  const many=live()&&series.ids.length<all?'已開始 '+series.ids.length+' / '+all+' 張':(series?every.length:all)+' 張';
+  if(note.textContent!==many)note.textContent=many;
+  selected=new Set([...selected].filter(id=>pickable(id)&&(series?every.includes(id):familyOf(find(id))===versionRoot)));
+  const key=stateKey(ids,here);if(key===lastKey)return;lastKey=key;
+  const active=document.activeElement,focus=sheet.contains(active)?active.dataset.batchFocus:null;
+  title.textContent='這組圖';
+  const gems=every.filter(starred).length;stars.hidden=!gems;starCount.textContent=gems;stars.setAttribute('aria-pressed',String(gold));stars.setAttribute('aria-label','只看收藏的，共 '+gems+' 張');
+  choose.setAttribute('aria-pressed',String(choosing));choose.title=choose.ariaLabel=choosing?'結束選取':'選取';choose.hidden=!every.some(pickable);
+  noctqFolders.places(places,versionRoot,versionPlace,place=>{versionPlace=place;lastKey='';render();list().scrollTop=0;});
+  const found=stepsNow();if(!series&&!gold&&!loading)single=oneRequest(found);
+  // With one sentence it stands above all of them. With several, each step has its own.
+  const one=single&&view==='pictures'?found.list.find(s=>!s.lost)??found.list[0]:null;asks.hidden=!one;if(one)showRequest(asks,one.pics[0].j,one.words);else asks.replaceChildren();
+  const shared=[...lost&&short()?[]:noctqChange.sharedOf(every.map(find)),...one?.chance?['各張只差種子']:[]],words=(shared.length&&!one?'共同：':'')+shared.join('，');if(sameWords.textContent!==words)sameWords.textContent=words;sameWords.hidden=!words;
+  views.hidden=single&&view==='pictures';
+  // Where there is room, all of it stands in one line with the title.
+  const roomy=!railed&&innerWidth>=600;if(roomy!==(views.parentElement===head)){if(roomy)head.insertBefore(told,stars),head.insertBefore(views,stars);else same.append(told,views);}same.hidden=roomy;
+  asSteps.setAttribute('aria-pressed',String(view==='steps'));asPictures.setAttribute('aria-pressed',String(view==='pictures'));
+  for(const e of [dialog,sheet])e.classList.toggle('choosing',choosing);steps.hidden=view!=='steps';grid.hidden=view!=='pictures';
+  if(view==='steps'){cards.clear();grid.replaceChildren();listed.draw(found.list,{own:found.own,now:here,loading:!!loading,missing:lost&&!series?all-every.length:0,again:loadAgain});}
+  else{listed.end();renderGrid(ids,here);}
   renderTools(ids);lay();
   if(focus&&document.activeElement!==active){
    const filled=focus.startsWith('slot-')&&grid.children[Number(focus.slice(5))]?.querySelector('.batch-open');
    (cameBack(active)||filled||close).focus({preventScroll:true});
   }
  }
+ function renderGrid(ids,here){
+  const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
+  const countHere=live()?series.total:ids.length;
+  dialog.classList.toggle('wide-pair',shape>1.35);
+  dialog.dataset.size=countHere<=4?String(countHere):countHere<=10?'some':'many';
+  shapeHere=shape;
+  const every=everyId(),keep=new Map(),nodes=ids.map(id=>{
+   const j=find(id),own=JSON.stringify([j.status,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.starred,owns.get(id)]);
+   const old=cards.get(id),entry=old?.own===own?old:{own,node:card(j,owns.get(id))};keep.set(id,entry);
+   const name=nameOf(id,every),node=entry.node,number=node.querySelector('.batch-no>span:last-child'),current=id===here,taken=selected.has(id);
+   if(number.textContent!==String(numberIn(id,every)))number.textContent=numberIn(id,every);
+   node.classList.toggle('picked',taken);
+   if(current)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
+   const progress=node.querySelector('.batch-progress');
+   if(progress)progress.textContent=j.total&&j.step?Math.round(100*j.step/j.total)+'%':'…';
+   const state=noPicture(j),show=node.querySelector('.batch-open');
+   show.ariaLabel=name+(state?'，'+state:'')+(j.starred?'，已收藏':'')+'：'+saysOf(j);if(choosing)show.setAttribute('aria-pressed',String(taken));else show.removeAttribute('aria-pressed');
+   return node;
+  });
+  if(live()&&!gold)for(let i=series.ids.length;i<series.total;i++){
+   const entry=cards.get(i)??{node:waiting(i)};keep.set(i,entry);nodes.push(entry.node);
+  }
+  if(loading){const entry=cards.get('loading')??{node:part('p','quiet batch-loading')};entry.node.textContent='正在載入更早的…';keep.set('loading',entry);nodes.push(entry.node);}
+  const away=lost&&!series?sizeOfGroup(every)-every.length:0;if(away){const node=noctqVersions.lacksOlder(away,loadAgain);node.classList.add('batch-loading');nodes.push(node);}
+  // One that goes takes nothing else along: what is looked at stays where it is.
+  cards=keep;const stay=new Set(nodes);
+  holdPlace(grid,[...grid.children].filter(n=>stay.has(n)),()=>{for(const n of [...grid.children])if(!stay.has(n))n.remove();nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});});
+ }
+ const shutAll=()=>{choosing=false;if(railed)imagePreview.close();else dialog.close();};
+ // The large picture turned to another one. The list marks it. Beside the picture it brings it into view at once and the keyboard goes along, else when the picture closes.
+ function follow(j){
+  if(!isOpen()||!j||j.id&&!everyId().includes(j.id))return;
+  const id=j.id??'',moved=id!==looked;looked=id;if(id)versionId=id;
+  if(!railed)return;mark(moved);
+  const at=document.activeElement;if(moved&&(at===document.body||at===imagePreview||steps.contains(at)||grid.contains(at)||at===close||views.contains(at)||at?.matches('.image-preview-close')))rowOf(id)?.focus({preventScroll:true});
+ }
+ function mark(sight){
+  if(live())return;if(view==='steps')return void listed.here(looked,sight?'nearest':'');
+  for(const c of grid.querySelectorAll('[aria-current]'))if(c.dataset.id!==looked)c.removeAttribute('aria-current');
+  const card=cardOf(looked);card?.setAttribute('aria-current','true');if(sight)card?.scrollIntoView({block:'nearest'});
+ }
  let shapeHere=4/3;
- // Two to four of them on a wide screen: as large as they can be with all of them in sight. The numbers lie on the pictures then.
+ // Two to four of them on a wide screen: as large as they can be with all of them in sight, in the window and in the list beside the large picture.
  function lay(){
-  const n=Number(dialog.dataset.size),fits=dialog.open&&n>1&&n<5&&innerWidth>820&&innerHeight>500,shape=fits?Math.max(.4,Math.min(2.5,shapeHere)):Math.max(.75,Math.min(1.8,shapeHere));
-  dialog.style.setProperty('--thumb',String(shape));
-  dialog.classList.toggle('fitted',fits);dialog.style.width='';grid.style.gridTemplateColumns='';if(!fits)return;
-  const own=getComputedStyle(dialog),side=parseFloat(own.paddingLeft)+parseFloat(own.paddingRight),gap=parseFloat(getComputedStyle(grid).columnGap),edge=2*parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s2'));
-  const foot=Math.max(0,...[...grid.children].map(c=>c.offsetHeight-c.querySelector('.batch-thumb').offsetHeight));
-  const best=fourFit(n,shape,innerWidth-edge-side,innerHeight-edge-(dialog.offsetHeight-grid.offsetHeight),gap,0,foot);
-  dialog.style.width=Math.max(best.width+side,Math.min(560,innerWidth-edge))+'px';grid.style.gridTemplateColumns='repeat('+best.cols+','+best.w+'px)';
+  const n=Number(dialog.dataset.size),fits=view==='pictures'&&n>1&&n<5&&grid.children.length===n&&(railed||dialog.open&&innerWidth>820&&innerHeight>500),shape=fits?Math.max(.4,Math.min(2.5,shapeHere)):Math.max(.75,Math.min(1.8,shapeHere));
+  sheet.style.setProperty('--thumb',String(shape));
+  dialog.classList.toggle('fitted',fits&&!railed);dialog.style.width='';grid.style.gridTemplateColumns='';if(!fits)return;
+  const px=(node,...names)=>names.reduce((sum,name)=>sum+parseFloat(getComputedStyle(node)[name]),0),gap=px(grid,'columnGap'),line=px(grid,'rowGap')-gap,side=px(dialog,'paddingLeft','paddingRight'),edge=2*parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s2'));
+  let best;
+  for(let i=0;i<2;i++){ // What stands below a picture may take another line once its width is known.
+   const foot=line+Math.max(0,...[...grid.children].map(c=>c.offsetHeight-c.querySelector('.batch-thumb').offsetHeight));
+   const room=railed?[grid.clientWidth-px(grid,'paddingLeft','paddingRight'),grid.clientHeight-px(grid,'paddingTop','paddingBottom')]:[innerWidth-edge-side,innerHeight-edge-(dialog.offsetHeight-grid.offsetHeight)];
+   best=fourFit(n,shape,...room,gap,0,foot);
+   if(!railed)dialog.style.width=Math.max(best.width+side,Math.min(560,innerWidth-edge))+'px';grid.style.gridTemplateColumns='repeat('+best.cols+','+best.w+'px)';
+  }
   const sharp=Math.min(2048,Math.ceil(best.w*devicePixelRatio/200)*200); // The small copy is made for small cards.
   for(const img of grid.querySelectorAll('.batch-thumb img')){const at=new URL(img.src,location.href);if(at.pathname.startsWith('/api/thumb/')&&Number(at.searchParams.get('w')??320)<sharp){at.searchParams.set('w',sharp);img.src=at.pathname+at.search;}}
  }
@@ -7197,15 +7273,26 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!others(here).length;
   }
   if(series)series=[data.batch,latest].find(view=>view?.id===series.id)??series;
+  else if(isOpen()&&!loading&&versionRoot){if(!lacks(versionRoot))triedFor=0;else if(triedFor!==groupAll(versionRoot,versionPlace))loading=loadRest(versionRoot);}
   render();
  }
  dialog.addEventListener('close',()=>{
-  if(dialog.open)return;
-  selected.clear();cards.clear();grid.replaceChildren();series=versionRoot=loading=null;
+  if(isOpen())return;over();
   const back=opener?.isConnected&&opener.checkVisibility()?opener:opener===el('setMore')?open:null;
   if(back&&!isField(back)&&!isField(document.activeElement))back.focus({preventScroll:true});opener=null;
  });
- window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions,openBatch,pictures,position,canKeep:id=>!!others(id).length});
+ imagePreview.addEventListener('close',()=>{if(imagePreview.open||!isOpen())return;if(!railed)return mark(true);leaveRail();over();opener=null;});
+ // Up and down go along the list, and the row that is looked at comes into sight. V and the arrows to the sides belong to the large picture.
+ imagePreview.addEventListener('keydown',e=>{
+  if(!railed||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||detailsSheet.open||menuOfPicture.open||isField(e.target)||e.target===el('previewZoom'))return;
+  const step={ArrowDown:1,ArrowUp:-1}[e.key],edge={Home:0,End:-1}[e.key];if(step===undefined&&edge===undefined)return;
+  e.preventDefault();e.stopPropagation();if(step)return turnPreview(step*(view==='pictures'?getComputedStyle(grid).gridTemplateColumns.split(' ').length:1));const to=pictures().at(edge);if(to&&to.id!==previewJob?.id)fillPreview(to);
+ });
+ imagePreview.addEventListener('keydown',()=>imagePreview.classList.add('by-keys'),true);imagePreview.addEventListener('pointermove',()=>imagePreview.classList.remove('by-keys'),{passive:true});
+ // The page got too narrow for the list, or was turned. The large picture stays alone, and turning goes on through the same ones. Whoever is choosing keeps the pictures and the choice instead.
+ wide.addEventListener('change',()=>{if(railed&&!wide.matches&&choosing){const at=middleOf();leaveRail();dialog.showModal();imagePreview.close();lastKey='';render();bring(at);}else if(railed&&!wide.matches){const all=pictures(),had=sheet.contains(document.activeElement);previewList=()=>all.map(j=>j.id?find(j.id):j).filter(j=>j&&!j.archived_at);leaveRail();over();previewPlace();if(had)imagePreview.querySelector('.image-preview-close').focus({preventScroll:true});}else if(dialog.open){lastKey='';render();}});
+ addEventListener('resize',()=>{if(isOpen())render();});
+ window.noctqBatchView=Object.freeze({sync,sourceLine,openVersions,openBatch,pictures,position,follow,pick,pickAll,madeFrom,show:(j,trigger)=>showResult(j,trigger),chosen:()=>choosing?[...selected]:[],choosing:()=>choosing,railed:()=>railed,canKeep:id=>!!others(id).length,keep:retain});
 })();
 
 ;(()=>{

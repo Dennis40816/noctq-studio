@@ -19,6 +19,7 @@ import noctq_basalt
 import noctq_effort
 import noctq_names
 import noctq_ollama
+import noctq_record
 import noctq_steps
 import noctq_stop
 from noctq_comfy import ComfyError, api, beside, clear_staged, finished, upload
@@ -190,8 +191,13 @@ def shown_text(helper):
 
 def ask_during_job(system, text, *, helper, pictures=(), **how):
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
-    with LEASE.using(noctq_names.helper(current(helper), bool(pictures))):
-        return _ask_during_job(system, text, helper=helper, pictures=pictures, **how)
+    with LEASE.using(noctq_names.helper(current(helper), bool(pictures))), noted(system, text, helper, len(pictures), **how) as q:
+        return q.answered(_ask_during_job(system, text, helper=helper, pictures=pictures, **how))
+
+
+def noted(system, text, helper, pictures, *, seed, temperature, tokens, look=None):
+    """Keep this question with the picture that it is for, see noctq_record."""
+    return noctq_record.question(system, text, noctq_names.HELPERS.get(current(helper) or BUILT_IN, helper), pictures, temperature=temperature, seed=seed, tokens=tokens, look=look if pictures else None, think=_think.get() if is_large(helper) else None)
 
 
 def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens, look):
@@ -252,6 +258,12 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
     seat: who asks, when several ask at the same time. See noctq_basalt.chat() and at_once(). For any other model it changes nothing."""
+    with noted(system, text, helper, int(bool(png)), seed=seed, temperature=temperature, tokens=tokens, look=look) as q:
+        answer, done = await _ask(system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat)
+        return q.answered(answer, done), done
+
+
+async def _ask(system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat):
     if tell := at_work.get():
         await asyncio.to_thread(tell, False)
     if is_large(helper):

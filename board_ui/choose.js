@@ -81,9 +81,8 @@ const noctqChoose=(()=>{
 
  // ---- a mouse, as in the Explorer: Ctrl takes one more, Shift takes the whole row, and Ctrl+A takes all of them.
  function withKeys(e){
-  const t=e.target.closest(PLACES+',.batch-open');if(!t)return false;
-  const box=t.closest('.batch-card')?.querySelector('.batch-pick input'),row=t.closest('#jobs .job');
-  if(t.matches('.batch-open')){if(!box)return false;box.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,shiftKey:e.shiftKey}));return true;}
+  const t=e.target.closest(PLACES),row=t?.closest('#jobs .job');if(!t)return false;
+  if(t.closest('.batch-sheet')){const these=inGroup(t);if(these.length>1)noctqBatchView.pickAll(these);else if(these[0])noctqBatchView.pick(these[0],{range:e.shiftKey});return !!these.length;}
   if(row){
    const at=visibleJobs.findIndex(j=>'job-'+j.id===row.id),j=visibleJobs[at],piled=noctqChoose.piled();if(!j||!eligible(j))return false;
    const had=managing?visibleJobs.findIndex(x=>x.id===last):-1;if(!managing){managing=true;selected.clear();}
@@ -95,25 +94,29 @@ const noctqChoose=(()=>{
   if(!reelStands()){const j=jobAt(tile);if(!j||!eligible(j))return false;inLibrary(j);last=j.id;return true;}
   if(!on)start();if(e.shiftKey)upTo(tile);else press(tile);return true;
  }
- document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&e.target.closest(PLACES+',.batch-open'))e.preventDefault();},true); // Or the browser marks the words in between.
+ document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&e.target.closest(PLACES))e.preventDefault();},true); // Or the browser marks the words in between.
  // For the menu under the right button. at: the tile, the row or the card.
- const chosen=at=>at.matches('.batch-card')?[...at.closest('.batch-dialog').querySelectorAll('.batch-card')].filter(c=>c.querySelector('.batch-pick input')?.checked).map(c=>c.dataset.id):at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
+ // In the window of a group: which picture. The words of a request with several mean all of them.
+ const inGroup=t=>{const {id,all}=t.closest('.batch-card,.vpic,.vstep')?.dataset??{};return id?[id]:all?.split(' ')??[];};
+ const chosen=at=>at.closest('.batch-sheet')?noctqBatchView.chosen():at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
  function pick(at,j){
-  if(at.matches('.batch-card'))at.querySelector('.batch-pick input')?.click();
+  if(at.closest('.batch-sheet'))noctqBatchView.pick(j.id);
   else if(at.matches('.job')&&managing)void put([j],noctqChoose.piled(),state(j,noctqChoose.piled(),selected)!=='true',selected,draw);
   else if(at.matches('.job')||!reelStands())inLibrary(j);
   else if(on)press(at);else start(at);
  }
 
  // ---- the long press. A finger that moves on scrolls, and a second one means something else.
- const PLACES='#reel .tile,#reel .tile-count,#bigOpen,#jobs .preview';
+ const PLACES='#reel .tile,#reel .tile-count,#bigOpen,#jobs .preview,.batch-open,button.vstep,.vstep.several>.vwords,.vpic';
  let timer=0,at=null;
  const forget=()=>{clearTimeout(timer);timer=0;at=null;};
  document.addEventListener('pointerdown',e=>{
   ate=false;forget();const t=e.target instanceof Element&&e.target.closest(PLACES);
   if(!t||e.pointerType==='mouse'||!e.isPrimary||on)return;
   at={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{
-   forget();if(!t.isConnected||document.querySelector('dialog[open]'))return;
+   forget();if(!t.isConnected)return;
+   if(t.closest('.batch-sheet')){const these=inGroup(t);if(!these.length||noctqBatchView.choosing())return;ate=true;navigator.vibrate?.(12);if(these.length>1)noctqBatchView.pickAll(these);else noctqBatchView.pick(these[0]);return;}
+   if(document.querySelector('dialog[open]'))return;
    const row=t.closest('#jobs .job'),j=row?everyJob().find(x=>'job-'+x.id===row.id):jobAt(t);if(!j||row&&managing)return;
    ate=true;navigator.vibrate?.(12);if(!row&&reelStands())start(t);else inLibrary(j);
   },LONG);
