@@ -192,17 +192,18 @@ def shown_text(helper):
 def ask_during_job(system, text, *, helper, pictures=(), **how):
     """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
     with LEASE.using(noctq_names.helper(current(helper), bool(pictures))), noted(system, text, helper, len(pictures), **how) as q:
-        return q.answered(_ask_during_job(system, text, helper=helper, pictures=pictures, **how))
+        return q.answered(*_ask_during_job(q, system, text, helper=helper, pictures=pictures, **how))
 
 
 def noted(system, text, helper, pictures, *, seed, temperature, tokens, look=None):
-    """Keep this question with the picture that it is for, see noctq_record."""
-    return noctq_record.question(system, text, noctq_names.HELPERS.get(current(helper) or BUILT_IN, helper), pictures, temperature=temperature, seed=seed, tokens=tokens, look=look if pictures else None, think=_think.get() if is_large(helper) else None)
+    """Keep this question with the picture that it is for, see noctq_record. What is only settled on the way to the model is told with really()."""
+    return noctq_record.question(system, text, noctq_names.HELPERS.get(current(helper) or BUILT_IN, helper), pictures, temperature=temperature, seed=seed, tokens=tokens, look=look if pictures else None)
 
 
-def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens, look):
+def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tokens, look):
+    """(answer, whether it is whole). ComfyUI does not say when an answer was cut off."""
     if not is_large(helper):
-        return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
+        return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look), True
     model = noctq_ollama.MODELS.get(current(helper))
     if not model:  # The settings changed while the job waited in line.
         raise RuntimeError('這個模型已經不在設定裡。請改選別的模型。')
@@ -214,8 +215,9 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
     elif there != [model]:
         noctq_ollama.unload(there.pop())
     shown, think = [smaller(CONFIG.comfy_input / name, look) for name in pictures], noctq_effort.usable(model, _think.get())
+    q.really(think=think)
     try:
-        answer = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))[0]
+        answer, done = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=lambda: noctq_steps.told.get()('write', current(helper)))))
     except noctq_effort.TooLong:
         if there is not None:
             there[:] = [model]
@@ -229,7 +231,7 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
         raise
     if there is not None:
         there[:] = [model]
-    return answer
+    return answer, done
 
 
 def room(think, context=8192):
@@ -259,16 +261,17 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
     seat: who asks, when several ask at the same time. See noctq_basalt.chat() and at_once(). For any other model it changes nothing."""
     with noted(system, text, helper, int(bool(png)), seed=seed, temperature=temperature, tokens=tokens, look=look) as q:
-        answer, done = await _ask(system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat)
+        answer, done = await _ask(q, system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat)
         return q.answered(answer, done), done
 
 
-async def _ask(system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat):
+async def _ask(q, system, text, helper, png, schema, tokens, look, context, timeout, stage, seed, temperature, keep, odds, first, think, seat):
     if tell := at_work.get():
         await asyncio.to_thread(tell, False)
     if is_large(helper):
         model = noctq_ollama.MODELS[helper]
         think = noctq_effort.usable(model, think or _think.get())
+        q.really(think=think)
         stage('gpu')
         together = seat is not None and model in noctq_basalt.MODELS
         stays = keep or (0 if together else NEXT_ROUND)
@@ -302,6 +305,7 @@ async def _ask(system, text, helper, png, schema, tokens, look, context, timeout
         stage('analyze')
         if schema:
             system += ' Answer with one JSON object. Its keys are exactly: ' + ', '.join(schema['required']) + '.'
+            q.really(system)
         handle = noctq_stop.Generation(uuid.uuid4().hex, noctq_stop.current.get())
         token = noctq_stop.current.set(handle)
         try:

@@ -11,7 +11,7 @@ import json
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
 BROKEN = ('black', 'flat', 'noise', 'unchanged')  # What the pixel check calls a picture that came out broken.
-FIRST = ('mend', 'round','sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
+FIRST = ('mend', 'round', 'broken', 'sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
 
 
 def missed(followed):
@@ -20,8 +20,13 @@ def missed(followed):
     return list(dict.fromkeys(p['want'] for p in points or [] if p.get('verdict') == 'no' and p.get('want')))
 
 
+def broken_as(result):
+    """The code of what makes this picture a broken one, or None."""
+    return next((item['code'] for item in ((result or {}).get('checks') or {}).get('items') or [] if item.get('code') in BROKEN), None)
+
+
 def broken(result):
-    return any(item.get('code') in BROKEN for item in ((result or {}).get('checks') or {}).get('items') or [])
+    return broken_as(result) is not None
 
 
 def rank(result):
@@ -50,7 +55,10 @@ def again(row, points=None):
     typed_edit = points is not None and row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS)
     if old.get('write_note') or typed_edit:  # The helper wrote nothing the first time.
         opts['expand'] = True
-    return row['prompt'], {**opts, 'again_of': row['id']} if points is None else {**opts, 'redraw_of': row['id'], 'missed': points}
+    if points is None:
+        return row['prompt'], {**opts, 'again_of': row['id']}
+    code = None if points else broken_as(json.loads(row.get('result') or '{}'))
+    return row['prompt'], {**opts, 'redraw_of': row['id'], 'missed': points, **({'broken': code} if code else {})}
 
 
 def instead(row):
@@ -58,7 +66,7 @@ def instead(row):
     old = json.loads(row['options'])
     prompt, opts = again(row)
     # line: it was taken out of the line before it began. So all of its pictures are still to be drawn, and with the seed that was asked for.
-    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', *(('line', 'asked_seed') if old.get('line') else ())) if old.get(k) is not None}}
+    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', 'broken', *(('line', 'asked_seed') if old.get('line') else ())) if old.get(k) is not None}}
 
 
 def stressed(text, points, editing):

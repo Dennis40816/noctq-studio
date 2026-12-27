@@ -372,6 +372,7 @@ class Looker:
                 with noctq_record.looking(jid) as box:
                     points = await asyncio.to_thread(look, *asked, helper)
                     if points is None and self._handle.stopping():
+                        box.made_way()
                         return  # It stays in line.
                     if not points:
                         raise ValueError('模型的回覆無法使用。')

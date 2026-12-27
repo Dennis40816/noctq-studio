@@ -33,10 +33,20 @@ def clauses(text):
 
 
 def compared(answers, made, typed=''):
-    """(which answers were used, what was taken out of them, what the workbench added). Clause by clause, so it says what went and not which rule did it."""
+    """(which answers were used, what was taken out of them, what the workbench added). Clause by clause, so it says what went and not which rule did it.
+
+    An answer counts as used only for what no other one brought: one that was replaced shares most of its clauses with the one that took its
+    place, and a further round can repeat what is there already. Nothing was taken out of these."""
     kept, own = set(clauses(made)), set(clauses(typed))
     said = [clauses(a) for a in answers]
-    used = [bool(c) and sum(x in kept for x in c) >= len(c) / 3 for c in said]
+    left, used, there = [n for n, c in enumerate(said) if c and sum(x in kept for x in c) >= len(c) / 3], [False] * len(said), set()
+    while left:
+        best = max(left, key=lambda n: (len(kept.intersection(said[n]) - there), -len(set(said[n]) - kept), -n))
+        if not kept.intersection(said[best]) - there:
+            break
+        used[best] = True
+        there |= kept.intersection(said[best])
+        left.remove(best)
     known = {x for c, good in zip(said, used) if good for x in c}
     if not known:  # Nothing of the answers is left, so there is nothing to compare.
         return used, [], []
@@ -45,13 +55,15 @@ def compared(answers, made, typed=''):
 
 
 def stands(want, text):
-    """Whether a thing that the check missed is in the words that were sent: yes, no or unsure. It only compares letters."""
-    want, text = (re.sub(r'\W', '', t or '').casefold() for t in (want, text))
-    if not want or want in text:
-        return 'yes' if want else 'unsure'
-    pairs = [want[i:i + 2] for i in range(len(want) - 1)] or [want]
-    share = sum(p in text for p in pairs) / len(pairs)
-    return 'yes' if share >= .75 else 'no' if share <= .25 else 'unsure'
+    """Whether a thing that the check missed stands in the words that were sent, in the same letters: yes or no. A no says nothing about
+    the meaning: a 湛藍的巨鯨 is a 藍色鯨魚 too. A guess from some of the letters was worse, it took a blue fox beside a red apple for a red fox."""
+    def plain(said):
+        return re.sub(r'\W|的', '', said).casefold()
+    want = plain(want or '')
+    return 'yes' if want and any(want in plain(clause) for clause in clauses(text)) else 'no'
+
+
+AS_BROKEN = {'black': '上一張幾乎全黑', 'flat': '上一張只有一片單色', 'noise': '上一張像雜訊', 'unchanged': '上一張看不出有改動'}  # The codes of noctq_quality.
 
 
 def _steps(opts, sent, edit, has_turbo):
@@ -92,8 +104,8 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
     written, fixed = bool(opts.get('expanded')), any(opts.get(k) for k in ('refine', 'extend_only', 'cutout_only'))
     if opts.get('missed'):
         add('again', '再畫一張', '特別交代漏掉的東西', '上一張沒有照做：' + '、'.join(opts['missed']))
-    elif opts.get('round') == 0:
-        add('again', '再畫一張', '只換種子', '上一張畫壞了')
+    elif opts.get('round') == 0 or opts.get('broken'):
+        add('again', '再畫一張', '只換種子', AS_BROKEN.get(opts.get('broken'), '上一張畫壞了'))
     elif opts.get('again_of'):
         add('again', '再畫一張', '只換種子', '你要再畫一張')
     if opts.get('write_note'):
@@ -102,6 +114,8 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
         add('words', '送出的字', '用固定的句子', '這個做法不需要你寫字')
     elif not written and not opts.get('style_only') and not opts.get('typed'):
         add('words', '補寫', '沒有補寫', '改圖平常照你寫的字送出' if edit else '補寫關著')
+    if opts.get('places'):
+        add('places', '誰在前面', '；'.join(' → '.join(thing['name'] for thing in place['things']) for place in opts['places']), '你排的順序，寫進了送出的字')
     if batch and batch[1] > 1:
         add('batch', '同一句的幾張', f'第 {batch[0]} 張，共 {batch[1]} 張', '每張有自己的提示詞和種子' if batch[2] else '每張用同一份提示詞，種子不同')
     if opts.get('kept'):
@@ -151,10 +165,13 @@ def brief(steps):
         out['choices'] = [f"{c['name']}：{c['is']}" + (f"（{c['why']}）" if c['why'] else '') for c in picks if c['what'] not in ('batch', 'sampler')]
     if sent and texts:
         style = next((s['style'].get('text', '') for s in of.get('typed', ()) if s.get('style')), '')
-        known = {x for t in texts for x in clauses(t.get('made'))} | set(clauses(style)) | {'整張畫面的畫風：' + x for x in clauses(style)[:1]}
+        known = {x for t in texts for x in clauses(t.get('made'))} | {x for s in of.get('typed', ()) for x in clauses(s.get('typed'))} | set(clauses(style)) | {'整張畫面的畫風：' + x for x in clauses(style)[:1]}
         if extra := [x for x in clauses(sent['text']) if x not in known]:
             out['extra'] = extra
-    if points := (of.get('looked') or [{}])[-1].get('points'):
+    points = next((s['points'] for s in reversed(of.get('looked', ())) if s.get('points')), None)
+    if of.get('looked') and not points:
+        out['unseen'] = True  # The check had no result.
+    if points:
         if missed := [[p['want'], p['written']] for p in points if p['verdict'] == 'no' and p.get('written')]:
             out['missed'] = missed
     return out

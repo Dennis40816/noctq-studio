@@ -7,8 +7,10 @@ The work itself only puts a small object into a line. One thread writes, so noth
 logged by its kind and forgotten. The file is no part of the history, because the history goes into every backup and this must not.
 A picture that is deleted for good takes its record along, see forget().
 
-Words are often written before their picture has a job. They wait in memory under the hash of the text that came out, and the job that is
-drawn with this text takes them. The pictures of one sentence point to the same words. What nobody sends never reaches the disk.
+Words are often written before their picture has a job. They wait in memory, and the job that is drawn with the text that came out, from
+the sentence that was typed, takes them. The pictures of one sentence point to the same words. What nobody sends never reaches the disk.
+Words for a picture that waits in line or comes later in its batch are stored with that job already. So are these, held under its id with
+a mark in front (see hold()), and they last as long as somebody may still draw them.
 """
 import functools
 import hashlib
@@ -34,6 +36,8 @@ from noctq_script import traditional
 FILE = CONFIG.data_dir / 'how-drawn.sqlite3'
 LONG = 80  # A text of more characters is stored once, packed, for all that use it.
 WAITING = 400  # Writings in memory. The oldest one goes first. A record then says that it is not known.
+HELD = '~'  # In front of the id of the job that words are held for.
+PLACES = b'places'  # In the place of the hash of a text: a search for what hides what makes none.
 log = logging.getLogger('noctq-board.record')
 _job = ContextVar('noctq_record_of_this_job', default=None)
 _open = ContextVar('noctq_record_that_is_open', default=None)
@@ -50,19 +54,28 @@ RULES = {
     ('noctq_followed', 'EDIT'): ('核對改圖的規則', '比較改之前和改之後'),
     ('noctq_followed', 'READ'): ('讀出圖上文字的規則', '照圖上的樣子抄下來'),
     ('noctq_prompt', 'STYLE_SYSTEM'): ('補畫風空格的規則', '替畫風裡的空格選字'),
+    ('noctq_front', 'SYSTEM'): ('找誰在前面的規則', '從句子裡找出互相遮住的東西'),
 }
+
+
+class Unread(RuntimeError):
+    """The file gave no answer in time. That is not the same as a picture without a record."""
 
 
 @dataclass(eq=False)
 class Box:
-    """One text or one look at a picture: its questions, in their order, and what came of them."""
+    """One text, one look at a picture or one search for what hides what: its questions, in their order, and what came of them."""
     kind: str
     about: dict
     typed: str = ''
+    said: str = ''  # What the person typed, when typed is what the page or a writer made of it.
     made: str | None = None
     asked: list = field(default_factory=list)
     at: float = field(default_factory=time.time)
     item: int | None = None  # Its row, once somebody uses it.
+    sha: bytes | None = None  # Of what it made.
+    names: set = field(default_factory=set)  # Hashes of all that it can be found by: what was typed for it, and for the words that it began with.
+    before: 'Box | int | None' = None  # The words that it began with: a box, or a row.
 
     def became(self, text):
         self.made = text
@@ -71,10 +84,24 @@ class Box:
     def found(self, points):
         self.about['points'] = points
 
+    def placed(self, places):
+        self.about['places'] = places
+        return places
+
+    def made_way(self):
+        """New work came first. It is asked again later, so this try leaves nothing."""
+        self.kind = ''
+
 
 class Question:
     def __init__(self, asked):
         self.asked = asked
+
+    def really(self, system=None, **settings):
+        """What the model gets in the end, where that is not what the question began with."""
+        if system is not None:
+            self.asked['system'] = system
+        self.asked['set'].update({k: v for k, v in settings.items() if v is not None})
 
     def answered(self, answer, done=True):
         self.asked['answer'], self.asked['end'] = answer, 'ok' if done else 'short'
@@ -83,6 +110,9 @@ class Question:
 
 class Nobody:
     """Nobody keeps this one."""
+
+    def really(self, system=None, **settings):
+        pass
 
     def answered(self, answer, done=True):
         return answer
@@ -110,13 +140,17 @@ def start(jid, opts, reference, prompt, batch=None):
     token = _job.set((jid, opts, bool(reference), batch))
     fixed = any(opts.get(k) for k in ('refine', 'extend_only', 'cutout_only', 'style_only'))  # Then the prompt is a sentence of the workbench.
     typed, look = '' if fixed else (opts.get('typed') or prompt).strip(), opts.get('style')
+    names = [typed, *([opts['composed']] if opts.get('composed') else [])]
     _later(_begin, jid, {
         'typed': typed, **({'composed': prompt} if opts.get('typed') and opts.get('expand') and prompt != typed else {}), 'avoid': opts.get('negative'),
         **({'style': {k: look[k] for k in ('name', 'text', 'lora', 'strength') if k in look}} if look else {}),
         'set': {k: opts[k] for k in ('preset', 'aspect', 'size', 'detail', 'turbo', 'fine', 'sampler', 'schedule', 'helper', 'think', 'seed', 'extend', 'backdrop', 'own_words', 'more') if opts.get(k) is not None},
         **({'batch': list(batch)} if batch else {}), 'base': opts.get('previous') or ('upload' if reference else None), 'helpers': len(opts.get('helpers') or ())})
-    if not opts.get('expand') and (opts.get('typed') or opts.get('expanded') or opts.get('style_details')):
-        _later(_known, jid, opts.get('style_details') or prompt, typed, bool(opts.get('expanded') or opts.get('style_details')))
+    if opts.get('places'):
+        _later(_placed, jid, names, opts['places'])
+    if not opts.get('expand') and (not fixed or opts.get('style_details')):  # Without other words of the person only the text itself can tell where it comes from.
+        told = opts.get('typed') or opts.get('expanded') or opts.get('style_details')
+        _later(_known, jid, opts.get('style_details') or prompt, names if told else [], bool(opts.get('expanded') or opts.get('style_details')))
     return token
 
 
@@ -127,9 +161,11 @@ def end(token):
 
 
 @contextmanager
-def writing(prompt, what='write'):
-    """The questions in here make one text. Whoever has it says became(text). Without a question it was written before, and that one counts."""
-    box = Box('words', {'for': what}, prompt or '')
+def writing(prompt, what='write', said=None):
+    """The questions in here make one text. Whoever has it says became(text). Without a question it was written before, and that one counts.
+
+    said: what the person typed, when the prompt is more than that."""
+    box = Box('words', {'for': what}, prompt or '', prompt or '' if said is None else said)
     token = _open.set(box)
     try:
         yield box
@@ -144,20 +180,40 @@ def _close(box):
     if box.asked:
         _later(_keep, box, job and job[0])
     elif job and box.made and box.made != box.typed:
-        _later(_known, job[0], box.made, box.typed)
+        _later(_known, job[0], box.made, [box.typed, box.said])
 
 
 @contextmanager
 def looking(jid):
-    """The questions in here compare a finished picture with the request. Kept only when something was found, so a look that made way leaves nothing."""
+    """The questions in here compare a finished picture with the request. One without a result is kept too, except when it made_way()."""
     box = Box('looked', {})
+    token = _open.set(box)
+    try:
+        yield box
+    except Exception as exc:
+        if isinstance(exc, (noctq_stop.Stopped, noctq_stop.Detached)):
+            box.made_way()
+        raise
+    except BaseException:
+        box.made_way()
+        raise
+    finally:
+        _open.reset(token)
+        if box.kind:
+            _later(_keep, box, jid)
+
+
+@contextmanager
+def ordering(text):
+    """The question in here finds what hides what in a sentence. Whoever has the answer says placed(places). It waits in memory for a picture that uses it."""
+    box = Box('places', {}, text or '', text or '')
     token = _open.set(box)
     try:
         yield box
     finally:
         _open.reset(token)
-        if 'points' in box.about:
-            _later(_keep, box, jid)
+        if box.asked and 'places' in box.about:
+            _later(_keep, box, None)
 
 
 @contextmanager
@@ -203,32 +259,58 @@ def note(jid, kind, **about):
     _later(_note, jid, kind, about)
 
 
+def hold(jid, texts, *names):
+    """These words are stored with this job, or with the batch that it belongs to, for pictures that are drawn later. names: what they were written from."""
+    _later(_hold, jid, tuple(texts), names)
+
+
+def hand_over(ids, jid):
+    """What was held for these jobs is drawn with this one now."""
+    _later(_hand_over, tuple(i for i in ids if i != jid), jid)
+
+
+def let_go(ids):
+    """Nobody draws the words any more that were held for these jobs. What a picture uses stays with that picture."""
+    _later(_let_go, tuple(ids))
+
+
+def forget_soon(ids):
+    """forget() without a wait, for whoever still has the card. What fails now is done with the next one, or after the next start."""
+    _later(_forget, frozenset(ids))
+
+
 def forget(ids, seconds=10):
     """Take the records of these pictures away, also from the free space of the file. True when nothing of them is left.
 
     It waits for its turn behind all that is still to be written, and what comes later for them is dropped."""
     until = time.monotonic() + seconds
-    return any(_wait(_forget, max(.1, until - time.monotonic()), frozenset(ids)) is True for _ in range(2))  # A damaged file goes with the first try, and the second one finds nothing.
+    try:
+        return _wait(_forget, seconds, frozenset(ids)) is True
+    except Unread:
+        return False
 
 
 def tidy(living):
     """After a start: records of pictures that are not in the history any more. living: a function that returns the ids that are."""
-    _wait(_tidy, 60, living)
+    try:
+        _wait(_tidy, 60, living)
+    except Unread:
+        pass  # It is noted, and the next start does it.
 
 
 def read(jid):
-    """[step], in the order of time. Rules of a writer come as {'id', 'name', 'chars'}, see rule()."""
-    return _wait(_read, 5, jid) or []
+    """[step], in the order of time. Rules of a writer come as {'id', 'name', 'chars'}, see rule(). An empty list: there is no record. Unread: nobody knows."""
+    return _wait(_read, 5, jid)
 
 
 def rule(jid, number):
-    """The whole of one text that this picture uses, or None."""
+    """The whole of one text that this picture uses, or None. Or Unread."""
     return _wait(_rule, 5, jid, number)
 
 
 def briefs(ids, rules=False):
-    """For the diagnosis: ({id: why.brief()}, [{'name', 'about', 'text', 'used'}]). The rules come once each, and only when they are wanted."""
-    return _wait(_briefs, 8, ids, rules) or ({}, [])
+    """For the diagnosis: ({id: why.brief()}, [{'name', 'about', 'text', 'used'}]). The rules come once each, and only when they are wanted. Or Unread."""
+    return _wait(_briefs, 6, ids, rules)
 
 
 # ---------- the one thread that has the file ----------
@@ -237,8 +319,8 @@ _thread = None
 _starting = threading.Lock()
 _db = None  # These are only touched by the thread.
 _gone = set()
-_kept = OrderedDict()  # {hash of a text: its Box}
-_from = {}  # {hash of what was typed: the last Box that was written from it}
+_owed = set()  # To be forgotten, and the file did not let us.
+_kept = OrderedDict()  # {Box: None}, the oldest first.
 
 
 def _later(work, *args):
@@ -252,14 +334,19 @@ def _later(work, *args):
 
 
 def _wait(work, seconds, *args):
-    """The answer of that work, or None when there is none in time. It is done later all the same."""
-    try:
+    """The answer of that work, or Unread when there is none in time. Then it is done later all the same."""
+    until, failed = time.monotonic() + seconds, None
+    for _ in range(2):  # A damaged file goes with the first try, and the second one finds a new one.
         answer = Future()
         _later(_answer, answer, work, args)
-        return answer.result(seconds)
-    except Exception as exc:  # TimeoutError too.
-        lost(exc)
-        return None
+        try:
+            return answer.result(max(.1, until - time.monotonic()))
+        except Exception as exc:  # TimeoutError too.
+            lost(exc)
+            failed = exc
+        if not isinstance(failed, sqlite3.DatabaseError) or time.monotonic() >= until:
+            break
+    raise Unread(type(failed).__name__) from None
 
 
 def _answer(answer, work, args):
@@ -288,6 +375,8 @@ def _run():
         for again in (False, True):
             try:
                 work(*args)
+                if _owed:  # The file lets us write again.
+                    _forget(())
             except BaseException as exc:
                 lost(exc)
                 if isinstance(exc, sqlite3.Error) and _mend(exc) and work is not _answer and not again:
@@ -311,8 +400,10 @@ def _mend(exc):
     if _db:
         _db.close()
         _db = None
-    for box in {id(b): b for b in (*_kept.values(), *_from.values())}.values():
+    for box in _boxes():
         box.item = None
+        if isinstance(box.before, int):
+            box.before = None
     try:
         for end in ('', '-wal', '-shm'):
             FILE.with_name(FILE.name + end).unlink(missing_ok=True)
@@ -333,12 +424,13 @@ def _open_file(create=True):
             c.execute('PRAGMA secure_delete=ON')  # Deleted words are overwritten.
             c.executescript('''
                 CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY, sha BLOB NOT NULL UNIQUE, body BLOB NOT NULL);
-                CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at REAL NOT NULL, made BLOB, about TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at REAL NOT NULL, about TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS names(sha BLOB NOT NULL, name BLOB NOT NULL, item INTEGER NOT NULL, PRIMARY KEY(sha, name, item)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS holds(item INTEGER NOT NULL, text INTEGER NOT NULL, PRIMARY KEY(item, text)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS told(job TEXT NOT NULL, item INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(job, item)) WITHOUT ROWID;
                 CREATE INDEX IF NOT EXISTS told_item ON told(item);
-                CREATE INDEX IF NOT EXISTS holds_text ON holds(text);
-                CREATE INDEX IF NOT EXISTS items_made ON items(made) WHERE made IS NOT NULL;''')
+                CREATE INDEX IF NOT EXISTS names_item ON names(item);
+                CREATE INDEX IF NOT EXISTS holds_text ON holds(text);''')
         except BaseException:
             c.close()
             raise
@@ -350,7 +442,7 @@ def _sha(text):
     return hashlib.sha256(text.strip().encode()).digest()[:16]
 
 
-def _put(c, kind, about, at=None, made=None):
+def _put(c, kind, about, at=None):
     """Write one step and return its row."""
     used = set()
 
@@ -364,7 +456,7 @@ def _put(c, kind, about, at=None, made=None):
         if isinstance(value, dict):
             return {k: packed(v, k) for k, v in value.items()}
         return [packed(v) for v in value] if isinstance(value, (list, tuple)) else value
-    item = c.execute('INSERT INTO items(kind, at, made, about) VALUES (?,?,?,?)', (kind, at or time.time(), made and _sha(made), json.dumps(packed(about), ensure_ascii=False))).lastrowid
+    item = c.execute('INSERT INTO items(kind, at, about) VALUES (?,?,?)', (kind, at or time.time(), json.dumps(packed(about), ensure_ascii=False))).lastrowid
     c.executemany('INSERT INTO holds VALUES (?,?)', [(item, t) for t in used])
     return item
 
@@ -379,12 +471,33 @@ def rule_name(system):
 
 
 def _tell(c, jid, item):
-    if jid not in _gone:
-        c.execute('INSERT OR IGNORE INTO told(job, item, n) VALUES (?,?,(SELECT COALESCE(MAX(n), 0) + 1 FROM told WHERE job=?))', (jid, item, jid))
+    if jid.removeprefix(HELD) not in _gone:
+        for step in _way(c, item):
+            c.execute('INSERT OR IGNORE INTO told(job, item, n) VALUES (?,?,(SELECT COALESCE(MAX(n), 0) + 1 FROM told WHERE job=?))', (jid, step, jid))
+
+
+def _way(c, item):
+    """This row, and before it those of the words that it began with, the first one first."""
+    found = []
+    while item and item not in found and (row := c.execute('SELECT about FROM items WHERE id=?', (item,)).fetchone()):
+        found.insert(0, item)
+        item = json.loads(row[0]).get('before')
+    return found
+
+
+def _boxes():
+    """All in memory, also those that only stand before another one."""
+    seen = {}
+    for box in _kept:
+        while isinstance(box, Box) and id(box) not in seen:
+            seen[id(box)] = box
+            box = box.before
+    return list(seen.values())
 
 
 def _clean(c):
     c.execute('DELETE FROM items WHERE id NOT IN (SELECT item FROM told)')
+    c.execute('DELETE FROM names WHERE item NOT IN (SELECT id FROM items)')
     c.execute('DELETE FROM holds WHERE item NOT IN (SELECT id FROM items)')
     c.execute('DELETE FROM texts WHERE id NOT IN (SELECT text FROM holds)')
 
@@ -394,7 +507,7 @@ def _begin(jid, about):
     if jid in _gone:
         return
     with _open_file() as c:
-        if c.execute("DELETE FROM told WHERE job=? AND item IN (SELECT id FROM items WHERE kind<>'words')", (jid,)).rowcount:
+        if c.execute("DELETE FROM told WHERE job=? AND item IN (SELECT id FROM items WHERE kind NOT IN ('words','places'))", (jid,)).rowcount:
             _clean(c)
         _tell(c, jid, _put(c, 'typed', about))
 
@@ -407,8 +520,8 @@ def _note(jid, kind, about):
 
 
 def _keep(box, jid):
-    """A text or a look is complete."""
-    if box.made is not None:
+    """A text, a look or a search is complete."""
+    if box.made is not None or box.kind == 'places':
         _remember(box)
     if jid and jid not in _gone:
         with _open_file() as c:
@@ -416,73 +529,162 @@ def _keep(box, jid):
 
 
 def _remember(box):
-    _kept[_sha(box.made)] = box
-    if box.typed.strip():
-        _from[_sha(box.typed)] = box
+    box.names = {_sha(box.typed), _sha(box.said)}
+    if box.kind == 'places':
+        box.sha = PLACES
+        box.names |= set(_things(box.about['places']))
+    else:
+        box.sha = _sha(box.made)
+        if box.typed.strip():  # Words that a model wrote can be written once more. Then what was typed for the first ones was typed for these too.
+            box.before = _came(box.typed, _sha(box.said) if box.said.strip() != box.typed.strip() else None)
+            box.names |= box.before.names if isinstance(box.before, Box) else {row[0] for row in _db.execute('SELECT name FROM names WHERE item=?', (box.before,))} if box.before else set()
+    _kept[box] = None
     while len(_kept) > WAITING:
-        _, old = _kept.popitem(last=False)
-        if _from.get(_sha(old.typed)) is old:
-            del _from[_sha(old.typed)]
+        _kept.popitem(last=False)
+
+
+def _things(places):
+    """One hash for each place, whoever stands in front there: the person may have changed that."""
+    return [_sha('\n'.join(sorted(thing['name'] for thing in place['things']))) for place in places]
+
+
+def _came(text, name=None):
+    """The last words that were written with this result, in memory and then in the file: a box, or a row. name: the hash of what was typed for them, or None for any.
+
+    Two sentences can get the same words. Then only what was typed tells them apart."""
+    sha = text if text is PLACES else _sha(text)
+    for box in reversed(_kept):
+        if box.sha == sha and (name is None or name in box.names):
+            return box
+    if c := _open_file(create=False):
+        row = c.execute('SELECT MAX(item) FROM names WHERE sha=?' + (' AND name=?' if name else ''), (sha, name) if name else (sha,)).fetchone()
+        return row[0]
+    return None
 
 
 def _stored(c, box, jid=None):
+    if not isinstance(box, Box):
+        return box
     if box.item is None or not c.execute('SELECT 1 FROM items WHERE id=?', (box.item,)).fetchone():
         about = {**box.about, 'asked': box.asked}
-        if box.kind == 'words':
+        if box.before and (before := _stored(c, box.before)):
+            about['before'] = before
+        if box.kind == 'places':
+            about['typed'] = box.typed
+        elif box.kind == 'words':
             used, taken, added = why.compared([traditional(q['answer'], box.typed) if q.get('answer') else '' for q in box.asked], box.made or '', box.typed)
             about.update(typed=box.typed, made=box.made, asked=[{**q, 'used': u} for q, u in zip(box.asked, used)], taken=taken, added=added)
+        elif 'points' not in about:
+            about['failed'] = True
         else:
             row = c.execute("SELECT i.about FROM told t JOIN items i ON i.id=t.item WHERE t.job=? AND i.kind='sent' ORDER BY t.n DESC LIMIT 1", (jid,)).fetchone()
             text = _whole(c, json.loads(row[0]))['text'] if row else None
             about['points'] = [{**p, **({'written': why.stands(p['want'], text)} if text and p.get('verdict') != 'yes' else {})} for p in box.about['points']]
-        box.item = _put(c, box.kind, about, box.at, box.made)
+        box.item = _put(c, box.kind, about, box.at)
+        if box.sha:
+            c.executemany('INSERT OR IGNORE INTO names VALUES (?,?,?)', [(box.sha, name, box.item) for name in box.names])
     return box.item
 
 
 def _known(jid, text, typed, sure=True):
     """This picture is drawn from words that were written before. Find out how, in memory and then in the file.
 
-    sure: somebody wrote them. Else the page may only have put lines of its own behind what was typed."""
+    typed: what they can have been written from. Empty when nobody said it, and then the words alone have to do.
+    sure: somebody wrote them. Else the page may only have put lines of its own behind what was typed, or behind what was written."""
     if jid in _gone:
-        return
-    c, sha = _open_file(), _sha(text)
-    with c:
-        if box := _kept.get(sha):
-            return _tell(c, jid, _stored(c, box))
-        if row := c.execute('SELECT id FROM items WHERE made=? ORDER BY id DESC LIMIT 1', (sha,)).fetchone():
-            return _tell(c, jid, row[0])
+        return None
+    names = [_sha(t) for t in typed]
+    found = next(filter(None, (_came(text, name) for name in names or [None])), None) or next(filter(None, (_came(t) for t in typed if t.strip() and text.strip().startswith(t.strip()))), None)
+    if not found and not names:
+        return None
+    with _open_file() as c:
+        if found:
+            return _tell(c, jid, _stored(c, found))
         if c.execute("SELECT 1 FROM told t JOIN items i ON i.id=t.item WHERE t.job=? AND i.kind='words'", (jid,)).fetchone():
             return None
-        if text.strip() == typed.strip():
+        if text.strip() in {t.strip() for t in typed}:
             return None  # Nobody wrote anything.
-        if typed.strip() and (box := _from.get(_sha(typed))) and why.compared([box.made], text)[0][0]:  # The person has changed what was written.
+        box = next((b for b in reversed(_kept) if b.made and any(t.strip() and name in b.names for t, name in zip(typed, names))), None)
+        if box and why.compared([box.made], text)[0][0]:  # The person has changed what was written.
             _tell(c, jid, _stored(c, box))
             return _tell(c, jid, _put(c, 'words', {'for': 'write', 'edited': True, 'asked': [], 'made': text}))
         if sure:
             _tell(c, jid, _put(c, 'words', {'for': 'write', 'lost': True, 'asked': [], 'made': text}))
 
 
+def _placed(jid, typed, places):
+    """What hides what was put in order for this picture. Somebody asked a model for it, or the person named it alone."""
+    names = [_sha(t) for t in typed if t.strip()] + _things(places)
+    if found := next(filter(None, (_came(PLACES, name) for name in names)), None):
+        with _open_file() as c:
+            _tell(c, jid, _stored(c, found))
+
+
+def _hold(jid, texts, typed):
+    names = [_sha(t) for t in typed]
+    if jid not in _gone:
+        with _open_file() as c:
+            for text in texts:
+                if found := next(filter(None, (_came(text, name) for name in names)), None):
+                    _tell(c, HELD + jid, _stored(c, found))
+
+
+def _hand_over(ids, jid):
+    if c := _open_file(create=False):
+        with c:
+            for old in ids:
+                for item, in c.execute('SELECT item FROM told WHERE job=? ORDER BY n', (HELD + old,)).fetchall():
+                    _tell(c, HELD + jid, item)
+                c.execute('DELETE FROM told WHERE job=?', (HELD + old,))
+
+
+def _let_go(ids):
+    if c := _open_file(create=False):
+        with c:
+            if sum(c.execute('DELETE FROM told WHERE job=?', (HELD + jid,)).rowcount for jid in ids):
+                _clean(c)
+        _away(c)
+        c.execute('PRAGMA wal_checkpoint(TRUNCATE)')  # No copy of the words stays beside the file.
+
+
+def _away(c):
+    """The boxes whose row is gone. They forget it, because its number comes back for another one."""
+    left = {row[0] for row in c.execute('SELECT id FROM items')}
+    found = []
+    for box in _boxes():
+        if box.item is not None and box.item not in left:
+            box.item = None
+            found.append(box)
+        if isinstance(box.before, int) and box.before not in left:
+            box.before = None
+    return found
+
+
 def _forget(ids):
     _gone.update(ids)
+    _owed.update(ids)
     c = _open_file(create=False)
-    if c is None:
-        return True
-    with c:
-        c.executemany('DELETE FROM told WHERE job=?', [(jid,) for jid in ids])
-        _clean(c)
-    left = {row[0] for row in c.execute('SELECT id FROM items')}
-    away = {id(b) for b in _kept.values() if b.item is not None and b.item not in left}
-    typed = {_sha(b.typed) for b in _kept.values() if id(b) in away}
-    for table in (_kept, _from):  # Also a draft from the same sentence that nobody has sent yet.
-        for key in [k for k, b in table.items() if id(b) in away or b.item is None and _sha(b.typed) in typed]:
-            del table[key]
-    return c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0] == 0
+    if c is not None:
+        with c:
+            c.executemany('DELETE FROM told WHERE job=?', [(mark + jid,) for jid in _owed for mark in ('', HELD)])
+            _clean(c)
+        away = _away(c)
+        names = set().union(*(b.names for b in away)) if away else set()
+        for box in [b for b in _kept if b in away or b.item is None and b.names & names]:  # Also a draft from the same sentence that nobody has sent yet.
+            del _kept[box]
+        for box in _kept:
+            if box.before in away:
+                box.before = None
+        if c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:
+            return False
+    _owed.clear()
+    return True
 
 
 def _tidy(living):
     c = _open_file(create=False)
     if c is not None:
-        here = {row[0] for row in c.execute('SELECT DISTINCT job FROM told')}
+        here = {row[0].removeprefix(HELD) for row in c.execute('SELECT DISTINCT job FROM told')}
         if over := here - set(living()):
             _forget(over)
 
@@ -506,10 +708,11 @@ def _read(jid):
     steps, begun = [], None
     for item, kind, at, about in c.execute('SELECT i.id, i.kind, i.at, i.about FROM told t JOIN items i ON i.id=t.item WHERE t.job=? ORDER BY t.n', (jid,)).fetchall():
         step = {'kind': kind, 'at': round(at, 1), **_whole(c, json.loads(about))}
+        step.pop('before', None)
         if kind == 'typed':
             begun = at
         if kind == 'words':
-            step['shared'] = c.execute('SELECT COUNT(*) - 1 FROM told WHERE item=?', (item,)).fetchone()[0]
+            step['shared'] = c.execute('SELECT COUNT(*) - 1 FROM told WHERE item=? AND substr(job, 1, 1)<>?', (item, HELD)).fetchone()[0]  # How many other pictures.
             if begun and at < begun - .05 and not step.get('lost') and not step.get('edited'):
                 step['ahead'] = True
         steps.append(step)
