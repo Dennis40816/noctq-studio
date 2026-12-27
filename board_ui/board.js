@@ -1820,7 +1820,7 @@ const about=(()=>{
   picture.hidden=!many||beside||row||!j.result;if(!picture.hidden)setPicture(picture,j);
   // The first and the last two, and the one that is shown. The rest is one press away.
   const at=group.indexOf(j),keep=x=>{const i=group.indexOf(x);return all||size<5||i<2||i===group.length-1&&size===group.length||i===at;},rest=group.filter(x=>beside&&!row?true:!row?x!==j:!like(x)),left=size-group.length+rest.filter(x=>!keep(x)).length;
-  const unfold=btn('其他 '+left+' 個版本',()=>{all=true;key='';const g=job;show(g);if(!fetching&&groupAt(familyOf(g),placeOf(g))>group.length){fetching=true;void wholeFamily(familyOf(g),placeOf(g)).catch(e=>toastError(reason(e,'請稍後再試。'))).finally(()=>{fetching=false;if(job===g){key='';show(g);}});}},'version more');
+  const unfold=btn('其他 '+left+' 張',()=>{all=true;key='';const g=job;show(g);if(!fetching&&groupAt(familyOf(g),placeOf(g))>group.length){fetching=true;void wholeFamily(familyOf(g),placeOf(g)).catch(e=>toastError(reason(e,'請稍後再試。'))).finally(()=>{fetching=false;if(job===g){key='';show(g);}});}},'version more');
   const newer=many&&!beside?rest.filter(x=>keep(x)&&group.indexOf(x)<at):[],older=many?rest.filter(x=>keep(x)&&(beside||group.indexOf(x)>at)):[],lists=[newer,older].map(l=>l.map(line));
   if(many&&left>0){const after=lists[1],last=size===group.length&&keep(group.at(-1))&&older.at(-1)===group.at(-1);after.splice(last?after.length-1:after.length,0,unfold);}
   for(const [i,id] of ['aboutBefore','aboutAfter'].entries())el(id).replaceChildren(...lists[i]);

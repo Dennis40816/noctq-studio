@@ -3,7 +3,7 @@
 'use strict';
 // BEGIN PURE
 // Every picture has a tag, which stands on it too: 3 is version 3, 0 the person's own first file, B5 the base of version 5 that is no longer in the group, R3 the second picture of version 3.
-const castName=tag=>tag==='0'?'起始圖':tag[0]==='B'?'版本 '+tag.slice(1)+' 的底圖':tag[0]==='R'?'版本 '+tag.slice(1)+' 的參考圖':'版本 '+tag;
+const castName=tag=>tag==='0'?'起始圖':tag[0]==='B'?'第 '+tag.slice(1)+' 張的底圖':tag[0]==='R'?'第 '+tag.slice(1)+' 張的參考圖':'第 '+tag+' 張';
 const isVersion=item=>/^[1-9]\d*$/.test(item.tag),after=name=>name+(/\d$/.test(name)?' ':'');
 // Two versions with the same one were asked for in the same words and settings. Only the seed can be another one.
 function askedFor(job,base){
@@ -64,7 +64,7 @@ function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
 }
 // How this model edits. docs/GUIDE.md says the same to the person.
 const EDITS=`- 每次改圖，它都看得到底圖，也會照著底圖畫。要求寫得含糊時，它就照抄底圖，看起來像沒有改。
-- 它只看得到底圖、參考圖和這一次的提示詞，看不到其他版本，也看不到以前的要求。「改回來」「像第一張那樣」對它沒有意義，「再大一點」太含糊。
+- 它只看得到底圖、參考圖和這一次的提示詞，看不到這組的其他圖，也看不到以前的要求。「改回來」「像第一張那樣」對它沒有意義，「再大一點」太含糊。
 - 最有效的是一句清楚的話：哪一樣東西、在畫面哪裡、改完是什麼樣子。例如「把桌上左邊的白色杯子換成藍色陶碗，碗裡裝著橘子」。
 - 要拿掉東西時，寫出那個位置改完會看到什麼。例如「拿掉杯子，那裡只剩平整的木桌面」。
 - 有東西不能跟著變時，直接寫出來。例如「腳踏車還停在他旁邊」。
@@ -73,16 +73,16 @@ const EDITS=`- 每次改圖，它都看得到底圖，也會照著底圖畫。�
 - 同一張底圖、同一句話，只換種子再畫，結果通常差不多。`;
 const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒有寫時，用臺灣慣用的繁體中文。整份回答簡短，照這個順序：
 1. 主要原因：先用一句話說。
-2. 要求有沒有做到：每個要求一行，寫版本、要求、有或沒有、圖上實際看到什麼。先看圖再判斷。工作台的核對可能看錯，以圖為準。看不出來就寫看不出來。結果相同的可以寫在一起。
-3. 為什麼：一到三點，指出是哪個版本的哪些字，或哪個設定。
+2. 要求有沒有做到：每個要求一行，寫第幾張、要求、有或沒有、圖上實際看到什麼。先看圖再判斷。工作台的核對可能看錯，以圖為準。看不出來就寫看不出來。結果相同的可以寫在一起。
+3. 為什麼：一到三點，指出是哪一張的哪些字，或哪個設定。
 4. 設定：寫出名稱、改成什麼、為什麼。名稱和值用上面列出的。不用改就寫「設定不用改」。要改的也寫進第 5 點的「設定：」那一行，我按一下就會全部套用。
 5. 最後給一個程式碼區塊，裡面是新的提示詞。第一行寫從哪一張改，第二行開始是提示詞，像這樣：
 \`\`\`
-底圖：版本 3
+底圖：第 3 張
 把左邊天空的紅色風箏放大，佔滿天空的左半邊，石橋和河面維持原本的樣子
 \`\`\`
-第一行只有三種寫法：「底圖：版本 N」、「底圖：起始圖」、「底圖：無」。「底圖：無」是不用底圖，重新畫一張。
-第二行開始的字會原封不動交給繪圖模型，所以不要寫版本編號，也不要寫說明。
+第一行只有三種寫法：「底圖：第 N 張」、「底圖：起始圖」、「底圖：無」。「底圖：無」是不用底圖，重新畫一張。
+第二行開始的字會原封不動交給繪圖模型，所以不要寫第幾張，也不要寫說明。
 - 從一張圖改時：用一到三句，把所有還算數的要求合在一起，每一樣都寫出東西、位置和改完的樣子。那張圖上已經做到的不用再寫。
 - 重新畫時：寫出整張圖完成後的樣子。
 - 每個還算數的要求都要寫進去，照我的意思，不減弱，也不加強。前後衝突時，以後面的為準。用我寫要求時用的語言。
@@ -98,7 +98,7 @@ function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={}
  const full=new Set([...liked,now,...versions.slice(-2).map(i=>i.tag)]);
  const own=i=>i.tag==='0'?'0 是起始圖，是我自己加進來的，不是這裡畫的。':i.tag[0]==='B'?i.tag+' 是'+castName(i.tag)+'，它已經不在這組。':i.tag+' 是'+castName(i.tag)+'。';
  const parts=[['圖',[...pictures.length?['每張圖上方黑條裡的編號是工作台加的，不屬於圖的內容。'+(pictures.some(isVersion)?'編號 '+pictures.find(isVersion).tag+' 就是'+castName(pictures.find(isVersion).tag)+'。':''),...brought.map(own)]:['這次沒有附圖，請看文字和工作台的核對。'],
-   (total>versions.length?'這組有 '+total+' 個版本，這裡是其中 '+versions.length+' 個，由舊到新':'由舊到新共 '+versions.length+' 個版本')+'，附上 '+pictures.length+' 張圖。'].join('\n')+'\n\n'
+   (total>versions.length?'這組有 '+total+' 張，這裡是其中 '+versions.length+' 張，由舊到新':'由舊到新共 '+versions.length+' 張')+'，附上 '+pictures.length+' 張圖。'].join('\n')+'\n\n'
    +[...versions.map(i=>factsOf(i,versions,{...tell,liked:liked.includes(i.tag),shown:shown.includes(i.tag),short:whole||full.has(i.tag)?0:200})),...[...styles].map(([name,text])=>'畫風「'+name+'」的內容：'+cutAt(text.trim(),whole?0:200))].join('\n\n')],
   origin,['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
  return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(p=>typeof p==='string'?p:'【'+p[0]+'】\n'+p[1]).join('\n\n');
@@ -115,7 +115,7 @@ function fitCast(sizes,room,order=sizes.map((_,i)=>i),forced=[]){
  for(const i of forced)shown.add(i);
  const list=all.filter(i=>shown.has(i));return {area:need(least,list)<=room?least:Math.max(64,Math.floor(room/list.length)-2),shown:list};
 }
-// The first line of the block: 底圖：版本 3. Gives the tag, '' for a new picture, '?' for something that nobody can read, null when it is no such line.
+// The first line of the block: 底圖：第 3 張. An older conversation says 底圖：版本 3. Gives the tag, '' for a new picture, '?' for something that nobody can read, null when it is no such line.
 // The answer has the language of the person, so the line comes in simplified letters or in English too. An English one only counts when it names a picture.
 const BASE_LINE=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(底[圖图]|base(?:\s+(?:image|picture))?)[\s*_]*(?:[:：=＝]|(?:[是為为用]|\s)(?=\s*(?:版本|第\s*\d|編號|编号|起始|[無无]\s*$)))[\s*_]*(.*)$/i;
 const DIGITS={〇:0,零:0,一:1,二:2,兩:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9};
@@ -125,10 +125,10 @@ function baseOf(line){
  const said=m[2].normalize('NFKC').replace(/[\s*_`「」『』【】[\]()"'“”。.#]/g,'').replace(/图/g,'圖').replace(/编号/g,'編號').replace(/张/g,'張').replace(/起始圖像|起始圖片/,'起始圖').replace(/^(?:version|ver|v)(?=\d)/i,'版本');
  const number=/^(?:第|版本|編號|圖)*(\d+)/.exec(said)?.[1]??/^(?:第|版本|編號|圖)+([〇零一二兩两三四五六七八九十]{1,3})/.exec(said)?.[1],n=number?numberOf(number):NaN;
  const tag=/^(?:無|无|没有|沒有|不用|不需要|none|nobase|new(?:image|picture)?$|新圖|畫新圖|重新畫|重新画)/i.test(said)?'':/^(?:起始圖|原圖|最初的圖|start(?:ing)?(?:image|picture)?$|original|(?:版本|編號)?0(?!\d))/i.test(said)?'0'
-  :/^(?:版本|編號)?B\d+/i.test(said)?'B'+/\d+/.exec(said)[0]:Number.isInteger(n)&&n>0?(/^版本[^的]+的底圖/.test(said)?'B':'')+n:'?';
- return /^b/i.test(m[1])&&(tag==='?'||/^\d+$/.test(tag)&&n>0&&!/^(?:第|版本|編號|圖)*\d+$/.test(said))?null:tag;
+  :/^(?:版本|編號)?B\d+/i.test(said)?'B'+/\d+/.exec(said)[0]:Number.isInteger(n)&&n>0?(/^(?:第|版本)[^的]+的底圖/.test(said)?'B':'')+n:'?';
+ return /^b/i.test(m[1])&&(tag==='?'||/^\d+$/.test(tag)&&n>0&&!/^(?:第|版本|編號|圖)*\d+張?$/.test(said))?null:tag;
 }
-const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩两三四五六七八九十]|[圖图]|[無无])[\s*_」』】)）]*(?:[，,。；;｜|]|\s(?!的底))[\s*_]*(.+)$/i; // Some models write all of it in one line.
+const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩两三四五六七八九十]|[圖图]|[無无])(?:\s*[張张])?[\s*_」』】)）]*(?:[，,。；;｜|]|\s(?![\s]*(?:的底|[張张])))[\s*_]*(.+)$/i; // Some models write all of it in one line.
 // A line that only says what comes next, and the same words in front of the prompt itself.
 const LABEL=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:新的?|new\s+)?(?:提示[詞词]|prompt)(?:如下)?[\s*_]*[:：]?[\s*_]*/i,isLabel=line=>LABEL.test(line)&&!line.replace(LABEL,'').trim();
 const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};

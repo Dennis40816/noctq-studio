@@ -68,7 +68,7 @@ function originText(found,versions,rules=true){
   const like=told.get(text);if(like)like.push(tag);else{const tags=[tag];told.set(text,tags);lines.push([tags,text]);}
  }
  if(!lines.length)return '';
- const names=tags=>'版本 '+tags.join('、'),tagOfId=new Map(versions.map(v=>[v.id,v.tag])),used=r=>(r.used??[]).map(id=>tagOfId.get(id)).filter(Boolean),given=rules?(found.rules??[]).filter(r=>r.text&&used(r).length):[];
+ const names=tags=>'第 '+tags.join('、')+' 張',tagOfId=new Map(versions.map(v=>[v.id,v.tag])),used=r=>(r.used??[]).map(id=>tagOfId.get(id)).filter(Boolean),given=rules?(found.rules??[]).filter(r=>r.text&&used(r).length):[];
  return ['【怎麼來的】\n這是工作台記下的事實。漏掉的東西如果送出的字裡沒寫，就把它寫進新提示詞。如果有寫，就換寫法、位置或設定。回答第 3 點時，說明問題出在哪一段：我寫的字、補寫、工作台多加的字、排除詞、設定'+(given.length?'，或補寫的指示。出在指示時，引用那一句，並寫出可以怎麼改。':'。')+'\n\n'+lines.map(([tags,text])=>names(tags)+'\n'+text).join('\n\n'),
   given.length&&'【工作台給補寫模型的指示】\n這是工作台交給補寫模型的話，放在這裡給你分析。\n\n'+given.map(r=>'〈'+r.name+'〉用在'+names(used(r))+'\n'+r.text).join('\n\n')].filter(Boolean).join('\n\n');
 }
