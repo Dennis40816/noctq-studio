@@ -2010,8 +2010,8 @@ const flows = {
     for (let n = 0; n < 60 && await p.run('wallGoesOn()'); n++) { await p.run(lower); await sleep(300); offered ||= await p.run(`lost>0&&!document.querySelector('#reelMore').hidden&&document.querySelector('#reelMore').textContent==='再載入一次'`); }
     assert.deepEqual([await p.run(`data.jobs.filter(j=>!j.folder).length`), await p.run('lost'), offered], [210, 2, true], 'the wall reaches the oldest picture, and offers to go on after a loss');
     // The page of the videos shows those in the folder as well.
-    await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!document.querySelector('#mine').hidden`);
-    await p.run(lose); await p.click('#mine'); const picks = `document.querySelectorAll('#pickGrid button').length`; await p.until(`${picks}>=60`); await look('pick');
+    await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen').textContent`);
+    await p.run(lose); await p.click('#first'); const picks = `document.querySelectorAll('#pickGrid button').length`; await p.until(`${picks}>=60`); await look('pick');
     let again = 0; for (let n = 0; n < 80 && !(await p.run(`document.querySelector('#pickMore').hidden`)); n++) { await p.run(`(e=>{e.scrollTop=e.scrollHeight;})(document.querySelector('#pick'))`); await sleep(200); if (await p.run(`!!document.querySelector('#pickMore').dataset.lost`)) { again++; await look('pick-lost'); await p.click('#pickMore'); } }
     assert.deepEqual([await p.run(picks), again > 0], [230, true], 'every picture can be chosen'); assert.equal(await p.run(`new Set([...document.querySelectorAll('#pickGrid img')].map(e=>e.src)).size`), 230, 'each of them once');
   },
