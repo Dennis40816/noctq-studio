@@ -86,6 +86,7 @@ function factsOf(j,from){
  const a=from.result?.size,b=j.result?.size;if(a&&b&&a.some((n,i)=>Math.abs(b[i]/n-1)>.02))facts.push({name:'尺寸',was:sizeOf(from),is:sizeOf(j)});
  return facts;
 }
+const tight=text=>text.replace(/(\d) 步/g,'$1\u00a0步').replace(/ × /g,'\u00a0×\u00a0'); // A number stays with its unit at the end of a line.
 const factWords=f=>f.name+' '+(f.plus?[...f.plus.map(w=>'+'+w),...f.minus.map(w=>'−'+w)].join(' '):f.was+' → '+f.is);
 // What all of these pictures have in common, so that it is said once.
 function sharedOf(jobs){
@@ -217,7 +218,7 @@ const SAYS={whole:'整張都變了',none:'看不出改變',many:'很多小地方
   if(from?.kind==='here')parts.push(btn('從 '+from.n+' 改的',()=>fillPreview(known(from.job.id)??from.job),'text-action'));
   else if(from){const s=document.createElement('span');s.textContent=fromWords({from,pics:[]},null);parts.push(s);}
   const own=j?ownOf(j):'';if(own){const s=document.createElement('span');s.textContent=own;parts.push(s);}
-  for(const f of facts){const s=document.createElement('span');if(f.plus)s.textContent=factWords(f);else{const old=document.createElement('s');old.textContent=f.was;s.append(f.name+' ',old,' → '+f.is);}parts.push(s);}
+  for(const f of facts){const s=document.createElement('span');if(f.plus)s.textContent=factWords(f);else{const old=document.createElement('s');old.textContent=tight(f.was);s.append(f.name+' ',old,' → '+tight(f.is));}parts.push(s);}
   const told=box.querySelector('.told-kind');box.replaceChildren(...parts,...same&&told?[told]:[]);box.hidden=!box.children.length;
   const row=node('previewMates');row.hidden=mates.length<2;row.replaceChildren(...mates.map((x,i)=>{
    const b=btn('',()=>fillPreview(known(x.id)??x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','同一句的第 '+(i+1)+' 張');if(x.id===j.id)b.setAttribute('aria-current','true');
@@ -245,5 +246,5 @@ const SAYS={whole:'整張都變了',none:'看不出改變',many:'很多小地方
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
  return Object.freeze({of,fromOf,seen,pair,show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
-  differenceOf,around,together,partFor,factsOf,factWords,sharedOf,stepsIn,fromWords,numberOf,wordsBeside,ownOf,refined:j=>!!j.options?.refine,SAYS});
+  differenceOf,around,together,partFor,factsOf,factWords,tight,sharedOf,stepsIn,fromWords,numberOf,wordsBeside,ownOf,refined:j=>!!j.options?.refine,SAYS});
 })();

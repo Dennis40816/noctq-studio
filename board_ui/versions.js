@@ -99,7 +99,7 @@ window.noctqVersions=(()=>{
    }
    if(from)facts.append(make('em','',from));
    if(step.again)facts.append(make('span','','和 '+step.again+' 同一句'));
-   for(const f of step.facts)facts.append(make('span','',noctqChange.factWords(f).replace(/(\d) 步/g,'$1\u00a0步').replace(/ × /g,'\u00a0×\u00a0')));
+   for(const f of step.facts)facts.append(make('span','',noctqChange.tight(noctqChange.factWords(f))));
    if(!several&&own(j))facts.append(make('span','',own(j)));
    if(!j.result)facts.append(make('span','vstate',stateOf(j)));
    const more=[j.reference2_url&&smallRef(j.reference2_url),...(j.helpers??[]).map(h=>h.thumb_url)].filter(Boolean);

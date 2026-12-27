@@ -102,6 +102,8 @@ node --check board_ui/howto.js
 node --check board_ui/room.js
 node --check board_ui/diagnose.js
 node --check board_ui/record.js
+node --check board_ui/change.js
+node --check board_ui/versions.js
 node --check board_ui/talk.js
 node --check board_ui/models.js
 node --check board_ui/steps.js
@@ -244,7 +246,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 一批圖的四格 | `board_ui/four.js`、`board_ui/four.css` | 一次畫好幾張時，單張畫面、圖片牆的大圖和動態島的詳細頁都用同一個 `noctqFour`。`fourOf()` 和 `fourFit()` 是純函式，由 `tests/ui-logic.test.cjs` 測試。`fourOf()` 決定哪幾張有格子：四張以內全部都有。超過時前三格固定，只有第四格跟著正在畫的那張換，所以其他格不會動。`fourFit()` 依圖的比例挑出最大的排法，不裁切。換排法要明顯比較大才會換，視窗稍微改變時才不會跳來跳去。格子只讀 640 像素的縮圖。正在畫的那格用同一個 `/api/preview/<id>?n=` 網址，所以不會多問伺服器。「還有 N 張」打開 `board.js` 原本的全部並排。圖片牆的格子由 `gather()` 和 `pick()` 打開。由流程 `four`（橫式）和 `four2`（直式、主頁、圖片牆、失敗、停止、改照片）測試 |
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 一次選好幾張 | `board_ui/choose.js` | 圖片牆的長按多選，和「同一組放在一起」的開關。圖片牆自己記選了哪些，圖庫沿用 `managing` 和 `selected`。`tilesOf()` 決定一格放一組還是一張，圖片牆、圖庫都從這裡拿。整組裡較早的圖由 `wholeFamily()` 補齊後一起選。 |
-| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
+| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()`，見下面的[一張圖改了什麼](#一張圖改了什麼) |
+| 一張圖改了什麼 | `board_ui/change.js`（`noctqChange`）、`versions.js`（`noctqVersions`）、`versions.css` | 見下面的[一張圖改了什麼](#一張圖改了什麼) |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下：`batch`、`nth`，還有那一張的編號 `id`，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。`under` 以資料庫裡的為準，正在畫的工作寫回 `options` 時不會蓋掉它（`still_under`）。一個位置只會看到一張圖：從垃圾桶或備份回來的圖，如果位置已經有別張，就排到下一個空位（`own_place`）。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶。工作台重新啟動後，要先向 ComfyUI 問清楚那張到底有沒有畫好，才會補畫 |
 | 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
 | 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip`。它等的那張被永久刪除時，`options.before` 會記著再前一張（`keep_ways`）。兩個都沒有時，`ways` 是空的，只能把它拿掉 |
@@ -338,6 +341,36 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 診斷 | 對話會整段存進歷史，歷史會備份，所以題目裡只放記號 `ORIGIN_MARK` 和圖的編號（`turn.record`）。`talkRoom.compose()` 送出前才用 `noctqRecord.wordsOf()` 換成內容 |
 
 測試紀錄時用自己寫的指示。真的補寫規則只比對長度和雜湊，不要印出來，截圖時也不要展開。
+
+## 一張圖改了什麼
+
+整組的步驟、大圖下面的「之前、之後」，都從 `change.js` 拿資料。別的畫面要顯示一筆工作改了什麼時，也用它，不要再寫一份。
+
+| 用什麼 | 做什麼 |
+| --- | --- |
+| `noctqChange.of(job)` | 使用者的句子、從哪張改的、和那一張不同的設定 |
+| `noctqChange.pair(job, 寬, 高)` | 同一個位置的改之前和改之後，兩個 `canvas`。`now` 是算好之後的答案 |
+| `noctqChange.stepsIn()` | 把一組圖排成步驟。同一個 `batch` 是一步，沒有 `batch` 時，同一張底圖、同一句話、設定相同而且相鄰的也算一步。沒畫成的自成一步 |
+| `noctqVersions.create()` | 畫出步驟的清單。`board.js` 決定按下去做什麼 |
+
+**哪裡變了**
+
+- `differenceOf()` 比較兩張 256 像素的小圖。回答有五種：`none` 看不出、`places` 有幾處、`many` 到處都有小地方、`much` 大半張、`whole` 整張。
+- 圖稍微移動或整體變亮一點不算改變。整張放大 0.5% 以上、加雜點、明顯變亮時會標錯，這是已知的限制。
+- 它在 12-28 用 81 對真的改圖量過，40 個單一位置的修改都標對地方。那些圖都是測試版自己畫的。照片、圈選、換畫風和一路改很多次的還沒有量。
+- 一次只算一對，而且等瀏覽器有空、那一列靠近畫面時才算。答案留在記憶體裡，關掉網頁就沒了。
+- 去背、放大、延伸不比較，前後都放完整的圖。
+- 頁面不能寫「有照你的意思改」。它只知道哪裡變了。
+
+**一個視窗，兩個位置**
+
+整組的內容是同一份 DOM。平常在 `.batch-dialog`，寬 1000、高 560 以上時，步驟移到大圖左邊的 `.preview-rail`（`toRail()`、`leaveRail()`）。關掉時清空，不留圖片和觀察器。
+
+**每一張自己的方向**
+
+`noctq_vary.says()` 和 `direction()` 用同一份選項，回傳最多兩個短名稱。`put_details()` 把它存成 `options.apart`，只有同一句的幾張新圖才有。在英文清單加一項時，`NAMES` 也要加一項，測試會檢查。畫圖和補寫都不讀 `apart`，舊版程式看到它也不受影響。
+
+頁面流程是 `history`，純函式的測試是 `tests/change.test.cjs`。
 
 ## 對話能讀多少
 
