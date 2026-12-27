@@ -67,7 +67,7 @@ def a_group(folder, number, rows):
 
 
 def histories(folder, note):
-    """A chain with a branch, four pictures of one sentence, sixty with three favourites, and a hundred and fifty."""
+    """A chain with a branch, pictures of one sentence, sixty with three favourites, a hundred and fifty, upright ones, and one that began with a photo."""
     def scene(*boxes, size=(640, 480)):
         image = picture(size)
         pen = ImageDraw.Draw(image)
@@ -89,7 +89,19 @@ def histories(folder, note):
     small = [scene((20 + n, 40, 90 + n, 110, (230, 180, 40)), size=(320, 240)) for n in range(150)]
     many = a_group(folder, 3, [{'words': f'往右一點，第 {n + 1} 次', 'image': small[n], 'base': n - 1 if n else None, 'star': n in (12, 30, 44), 'day': 4 if n < 30 else 5} for n in range(60)])
     more = a_group(folder, 4, [{'words': f'再往右，第 {n + 1} 次', 'image': small[n], 'base': n - 1 if n else None, 'day': 6} for n in range(150)])
-    note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more}), encoding='utf-8')
+    # Five of one sentence from before the writer was sent to different places, so they differ only by the seed.
+    same = a_group(folder, 5, [{'words': '雨後的小巷，一隻貓坐在門口', 'image': scene((40 + 60 * n, 300, 140 + 60 * n, 420, (60, 40 * n, 160)), size=(480, 640))} for n in range(5)])
+    plain = scene(size=(480, 640))
+    r, g, b = plain.split()
+    colder = Image.merge('RGB', (r.point(lambda v: max(0, v - 14)), g.point(lambda v: max(0, v - 14)), b.point(lambda v: min(255, v + 14))))
+    hat = colder.copy()
+    ImageDraw.Draw(hat).rectangle((180, 60, 300, 150), fill=(220, 30, 30))
+    other = scene(*((x, y, x + 60, y + 60, ((x * 7 + y) % 256, (y * 3) % 256, (x + y * 5) % 256)) for x in range(0, 480, 60) for y in range(0, 640, 60)), size=(480, 640))
+    tall = a_group(folder, 6, [
+        {'words': '門口的一位老人', 'image': plain}, {'words': '整張調冷一點', 'image': colder, 'base': 0}, {'words': '戴一頂紅帽子', 'image': hat, 'base': 1},
+        *({'words': '換成雪景', 'image': other, 'base': 2, 'batch': 'e' * 32, 'nth': n} for n in range(3)), {'words': '重新畫過', 'image': plain, 'base': 5}])
+    own = a_group(folder, 7, [{'words': '左邊放一個紅色方塊', 'image': scene(red), 'base': scene()}, {'words': '方塊換成綠色', 'image': scene(green), 'base': 0}])
+    note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more, 'same': same, 'tall': tall, 'own': own}), encoding='utf-8')
 
 
 def backup_files(folder):
@@ -213,9 +225,10 @@ class PageTest(unittest.TestCase):
                     for n in range(1, 9):
                         fill(env.folder, 1, n, prompt=f'黃昏的車站，第{n}月台上有一盞燈。')
                     fill(env.folder, 4, 9, family=f'{9:032x}', prompt='窗邊的一艘紙船')
+                    fill(env.folder, 1, 13, family=f'{9:032x}', prompt='窗邊的兩艘紙船')
                 if name == 'beside':
                     moving_pictures(env.folder)
-                if name == 'history':
+                if name in ('history', 'history2'):
                     histories(env.folder, Path(folder) / 'groups.json')
                 if name == 'lying':
                     backup_files(Path(folder) / 'copies')
@@ -244,7 +257,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'came', 'history', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'came', 'history', 'history2', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
