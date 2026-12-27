@@ -302,7 +302,7 @@ def helper_view(row, n, h):
 
 
 def reply(data, status=200, headers=None):
-    return web.json_response(data, status=status, headers=headers, dumps=lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':')))
+    return web.json_response(data, status=status, headers=headers, dumps=shared.written)
 
 
 def error(status, message):

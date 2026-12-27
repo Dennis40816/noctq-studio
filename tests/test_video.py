@@ -1,4 +1,5 @@
 """Short videos: the words first, then the video, and always a way on when the model writes something else."""
+import asyncio
 import base64
 import io
 import json
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -274,8 +277,8 @@ class Story(unittest.TestCase):
         after, fresh = story.merged(plan, '{"camera": {"zh": "推近。", "en": "The camera pushes in."}}', 5)
         self.assertEqual((fresh, after['steps']), (['camera'], plan['steps']))
         mine = story.edited(plan, {'s1': '壺蓋跳起來。'}, 5)
-        after, fresh = story.merged(mine, '{"steps": [{"n": 2, "zh": "別的字", "en": "The lid jumps."}]}', 5, ['s1'])
-        self.assertEqual((after['steps'][1]['zh'], after['steps'][1]['en'], story.waiting(after)), ('壺蓋跳起來。', 'The lid jumps.', []))
+        after, fresh = story.english(mine, '{"steps": [{"n": 2, "zh": "別的字", "en": "The lid jumps."}]}', ['s1'])
+        self.assertEqual((after['steps'][1]['zh'], after['steps'][1]['en'], story.waiting(after), fresh), ('壺蓋跳起來。', 'The lid jumps.', [], ['s1']))
         three = [{'from': n, 'to': n + 1, 'zh': '步', 'en': f'step {n}'} for n in range(3)]
         after, fresh = story.merged(plan, json.dumps({'all': True, 'steps': three}), 5)
         self.assertEqual((fresh, after['steps'][-1]['to']), (['s0', 's1', 's2'], 5))
@@ -283,6 +286,18 @@ class Story(unittest.TestCase):
         self.assertEqual([(s['from'], s['to']) for s in after['steps']], [(0, 4), (4, 5)])
         self.assertEqual(story.merged(plan, 'I cannot help with that.', 5), (None, []))
         self.assertEqual(story.merged(plan, '{}', 5), (plan, []))
+
+    def test_missing_english_changes_nothing_else(self):
+        plan = story.edited(story.read(WRITTEN, 5), {'s1': '壺蓋跳起來。'}, 5)
+        more = {'camera': {'zh': '推近。', 'en': 'The camera pushes in.'}, 'look': 'Oil.', 'who': 'the lid', 'music': {'zh': '鼓', 'en': 'Drums.'}}
+        rows = [{'n': 1, 'zh': '別的', 'en': 'Something else.', 'from': 0, 'to': 4}, {'n': 2, 'zh': '別的', 'en': 'The lid jumps.', 'from': 4, 'to': 5}]
+        for answer in ({**more, 'steps': rows}, {**more, 'steps': [{k: v for k, v in row.items() if k != 'n'} for row in rows], 'all': True}):
+            after, fresh = story.english(plan, json.dumps(answer), ['s1'])
+            self.assertEqual(fresh, ['s1'])
+            self.assertEqual(after, {**plan, 'steps': [plan['steps'][0], {**plan['steps'][1], 'en': 'The lid jumps.'}]})
+        for answer in ({**more, 'steps': [*rows, rows[0]], 'all': True}, more, {'steps': [{'n': 2, 'zh': '別的'}]}, {'steps': 3}):
+            self.assertEqual(story.english(plan, json.dumps(answer), ['s1']), (plan, []), 'it goes as the person wrote it')
+        self.assertEqual(story.english(plan, 'I cannot help with that.', ['s1']), (None, []))
 
     def test_what_the_helper_is_told(self):
         for more in ({}, {'picture': False}, {'ending': True}, {'picture': False, 'ending': True}, {'onward': True}, {'onward': True, 'ending': True}, {'poses': True, 'ending': True}):
@@ -293,6 +308,70 @@ class Story(unittest.TestCase):
         self.assertIn('5 or 6 steps', story.system(10))
         self.assertNotRegex(story.change(10), r'\{(?:seconds|count)\}')
         self.assertIn('慢一點', story.question(story.read(WRITTEN, 5), '蒸氣上升', '慢一點'))
+
+    def test_the_helper_and_the_movement_of_the_camera(self):
+        free, free_end = story.system(5), story.system(5, ending=True)
+        self.assertIn('until the young woman is in the right third', free)
+        self.assertIn('pans left at slow speed.', free_end)
+        for text in (free_end, story.change(5, True)):
+            self.assertNotIn(' until the young woman', text, 'the last picture says how it ends')
+        for text in (free, story.change(5)):
+            self.assertNotIn('amplitude', text)
+            self.assertIn('"camera"', text)
+        for name in story.CAMERAS:
+            text = story.system(5, camera=name)
+            self.assertIn(story.aim(name)['en'], text)
+            self.assertNotIn('"camera"', text, 'the workbench writes that line')
+            self.assertNotRegex(text, r'\{(?:camera|line|who)\}')
+            self.assertEqual(text.count('"who"'), 1)
+
+    def test_the_line_of_the_camera(self):
+        answer = json.dumps({**PLAN, 'who': 'A small teapot.'})
+        plan = story.read(answer, 5, camera='left')
+        self.assertEqual(plan['camera']['en'], 'The camera pans left at slow speed until the small teapot is in the right third of the frame, still clearly visible, and a little more of the place at the left has come into view.')
+        self.assertIn('往左', plan['camera']['zh'])
+        self.assertEqual(story.waiting(plan), [])
+        self.assertEqual(story.read(answer, 5, camera='left', ending=True)['camera'], {'zh': '鏡頭慢慢往左。', 'en': 'The camera pans left at slow speed.'})
+        self.assertEqual(story.read(WRITTEN, 5, camera='in')['camera']['en'], 'The camera pushes in toward the main subject.', 'the helper named nobody')
+        # The other choices, and the way back to what the helper wrote.
+        free = story.read(answer, 5)
+        self.assertEqual(free['camera'], PLAN['camera'])
+        turned = story.aimed(free, 'around')
+        self.assertEqual((turned['camera']['en'], free['camera']), ('The camera moves in an arc shot around the small teapot.', PLAN['camera']))
+        self.assertEqual(story.aimed(story.aimed(turned, 'up'), '')['camera'], PLAN['camera'])
+        self.assertEqual(story.aimed(plan, '')['camera'], {'zh': '', 'en': ''}, 'the helper wrote none')
+        self.assertNotIn('The camera', story.told(story.aimed(plan, '')))
+        asked, fresh = story.merged(turned, '{"camera": {"zh": "跟著它。", "en": "The camera follows it."}}', 5)
+        self.assertEqual((fresh, story.aimed(story.aimed(asked, 'in'), '')['camera']['en']), (['camera'], 'The camera follows it.'))
+        # The helper repeats the line that was chosen: the choice stays, and the way back too. Another main subject has its name in it.
+        again, fresh = story.merged(turned, json.dumps({'camera': {'zh': '繞一圈。', 'en': turned['camera']['en']}}), 5, 'around')
+        self.assertEqual((again, fresh), (turned, []))
+        other, fresh = story.merged(turned, '{"look": "A brown dog in a room.", "who": "The brown dog."}', 5, 'around')
+        self.assertEqual((other['who'], other['camera']['en'], fresh, other['auto']), ('the brown dog', 'The camera moves in an arc shot around the brown dog.', ['camera'], PLAN['camera']))
+        self.assertEqual(story.aimed(other, 'in')['camera']['en'], 'The camera pushes in toward the brown dog.')
+        self.assertEqual(story.merged(free, '{"who": "the dog"}', 5)[0]['camera'], PLAN['camera'], 'nothing was chosen, so the line of the helper stays')
+        self.assertIn('"who": "the small teapot"', story.question(free, 'x'))
+        told = story.change(5, False, 'around', 'the small teapot')
+        self.assertIn('arc shot around the small teapot. This line stays the same unless', told)
+        self.assertIn('pushes in toward', told, 'the person can still ask for another one')
+        self.assertNotIn('has chosen', story.change(5))
+        # The own words, while a choice has their place.
+        own = story.edited(free, {'camera': '鏡頭飛過屋頂。'}, 5)
+        own, _ = story.english(own, '{"camera": {"zh": "x", "en": "The camera flies over the roof."}}', ['camera'])
+        away = story.aimed(story.aimed(own, 'in'), 'out')
+        self.assertEqual((away['own'], away['auto']), (own['camera'], PLAN['camera']))
+        self.assertEqual(story.waiting(story.edited(away, {'camera': '鏡頭飛過屋頂。'}, 5)), [], 'they come back with their English')
+        helped, _ = story.merged(story.edited(free, {'camera': '鏡頭飛過屋頂。'}, 5), '{"camera": {"zh": "鏡頭飛過屋頂。", "en": "The camera flies over the roof."}}', 5)
+        self.assertEqual((helped['camera']['en'], helped['auto']), ('The camera flies over the roof.', PLAN['camera']), 'only the English came')
+        self.assertNotIn('own', story.merged(away, '{"camera": {"zh": "跟著它。", "en": "The camera follows it."}}', 5, 'out')[0], 'the last wish is the newer one')
+        for name in story.CAMERAS:
+            self.assertTrue(all(story.says('It runs. ' + story.aim(name, 'the dog', end)['en'], name) for end in (False, True)))
+            self.assertFalse(story.says('It runs. The camera follows it.', name))
+        self.assertFalse(story.says('It runs.', ''))
+        # A plan from before the choices.
+        old = {k: v for k, v in free.items() if k not in ('who', 'auto')}
+        self.assertEqual(story.aimed(old, 'out')['camera']['en'], 'The camera pulls out, away from the main subject.')
+        self.assertEqual(story.aimed(story.aimed(old, 'out'), '')['camera'], PLAN['camera'])
 
 
 class Making(unittest.TestCase):
@@ -383,6 +462,21 @@ class Making(unittest.TestCase):
             made = video.graph(item(picture=picture, size='large', ending='x'), images, ends=['e.png', 'f.png'])
             self.assertEqual((made['start']['inputs']['last_frame'], made['start2']['inputs']['last_frame'], made['end1']['inputs']['image']), (['end0', 0], ['end1', 0], 'f.png'))
             self.assertEqual('first_frame' in made['start']['inputs'], picture)
+
+    def test_a_workbench_that_closes_stops_nothing(self):
+        async def close(over):
+            videos = video.Videos(mock.Mock())
+            jid = 'b' * 32
+            videos.items[jid] = {**item(id=jid, state='new', way='lively', at=1, began=0), 'family': jid}
+            videos.start(videos.items[jid], 'film')
+            while videos.items[jid]['state'] != 'line':
+                await asyncio.sleep(.01)
+            videos.over = over
+            videos.tasks[jid].cancel()
+            await videos.tasks[jid]
+            return json.loads((videos.place(videos.items[jid]) / 'about.json').read_text('utf-8'))['state']
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(video.CONFIG, 'data_dir', Path(folder)), mock.patch.object(video.Videos, 'make', lambda *_: time.sleep(.2)):
+            self.assertEqual([asyncio.run(close(over)) for over in (False, True)], ['stopped', 'line'])
 
     def test_the_settings(self):
         self.assertEqual(noctq_config.Config({'video_models': MODELS}).public()['video'], '1')
@@ -492,6 +586,105 @@ class Page(unittest.TestCase):
         code, plain = self.lab.call('/api/videos/' + jid, {'what': 'keep', 'text': TOLD})
         self.assertEqual((plain['state'], plain['text'], 'plan' in plain), ('written', TOLD, False))
 
+    def test_the_camera_that_was_chosen(self):
+        self.engine(film=json.dumps({**PLAN, 'who': 'the teapot'}), plan='{}')
+        jid = self.ask(camera='left')
+        found = self.until(jid, 'written', 'odd', 'failed')
+        self.assertEqual((found['state'], found['camera']), ('written', 'left'), found)
+        self.assertIn('pans left at slow speed until the teapot is in the right third', found['sent'])
+        self.assertIn('The camera pans left', self.lab.control()['last_writer']['29']['inputs']['value'])
+
+        def keep(jid=jid, **more):
+            code, said = self.lab.call('/api/videos/' + jid, {'what': 'keep', **more})
+            self.assertEqual(code, 200, said)
+            return said
+        # Another one changes the line at once, and nobody is asked.
+        asked = len(self.lab.control()['asked'])
+        turned = keep(camera='down')
+        self.assertEqual((turned['state'], turned['camera'], turned['waits'], turned['fresh']), ('written', 'down', False, ['camera']))
+        self.assertIn('tilts down', turned['sent'])
+        free = keep(camera='')
+        self.assertNotIn('camera', free)
+        self.assertNotIn('The camera', free['sent'])
+        # Own words are none of the choices, and a sentence to the helper can change the line as before.
+        keep(camera='in')
+        own = keep(rows={'camera': '鏡頭跟著它。'})
+        self.assertEqual(('camera' in own, own['waits'], own['plan']['camera']['zh']), (False, True, '鏡頭跟著它。'))
+        both = keep(rows={'s1': '壺蓋跳起來。'}, camera='static')
+        self.assertEqual((both['camera'], both['plan']['camera']['zh'], both['waits']), ('static', '鏡頭不動。', True))
+        self.assertEqual(len(self.lab.control()['asked']), asked)
+        self.engine(plan=json.dumps({'camera': {'zh': '鏡頭跟著它。', 'en': 'The camera follows it.'}}))
+        self.lab.call('/api/videos/' + jid, {'what': 'revise', 'say': '鏡頭跟著它'})
+        said = self.until(jid, 'written', 'failed')
+        self.assertEqual(('camera' in said, said['plan']['camera']['en']), (False, 'The camera follows it.'))
+        # It is kept with the video and with every other version. The helper is asked for missing English only, so another camera in its answer does not count.
+        self.engine(plan=json.dumps({'steps': [{'n': 2, 'zh': '別的', 'en': 'The lid trembles.'}], 'camera': {'zh': '鏡頭向左平移。', 'en': 'The camera pans left.'}}))
+        keep(rows={'s1': '壺蓋抖動。'}, camera='around')
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        done = self.until(jid, 'done', 'failed')
+        self.assertEqual((done['camera'], done['plan']['steps'][1]['zh'], 'The lid trembles.' in done['sent'], 'pans left' in done['sent']), ('around', '壺蓋抖動。', True, False))
+        self.engine(plan='{}')
+        self.assertIn('moves in an arc shot around the teapot.', done['sent'])
+        self.assertEqual(keep(camera='around')['id'], jid, 'nothing changed, so there is no other version')
+        for what in ('again', 'larger'):
+            other = self.until(self.lab.call('/api/videos/' + jid, {'what': what})[1]['id'], 'done', 'failed')
+            self.assertEqual((other['state'], other['camera'], other['sent']), ('done', 'around', done['sent']))
+        other = keep(camera='out')
+        self.assertNotEqual(other['id'], jid, 'the finished one stays')
+        self.assertEqual(self.until(jid, 'done')['sent'], done['sent'])
+        # Written again, the choice is still there.
+        self.lab.call('/api/videos/' + other['id'], {'what': 'write'})
+        self.assertIn('pulls out, away from the teapot', self.until(other['id'], 'written', 'failed')['sent'])
+        # Another main subject in one sentence: the movement stays the chosen one.
+        self.engine(plan=json.dumps({'look': 'A brown dog.', 'who': 'the brown dog'}))
+        self.lab.call('/api/videos/' + other['id'], {'what': 'revise', 'say': '主角改成小狗'})
+        dog = self.until(other['id'], 'written', 'failed')
+        self.assertEqual((dog['camera'], dog['fresh'], 'away from the brown dog' in dog['sent']), ('out', ['camera'], True))
+        # The person changed the English, so there is no line for a choice. Nothing is stored that the video would not have.
+        text = dog['text'].replace('A brown dog.', 'A black dog.')
+        self.assertEqual((keep(other['id'], text=text)['camera'], keep(other['id'], camera='static')['camera']), ('out', 'out'))
+        count = len(self.lab.call('/api/videos')[1]['videos'])
+        self.lab.call('/api/videos/' + other['id'], {'what': 'make'})
+        self.assertEqual(self.until(other['id'], 'done', 'failed')['camera'], 'out')
+        self.assertEqual(keep(other['id'], camera='static')['id'], other['id'])
+        self.assertEqual(len(self.lab.call('/api/videos')[1]['videos']), count, 'no other version with the same text')
+        self.assertNotIn('camera', keep(other['id'], text='A black dog runs.'), 'that text has no such movement')
+        for wrong in ('zoom', 3, ['in']):
+            self.assertEqual(self.lab.call('/api/videos', {'words': 'a', 'camera': wrong})[0], 400)
+            self.assertEqual(self.lab.call('/api/videos/' + other['id'], {'what': 'keep', 'camera': wrong})[0], 400)
+
+    def test_the_camera_without_a_description(self):
+        alone = self.until(self.ask(way='lively', camera='in'), 'done', 'failed')
+        self.assertEqual((alone['words'], alone['sent']), ('蒸氣上升', '蒸氣上升 The camera pushes in toward the main subject.'))
+        self.assertEqual(self.until(self.ask(way='lively', camera='right', last=png()), 'done', 'failed')['sent'], '蒸氣上升 The camera pans right at slow speed.', 'the last picture tells the end')
+        self.engine(film='I cannot help with that.')
+        jid = self.ask(camera='static')
+        self.until(jid, 'odd', 'failed')
+        self.lab.call('/api/videos/' + jid, {'what': 'plain'})
+        self.assertEqual(self.until(jid, 'done', 'failed')['sent'], '蒸氣上升 The camera holds a perfectly static shot.')
+
+    def test_a_video_from_before_the_choices(self):
+        self.engine(film=WRITTEN, plan='{}')
+        jid = self.ask(way='lively')
+        self.until(jid, 'done', 'failed')
+        about = self.lab.folder / 'data/videos' / jid / 'about.json'
+        self.lab.board.kill()
+        about.write_text(json.dumps({**json.loads(about.read_text('utf-8')), 'way': 'told', 'plan': PLAN, 'text': story.told(PLAN)}, ensure_ascii=False), 'utf-8')
+        self.lab.board.start()
+        self.assertNotIn('camera', self.until(jid, 'done'))
+        new = self.lab.call('/api/videos/' + jid, {'what': 'keep', 'camera': 'up'})[1]
+        self.assertIn('tilts up at slow speed until the main subject', new['sent'])
+        back = self.lab.call('/api/videos/' + new['id'], {'what': 'keep', 'camera': ''})[1]
+        self.assertEqual((back['id'], back['plan']['camera']), (new['id'], PLAN['camera']))
+
+    def test_every_part_of_a_long_video_has_its_own_camera(self):
+        first = item(way='lively', camera='left', text='a')
+        step = {k: first[k] for k in video.PART if k in first}
+        one, two = video.each({**item(text='b'), 'before': [step]})
+        self.assertEqual((one['camera'], 'camera' in two), ('left', False))
+        one, two = video.each({**item(text='b', camera='up'), 'before': [{k: v for k, v in step.items() if k != 'camera'}]})
+        self.assertEqual(('camera' in one, two['camera']), (False, 'up'))
+
     def test_several_at_once_have_the_same_words_and_other_seeds(self):
         self.engine(film=WRITTEN)
         self.addCleanup(self.engine, steps_delay=.01)
@@ -539,6 +732,66 @@ class Page(unittest.TestCase):
     def test_the_lively_way_asks_nobody_and_needs_no_picture(self):
         found = self.until(self.ask(way='lively', picture=None), 'done', 'failed')
         self.assertEqual((found['state'], found['sent'], found['picture']), ('done', '蒸氣上升', False), found)
+
+    def test_a_video_that_somebody_plays_is_deleted_as_soon_as_that_ends(self):
+        def wait(folder):
+            for _ in range(300):
+                if not folder.exists():
+                    return True
+                time.sleep(.03)
+        home, one, two, lost = self.lab.folder / 'data/videos', *(self.ask(way='lively') for _ in range(3))
+        for jid in (one, two, lost):
+            self.until(jid, 'done')
+        with (home / one / 'video.mp4').open('rb'):
+            self.assertEqual(self.lab.call(f'/api/videos/{one}/delete', {}), (200, {'ok': True, 'gone': False}))
+            self.assertEqual(self.lab.call(f'/api/videos/{one}/video.mp4', raw=True)[0], 404, 'it is off the list at once')
+            self.assertEqual({p.name for p in (home / one).iterdir()}, {'video.mp4', video.GONE})
+        self.assertTrue(wait(home / one), 'the film goes later')
+        with (home / two / 'video.mp4').open('rb'), (home / two / 'about.json').open('rb'):
+            self.lab.call(f'/api/videos/{two}/delete', {})
+            self.lab.board.kill()
+        (home / lost / 'about.json').unlink()
+        self.lab.board.start()
+        self.assertNotIn(two, [v['id'] for v in self.lab.call('/api/videos')[1]['videos']])
+        self.assertTrue(wait(home / two), 'the next start does it too')
+        self.assertTrue((home / lost / 'video.mp4').is_file(), 'a film that only lost its note stays')
+
+    def test_the_covers_are_small_copies(self):
+        jid = self.ask(way='lively', picture=png((1920, 1440)))
+        self.until(jid, 'done')
+
+        def cover(more=''):
+            code, data = self.lab.call(f'/api/videos/{jid}/first.png{more}', raw=True)
+            self.assertEqual(code, 200)
+            picture = Image.open(io.BytesIO(data))
+            return picture.format, picture.size, len(data)
+        self.assertEqual([cover(more)[:2] for more in ('', '?w=640', '?w=1280')], [('PNG', (1920, 1440)), ('WEBP', (640, 480)), ('WEBP', (1280, 960))])
+        self.assertLess(cover('?w=640')[2], cover()[2])
+        self.lab.call(f'/api/videos/{jid}/delete', {})
+        self.assertEqual(self.lab.call(f'/api/videos/{jid}/first.png?w=640', raw=True)[0], 404)
+
+    def test_the_list_comes_only_when_it_has_changed(self):
+        self.until(self.ask(way='lively'), 'done')
+
+        def look(tag=''):
+            request = urllib.request.Request(f'http://127.0.0.1:{self.lab.board_port}/api/videos', headers={'If-None-Match': tag})
+            try:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as reply:
+                    return reply.status, reply.headers['ETag'], len(reply.read())
+            except urllib.error.HTTPError as exc:
+                return exc.code, exc.headers['ETag'], len(exc.read())
+        code, tag, size = look()
+        self.assertEqual((code, size > 100), (200, True))
+        self.assertEqual(look(tag), (304, tag, 0))
+        self.until(self.ask(way='lively'), 'done')
+        code, other, _ = look(tag)
+        self.assertEqual((code, other != tag), (200, True))
+
+    def test_half_an_emoji_does_not_take_the_page_away(self):
+        jid = self.ask(way='lively', picture=None, words='貓 \ud83d')
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['words']), ('done', '貓 \ud83d'), found)
+        self.assertEqual(self.kept(jid)['words'], '貓 \ufffd', 'an older version can send what lies on the disk')
 
     def test_stop(self):
         self.engine(steps_delay=.3)
@@ -632,6 +885,51 @@ class Page(unittest.TestCase):
         for wrong in ('x', 3, self.ask()):
             self.assertEqual(self.lab.call('/api/videos', {'words': 'a', 'after': wrong})[0], 400)
 
+    def test_a_long_video_from_a_backup_can_be_changed(self):
+        """A backup has neither the parts nor the picture between them, see VIDEO_FILES in noctq_daily.py."""
+        self.engine(film=TOLD, real_film=True)
+        self.addCleanup(self.engine, real_film=False)
+        one = self.ask(way='lively')
+        self.until(one, 'done', 'failed')
+        two = self.until(self.ask(after=one, picture=None, words='蒸氣變大', way='lively'), 'done', 'failed')
+        home = self.lab.folder / 'data/videos' / two['id']
+        between, whole = (home / 'last.png').read_bytes(), self.pictures(two['id'])
+
+        def restored():
+            (home / 'last.png').unlink(missing_ok=True)
+            shutil.rmtree(home / 'parts', ignore_errors=True)
+
+        def change(what):
+            restored()
+            before = self.lab.control()['prompt']
+            code, said = self.lab.call('/api/videos/' + two['id'], {'what': what})
+            self.assertEqual(code, 200, said)
+            found = self.until(said['id'], 'written', 'done', 'odd', 'failed')
+            return found, self.lab.control()['prompt'] - before
+        written, _ = change('write')
+        self.assertEqual((written['state'], written['error']), ('written', ''))
+        self.assertEqual((home.with_name(written['id']) / 'last.png').read_bytes(), between, 'the very picture')
+        self.lab.call('/api/videos/' + written['id'], {'what': 'make'})
+        self.assertEqual(self.until(written['id'], 'done', 'failed')['state'], 'done')
+        self.assertEqual({p.name for p in home.iterdir()}, {'about.json', 'video.mp4', 'first.png'}, 'nothing is cut while the page waits')
+        again, films = change('again')
+        self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 1), 'only the last part is drawn')
+        self.assertEqual(self.lab.control()['last_film']['start']['inputs']['prompt'], '蒸氣變大')
+        after = self.pictures(again['id'])
+        self.assertEqual(len(after), len(whole))
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(after, whole)), 2)
+        larger, films = change('larger')
+        self.assertEqual((larger['state'], larger['lasts'], films), ('done', two['lasts'], 2), 'in another size both parts are drawn')
+        for made in (written, again, larger):
+            self.assertEqual(list(home.with_name(made['id']).glob('whole-*')), [])
+        restored()
+        three = self.until(self.ask(after=two['id'], picture=None, way='lively', words='蒸氣散去'), 'done', 'failed')
+        self.assertEqual((three['state'], len(three['before']), len(self.pictures(three['id']))), ('done', 2, len(whole) + video.length(5) + 17 - reel.OVER))
+        # When the film itself cannot be read, the parts are drawn again.
+        (home / 'video.mp4').write_bytes(b'no film')
+        again, films = change('again')
+        self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 2))
+
     def test_the_helper_poses_the_dummy(self):
         def pose(**more):
             return self.lab.call('/api/dummy', {'words': '揮手', 'seconds': 5, 'ratio': .577, **more})
@@ -668,6 +966,143 @@ class Page(unittest.TestCase):
         self.assertNotIn(b'{{', body)
         for name in video.FILES:
             self.assertEqual(self.lab.call('/video/' + name, raw=True)[0], 200)
+
+    def kept(self, jid):
+        """What the disk says about a video."""
+        return json.loads((self.lab.folder / 'data/videos' / jid / 'about.json').read_text('utf-8'))
+
+    def drawn_while_somebody_reads(self):
+        """A video that became ready while another program had its about.json open. Returns (its id, that file)."""
+        self.engine(steps_delay=.1)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        for _ in range(100):
+            if self.kept(jid)['state'] == 'drawing':
+                break
+            time.sleep(.01)
+        reader = (self.lab.folder / 'data/videos' / jid / 'about.json').open('rb')
+        self.addCleanup(reader.close)
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['error']), ('done', ''))
+        return jid, reader
+
+    def test_a_finished_video_stays_finished_while_somebody_reads_its_note(self):
+        jid, reader = self.drawn_while_somebody_reads()
+        time.sleep(1.5)
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.kept(jid)['state']), ('done', 'drawing'))
+        reader.close()
+        for _ in range(100):
+            if self.kept(jid)['state'] == 'done':
+                break
+            time.sleep(.05)
+        self.assertEqual(self.kept(jid)['state'], 'done', 'it is written down later')
+        self.assertEqual([p.name for p in (self.lab.folder / 'data/videos' / jid).glob('*.new')], [])
+
+    def test_a_finished_video_without_its_note_is_found_after_a_restart(self):
+        jid, reader = self.drawn_while_somebody_reads()
+        self.lab.board.kill()
+        reader.close()
+        self.assertEqual(self.kept(jid)['state'], 'drawing')
+        self.lab.board.start()
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.kept(jid)['state']), ('done', 'done'))
+
+    def again(self, engine=False):
+        """The workbench is killed and starts again. engine: ComfyUI as well, which then knows nothing any more."""
+        self.lab.board.kill()
+        if engine:
+            self.lab.comfy.kill()
+            self.lab.comfy.start()
+            self.engine(steps_delay=.1, film=TOLD)
+        self.lab.board.start()
+
+    def test_what_waits_and_what_is_drawn_goes_on_after_a_restart(self):
+        self.engine(steps_delay=.4)
+        self.addCleanup(self.engine, steps_delay=.01)
+        before = self.lab.control()['prompt']
+        ids = [self.ask(way='lively', words=f'第 {n} 支') for n in range(3)]
+        self.until(ids[0], 'drawing')
+        time.sleep(.5)
+        picture = [self.lab.submit(prompt=f'a boat {n}') for n in range(2)]
+        self.again()
+        self.assertEqual([self.until(jid, 'drawing', 'line', 'failed')['state'] for jid in ids], ['drawing', 'line', 'line'])
+        self.until(ids[0], 'done', 'failed')
+        self.engine(steps_delay=.01)
+        for jid in ids:
+            found = self.until(jid, 'done', 'failed')
+            self.assertEqual((found['state'], found['error']), ('done', ''))
+            self.assertEqual(self.lab.call(f'/api/videos/{jid}/video.mp4', raw=True), (200, b'film'))
+        self.assertEqual(self.lab.wait(picture[1])['status'], 'done', 'a picture waits for the video that ComfyUI still draws')
+        films = self.lab.control()['prompt'] - before - sum(self.lab.job(jid)['status'] == 'done' for jid in picture)
+        self.assertEqual(films, 3, 'nothing is drawn twice')
+        self.assertEqual(self.lab.call('/api/videos')[1]['videos'][0].keys() & {'asked', 'part', 'pid'}, set(), 'the page has no use for them')
+
+    def test_a_video_that_was_finished_while_the_workbench_was_away_is_taken(self):
+        self.engine(steps_delay=.1)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.lab.board.kill()
+        time.sleep(1.5)
+        self.assertEqual(len(list(self.lab.folder.glob(f'comfy/output/noctq-video-{jid}_*.mp4'))), 1)
+        before = self.lab.control()['prompt']
+        self.lab.board.start()
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.lab.control()['prompt']), ('done', before))
+
+    def test_a_video_that_nobody_knows_any_more_gets_one_more_try(self):
+        self.engine(steps_delay=.4)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.again(engine=True)
+        self.engine(steps_delay=.4)
+        before = self.lab.control()['prompt']
+        for _ in range(600):
+            if self.lab.control()['prompt'] > before:
+                break
+            time.sleep(.03)
+        time.sleep(.3)
+        self.assertEqual(self.until(jid, 'drawing', 'failed')['state'], 'drawing')
+        self.again(engine=True)
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual(found['state'], 'failed')
+        self.assertIn('重新啟動', found['error'])
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        self.assertEqual(self.until(jid, 'done', 'failed')['state'], 'done')
+        self.assertNotIn('tried', self.kept(jid)['asked'], 'a press begins anew')
+
+    def test_words_that_waited_for_the_engine_are_written_after_a_restart(self):
+        self.engine(film=TOLD, others=True)
+        self.addCleanup(self.engine, others=False)
+        jid = self.ask()
+        self.until(jid, 'line')
+        self.again()
+        self.engine(others=False)
+        found = self.until(jid, 'written', 'done', 'odd', 'failed')
+        self.assertEqual((found['state'], found['text']), ('written', TOLD))
+
+    def test_a_long_video_goes_on_with_the_part_that_was_drawn(self):
+        self.engine(real_film=True, steps_delay=.01)
+        self.addCleanup(self.engine, real_film=False, steps_delay=.01)
+        one = self.ask(way='lively')
+        self.until(one, 'done')
+        two = self.until(self.ask(after=one, picture=None, way='lively', words='蒸氣變大'), 'done', 'failed')
+        self.engine(steps_delay=.3)
+        before = self.lab.control()['prompt']
+        jid = self.lab.call('/api/videos/' + two['id'], {'what': 'larger'})[1]['id']
+        for part in (0, 1):  # Once in every part.
+            for _ in range(900):
+                if self.lab.control()['prompt'] == before + part + 1 and self.kept(jid).get('part') == part and self.kept(jid)['pid']:
+                    break
+                time.sleep(.03)
+            else:
+                self.fail(self.kept(jid))
+            self.again()
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['lasts'], self.lab.control()['prompt'] - before), ('done', two['lasts'], 2), found)
+        self.assertEqual(self.pictures(jid)[:100], self.pictures(jid, 'parts/0.mp4')[:100])
 
     def test_what_a_restart_cut_off_is_told(self):
         self.engine(film=TOLD)

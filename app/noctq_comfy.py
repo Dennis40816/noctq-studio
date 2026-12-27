@@ -305,14 +305,16 @@ def beside(graph):
     return {**{key: n for key, n in nodes.items() if n not in graph.values()}, **graph} if dated(nodes) == dates else graph
 
 
-def finished(graph, complete=bool, limit=HARD_LIMIT):
+def finished(graph, complete=bool, limit=HARD_LIMIT, sent=None):
     """Return (history record, seconds, peak MiB, submitted again). One crash of ComfyUI costs time, not the job.
 
-    complete(outputs) says whether everything the caller needs is there."""
+    complete(outputs) says whether everything the caller needs is there. sent(id) is told every time that the graph was submitted."""
     noctq_stop.check()
     started, again = time.monotonic(), False
     while True:
         pid = noctq_steps.LOADED.through(graph, submit, api)
+        if sent:
+            sent(pid)
         try:
             record, peak = wait_for(pid, limit=limit)
             break
