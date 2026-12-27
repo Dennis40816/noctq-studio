@@ -151,6 +151,30 @@ class Fast(unittest.TestCase):
         file.unlink()
         self.assertEqual(self.get(job['result']['thumb_url'])[0], 404)
 
+    # ---------- the trash ----------
+    def test_rows_of_the_trash_that_a_page_has_are_not_sent_again(self):
+        job, other = (self.main.wait(self.main.submit(prompt=p)) for p in ('a red fox', 'a boat'))
+        self.main.fill_trash(150)
+        self.main.call('/api/archive', {'ids': [job['id']], 'archive': True})
+
+        def ask(**headers):
+            _, data, head = self.get('/api/jobs', away=False, **headers)
+            return json.loads(data), head['X-NoctQ-Trash']
+        whole, silent = ask()
+        self.assertIsNone(silent, 'an older page gets what it always got')
+        first, mark = ask(**{'X-NoctQ-Trash': '0'})
+        self.assertEqual((first, len(first['trash'])), (whole, 100))
+        short, same = ask(**{'X-NoctQ-Trash': mark})
+        self.assertEqual((same, short), (mark, {k: v for k, v in whole.items() if k != 'trash'}))
+        self.assertEqual(self.get('/api/jobs?trash=1', away=False, **{'X-NoctQ-Trash': mark})[1], self.get('/api/jobs?trash=1', away=False)[1], 'who opens the trash gets it')
+        # Every change of these rows is told, also when only a file went missing.
+        next((self.main.folder / 'comfy/output').glob(f"*{job['id']}*")).unlink()
+        gone, mark = ask(**{'X-NoctQ-Trash': mark})
+        self.assertTrue(gone['trash'][0]['missing'])
+        self.main.call('/api/archive', {'ids': [other['id']], 'archive': True})
+        now, _ = ask(**{'X-NoctQ-Trash': mark})
+        self.assertEqual(([j['id'] for j in now['trash'][:2]], now['trash']), ([other['id'], job['id']], ask()[0]['trash']))
+
     # ---------- the step of the running picture ----------
     def listing(self, tag='', **headers):
         code, data, head = self.get('/api/jobs', **({'If-None-Match': tag} if tag else {}), **headers)

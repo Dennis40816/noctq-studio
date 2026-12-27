@@ -3205,6 +3205,10 @@ const flows = {
     await p.click('#trash');
     await p.until(`(document.querySelector('#history').scrollTop=1e6,!olderBusy&&document.querySelector('#more').hidden)`, 'who goes down comes to the end');
     assert.equal(await p.run(rows), 230, 'every deleted row can be reached');
+    // The page has the first rows of the trash. As long as they stay the same, the next lists come without them, and the page shows them all the same.
+    const all = `data.trash.map(j=>JSON.stringify(j)).join()`; await p.run(`window.rowsOf=${all}`);
+    assert.equal(await p.run(`(async()=>{const real=window.fetch;let short=false;window.fetch=async(a,o)=>{const r=await real(a,o);if(a==='/api/jobs'&&r.status===200)short=!('trash' in await r.clone().json());return r;};listingTag=null;listingBody=null;await poll();window.fetch=real;return short;})()`), true, 'they are not sent again');
+    assert.equal(await p.run(`${all}===rowsOf`), true, 'and nothing of them is lost');
     assert.equal(await p.run(`[...document.querySelectorAll('#jobs .job')].every((n,i)=>n.id==='job-'+(230-i).toString(16).padStart(32,'0'))`), true, 'in order');
     await p.run(`document.querySelector('#history').scrollTop=0`); await tidy('all of the trash');
     // A row restored from the last page leaves the trash, and the rest stays loaded.

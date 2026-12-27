@@ -2094,6 +2094,17 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
     return {**found, **around, 'count': count, 'pictures': pictures, 'trash': [state(r) for r in gone[:PAGE]], 'trash_more': len(gone) > PAGE, 'trash_count': history.count, 'trash_revision': history.revision}
 
 
+TRASH = 'X-NoctQ-Trash'  # The mark of the first rows of the trash that a page has. They seldom change and can be half of an answer.
+
+
+def spare_trash(found, have):
+    """Leave out the first rows of the trash when the page has them already. Returns their mark. It is made of the rows themselves, because a file can go missing without a word in the history."""
+    mark = hashlib.sha256(json.dumps(found['trash']).encode()).hexdigest()[:24]
+    if have == mark:
+        del found['trash']
+    return mark
+
+
 def held(req):
     """How many seconds a page lets its question for news wait."""
     try:
@@ -2132,7 +2143,8 @@ async def listing(req):
         return reply({'steps': live}, headers={'ETag': tag})
     turn = f'{started}-{placings}'
     found = await asyncio.to_thread(read_jobs, before, query, trash, starred, folder, opened, also)
-    return reply({**now, **found, 'placed': turn, 'page': page_tag(), 'owned_png_purge': True}, headers={'ETag': tag})
+    more = {TRASH: await asyncio.to_thread(spare_trash, found, req.headers[TRASH])} if TRASH in req.headers and 'trash_revision' in found else {}  # An older page does not say it and gets all of them.
+    return reply({**now, **found, 'placed': turn, 'page': page_tag(), 'owned_png_purge': True}, headers={'ETag': tag, **more})
 
 
 async def relatives(req):
