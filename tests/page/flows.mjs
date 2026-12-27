@@ -4330,7 +4330,8 @@ const flows = {
     assert.deepEqual(await p.run(parts('#jobs .preview')), [4, 2, 0]);
     assert.deepEqual(await p.run(filled), [true, true, true, true], 'the parts fill their tile: library, with the row behind it'); await look('library');
     // A group that gets one more picture is cut anew, and only once.
-    await p.go(HOME); await p.click('#homeRow button.sq:nth-child(2)'); await p.until(`imagePreview.open&&studio.home()&&${shown('#previewEdit')}`); await p.click('#previewEdit'); await make('a green hat');
+    await p.go(HOME); await p.click('#homeRow button.sq:nth-child(2)'); await p.until(`imagePreview.open&&studio.home()&&${shown('#previewEdit')}`); await p.click('#previewEdit');
+    await p.run(`{const x=document.querySelector('#candidateCount');x.value='1';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));}`); await make('a green hat'); // The four of before would stay.
     await p.go(HOME); await p.click('#historyToggle'); await p.until(`document.querySelector('#jobs .preview .mosaic.n3')&&${loaded}`, 'the library has the new picture of the group');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('#jobs .preview')].map(t=>[t.querySelectorAll('.mosaic').length,t.querySelectorAll('.mosaic>img').length])`), [[1, 3], [1, 4], [0, 0]]);
   },
