@@ -1296,7 +1296,8 @@ const dropLook=look=>lookTry(async()=>{
 // A window takes the place of the menu of styles, and the focus comes back to that menu.
 const fromArts=open=>()=>{if(artMenu.open){artMenu.open=false;artMenu.back=true;}open();};
 function lookMenu(key){
- const look=artEntry(key),mine=ownLooks.includes(look),use=['用這個畫風',LOOK_SIGNS.use,()=>wearNow(key)];
+ // The chosen one is not offered once more, unless the picture that is changed is in it already: then it is redrawn.
+ const look=artEntry(key),mine=ownLooks.includes(look),use=(key!==art.key||wearsArt())&&['用這個畫風',LOOK_SIGNS.use,()=>wearNow(key)];
  if(!look||key==='once')return null;
  return {label:'畫風「'+look.name+'」',groups:mine?[[use],[
   ['編輯',LOOK_SIGNS.edit,fromArts(()=>editLook(key))],['改名',LOOK_SIGNS.name,()=>nameLook(look)],

@@ -3,10 +3,10 @@
    It opens under the right button, under a finger that rests, with Shift+F10 or the menu key, and at a button with three dots.
    Used by the main page and by /video, so it knows no name of either. Read before both of them.
 
-   Under a finger, and in a window that is too low for it, a long list is a sheet of signs at the lower edge. What it offers is the same.
+   Under a finger a long list is a sheet of signs at the lower edge. In a low window of a computer it stands in two columns, still beside the pointer. What it offers is the same.
 
-   A menu is {label, at, groups, id, beside}. beside: it stands at the left of its button, and not below it. groups: [[[name, sign, what it does, may it be pressed, words]]]. An entry that is null is left out, and so is an empty group. One that does nothing (null) only tells.
-   The dangerous entry is the last, in a group of its own. words: what it asks first; only a second press does it. */
+   A menu is {label, at, groups, id, beside}. beside: it stands at the left of its button, and not below it. groups: [[[name, sign, what it does, may it be pressed, words, picture]]]. An entry that is null is left out, and so is an empty group. One that does nothing (null) only tells.
+   The dangerous entry is the last, in a group of its own. words: what it asks first; only a second press does it. picture: it is shown in place of the sign. */
 const noctqMenu=(()=>{
  const EDGE=8,HOLD=450,MOVED=10,FEW=8,DOTS='M5.500 12h.01M12 12h.01M18.500 12h.01';
  const things=new WeakMap(),seekers=[];
@@ -30,11 +30,15 @@ const noctqMenu=(()=>{
   const m=menu,ear=back;if(!m)return;menu=knob=back=null;ear?.destroy();m.remove();
   if(home&&from?.isConnected&&!(byHand()&&writes(from)))from.focus({preventScroll:true}); // No keyboard comes back by itself.
  }
- // A short list stands at its button when it has room there.
+ // A short list stands at its button when it has room there. A sheet is for a finger only: at the lower edge a sign would lie under the pointer of a mouse, and a second click would press it.
  function shape(){
-  const at=menu.scrollTop;menu.classList.remove('as-sheet');
-  const on=coarse.matches&&menu.querySelectorAll('.menu-row').length>FEW||menu.scrollHeight>menu.clientHeight+1;
-  menu.classList.toggle('as-sheet',on);menu.toggleAttribute('data-pulls',on);menu.scrollTop=at;
+  const at=menu.scrollTop,{classList:is}=menu;is.remove('as-sheet','in-five','in-two');
+  const tall=menu.scrollHeight>menu.clientHeight+1,on=coarse.matches&&place.x===undefined&&(tall||menu.querySelectorAll('.menu-row').length>FEW);
+  is.toggle('as-sheet',on);menu.toggleAttribute('data-pulls',on);
+  if(on){ // Five signs in a row, unless that breaks a name which stands in one line among four.
+   const lines=()=>[...menu.querySelectorAll('.menu-row>span')].map(s=>s.offsetHeight).join(),four=lines();is.add('in-five');if(lines()!==four)is.remove('in-five');
+  }else if(tall){is.add('in-two');const w=menu.offsetWidth;if(place.x!==undefined&&place.x+w+EDGE>innerWidth&&place.x-w<EDGE)is.remove('in-two');} // Two columns stand beside the pointer, or there is one.
+  menu.scrollTop=at;
  }
  function lay(){
   if(isSheet()){menu.style.left=menu.style.top='';return;}
@@ -42,9 +46,10 @@ const noctqMenu=(()=>{
   if(place.x!==undefined){
    menu.style.left=Math.max(EDGE,place.x+r.width+EDGE>innerWidth?place.x-r.width:place.x)+'px';menu.style.top=inside(place.y,r.height,innerHeight)+'px';return;
   }
-  // At a button or under a finger: below the thing, or above it, and never under the finger when there is another place.
-  const a=place.at.getBoundingClientRect(),below=a.bottom+EDGE,above=a.top-EDGE-r.height,left=a.left-EDGE-r.width;
-  if(place.beside&&left>=EDGE){menu.style.left=left+'px';menu.style.top=inside(a.top,r.height,innerHeight)+'px';return;}
+  // At a button or under a finger: below the thing, or above it, or at a side of it, and never on it when there is another place.
+  const a=place.at.getBoundingClientRect(),below=a.bottom+EDGE,above=a.top-EDGE-r.height,left=a.left-EDGE-r.width,right=a.right+EDGE,full=below+r.height+EDGE>innerHeight&&above<EDGE;
+  const side=left>=EDGE&&(place.beside||full)?left:full&&right+r.width+EDGE<=innerWidth?right:null;
+  if(side!==null){menu.style.left=side+'px';menu.style.top=inside(a.top,r.height,innerHeight)+'px';return;}
   menu.style.left=inside(a.left+a.width/2>innerWidth/2?a.right-r.width:a.left,r.width,innerWidth)+'px';
   menu.style.top=(below+r.height+EDGE<=innerHeight?below:above>=EDGE?above:inside(below,r.height,innerHeight))+'px';
  }
@@ -55,8 +60,8 @@ const noctqMenu=(()=>{
   for(const group of typeof groups==='function'?groups():groups){
    const list=group.filter(Boolean);if(!list.length)continue;
    if(node.children.length)node.append(document.createElement('hr'));
-   for(const [name,path,run,can=true,words=''] of list){
-    const b=document.createElement('button'),says=document.createElement('span');b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can||!run;b.classList.toggle('only-tells',!run);says.textContent=name;b.append(signed(path),says);
+   for(const [name,path,run,can=true,words='',picture=''] of list){
+    const b=document.createElement('button'),says=document.createElement('span'),sign=picture?document.createElement('img'):signed(path);if(picture){sign.alt='';sign.src=picture;}b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can||!run;b.classList.toggle('only-tells',!run);says.textContent=name;b.append(sign,says);
     let asked=0; // The second half of a quick double press is no answer to what the first one asked.
     b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');says.textContent=words;lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
     node.append(b);
@@ -109,7 +114,7 @@ const noctqMenu=(()=>{
  for(const kind of ['blur','popstate'])addEventListener(kind,()=>close());
  // The keyboard of a phone goes when the menu comes, and the page grows. The menu stays and takes its new place.
  addEventListener('resize',()=>{if(menu)if(byHand()||performance.now()-opened<HOLD){shape();lay();}else close();});
- // In the sheet the arrows go to the neighbour on that side.
+ // In the sheet and in two columns the arrows go to the neighbour on that side.
  function neighbour(rows,key){
   const b=document.activeElement,n=rows.indexOf(b),by={ArrowLeft:-1,ArrowRight:1}[key];if(by)return n+by;
   const box=e=>e.getBoundingClientRect(),r=box(b),down=key==='ArrowDown',far=e=>{const s=box(e);return Math.abs(s.top-r.top)*9+Math.abs(s.left-r.left);};
@@ -117,7 +122,7 @@ const noctqMenu=(()=>{
  }
  document.addEventListener('keydown',e=>{
   if(!menu){by='';return;}
-  const rows=[...menu.querySelectorAll('.menu-row:not(:disabled)')],at=rows.indexOf(document.activeElement),to={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:-1}[e.key],walks=isSheet()&&e.key.startsWith('Arrow');
+  const rows=[...menu.querySelectorAll('.menu-row:not(:disabled)')],at=rows.indexOf(document.activeElement),to={ArrowDown:at+1,ArrowUp:at-1,Home:0,End:-1}[e.key],walks=menu.matches('.as-sheet,.in-two')&&e.key.startsWith('Arrow');
   if(e.key==='Escape'||e.key==='Tab')close(true);else if(walks)rows.at(neighbour(rows,e.key)%rows.length)?.focus();else if(to!==undefined)rows.at(to%rows.length)?.focus();else if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
   e.preventDefault();e.stopImmediatePropagation();
  },true);

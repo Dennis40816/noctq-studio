@@ -248,7 +248,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .look:hover .look-picture{box-shadow:0 0 0 2px var(--hair)}
 .look input:checked~.look-picture{box-shadow:0 0 0 2px var(--raised),0 0 0 4px var(--hue)}
 .look input:checked~span:last-child{color:var(--moon)}
-.look input:focus-visible~.look-picture{outline:2px solid var(--hue);outline-offset:5px}
+.look input:focus-visible~.look-picture{outline:2px solid var(--text);outline-offset:5px}
 .own img{object-position:50% 20%} /* a face is in the upper part of a picture */
 .look>span:last-child{overflow-wrap:anywhere} /* the whole name, however long */
 .ends{display:inline-flex;min-width:0;max-width:100%}
@@ -1085,12 +1085,18 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .menu-row:is(:hover,:focus-visible){background:var(--press);outline:none}
 .menu-row:disabled{opacity:.45}
 .menu-row.sure{color:var(--error)}
+.menu-row.only-tells:has(img){padding-block:var(--s1);color:var(--dim);opacity:1}
+.menu-row img{flex:none;width:44px;height:44px;border-radius:8px;object-fit:cover}
 @media(pointer:coarse){.menu-row{min-height:var(--tap)}}
 .has-menu{-webkit-touch-callout:none}
 .has-menu:is(button,label),.has-menu :is(button,label){user-select:none;-webkit-user-select:none}
 .context-menu>hr{width:auto;height:1px;margin:var(--s1) var(--s2);border:0;background:var(--hair)}
-/* A long list under a finger, or in a window that is too low for it: signs in rows of four, at the lower edge. Every group begins a row. */
-.context-menu.as-sheet{inset:auto 0 0;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);width:min(100%,560px);max-width:none;max-height:calc(100dvh - var(--s6));margin-inline:auto;padding:var(--s4) max(var(--s2),env(safe-area-inset-right)) calc(var(--s2) + env(safe-area-inset-bottom)) max(var(--s2),env(safe-area-inset-left));border-radius:26px 26px 0 0;overscroll-behavior:contain;box-shadow:0 0 0 100vmax #0000007a}
+/* A long list in a low window of a computer: two columns. */
+.context-menu.in-two{grid-template-columns:repeat(2,auto);column-gap:var(--s2);max-width:min(480px,calc(100vw - 16px))}
+.in-two>:is(hr,.only-tells){grid-column:1/-1}
+/* A long list under a finger: signs in rows of four or five, at the lower edge. Every group begins a row. */
+.context-menu.as-sheet{inset:auto 0 0;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);width:min(100%,560px);max-width:none;max-height:calc(100dvh - var(--s6));margin-inline:auto;padding:var(--s4) max(var(--s2),env(safe-area-inset-right)) calc(var(--s2) + env(safe-area-inset-bottom)) max(var(--s2),env(safe-area-inset-left));border-radius:26px 26px 0 0;scrollbar-width:none;overscroll-behavior:contain;box-shadow:0 0 0 100vmax #0000007a}
+.context-menu.in-five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .as-sheet>.menu-row{display:grid;justify-items:center;align-content:start;gap:var(--s1);min-width:0;min-height:64px;padding:var(--s1) 0;font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
 .as-sheet>.menu-row svg{width:22px;height:22px;color:inherit}
 .as-sheet>.menu-row span{max-width:100%;overflow-wrap:anywhere;text-wrap:balance}
@@ -1099,6 +1105,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .as-sheet>hr{grid-column:1/-1;margin:0 var(--s2)}
 @media(min-width:700px) and (max-height:760px){.context-menu.as-sheet{grid-template-columns:repeat(8,minmax(0,1fr));width:min(100%,720px)}}
 @media(max-height:620px){.context-menu.as-sheet{max-height:calc(100dvh - var(--s4))}.as-sheet>.menu-row{min-height:48px}.as-sheet>hr{margin-block:calc(-1*var(--s1))}} /* A small phone, or a turned one, shows them all as well. */
+/* On a turned phone a sign that is alone in its group takes one line, and the size stands beside it. */
+@media(min-width:700px) and (max-height:400px){.as-sheet>hr+.menu-row:not(.only-tells):has(+hr+.only-tells:last-child){grid-column:span 2}.as-sheet>hr:has(+.only-tells:last-child){display:none}.as-sheet>.only-tells:last-child{grid-column:3/-1}}
 #picStrip{display:flex;gap:var(--s2);padding:var(--s1);overflow:auto hidden;scrollbar-width:thin}
 .pic-thumb{position:relative;flex:none;width:60px;height:60px;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--night)}
 .pic-thumb img{width:100%;height:100%;object-fit:cover;opacity:.55}

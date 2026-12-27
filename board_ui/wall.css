@@ -54,7 +54,7 @@
 #deedRow{grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}
 .way:is(.news,.warned)::after{right:calc(50% - 20px)!important;top:9px!important;box-shadow:0 0 0 2px var(--raised2)!important}
 #deeds>summary svg{stroke-width:2.8}
-#chooseMore svg{stroke-width:3.8} /* As easy to see as the signs beside it. */
+#chooseMore path{stroke-width:3.8} /* As easy to see as the signs beside it. */
 .way{position:relative;display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:76px;padding:var(--s2) var(--s1);border:0;border-radius:14px;background:none;color:var(--text);font-size:13px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;list-style:none}
 .way:hover:not(:disabled),.way:is([aria-expanded=true],[aria-pressed=true]){background:var(--hover)}
 .way:disabled{opacity:.4}

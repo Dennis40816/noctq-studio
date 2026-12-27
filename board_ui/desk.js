@@ -112,7 +112,8 @@ window.noctqDesk=(()=>{
    ready&&['借畫風',sign('previewStyle'),away(()=>{studio.change(j);by('intentStyle').click();})],
    [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
   ],keep,[
-   many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
+   // Its window is open already when the menu is about a card in it.
+   many>1&&!at?.matches('.batch-card')&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
    ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
    ready&&!!document.documentElement.dataset.video&&['做成影片',sign('previewVideo'),()=>location.assign('/video?from='+j.id)],
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
@@ -123,8 +124,13 @@ window.noctqDesk=(()=>{
   ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,null]]];
  }
  const menuOf=about=>({id:'pictureMenu',label:'對這張圖',at:about.at,groups:entries(about)});
- // A button with three dots opens the same list. It stands beside the button, so it hides as little of the picture as it can. id: another picture than the one on the page.
- function dots(button,id){const j=jobOf(id??studio.current());if(j)noctqMenu.press(button,{...menuOf(id?{j}:onStage()),at:button,beside:true});}
+ // A button with three dots opens the same list. It stands beside the button, so it hides as little of the picture as it can.
+ // id: another picture than the one on the page. The list may lie on it, so it begins with that picture and its size.
+ function dots(button,id){
+  const j=jobOf(id??studio.current());if(!j)return;
+  const made=menuOf(id?{j}:onStage());if(id&&j.result)made.groups.unshift([[j.result.size?.join(' × ')??'這張',PATHS.size,null,false,'',smallOf(j)]]);
+  noctqMenu.press(button,{...made,at:button,beside:true});
+ }
  function wire(){
   side(by('canvasSurface'),step=>studio.next(step),step=>studio.turn(step));
   const frame=imagePreview.querySelector('.image-preview-frame');
