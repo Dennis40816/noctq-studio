@@ -1905,6 +1905,7 @@ function renderShelf(){
  row.hidden=!all&&!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))),...signs?[signs]:[]);
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
+let reelFollows=false; // draw() comes at once and goes through the wall itself.
 function renderReel(){
  if(studio?.home()){el('desktop').classList.remove('few');return noctqHome.draw();} // The wall stays as it is for the way back.
  renderShelf();
@@ -2578,7 +2579,7 @@ function cardButton(id,gone,waits){
  const b=el(id);if(gone&&!b.hidden&&document.activeElement===b)el('isleCard').focus({preventScroll:true});
  b.hidden=gone;b.setAttribute('aria-disabled',String(waits));
 }
-function showRuntime(){
+function showRuntime(wallDone=false){
  renderStop();
  const current=data.jobs.find(j=>j.id===data.active);
  const stale=pollingError||!lastBoardRead||Date.now()-lastBoardRead>10000;
@@ -2591,7 +2592,7 @@ function showRuntime(){
  el('canvasWaiting').hidden=!centered;
  if(centered)shapeWaiting(current,meter);
  showStep(stale?null:current,centered);
- renderReel();
+ if(!wallDone)renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
  const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
@@ -2698,7 +2699,7 @@ let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
  clearTimeout(timer);
- const seq=++requestNumber,begun=Date.now();let quick=false;
+ const seq=++requestNumber,begun=Date.now();let quick=false,wallDone=false;
  void refreshHardware();void loadOptions();
  try{
   const r=await fetch('/api/jobs',{cache:'no-store',headers:{...(listingTag?{'If-None-Match':listingTag,'X-NoctQ-Steps':'1',...(hold?{'X-NoctQ-Wait':String(hold/1000)}:{})}:{}),...noctqFolders.asks([studio.box('change').previous?.id,studio.box('change').wants?.id,studio.awaits()]),...noctqShared.asks()},signal:AbortSignal.timeout(5000+hold)});
@@ -2727,7 +2728,7 @@ async function poll(hold=0){
    lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now);
    // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
    const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
-   studio?.sync(data);draw();return;
+   reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
   }
   listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
   // Between two jobs of the line nothing is active for a moment. That is not the end.
@@ -2768,7 +2769,7 @@ async function poll(hold=0){
   if(!restoredDraft){restoredDraft=true;studio.rebase();if(!slots[0]&&artBefore&&!awayBase?.parts){takeOffLook();controls(true);}welcome();}else draftBox.polled(seq);
   draw();
  }catch(e){if(seq===requestNumber){const before=pollingError;pollingError=e.said||true;if(!before)setButton();}} // What the server said, or only that it is gone.
- finally{if(seq===requestNumber)showRuntime();const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
+ finally{if(seq===requestNumber)showRuntime(wallDone);const busy=data.active||lineNow().length||data.analyzing||reading||sending||Date.now()<busyAfter;const pause=busy?(document.hidden?3000:700):data.looking?.now||data.looking?.waiting?.length?1000:2400;if(seq===requestNumber&&(!document.hidden||busy))timer=setTimeout(()=>poll(document.hidden?0:pause),quick&&!document.hidden?60:pause);}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!data.active&&!lineNow().length&&!data.analyzing)clearTimeout(timer);else void poll();});
 el('reload').onclick=()=>{metricsNext=0;void poll();};el('search').oninput=el('filter').onchange=()=>{clearTimeout(endTimer);endTimer=0;maxRows=PAGE_ROWS;draw();};
@@ -4556,7 +4557,7 @@ function createStudio(){
   arrange();el('canvasToolbar').hidden=!src&&!job;
   const light=src&&(resultView?job.result.thumb_url||src:(job?job.reference_thumb_url:slots[0].result?.thumb_url)||src);
   if(light&&glow.getAttribute('src')!==light)glow.src=light;
-  glow.hidden=!light;renderReel();
+  glow.hidden=!light;if(!reelFollows)renderReel();
   if(pair!==checkedPair){
    checkedPair=pair;el('weakEdit').hidden=true;
    // The check of the server may have said it already. Then only the way to see it is left to say.
@@ -5374,7 +5375,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   clearTimeout(timer);const at=turn;
   try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name){show(next);if(kept){const {files,folder}=kept;kept=null;void add(files,folder);}}}
   catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
-  if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),now?.run?.stopping?400:now?.run?.going?2000:8000);}
+  if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),document.hidden?60000:now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
  // Three tabs in the order of the work: the pictures and how they are learned, the training itself, and what came of it.
  const tabs=el('trainTabs'),parts=el('trainParts');
@@ -5956,6 +5957,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const [title,body]=last.failed?[last.step==='train'?'訓練沒有完成':'訓練的準備沒有做完','打開訓練頁看原因。']:DONE[last.step]??DONE.train;
   tellAway(title,body,()=>{if(!dialog.open)el('trainOpen').click();});
  }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dialog.open&&choice.value)void look(choice.value);}); // Behind another page it hardly looks, see look().
  trainingAdds=()=>adds.length>0;
  trainingLook=()=>{if(dialog.open&&now)void look(now.name);};
  trainingRuns=async()=>{if(!watched)try{const out=await ask('/api/training');if(out.running)watch(out.running);}catch{/* The next look may do better. */}return watched;};
