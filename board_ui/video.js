@@ -70,7 +70,7 @@
   const turn=chosen.camera==='auto'?'':moveName(chosen.camera);by('cameraWord').textContent=turn;by('cameraWord').hidden=!turn;by('cameraOpen').title=by('cameraOpen').ariaLabel='鏡頭：'+(turn||'自動');
   by('go').title=by('go').ariaLabel=chosen.way==='told'?'先寫描述':'做影片';
   for(const b of by('size').children)b.lastElementChild.textContent=about(needs(b.dataset.is,seconds));
-  by('setNote').textContent=NOTES[chosen.way]+NOTES[chosen.size];
+  by('setNote').textContent=(turn&&chosen.way==='lively'?'直接用你的句子，鏡頭照你選的。':NOTES[chosen.way])+NOTES[chosen.size];
  }
  function choose(name,value){
   const box=by(name),all=[...box.children];if(!all.some(b=>b.dataset.is===value))value=all[0].dataset.is;
@@ -247,7 +247,7 @@
  let planned='',pointed='',editing=null;const edits=new Set(); // pointed: the plan whose camera was just chosen. editing: the field that somebody writes in. edits: that one and those that are being saved.
  function rowsOf(v,name){
   const line=lineOf(v,name),face=make('span','when');if(LINES[name])face.append(drawn(name),LINES[name][0]);else face.textContent=line.from+'–'+line.to+' 秒';
-  return [face,make('span',line.zh?'':'none',line.zh||LINES[name][1])];
+  return [face,make('span',line.zh?'':'none',line.zh||(name==='camera'&&v.plan.auto?.zh?'沒有寫。點一下可以選。':LINES[name][1]))];
  }
  const press=name=>name==='camera'?aim(here().id):edit(here().id,name);
  function bars(v){by('bar').replaceChildren(...(v.plan?.steps||[]).map((s,n)=>{const e=make('span',v.fresh?.includes('s'+n)?'on':'');e.style.flex=String(s.to-s.from);return e;}));}

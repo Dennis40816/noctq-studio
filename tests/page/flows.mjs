@@ -2256,7 +2256,7 @@ const flows = {
     await p.click('#setOpen'); await p.click('#way [data-is=lively]'); await p.click('#setClose'); await take('static'); await p.click('#go'); await view('watch'); await p.until(`${all}.then(v=>v[0].state==='done')`); assert.equal((await p.run(all))[0].sent, '另一句 The camera holds a perfectly static shot.'); await p.until(`/鏡頭不動/.test(${text('#watchState')})`); await p.click('#watchMore summary'); assert.equal(await p.run(text('#watchBeats')), '鏡頭不動'); await every('lively');
   },
   async filmback() {
-    // Nothing that somebody wrote on the page of the videos is dropped without a way back: several drafts, a picture chosen after the page was opened with one.
+    // Nothing that somebody wrote on the page of the videos is dropped without a way back: several drafts, a picture chosen after the page was opened with one, and texts that tell what is true.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `filmback-${name}.png`)); } }, view = name => p.until(`!document.querySelector('#${name}').hidden`), all = `fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`, post = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(${JSON.stringify(body)})}).then(r=>r.json())`);
     const ready = `location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen')?.textContent`, open = async (more = '') => { await p.send('Page.navigate', {url: HERE + 'video' + more}); await p.until(ready); }, again = async () => { await sleep(300); await p.run('location.reload()'); await sleep(300); await p.until(ready); };
     const words = `document.querySelector('#words').value`, row = `(e=>e.checkVisibility()&&e.querySelector('p').textContent)(document.querySelector('#undone'))`, one = '你沒送出的內容還在。', two = '還有 2 份沒送出的內容。', is = async (said, kept, why) => { await p.until(`${words}===${JSON.stringify(said)}&&${row}===${JSON.stringify(kept)}`, why); };
@@ -2280,6 +2280,14 @@ const flows = {
     const drawn = (await post('jobs', {prompt: 'a red fox', preset: 'draft'})).id, size = `new Promise(done=>{const r=indexedDB.open('noctq.video',1);r.onsuccess=()=>{const g=r.result.transaction('form').objectStore('form').get('now');g.onsuccess=()=>{r.result.close();done(g.result.first?.length||0);};};})`;
     await p.until(`fetch('/image/${drawn}').then(r=>r.ok)`); await open('?from=' + drawn); await p.until(`${size}.then(n=>n>0)`); await p.until(`location.search===''`, 'the address has done its work'); const first = await p.run(size);
     await p.click('#first'); await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`${size}.then(n=>n!==${first})`); const own = await p.run(size); await again(); await sleep(500); assert.equal(await p.run(size), own, 'the chosen picture is still there');
+    // The note tells who moves the camera.
+    const note = text('#setNote'), camera = async name => { await p.click('#cameraOpen'); await p.click(`#camera [data-is=${name}]`); }; assert.match(await p.run(note), /^直接用你的句子，鏡頭可能自己動。/); await camera('static'); assert.match(await p.run(note), /^直接用你的句子，鏡頭照你選的。/); await way('told'); assert.match(await p.run(note), /^Qwen4 先寫描述/); await camera('auto');
+    const line = name => `#beats button[data-name=${name}]`, field = `document.querySelector('.beat-edit')?.value`, wrong = `[...document.querySelectorAll('[data-problem]')].find(e=>e.checkVisibility())?.textContent`, away = on => p.run(on ? `window.usual=window.fetch,window.fetch=async(u,...r)=>{if(r[0]?.method==='POST')throw new TypeError('Failed to fetch');return usual(u,...r);},1` : `window.fetch=usual,1`);
+    const write = async (name, said) => { await p.click(line(name)); await p.until(`${field}!==undefined`); await p.type('.beat-edit', said); await p.key('Enter', 13); };
+    await p.click('#go'); await view('plan'); await p.until(`!!document.querySelector('${line('s0')}')&&!document.querySelector('#make').hidden`);
+    // The camera line that somebody emptied is not automatic, and 自動 brings back the line of the helper.
+    const pick = async () => { await p.click(line('camera')); await p.until(`document.querySelector('#cameraSet').open`); await p.click('#cameraOwn'); await p.until(`${field}!==undefined`); }; await pick(); await p.type('.beat-edit', ''); await p.key('Enter', 13); await p.until(`/沒有寫。點一下可以選。/.test(${text(line('camera'))})`); await look('empty');
+    await p.click(line('camera')); await p.click('#camera [data-is=auto]'); await p.until(`/鏡頭跟著她/.test(${text(line('camera'))})`);
     p.problems.length = 0;
   },
   async filmlines() {
