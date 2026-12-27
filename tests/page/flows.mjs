@@ -3879,7 +3879,7 @@ const flows = {
     await p.click('#aboutMore'); await p.until('readDialog.open');
     assert.deepEqual(await p.run(`[${place},${text('#readText')},${field},readNext.disabled,readPrev.disabled]`), ['2 / 2', 'make it blue', false, true, false]);
     assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('header button,.read-foot button,.read-pictures button')].filter(e=>e.checkVisibility()).filter(e=>!e.title||!e.getAttribute('aria-label')||e.offsetWidth<44||e.offsetHeight<44).map(e=>e.id||e.title)`), []);
-    assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('.read-foot button')].map(b=>[b.id,b.offsetTop])`).then(rows=>rows.map(([id,y])=>[id,y-rows[0][1]])), [['readDiagnose',0],['readEdit',0],['readMore',0],['readAgain',0]]);
+    assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('.read-foot button')].filter(b=>b.checkVisibility()).map(b=>[b.id,b.offsetTop])`).then(rows=>rows.map(([id,y])=>[id,y-rows[0][1]])), [['readEdit',0],['readMore',0],['readAgain',0]], 'one line, and no diagnosis when nobody could answer it');
     await hand.push([85, 270], [280, 270]); await p.until(`${place}==='1 / 2'`, 'a swipe to the right reads the older picture');
     assert.deepEqual(await p.run(`[${text('#readText')},readBody.scrollTop,readPrev.disabled,readNext.disabled]`), ['a green teapot', 0, true, false]);
     await hand.push([285, 260], [85, 260]); await p.until(`${place}==='2 / 2'`, 'a swipe left reads the newer picture');

@@ -209,7 +209,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #readWay:empty{border:0}
 .way-row{border-bottom:1px solid var(--hair);font-size:16px}
 div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--control);padding:var(--s2) 0;line-height:1.5}
-.way-row>summary{cursor:pointer;list-style:none;gap:var(--s2)}
+.way-row>summary{color:var(--text);cursor:pointer;list-style:none;gap:var(--s2)}
 .way-row>summary::-webkit-details-marker{display:none}
 .way-row>summary::after{content:'';flex:none;width:8px;height:8px;margin:0 var(--s2);border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg)}
 .way-row[open]>summary::after{transform:rotate(-135deg)}
@@ -238,7 +238,7 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 #wordsBefore{display:grid;gap:var(--s2);grid-template-columns:minmax(0,1fr)}
 #wordsBefore{gap:var(--s5)}
 .words-head{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
-#readAgain{margin-left:auto}
+#readAgain{margin-left:auto;align-self:stretch;height:auto}
 @media(max-height:500px){
  #readDialog>header{padding-block:calc(var(--s2) + env(safe-area-inset-top)) var(--s2)}
 }
