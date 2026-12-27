@@ -776,6 +776,24 @@ const flows = {
     assert.equal(await p.run('studio.making()'), true, 'and the page of the change stays'); const before = await p.run('data.jobs.length');
     await p.click('#setOpen'); await p.until(open); await p.click('#setGo'); await p.until(`data.jobs.length===${before + 1}&&!!data.jobs[0].reference_url`, 'the change begins');
   },
+  async leaveout() {
+    // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
+    const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
+    const calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where);
+    await p.phone(412, 836); await p.go(HOME); await make('桌上的檯燈'); await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until('!!slots[0]&&!usesText()');
+    await p.type('#prompt', '把檯燈打開'); assert.deepEqual(await p.run(`[writesNow(),writesDetails(),document.querySelector('#writeDetails').disabled]`), [false, false, false]);
+    await p.click('#setOpen'); await p.click('#exampleMenu>summary'); await p.until(see('#negativeText')); assert.equal(await p.run(`document.querySelector('#negativeText').value`), '', 'the words for a new picture stay there');
+    await p.type('#negativeText', '杯子、文字'); assert.deepEqual(await p.run(`[document.querySelector('#negativeState').textContent,writesDetails(),wantedNegative]`), [' · 由補寫避開', true, null]); await p.run(`document.querySelector('#negativeBox').scrollIntoView({block:'center'})`); await calm('the field'); await look('field');
+    await p.key('Escape', 27); await p.key('Escape', 27); await p.until(`${chips}.includes('不要出現：杯子、文字 ×')`); await calm('its sign'); await look('sign');
+    assert.deepEqual(await p.run(`[document.querySelector('#writeDetails').checked,document.querySelector('#writeDetails').disabled]`), [true, true]);
+    await p.run(`quantity.value='2';quantity.oninput()`); const before = await p.run('data.jobs.length'); await p.click('#submit'); await p.until(`data.jobs.length===${before + 2}&&data.jobs.slice(0,2).every(j=>j.status==='done')`, 'both are drawn');
+    assert.deepEqual(await p.run(`data.jobs.slice(0,2).map(j=>[j.options.negative,j.options.expanded,j.options.typed])`), Array(2).fill(['杯子、文字', true, '把檯燈打開']), 'the first one as well');
+    // It is kept through a new load, says nothing to a new picture, and goes with one press.
+    await p.go(HOME); await p.until('studio&&data.jobs.length>0'); assert.deepEqual(await p.run(`[wantedAvoid,ownNegative()]`), ['杯子、文字', false]);
+    await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`!!slots[0]&&${chips}.includes('不要出現：杯子、文字 ×')`); await p.click('#oddThings [data-odd=negative]'); await p.until(`!wantedAvoid&&!${chips}.length`, "one press takes them away");
+    // The settings of that job bring it back.
+    await p.run(`restore(data.jobs[0])`); await p.until(`wantedAvoid==='杯子、文字'`); assert.equal(await p.run('writesDetails()'), true);
+  },
   async combos() {
     // Changing a picture, with everything that can be on that page at once: an area, a second picture, a style, unusual settings, and few or many words. No combination pushes something away.
     const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [], shots = process.env.NOCTQ_PAGE_SHOTS;
@@ -2110,7 +2128,7 @@ const flows = {
     await p.type('#findSetting', 'zzz'); await p.until(`/換一個說法/.test(${text('#findSaid')})`); await p.run(`document.querySelector('#exampleMenu').open=false`);
     // Each old control, and where it is now. The way there is found by real presses.
     const HOMES = {new: ['#prompt', '#setOpen', '#submit', '#shapes', '#ownRow input', '#countMenu [data-count="4"]', '#candidateCount', '#varyWords', '#artLooks', '#artOwn', '#styleOpen', '#artImport', '#trainOpen', '#writeDetails', '#writeLength', '#writePreview', '#preset', '#negativeText', '#testSeed', '#seed42', '#seedClear', '#backdropTile', '#example', '#realExample', '#setUsual', '#sizenote'],
-      edit: ['#prompt', '#modeEdit', '#modeNew', '#circleOpen', '#pick2', '#regionPanel>summary', '#insight>summary', '#intentStyle', '#basePin', '#shapes', '#artMenu>summary', '#writeMenu>summary', '#countMenu', '#exampleMenu>summary', '#preset', '#testSeed', '#backdropBox'],
+      edit: ['#prompt', '#modeEdit', '#modeNew', '#circleOpen', '#pick2', '#regionPanel>summary', '#insight>summary', '#intentStyle', '#basePin', '#shapes', '#artMenu>summary', '#writeMenu>summary', '#countMenu', '#exampleMenu>summary', '#preset', '#negativeText', '#testSeed', '#backdropBox'],
       picture: ['#previewStar', '#previewRefine', '#previewRedo', '#previewEdit', '#previewSave', '#previewFolder', '#previewDrop', '#imageCompare'],
       more: ['#previewInfo', '#previewSame', '#previewCut', '#previewExtend', '#previewRoot', '#previewGroup'],
       menu: ['#historyToggle', '#wayTrain', '#settingsOpen', '#wayPick', '#wayLine']};

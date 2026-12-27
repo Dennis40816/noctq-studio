@@ -50,7 +50,7 @@ const noctqHow=(()=>{
  }
  document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&usesText()?wantedNegative.trim().replace(/\s+/g,' '):null;
+ const ownWords=()=>!usesText()?wantedAvoid.trim().replace(/\s+/g,' ')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
   way(){noctqWays.reset();},
@@ -97,7 +97,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=usualCount();art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedAvoid='';wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=usualCount();art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }
