@@ -182,8 +182,8 @@ def boot():
         go_on(kept[jid]['batch'], jid)
     for row in [row for row in interrupted if row['id'] in kept and not kept[row['id']]['sent']]:  # Nothing was sent, so there is nothing to ask ComfyUI for.
         try:
-            put_back(row, kept[row['id']])
-            interrupted.remove(row)
+            if put_back(row, kept[row['id']]):
+                interrupted.remove(row)
         except (ValueError, OSError, sqlite3.Error):
             log.exception('Could not put %s back into the line', row['id'])
     with db() as c:
@@ -1610,7 +1610,7 @@ def before_all(c):
 
 
 def put_back(row, kept, tries=None):
-    """A job that was cut off waits at the front of the line again, together with what was left of its batch. Returns it as the line knows it."""
+    """A job that was cut off waits at the front of the line again, together with what was left of its batch. Returns it as the line knows it, or None when it lies in the trash by now."""
     jid, opts, rest = row['id'], json.loads(row['options']), kept['batch']
     noctq_comfy.clear_staged(opts.pop('staged', None) or jid)
     (INBOX / f'board-{jid}-roi.png').unlink(missing_ok=True)  # It is cut out anew.
@@ -1619,9 +1619,15 @@ def put_back(row, kept, tries=None):
     share(opts, jid, row['reference'], count)
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
-        c.execute("UPDATE jobs SET status='waiting', stage='排隊中', error=NULL, created=?, options=? WHERE id=?", (before_all(c), brothers.still_under(c, jid, opts), jid))
+        if not c.execute("UPDATE jobs SET status='waiting', stage='排隊中', error=NULL, created=?, options=? WHERE id=? AND archived_at IS NULL", (before_all(c), brothers.still_under(c, jid, opts), jid)).rowcount:
+            return None
         underway.again(c, jid, kept['tries'] if tries is None else tries)
     return in_line(jid, row['prompt'], opts)
+
+
+def thrown_away(ids):
+    """Whether every one of these pictures lies in the trash. False when there are none."""
+    return bool(ids) and all(not row or row['archived_at'] for row in map(get, ids))
 
 
 def go_on(rest, jid):
@@ -1703,11 +1709,14 @@ async def recover(rows):
                 if generation.dispatched:  # ComfyUI may note the end of the job before the wait looks at the queue again.
                     raise noctq_stop.Stopped()
                 noctq_stop.check()
-                if kept and kept['tries'] < underway.MORE_TRIES:
-                    line.insert(0, await asyncio.to_thread(put_back, row, {**kept, 'batch': batch}, kept['tries'] + 1))
-                    batch, again = None, True
-                    continue
-                lost = True
+                lost = not kept or kept['tries'] >= underway.MORE_TRIES
+                if not lost:
+                    if job := await asyncio.to_thread(put_back, row, {**kept, 'batch': batch}, kept['tries'] + 1):
+                        line.insert(0, job)
+                        batch, again = None, True
+                        continue
+                    if batch and await asyncio.to_thread(thrown_away, [other for other in batch['ids'] if other != jid]):
+                        batch['left'] = 0  # The person has no use for any of them.
                 raise noctq_comfy.ComfyError('工作台曾中斷，ComfyUI 沒有留下這張圖。請重新送出。')
             await finish(jid, res, None, opts, row['reference'])
             if not (INBOX / f'board-{jid}-roi.png').is_file():
