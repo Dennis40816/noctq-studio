@@ -21,6 +21,16 @@ def last(path, file):
     frame.to_image().save(file, compress_level=1)
 
 
+def whole(path):
+    """Whether this file is a video from its beginning to its end. A film that was cut off while it was written has no table of its pictures."""
+    import av
+    try:
+        with av.open(str(path)) as film:
+            return bool(film.streams.video)
+    except (OSError, ValueError, av.FFmpegError):
+        return False
+
+
 def _sound(path, count, rate):
     """(samples, their rate): two channels, as long as count pictures."""
     import av

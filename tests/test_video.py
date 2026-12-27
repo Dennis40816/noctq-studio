@@ -1,4 +1,5 @@
 """Short videos: the words first, then the video, and always a way on when the model writes something else."""
+import asyncio
 import base64
 import io
 import json
@@ -384,6 +385,21 @@ class Making(unittest.TestCase):
             self.assertEqual((made['start']['inputs']['last_frame'], made['start2']['inputs']['last_frame'], made['end1']['inputs']['image']), (['end0', 0], ['end1', 0], 'f.png'))
             self.assertEqual('first_frame' in made['start']['inputs'], picture)
 
+    def test_a_workbench_that_closes_stops_nothing(self):
+        async def close(over):
+            videos = video.Videos(mock.Mock())
+            jid = 'b' * 32
+            videos.items[jid] = {**item(id=jid, state='new', way='lively', at=1, began=0), 'family': jid}
+            videos.start(videos.items[jid], 'film')
+            while videos.items[jid]['state'] != 'line':
+                await asyncio.sleep(.01)
+            videos.over = over
+            videos.tasks[jid].cancel()
+            await videos.tasks[jid]
+            return json.loads((videos.place(videos.items[jid]) / 'about.json').read_text('utf-8'))['state']
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(video.CONFIG, 'data_dir', Path(folder)), mock.patch.object(video.Videos, 'make', lambda *_: time.sleep(.2)):
+            self.assertEqual([asyncio.run(close(over)) for over in (False, True)], ['stopped', 'line'])
+
     def test_the_settings(self):
         self.assertEqual(noctq_config.Config({'video_models': MODELS}).public()['video'], '1')
         self.assertEqual(noctq_config.Config({}).public()['video'], '')
@@ -714,6 +730,103 @@ class Page(unittest.TestCase):
         self.assertEqual(self.kept(jid)['state'], 'drawing')
         self.lab.board.start()
         self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.kept(jid)['state']), ('done', 'done'))
+
+    def again(self, engine=False):
+        """The workbench is killed and starts again. engine: ComfyUI as well, which then knows nothing any more."""
+        self.lab.board.kill()
+        if engine:
+            self.lab.comfy.kill()
+            self.lab.comfy.start()
+            self.engine(steps_delay=.1, film=TOLD)
+        self.lab.board.start()
+
+    def test_what_waits_and_what_is_drawn_goes_on_after_a_restart(self):
+        self.engine(steps_delay=.4)
+        self.addCleanup(self.engine, steps_delay=.01)
+        before = self.lab.control()['prompt']
+        ids = [self.ask(way='lively', words=f'第 {n} 支') for n in range(3)]
+        self.until(ids[0], 'drawing')
+        time.sleep(.5)
+        picture = [self.lab.submit(prompt=f'a boat {n}') for n in range(2)]
+        self.again()
+        self.assertEqual([self.until(jid, 'drawing', 'line', 'failed')['state'] for jid in ids], ['drawing', 'line', 'line'])
+        self.until(ids[0], 'done', 'failed')
+        self.engine(steps_delay=.01)
+        for jid in ids:
+            found = self.until(jid, 'done', 'failed')
+            self.assertEqual((found['state'], found['error']), ('done', ''))
+            self.assertEqual(self.lab.call(f'/api/videos/{jid}/video.mp4', raw=True), (200, b'film'))
+        self.assertEqual(self.lab.wait(picture[1])['status'], 'done', 'a picture waits for the video that ComfyUI still draws')
+        films = self.lab.control()['prompt'] - before - sum(self.lab.job(jid)['status'] == 'done' for jid in picture)
+        self.assertEqual(films, 3, 'nothing is drawn twice')
+        self.assertEqual(self.lab.call('/api/videos')[1]['videos'][0].keys() & {'asked', 'part', 'pid'}, set(), 'the page has no use for them')
+
+    def test_a_video_that_was_finished_while_the_workbench_was_away_is_taken(self):
+        self.engine(steps_delay=.1)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.lab.board.kill()
+        time.sleep(1.5)
+        self.assertEqual(len(list(self.lab.folder.glob(f'comfy/output/noctq-video-{jid}_*.mp4'))), 1)
+        before = self.lab.control()['prompt']
+        self.lab.board.start()
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.lab.control()['prompt']), ('done', before))
+
+    def test_a_video_that_nobody_knows_any_more_gets_one_more_try(self):
+        self.engine(steps_delay=.4)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        time.sleep(.3)
+        self.again(engine=True)
+        self.engine(steps_delay=.4)
+        before = self.lab.control()['prompt']
+        for _ in range(600):
+            if self.lab.control()['prompt'] > before:
+                break
+            time.sleep(.03)
+        time.sleep(.3)
+        self.assertEqual(self.until(jid, 'drawing', 'failed')['state'], 'drawing')
+        self.again(engine=True)
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual(found['state'], 'failed')
+        self.assertIn('重新啟動', found['error'])
+        self.lab.call('/api/videos/' + jid, {'what': 'make'})
+        self.assertEqual(self.until(jid, 'done', 'failed')['state'], 'done')
+        self.assertNotIn('tried', self.kept(jid)['asked'], 'a press begins anew')
+
+    def test_words_that_waited_for_the_engine_are_written_after_a_restart(self):
+        self.engine(film=TOLD, others=True)
+        self.addCleanup(self.engine, others=False)
+        jid = self.ask()
+        self.until(jid, 'line')
+        self.again()
+        self.engine(others=False)
+        found = self.until(jid, 'written', 'done', 'odd', 'failed')
+        self.assertEqual((found['state'], found['text']), ('written', TOLD))
+
+    def test_a_long_video_goes_on_with_the_part_that_was_drawn(self):
+        self.engine(real_film=True, steps_delay=.01)
+        self.addCleanup(self.engine, real_film=False, steps_delay=.01)
+        one = self.ask(way='lively')
+        self.until(one, 'done')
+        two = self.until(self.ask(after=one, picture=None, way='lively', words='蒸氣變大'), 'done', 'failed')
+        self.engine(steps_delay=.3)
+        before = self.lab.control()['prompt']
+        jid = self.lab.call('/api/videos/' + two['id'], {'what': 'larger'})[1]['id']
+        for part in (0, 1):  # Once in every part.
+            for _ in range(900):
+                if self.lab.control()['prompt'] == before + part + 1 and self.kept(jid).get('part') == part and self.kept(jid)['pid']:
+                    break
+                time.sleep(.03)
+            else:
+                self.fail(self.kept(jid))
+            self.again()
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['lasts'], self.lab.control()['prompt'] - before), ('done', two['lasts'], 2), found)
+        self.assertEqual(self.pictures(jid)[:100], self.pictures(jid, 'parts/0.mp4')[:100])
 
     def test_what_a_restart_cut_off_is_told(self):
         self.engine(film=TOLD)
