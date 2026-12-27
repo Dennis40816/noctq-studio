@@ -46,7 +46,7 @@ DEFAULTS = {
     'at': '04:00', 'skip': [],  # The items that stay here.
     'private': [], 'open': [], 'owners': {}, 'made': {},  # Which names only go there with a password, and what ties others to them. See noctq_private.py.
     'wanted': None,  # Items that were asked for and are not there yet, also after a restart.
-    'restoring': None,  # The restore that runs, until it has ended: {folder, date, wanted, typed}. typed: with a password that this computer does not keep, and it is not in here.
+    'restoring': None,  # The restore that runs, until it has ended: {folder, date, wanted, typed}. typed: with a password that this computer does not keep, and it is not in here. by_hand: it was tried again and did not work, so it does not go on by itself.
     'since': 0, 'tried': 0, 'again': None, 'done': None, 'failed': None, 'lock': None, 'id': None}
 log = logging.getLogger('noctq-board.backup')
 _one, _writing = threading.Lock(), threading.RLock()
@@ -405,10 +405,10 @@ def mount_autobackup(app, board):
         told = going.get('told')
         out = {**view(), 'running': told, 'restored': said.get('text') and {**said}, 'cut': None}
         if not told and (cut := state()['restoring']):  # The workbench ended in the middle of it.
-            away = not Path(cut['folder']).is_dir()
-            out['cut'] = {'date': cut['date'], 'wanted': cut['wanted'], 'typed': cut['typed'], 'away': away}
-            if cut['typed'] or away:
-                out['warning'] = {'id': f"cut {cut['date']} {cut['typed']}", 'text': '還原做到一半，工作台就關了。' + ('請再輸入一次密碼，按「還原勾選的」就會接著做。' if cut['typed'] else '連得上備份的資料夾之後，會自動接著做。')}
+            typed, by_hand, away = cut['typed'], cut.get('by_hand', False), not Path(cut['folder']).is_dir()
+            out['cut'] = {'date': cut['date'], 'wanted': cut['wanted'], 'alone': not (typed or by_hand or away), 'id': f"cut {cut['date']} {typed} {by_hand}",
+                          'text': '還原做到一半，工作台就關了。' + ('請再輸入一次密碼，按「還原勾選的」就會接著做。' if typed else '按「還原勾選的」就會接著做。' if by_hand
+                                                    else '連得上備份的資料夾之後，會自動接著做。' if away else '等一下會自動接著做。')}
         return out
 
     async def halt():
@@ -479,9 +479,14 @@ def mount_autobackup(app, board):
 
     def bring_back(folder, date, wanted, own='', typed=False):
         said.clear()
+        job = {'folder': folder, 'date': date, 'wanted': wanted}
+        cut = state()['restoring']
 
         def after(out):
-            note_restore(None)
+            left = cut if out.get('problem') else None  # What was cut off before is still not done then.
+            if left and not own and {**left, **job} == left:
+                left = {**left, 'typed': left['typed'] or bool(out.get('wrong')), 'by_hand': True}  # The next try would end like this one.
+            note_restore(left)
             if out.get('videos'):
                 if getattr(board, 'videos', None):
                     board.videos.load(restored=True)
@@ -490,7 +495,6 @@ def mount_autobackup(app, board):
             said.update(text=out.get('problem') or out['text'], failed=bool(out.get('problem') or out.get('failed')))
             board.placed()
             board.shared.look_again(board.db)
-        job = {'folder': folder, 'date': date, 'wanted': wanted}
         begin('restore', {**job, 'password': own}, after, {**job, 'typed': typed})
 
     async def look():
@@ -498,7 +502,7 @@ def mount_autobackup(app, board):
         if going or board.maintenance.draining:
             return
         cut = (await asyncio.to_thread(state))['restoring']
-        if cut and not cut['typed'] and await asyncio.to_thread(os.path.isdir, cut['folder']) and not going:  # A cloud drive may come a while after the start.
+        if cut and not cut['typed'] and not cut.get('by_hand') and await asyncio.to_thread(os.path.isdir, cut['folder']) and not going:  # A cloud drive may come a while after the start.
             return bring_back(cut['folder'], cut['date'], cut['wanted'])
         if (await asyncio.to_thread(state))['private']:
             await asyncio.to_thread(marks)
@@ -555,6 +559,8 @@ def mount_autobackup(app, board):
 
     async def stop(req):
         async def act(_):
+            if not going.get('task') and state()['restoring']:  # Nothing runs, so this gives up the restore that was cut off.
+                await asyncio.to_thread(remember, restoring=None)
             going.update({'stop': True} if going.get('task') else {})
             if going.get('process'):
                 going['process'].stdin.close()

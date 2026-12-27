@@ -87,6 +87,10 @@ class Trouble(Exception):
     """The backup or the restore cannot go on. The text is for the person."""
 
 
+class WrongPassword(Trouble):
+    """Nothing was restored."""
+
+
 class Unreadable(Exception):
     """One file cannot be read or locked right now. The others go on."""
 
@@ -1342,7 +1346,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
             raise exc
         broken.append(f'{what}：{reason(exc)}')
 
-    wrong = Trouble('密碼不對，沒有還原任何東西。換過密碼的話，舊的備份要用那時候的密碼。')
+    wrong = WrongPassword('密碼不對，沒有還原任何東西。換過密碼的話，舊的備份要用那時候的密碼。')
 
     def look(entry):
         """Try the password before anything is changed. What is missing or damaged is told later."""
@@ -1512,7 +1516,7 @@ def main():
     except Stopped:
         out = {'text': '已停止。', 'stopped': True, 'changed': True}
     except Trouble as exc:
-        out = {'problem': str(exc)}
+        out = {'problem': str(exc), 'wrong': isinstance(exc, WrongPassword)}
     except Exception as exc:
         traceback.print_exc()  # Into the log of the workbench.
         out = {'problem': f'沒有做完：{type(exc).__name__}'}
