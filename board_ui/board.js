@@ -650,7 +650,7 @@ function setButton(){
  // A sign says that it starts. Only a reason why it does not is written out, for no sign tells that.
  for(const b of [submit,el('wideGo')]){b.lastElementChild.textContent=does;b.classList.toggle('says',why);b.classList.toggle('busy',busy);b.setAttribute('aria-label',does);}
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
- {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setGo').disabled=submit.disabled&&!only;}
+ {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setOk').hidden=only;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.dataset.hint||b.getAttribute('aria-label')||b.textContent;}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;

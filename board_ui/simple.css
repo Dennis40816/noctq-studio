@@ -314,9 +314,12 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox .picks>.pop>summary,#setBox #placesOpen{width:100%;justify-content:flex-end;color:var(--text);background:none;font-size:14px}
 #setBox #writeLabel{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 #setBox #artLabel{position:static;clip-path:none;width:auto;height:auto;min-width:0;overflow:hidden;white-space:nowrap}
-#setBox #exampleMenu>summary{flex-wrap:wrap;row-gap:0}
-#setBox #exampleMenu>summary>#moreLabel{margin-left:auto}
-@media(max-width:345px){#setBox #exampleMenu>summary{height:auto}#setBox #exampleMenu>summary>#moreLabel{min-width:0;white-space:normal;text-align:right}}
+/* What stands behind the last row takes a second line when the letters are large. Its name and its arrow keep their place. */
+#setBox #exampleMenu>summary{height:auto;min-height:var(--control)}
+#setBox #exampleMenu>summary>strong{flex:none}
+#setBox #exampleMenu>summary>#moreLabel{min-width:0;margin-left:auto;white-space:normal;text-align:right}
+/* The way back stays in sight while the page behind that row scrolls. */
+#exampleMenu .sheet-head{position:sticky;z-index:2;top:0;margin-top:calc(-1*var(--side));padding-top:var(--side);background:inherit}
 #writeBox>#writeQuick>button{flex:1 1 0}
 /* On a narrow window the two groups are two cards: what stays, and what counts once. */
 @media(max-width:959px),(max-height:500px){
