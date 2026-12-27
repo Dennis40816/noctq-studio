@@ -64,7 +64,7 @@ const noctqMenu=(()=>{
  const forget=()=>{clearTimeout(timer);start=null;};
  document.addEventListener('pointerdown',e=>{
   by=e.pointerType;forget();swallow=lifts=false;
-  if(menu&&!menu.contains(e.target)){close();if(byHand()){swallow=true;return;}} // The first tap beside it only closes it.
+  if(menu&&!menu.contains(e.target)){close();if(byHand()){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
   if(!byHand()||!e.isPrimary||menu)return;
   const t=e.target;start={x:e.clientX,y:e.clientY};
   timer=setTimeout(()=>{
