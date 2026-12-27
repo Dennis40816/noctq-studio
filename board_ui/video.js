@@ -10,6 +10,7 @@
  const drawn=what=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),d=document.createElementNS('http://www.w3.org/2000/svg','path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');d.setAttribute('d',SIGNS[what]);s.append(d);return s;};
  let videos=[],timer=0,after=null,saving=Promise.resolve();
  const find=id=>videos.find(v=>v.id===id),at=v=>'/api/videos/'+v.id;
+ let sure=0,sureOf='';const calm=()=>{clearTimeout(sure);sure=0;}; // The first of the two presses that delete, and for which video it was.
 
  async function call(path,body,signal){
   const reply=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body),signal});
@@ -37,7 +38,7 @@
  addEventListener('popstate',()=>{inside=Math.max(0,inside-1);show();});
  for(const b of document.querySelectorAll('[data-back]'))b.onclick=back;
  function show(){
-  const {view,id}=here(),v=find(id);
+  const {view,id}=here(),v=find(id);if(sure&&(view!=='watch'||id!==sureOf))calm();
   if(view!=='works'&&videos.length&&!v)return go('works','',true);
   if(view==='plan'&&v&&['line','drawing'].includes(v.state))return go('watch',id,true);
   if(view!==last){
@@ -278,10 +279,9 @@
  by('snap').onkeydown=e=>{const to={ArrowLeft:-1,ArrowRight:1}[e.key];if(to&&e.target===by('snap')){e.preventDefault();step(to);}};
  addEventListener('resize',()=>{const v=find(here().id);if(here().view==='watch'&&v)by('snap').scrollTo({left:family(v).indexOf(v)*by('snap').clientWidth,behavior:'instant'});});
  by('reuse').onclick=()=>run(by('reuse'),()=>reuse(find(here().id)));
- let sure=0;const calm=()=>{clearTimeout(sure);sure=0;};
  by('bin').onclick=()=>run(by('bin'),async()=>{
   const v=find(here().id);if(BUSY.includes(v.state))throw new Error('這支影片正在做，請先停止。');
-  if(!sure){by('watchState').textContent='再按一次就永久刪除，不能復原。';sure=setTimeout(()=>{sure=0;show();},4000);return;}
+  if(!sure){by('watchState').textContent='再按一次就永久刪除，不能復原。';sureOf=v.id;sure=setTimeout(()=>{sure=0;show();},4000);return;}
   calm();const rows=family(v),n=rows.indexOf(v),next=rows[n-1]||rows[n+1];await call(at(v)+'/delete',{});videos=videos.filter(o=>o.id!==v.id);if(next)go('watch',next.id,true);else back();
  });
 
