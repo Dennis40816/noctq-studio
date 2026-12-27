@@ -218,10 +218,10 @@ class Guard(unittest.TestCase):
 
     # As Claude Code runs it
 
-    def hook(self, said, *, env=None, raw=None):
+    def hook(self, said, *, env=None, raw=None, project=ROOT):
         settings = json.loads((ROOT / '.claude/settings.json').read_text('utf-8'))
         one = settings['hooks']['PreToolUse'][0]['hooks'][0]
-        command = [sys.executable, *[a.replace('${CLAUDE_PROJECT_DIR}', str(ROOT)) for a in one['args']]]
+        command = [sys.executable, *[a.replace('${CLAUDE_PROJECT_DIR}', str(project)) for a in one['args']]]
         return subprocess.run(command, input=raw if raw is not None else json.dumps(said).encode(), capture_output=True, env={**os.environ, **(env or {})}, timeout=30)
 
     def test_the_settings_run_it_in_time(self):
@@ -249,6 +249,17 @@ class Guard(unittest.TestCase):
                 self.assertIsNone(self.ask('PowerShell', given))
         self.assertIsNone(self.ask('Bash', {'command': 'cat app/other.py'}, self.work / 'gone'))
 
+    def test_a_folder_without_the_guard(self):
+        """Python ends with 2 when a script is missing, and for a hook that means no. An older branch does not have the file."""
+        said = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(self.work), 'session_id': 'x', 'tool_input': {'command': 'git stash'}}
+        done = self.hook(said, project=self.work)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b'', b''))
+        self.put(self.main / 'tools/guard.py', 'print("the one of the main folder")\n')
+        self.addCleanup((self.main / 'tools/guard.py').unlink)
+        self.assertIn(b'main folder', self.hook(said, project=self.work).stdout)
+        self.put(self.main / 'tools/guard.py', 'this is no program\n')
+        self.assertNotIn(self.hook(said, project=self.work).returncode, (0, 2), 'an error that lets the command run')
+
     def test_everybody_hears_the_rules(self):
         for event in ('SessionStart', 'SubagentStart'):
             words = guard.answer({'hook_event_name': event})['hookSpecificOutput']['additionalContext']
@@ -260,6 +271,7 @@ class Guard(unittest.TestCase):
             for one in [h for g in groups for h in g['hooks']]:
                 self.assertLessEqual(one['timeout'], 10)
                 self.assertNotIn('onFailure', one)
+                self.assertIn('is_file()', one['args'][5], 'a missing file must not stop everything')
 
 
 class OpenLines(unittest.TestCase):

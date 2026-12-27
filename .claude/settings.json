@@ -7,7 +7,15 @@
           {
             "type": "command",
             "command": "python",
-            "args": ["-I", "-B", "-X", "utf8", "${CLAUDE_PROJECT_DIR}/tools/guard.py"],
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
             "timeout": 5
           }
         ]
@@ -20,7 +28,15 @@
           {
             "type": "command",
             "command": "python",
-            "args": ["-I", "-B", "-X", "utf8", "${CLAUDE_PROJECT_DIR}/tools/guard.py"],
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
             "timeout": 5
           }
         ]
@@ -32,7 +48,15 @@
           {
             "type": "command",
             "command": "python",
-            "args": ["-I", "-B", "-X", "utf8", "${CLAUDE_PROJECT_DIR}/tools/guard.py"],
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
             "timeout": 5
           }
         ]
@@ -44,7 +68,15 @@
           {
             "type": "command",
             "command": "python",
-            "args": ["-I", "-B", "-X", "utf8", "${CLAUDE_PROJECT_DIR}/tools/guard.py"],
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
             "timeout": 5
           }
         ]
