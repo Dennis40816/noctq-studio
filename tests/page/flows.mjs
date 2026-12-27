@@ -1329,7 +1329,7 @@ const flows = {
     await p.click('#canvasLarge'); await p.until('imagePreview.open'); const count = text('#imagePreviewSize'), number = (await p.run(count)).match(/\d+ \/ \d+/)[0]; assert.match(number, /^1 \/ /);
     // The page of the words counts in the same way, and so does the large view that is opened from there.
     await p.click('#previewWords'); await p.until('readDialog.open'); assert.equal(await p.run(text('#readTitle')), number); await p.click('#readPrev'); assert.match(await p.run(text('#readTitle')), /^2 \/ /, 'the older one'); const second = await p.run(text('#readText'));
-    await p.click('#readShow'); await p.until('imagePreview.open'); assert.match(await p.run(count), /(^|· )2 \/ /, 'the same number'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readNext'); await p.click('#readBack'); await p.until('imagePreview.open&&!readDialog.open');
+    await p.click('#readMore'); await p.click('#readShow'); await p.until('imagePreview.open'); assert.match(await p.run(count), /(^|· )2 \/ /, 'the same number'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readNext'); await p.click('#readBack'); await p.until('imagePreview.open&&!readDialog.open');
     await p.key('ArrowRight', 39); await p.until(`previewJob.id!=='${first}'`); const last = await p.run('previewJob.id'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&studio.current()==='${last}'`, 'the page shows the last one'); assert.ok(second); assert.equal(await p.run(box), words, 'the words stay');
     await p.click('#canvasEdit'); await p.until(`previous?.id==='${last}'`, 'and it is the one that is changed'); await p.click('#backToLook');
     // From the wall the place stays, and so does everything while a picture is made.
@@ -2000,7 +2000,7 @@ const flows = {
     await tile(1); await is(1); assert.deepEqual(await p.run(`[styleText,${text('#styleHeading')},!document.querySelector('#viewReport').hidden]`), ['soft light', '之前的底圖 · 風格分析', true]);
     // One that was only looked at and then thrown away is no base. The one before it is, and it is on the canvas.
     const [last, seen] = await p.run('[data.jobs[1].id,data.jobs[0].id]'); await tile(0); await is(0); await p.run(`void archiveNow(['${seen}'],true)`);
-    await p.until(`data.jobs.length===2&&previous.id==='${last}'&&studio.current()===null`, 'the one before it is the base again'); assert.deepEqual(await p.run(rest), before);
+    await p.until(`data.jobs.length===2&&previous.id==='${last}'&&studio.current()==='${last}'`, 'the one before it is the base again, and it is looked at'); assert.deepEqual(await p.run(rest), before);
     await p.click('#undoArchive'); await p.until('data.jobs.length===3'); await tile(1); await is(1);
     // A sentence keeps the picture it was written for, whatever is looked at. The bar always speaks of the picture on the screen.
     await p.type('#prompt', 'typed already'); await p.click('#backToLook'); await p.key('ArrowLeft', 37); await p.until('studio.current()===data.jobs[0].id');
@@ -2012,7 +2012,7 @@ const flows = {
     // A new version is the next base. What was sent keeps the picture it was sent with, also in the line.
     await make('add snow'); await is(0, 'the picture that was just drawn');
     assert.equal(await p.run(`data.jobs[0].options.previous===data.jobs[2].id`), true, 'it was made from the picture before');
-    await p.click('#canvasVersions'); await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===2`);
+    await p.click('#deeds>summary'); await rightMenu.press('看整組 2 張'); await p.until(`document.querySelectorAll('.batch-dialog[open] .batch-card').length===2`);
     await p.click('.batch-card:not([aria-current]) .batch-open'); await p.until('imagePreview.open&&previewJob.id===data.jobs[2].id'); await p.click('#previewEdit'); await p.click('#backToLook'); await is(2, 'an earlier version');
     const [snow, bridge, teapot, fox] = await p.run('data.jobs.map(j=>j.id)'), from = words => p.run(`data.jobs.find(j=>(j.options.typed??j.prompt)==='${words}').options.previous`);
     await control({steps_delay: .15});
@@ -2743,7 +2743,7 @@ const flows = {
     await tap('#previewStar'); await p.until(`data.jobs[1].starred===true`, 'a favourite');
     await tap('#imagePreviewMenu summary'); await sleep(200); await tap('#previewInfo'); await p.until(`${open}&&document.querySelector('#imagePreview>#info').open`, 'details stay with the picture'); assert.equal(await p.run(at), 0); assert.equal(await p.run(text('#infoPrompt')), await p.run('data.jobs[1].prompt'));
     await p.key('Escape', 27); await p.until(`!document.querySelector('#info').open`, 'the way back closes the panel');
-    await seen(2); await wipe([200, 300], [205, 520]); await p.until(`!${open}`, 'a pull downwards puts it away');
+    await seen(2); await wipe([200, 300], [205, 520]); await p.until(`!${open}`, 'a pull downwards puts it away'); assert.equal(await p.run(at), 1, 'the page has the picture that was looked at last');
     // Where a new picture is written, a stroke to the right leads to what was drawn before, and one to the left leads back. A short one, or one in the row of pictures, does not.
     await p.click('#newPicture'); await p.until('studio.home()'); const past = `!document.querySelector('#history').hidden`;
     await wipe([120, 400], [160, 402]); assert.equal(await p.run(past), false, 'a short one does nothing'); await wipe([90, 400], [300, 410]); await p.until(past, 'the pictures from before'); assert.notEqual(await p.run('document.activeElement.id'), 'search', 'no keyboard'); await wipe([300, 500], [90, 505]); await p.until(`!(${past})&&studio.home()`, 'and back');
@@ -3896,7 +3896,6 @@ const flows = {
     await pill({...other, mine: true, task: 'train', label: '訓練畫風'}, '本工作台使用中（訓練畫風'); await isle.open(); assert.equal(await p.run(text('#isleFoot .main')), '打開訓練視窗');
     await isle.press('train'); await p.until(`document.querySelector('#trainDialog').open`, 'the window of the training'); await shut();
     await card(null); await p.until(`(metricsNext=0,void refreshHardware(),${isle.rest}&&${isle.says}==='顯卡空閒')`, 'the sign says when nothing works');
-    await p.click('#historyToggle');
     await p.click('#keys');
     await tidy('keys');
     await p.key('Escape', 27);

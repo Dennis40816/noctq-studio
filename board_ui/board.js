@@ -3172,7 +3172,7 @@ function openImagePreview(job,trigger,list=()=>[],here=trigger?.querySelector?.(
  }
  if(imagePreview.open)return;
  if(finger.matches&&isField(document.activeElement))document.activeElement.blur();
- previewTrigger=trigger;previewList=list;backdropDown=false;previewFrom=onOnePicture()&&!trigger?.closest?.('dialog,.side,.history,#isle')?studio.current():null;
+ previewTrigger=trigger;previewList=list;backdropDown=false;previewFrom=onOnePicture()&&!trigger?.closest?.('dialog,.side,.history,#isle,#reel')?studio.current():null;
  imagePreview.classList.remove('bare');
  fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth&&!trigger?.querySelector?.('.mosaic')?here.currentSrc:'');
 }
