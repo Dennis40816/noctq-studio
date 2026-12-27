@@ -361,6 +361,7 @@ const circle = async q => {
 
 const flows = {
   async titles() { await titles({p, control, shown, text, training, side, viewCurrent, folder, HOME}); },
+  async titles2() { await titles({p, control, shown, text, training, side, viewCurrent, folder, HOME, edits: true}); },
   async leftSigns() { const {leftSigns} = await import('./leftSigns.mjs'); await leftSigns({p, control, ollama, shown, make, isle, send}); },
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
@@ -4541,7 +4542,7 @@ const flows = {
     assert.equal(await option('backdrop'), null);
     await p.type('#prompt', 'half a thought');
     await viewCurrent(); await tidy('deeds');
-    assert.match(await p.run(`document.querySelector('#previewRefine').dataset.hint`), /2736 × 1536/);
+    assert.match(await p.run(`document.querySelector('#previewRefine').title`), /^放大精修（2736 × 1536）$/);
     await p.click('#previewRefine');
     await started(4, 'the refined picture');
     assert.equal(await option('refine'), true);

@@ -121,7 +121,7 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
-            if name in ('titles', 'gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
+            if name in ('titles', 'titles2', 'gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('film', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
@@ -157,7 +157,7 @@ class PageTest(unittest.TestCase):
                     fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
                 if name == 'allofthem':
                     fill(env.folder, 230)
-                if name == 'titles':
+                if name in ('titles', 'titles2'):
                     fill(env.folder, 3, 1, prompt='雨後的港口，木棧道上有一位撐紅傘的少年，遠處的燈塔亮著。' * 9)
                     fill(env.folder, 2, 4, status='failed', result=None, error='顯示卡的記憶體不夠，請關掉其他用到顯示卡的程式再試一次。' * 3)
                     fill(env.folder, 5, 6, family=f'{6:032x}', prompt='窗邊的桌上放著一艘紙船，旁邊有一本打開的筆記本，光從左邊照進來。' * 9)
@@ -195,7 +195,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'leaveout', 'advised', 'choosing', 'film', 'titles', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'leaveout', 'advised', 'choosing', 'film', 'titles', 'titles2', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
