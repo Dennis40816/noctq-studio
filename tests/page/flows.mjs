@@ -5950,6 +5950,27 @@ const flows = {
     await p.run(`[...document.querySelectorAll('.train-pair')].find(b=>b.querySelector('img').alt==='photo.png').click()`); await p.until(`${text('#picMark')}==='沒有合成，改用第 1 份'&&${shown('#picWhy')}`, 'the large view tells why too');
     await phone('not-merged-large', '', ['#picWhy'], ['#picMark']); await phone('not-merged-large-tip', '', [], [], () => tipped('#picWhy', '留下第 1 份初稿'), untip);
   },
+  // The window of the training can be closed at any time. What was chosen, typed or begun there is not lost, and nothing dangerous waits in it.
+  async unfinished() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `unfinished-${name}.png`)); } };
+    const said = text('#trainNote'), cards = `document.querySelectorAll('.train-card').length`, told = `(!document.querySelector('#toast').hidden&&${text('#toastText')})`;
+    const there = name => p.run(`fetch('/api/training/'+encodeURIComponent('${name}')).then(r=>r.ok?r.json():{pictures:[]}).then(r=>r.pictures.map(p=>p.file))`), all = async (name, n) => { for (let i = 0; i < 200 && (await there(name)).length < n; i++) await sleep(50); assert.equal((await there(name)).length, n, name + ' has all of its pictures'); };
+    const open = async () => { await p.run(`document.querySelector('#trainOpen').click()`); await p.until(`document.querySelector('#trainDialog').open`); }, close = async () => { await p.click('#trainClose'); await p.until(`!document.querySelector('#trainDialog').open`); };
+    const files = (await p.run(`Array.from({length:14},(_,i)=>{const c=document.createElement('canvas');c.width=600;c.height=800;const x=c.getContext('2d');x.fillStyle='hsl('+i*25+' 60% 50%)';x.fillRect(0,0,600,800);x.fillStyle='#fff';x.font='300px sans-serif';x.fillText(i,150,500);return c.toDataURL('image/jpeg',.9).split(',')[1];})`))
+      .map((data, i) => { const file = path.join(folder, `photo-${String(i).padStart(2, '0')}.jpg`); fs.writeFileSync(file, Buffer.from(data, 'base64')); return file; });
+    await p.phone(412, 836); await p.go(HERE); await open(); await p.until(shown('#trainName'));
+    for (const name of ['水彩', '油畫']) { if (name === '油畫') { await p.pick('#trainChoice', ''); await p.until(shown('#trainName')); } await p.type('#trainName', name); await p.click('text=建立'); await p.until(`document.querySelector('#trainChoice').value==='${name}'&&${text('#trainGo')}==='加入圖片'`); }
+    // Every picture takes a while, as over the line of a phone.
+    await p.run(`(()=>{const real=window.fetch;window.fetch=async(u,...r)=>{if(String(u).endsWith('/picture')&&r[0]?.method==='POST')await new Promise(go=>setTimeout(go,200));return real(u,...r);};})()`);
+    await p.file('#trainFile', files.slice(0, 5)); await p.until(`${cards}>=2`); await close(); await p.until(`${told}==='「油畫」加入了 5 張圖片。'`, 'they go on without the window, and it is told'); await tidy('the pictures are in'); await look('told');
+    assert.equal((await there('油畫')).length, 5); await open(); await p.until(`${cards}===5`);
+    // Chosen while others go in: they stand behind them.
+    await p.file('#trainFile', files.slice(5, 8)); await p.until(`/^正在加入第 1 \\/ 3 張/.test(${said})`); await p.file('#trainFile', files.slice(8, 10)); await p.until(`/ \\/ 5 張/.test(${said})`, 'both choices count'); await tidy('pictures go in'); await look('two');
+    // Another training is opened meanwhile. It shows its own state, and hears how it went.
+    await p.pick('#trainChoice', '水彩'); await p.until(`${shown('#trainPictures')}&&${text('#trainGo')}==='加入圖片'&&!${cards}&&!/正在加入/.test(${said})`, 'the other one is empty and says so', 1500); await p.until(`${told}==='「油畫」加入了 5 張圖片。'`); await all('油畫', 10); assert.equal((await there('水彩')).length, 0);
+    // Opened again before the last one is there, it goes on telling.
+    await p.file('#trainFile', files.slice(0, 6)); await p.until(`${cards}>=1`); await close(); await open(); await p.pick('#trainChoice', '水彩'); await p.until(`/^正在加入第 \\d \\/ 6 張/.test(${said})&&${cards}>=1`, 'it tells how far it is', 1500); await p.until(`${cards}===6&&!/正在加入/.test(${said})`); await all('水彩', 6);
+  },
   // Pictures that come before the new training has a name wait for it.
   async waiting() {
     const cards = `[...document.querySelectorAll('.train-card img:not(.clear)')].map(i=>i.alt)`, said = text('#trainNote'), whole = path.join(folder, 'whole folder'), at = [683, 400];
