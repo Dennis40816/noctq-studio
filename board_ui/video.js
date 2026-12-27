@@ -61,10 +61,12 @@
  // As long as the last one of that kind took on this computer, or about as long as others did.
  const needs=(size,seconds)=>videos.find(v=>v.state==='done'&&v.took&&v.size===size&&v.seconds===seconds&&!v.before.length)?.took||TOOK[size]*(seconds>5?LONGER:1);
  const about=s=>{const n=Math.max(1,Math.round(s/30));return n===1?'半分鐘':Math.floor(n/2)+' 分'+(n%2?'半':'鐘');};
+ const moveName=is=>by('camera').querySelector('[data-is='+is+']').textContent;
  function told(){
   const seconds=Number(chosen.long);
   by('setOpen').textContent=[NAMES.way[chosen.way],NAMES.long[chosen.long],NAMES.size[chosen.size],...(chosen.many==='1'?[]:[chosen.many+' 支'])].join(' · ');
   by('lasts').textContent='約 '+about(needs(chosen.size,seconds)*Number(chosen.many));
+  const turn=chosen.camera==='auto'?'':moveName(chosen.camera);by('cameraWord').textContent=turn;by('cameraWord').hidden=!turn;by('cameraOpen').title=by('cameraOpen').ariaLabel='鏡頭：'+(turn||'自動');
   by('go').title=by('go').ariaLabel=chosen.way==='told'?'先寫描述':'做影片';
   for(const b of by('size').children)b.lastElementChild.textContent=about(needs(b.dataset.is,seconds));
   by('setNote').textContent=NOTES[chosen.way]+NOTES[chosen.size];
@@ -76,9 +78,22 @@
   if(name==='size')videoDummy.refresh();if(name==='long')videoDummy.lasts(Number(value));
   if(chosen.many)told();
  }
+ choose('camera',kept('camera'));
  for(const name of ['way','long','size','readBy','many']){choose(name,kept(name));by(name).onclick=e=>{const b=e.target.closest('button');if(b)choose(name,b.dataset.is);};}
  by('readerBox').hidden=!FREE;
  by('setOpen').onclick=()=>by('set').showModal();by('setClose').onclick=()=>by('set').close();
+ // The movement of the camera: for the form, or for a plan that is already written. There one press changes the line, and nobody is asked.
+ let aimed=null; // The version of the plan. It may become another one while a line before is being saved.
+ function aim(id=''){
+  const v=find(id),auto=v?.plan?.auto,now=v?v.camera||(auto&&auto.zh===v.plan.camera.zh?'auto':''):chosen.camera,own=aimed=v?{id}:null;
+  if(own){edits.add(own);by('cameraSet').addEventListener('close',()=>edits.delete(own),{once:true});}
+  for(const b of by('camera').children)b.setAttribute('aria-pressed',String(b.dataset.is===now));
+  by('cameraOwn').hidden=!v;if(document.activeElement.matches('textarea,input'))document.activeElement.blur();by('cameraSet').showModal(); // Else the keyboard would come back with the page.
+ }
+ const turnTo=(id,is)=>{const own={id};edits.add(own);send(own,{camera:is==='auto'?'':is},()=>{edits.delete(own);show();});};
+ by('cameraOpen').onclick=()=>aim();by('cameraClose').onclick=()=>by('cameraSet').close();
+ by('camera').onclick=e=>{const b=e.target.closest('button');if(!b)return;by('cameraSet').close();if(aimed)turnTo(aimed.id,b.dataset.is);else choose('camera',b.dataset.is);};
+ by('cameraOwn').onclick=()=>{by('cameraSet').close();edit(aimed.id,'camera');};
  by('words').value=kept('words')||'';by('words').oninput=()=>localStorage.setItem('noctq.video.words',by('words').value);
 
  // ---- the first and the last picture. They are made smaller here, so a phone does not send a large file.
@@ -111,15 +126,15 @@
   r.onsuccess=()=>{const t=r.result.transaction('form','readwrite'),got=t.objectStore('form')[act](...(act==='put'?[value,'now']:['now']));t.oncomplete=()=>{r.result.close();done(got.result);};t.onerror=t.onabort=()=>{r.result.close();done(null);};};
  }catch{done(null);}});
  function keep(){by('undone').hidden=!undone;void store('put',{...pictures,after,aside,undone,filled});}
- const held=()=>({words:by('words').value,first:pictures.first,last:pictures.last,after,aside,way:chosen.way,size:chosen.size,long:chosen.long,poses:videoDummy.get()});
+ const held=()=>({words:by('words').value,first:pictures.first,last:pictures.last,after,aside,way:chosen.way,size:chosen.size,long:chosen.long,camera:chosen.camera,poses:videoDummy.get()});
  const holds=d=>!!(d.words.trim()||d.first&&!d.after||d.last||d.poses.length),mark=data=>data&&data.length+data.slice(-60),content=d=>JSON.stringify([d.words,mark(d.first),mark(d.last),d.after,d.poses]);
  const unsent=d=>holds(d)&&content(d)!==filled;
  async function fill(d){
   await put('first',d.first);await put('last',d.last);after=d.after;aside=d.aside;onwards();by('words').value=d.words;by('words').oninput();
-  for(const name of ['way','size','long'])choose(name,d[name]);videoDummy.restore(d.poses,Number(d.long));filled='';keep();
+  for(const name of ['way','size','long','camera'])choose(name,d[name]);videoDummy.restore(d.poses,Number(d.long));filled='';keep();
  }
  // The video goes on no more: what waited comes back.
- async function giveBack(){const d=aside;aside=null;if(d?.unsent)return fill(d);await take('first',null);if(d)choose('size',d.size);}
+ async function giveBack(){const d=aside;aside=null;if(d?.unsent)return fill(d);await take('first',null);if(d){choose('size',d.size);choose('camera',d.camera);}}
  by('undoneBack').onclick=()=>run(by('undoneBack'),async()=>{const now=held(),d=undone,lost=unsent(now);await fill(d);undone=lost&&!(aside&&content(aside)===content(now))?now:null;keep();});
  by('undoneOff').onclick=()=>{undone=null;keep();};
  // A video goes on: its last picture takes the place of the first one, and its size stays.
@@ -132,7 +147,7 @@
   const reply=await fetch(at(v)+'/end.png');if(!reply.ok)throw new Error('這支影片的最後一格拿不到，請再按一次。');
   const now=held(),end=await reply.blob(),lost=unsent(now);await take('first',end);await take('last',null);
   if(!now.after)aside={...now,unsent:lost};else if(lost)undone=now;
-  after=v.id;choose('size',v.size);videoDummy.restore([],Number(chosen.long));onwards();by('words').value='';by('words').oninput();filled=content(held());keep();go('works');scrollTo(0,0);
+  after=v.id;choose('size',v.size);choose('camera','auto');videoDummy.restore([],Number(chosen.long));onwards();by('words').value='';by('words').oninput();filled=content(held());keep();go('works');scrollTo(0,0);
  }
  by('onwardOff').onclick=()=>run(null,async()=>{const now=held();if(aside?.unsent&&unsent(now))undone=now;await giveBack();});
  const fromBoard=async(which,id)=>{const reply=await fetch('/image/'+id);if(!reply.ok)throw new Error('這張圖拿不到，請換一張。');await take(which,await reply.blob());};
@@ -173,11 +188,11 @@
   const picture=async name=>{const r=await fetch(at(v)+'/'+name);if(!r.ok)throw new Error('這張圖拿不到，請換一張。');return r.blob();};
   const first=v.picture?await picture('first.png'):null,last=v.ending?await picture('ending.jpg'):null,now=held(),lost=unsent(now),waits=aside;
   await take('first',first);await take('last',last);if(lost)undone=now;else if(waits?.unsent)undone=waits;aside=null; // What is in the form brings back what waits beside it, too.
-  by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('size',v.size);choose('long',String(v.seconds));videoDummy.restore(v.poses,v.seconds);filled=content(held());keep();go('works');scrollTo(0,0);
+  by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('camera',v.camera);choose('size',v.size);choose('long',String(v.seconds));videoDummy.restore(v.poses,v.seconds);filled=content(held());keep();go('works');scrollTo(0,0);
  }
 
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
-  const poses=videoDummy.get(),sent=content(held()),from=after,got=await call('/api/videos',{words:by('words').value,...(after?{after}:{picture:pictures.first}),last:pictures.last,way:chosen.way,size:chosen.size,seconds:Number(chosen.long),many:Number(chosen.many),...(poses.length?{poses}:{}),reader:FREE?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
+  const poses=videoDummy.get(),sent=content(held()),from=after,got=await call('/api/videos',{words:by('words').value,...(after?{after}:{picture:pictures.first}),last:pictures.last,way:chosen.way,size:chosen.size,seconds:Number(chosen.long),many:Number(chosen.many),...(chosen.camera==='auto'?{}:{camera:chosen.camera}),...(poses.length?{poses}:{}),reader:FREE?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
   const now=held(),waited=after&&aside?.unsent;if(from===after)filled=sent;
   if(from&&from===after){if(unsent(now))undone=now;await take('last',null);videoDummy.restore([],Number(chosen.long));await giveBack();if(!waited)filled=content(held());} // Somebody may have written on while it was sent.
   keep();
@@ -222,13 +237,14 @@
  }
 
  // ---- the plan: what happens in which second. A line is changed by hand, or by one sentence to the helper.
- const LINES={camera:['鏡頭','沒有寫。點一下可以加。'],sound:['聲音','沒有寫。點一下可以加。'],speech:['說話','沒有。點一下可以加台詞。'],music:['配樂','沒有。點一下可以加。']};
+ const LINES={camera:['鏡頭','自動。點一下可以選。'],sound:['聲音','沒有寫。點一下可以加。'],speech:['說話','沒有。點一下可以加台詞。'],music:['配樂','沒有。點一下可以加。']};
  const lineOf=(v,name)=>LINES[name]?v.plan[name]:v.plan.steps[Number(name.slice(1))];
  let planned='',editing=null;const edits=new Set(); // editing: the field that somebody writes in. edits: that one and those that are being saved.
  function rowsOf(v,name){
   const line=lineOf(v,name),face=make('span','when');if(LINES[name])face.append(drawn(name),LINES[name][0]);else face.textContent=line.from+'–'+line.to+' 秒';
   return [face,make('span',line.zh?'':'none',line.zh||LINES[name][1])];
  }
+ const press=name=>name==='camera'?aim(here().id):edit(here().id,name);
  function bars(v){by('bar').replaceChildren(...(v.plan?.steps||[]).map((s,n)=>{const e=make('span',v.fresh?.includes('s'+n)?'on':'');e.style.flex=String(s.to-s.from);return e;}));}
  function plan(v){
   const busy=v.state==='writing',words=!!v.text&&v.state!=='odd',src=cover(v),say=by('planState').firstElementChild,bar=by('planState').lastElementChild;
@@ -238,7 +254,7 @@
   planned=mark;editing=null;
   by('planPicture').hidden=!src;if(src&&by('planPicture').getAttribute('src')!==src)by('planPicture').src=src;by('planWish').textContent=v.words;bars(v);
   const names=v.plan?[...v.plan.steps.map((s,n)=>'s'+n),...Object.keys(LINES)]:[];
-  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(v.fresh?.includes(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
+  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(v.fresh?.includes(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>press(name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
   by('planMore').hidden=!words||busy;by('planText').value=v.text;if(!v.plan)by('planMore').open=words;
   by('quick').hidden=by('fix').hidden=!v.plan||busy;
   // The other way on is always there: without a description the own sentence is enough.
@@ -260,7 +276,7 @@
   const own=begin(id,name);field.value=was;field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')field.value=was;field.blur();}};
   field.onblur=()=>{
-   const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);field.replaceWith(b);},end=()=>{if(document.activeElement!==field)over(own,row);}; // The same line may have been pressed again.
+   const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>press(name);field.replaceWith(b);},end=()=>{if(document.activeElement!==field)over(own,row);}; // The same line may have been pressed again.
    if(zh===was){setTimeout(end,150);return;} // The page moves only after the press that ended this.
    send(own,{rows:{[name]:zh}},kept=>{if(kept)was=zh;end();if(kept&&!find(own.id)?.plan)problem('英文改過，就不再分行了。這一行沒有存：'+zh);});
   };
@@ -269,7 +285,7 @@
  by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text},()=>over(own));}; // The button of the phone has changed the address by now.
  const revise=(button,say)=>run(button,async()=>{await saving;await stays(here().id,{what:'revise',say});by('say').value='';});
  by('fix').onsubmit=e=>{e.preventDefault();const say=by('say').value.trim();if(!say){by('say').focus();return;}by('say').blur();revise(by('fix').lastElementChild,say);};
- by('quick').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.line)edit(here().id,b.dataset.line);else revise(b,b.textContent);};
+ by('quick').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.line)edit(here().id,b.dataset.line);else if(b.dataset.camera)turnTo(here().id,b.dataset.camera);else revise(b,b.textContent);};
  by('rewrite').onclick=()=>run(by('rewrite'),async()=>{await saving;await stays(here().id,{what:'write'});});
  by('planStop').onclick=()=>run(by('planStop'),()=>call('/api/videos/'+here().id+'/stop',{}));
 

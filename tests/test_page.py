@@ -123,9 +123,9 @@ class PageTest(unittest.TestCase):
                 more = {'pictures_at_once': 2}
             if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
                 more = {'ollama': True, 'helper_clip': ''}
-            if name in ('film', 'filmkeeps', 'filmlines', 'dummy', 'backup', 'allofthem'):
+            if name in ('film', 'filmkeeps', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
-                if name in ('filmkeeps', 'filmlines', 'dummy'):
+                if name in ('filmkeeps', 'filmlines', 'filmcamera', 'dummy'):
                     more['video_dir'] = 'video-models'
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
                 more = {'ollama': True, 'basalt': True}
@@ -140,7 +140,7 @@ class PageTest(unittest.TestCase):
                                   'basalt_models': {'models/Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB.basalt': ''}} if name in ('training', 'several') else more),
                               **({'tailscale': {}} if away and 'tailscale' not in more else {}))
             try:
-                if name in ('filmkeeps', 'filmlines', 'dummy'):
+                if name in ('filmkeeps', 'filmlines', 'filmcamera', 'dummy'):
                     patches = env.folder / 'video-models/model_patches'
                     patches.mkdir(parents=True)
                     (patches / 'minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors').touch()
@@ -196,6 +196,7 @@ for _name in (*PageTest.TWO, 'leaveout', 'advised', 'choosing', 'film', 'leftTal
 
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
 setattr(PageTest, 'test_filmlines', lambda self: self.flow('filmlines'))
+setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
 
