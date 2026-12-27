@@ -81,7 +81,7 @@ const PHONE='(max-width:820px),(max-width:960px) and (max-height:500px)'; // upr
 // Closed, the list has room for the numbers alone on a phone. Open, board.css adds the name.
 const ratioOption=k=>{const short=matchMedia(PHONE).matches&&CSS.supports('appearance','base-select'),name=ASPECT_NAMES[k],o=new Option(short?k:k+' '+name,k);if(short){o.dataset.name=name;o.setAttribute('aria-label',k+' '+name);}return o;};
 const ASPECT_NAMES={'16:9':'橫向寬幅','9:16':'直向長幅','1:1':'方形','4:3':'橫向','3:4':'直向','3:2':'橫向相片','2:3':'直向相片'};
-const TASK_NAMES={image:'生圖',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
+const TASK_NAMES={image:'生圖',film:'做影片',vision:'讀圖',prompt:'整理提示詞',recover:'接回先前的工作',look:'看圖核對',ahead:'先補寫',warm:'保留模型',train:'訓練畫風',chat:'其他程式的對話',talk:'對話'};
 const DEFAULT_LIMITS={megapixels:100,upload_mib:20,prompt:4000,count:100,region_side:4096,short:60,refine:4227072};
 // A size that the person typed stands in the place of a shape, as 820x1200. The model draws about as many pixels as the square of the
 // quality has, in nearly the same shape, and the picture is brought to the typed size. The server has the same rule.
@@ -585,8 +585,8 @@ const queue=(()=>{
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
    title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
-   if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;
-    if(x.word==='停止'){b.className='icon';const label=document.createElement('span');label.className='visually-hidden';label.append(b.firstChild);setIcon(b,x.word,stopPath).append(label);}
+   if(x.word){const b=document.createElement('button'),label=document.createElement('span');b.type='button';b.className='icon';b.dataset.row=x.id;
+    label.className='visually-hidden';label.textContent=x.word;setIcon(b,x.word,x.word==='停止'?stopPath:'M6 6l12 12M18 6 6 18').append(label);
     b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
    return row;
   }));
@@ -2723,7 +2723,7 @@ async function refreshHardware(){
  try{
   const response=await fetch('/api/gpu-status',{cache:'no-store',signal:AbortSignal.timeout(4500)});
   if(!response.ok&&response.status!==404)throw Error();
-  hardware=response.ok?await response.json():null;if(hardware)hardware.at=Date.now();if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
+  hardware=response.ok?await response.json():null;if(hardware){hardware.at=Date.now();hardware.lease=noctqFilms.named(hardware.lease);}if(hardware?.lease?.task==='train'&&hardware.lease.mine)trainingRuns();
   const quiet=!data.active&&!data.analyzing&&!reading&&el('talk').hidden&&(leaseView(hardware?.lease)?.idle??true);
   cardSilent=!hardware;metricsNext=response.status!==404&&island?.isOpen()?begun+900:Date.now()+(response.status===404?30000:quiet?10000:1600);
  }catch{ // One reading that got lost changes nothing. The last one counts until it is as old as showRuntime() allows.
@@ -2777,10 +2777,10 @@ async function poll(hold=0){
    if(!reading&&data.analyzing&&data.vision?.stage!=='prompt')updateVisionProgress();
    return;
   }
-  const next=JSON.parse(body);applied=seq;
+  const next=JSON.parse(body);applied=seq;for(const j of next.jobs??[])if(j.id===next.active)j.stage=noctqFilms.waits(j.stage);
   if(next.steps){ // Nothing but the running picture went on.
    const going=Object.entries(next.steps).map(([id,now])=>[data.jobs.find(j=>j.id===id),now]);
-   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now);
+   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
    // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
    const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
    reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
@@ -3765,7 +3765,7 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
  el('wayFailed').onclick=()=>{failures.read(...failures.unread());studio.library(true);switchHistory(false);el('filter').value='failed';el('filter').dispatchEvent(new Event('change'));};
  el('wayTrash').onclick=()=>{studio.library(true);switchHistory(true);};
  el('wayTrain').onclick=()=>el('trainOpen').click();
- el('wayCard').onclick=()=>island?.open();
+ el('wayCard').onclick=()=>island?.open();el('wayFilm').onclick=()=>location.assign('/video');el('wayFilm').hidden=!document.documentElement.dataset.video;
  // Something in there waits to be seen.
  const calls=()=>el('moreOpen').classList.toggle('calls',!!el('moreBox').querySelector('.news,.warned'));
  new MutationObserver(calls).observe(el('moreBox'),{subtree:true,attributes:true,attributeFilter:['class']});calls();

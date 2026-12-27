@@ -878,6 +878,29 @@ const flows = {
     await rest('#folderDialog .folder-tile:last-child'); await says(offers, ['打開', '改名', '刪除資料夾']); await inside('a folder'); await look('folder'); await choose('刪除資料夾'); await p.until(`data.folders.length===0`); await p.click('#undoArchive'); await p.until(`data.folders.length===1`, 'the folder is back'); await rest('#folderDialog .folder-tile:last-child'); await choose('打開'); await p.until(`noctqFolders.open()!==''`); assert.equal(await p.run(`document.querySelector('#folderDialog').open`), false);
     await p.click('#folderEdit'); await says(offers, ['改名', '刪除資料夾'], 'it is open already'); await hand.press([200, 700]); await p.until(`!${open}`);
   },
+  // The main page tells of the videos: in the island, in the list of what waits, and in the line about the card. Both places can stop one.
+  async films() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `films-${name}.png`)); } }, sheet = shown('#isleSheet');
+    const film = words => p.run(`fetch('/api/videos',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({words:'${words}',way:'lively',size:'draft',seconds:5,many:1,reader:'usual',helper:null})}).then(async r=>{const a=await r.json();if(!r.ok)throw Error(JSON.stringify(a));void noctqFilms.look();return a;})`);
+    const states = () => p.run(`fetch('/api/videos').then(r=>r.json()).then(r=>Object.fromEntries(r.videos.map(v=>[v.words,v.state])))`), rows = `[...document.querySelectorAll('#queueList li')].map(x=>[x.querySelector('b').textContent,x.querySelector('small').textContent,x.querySelector('button')?.getAttribute('aria-label')??''])`;
+    const button = words => `[...document.querySelectorAll('#queueList li')].find(x=>x.querySelector('b').textContent==='${words}')?.querySelector('button')`, line = async () => { await p.run(`document.querySelector('#lineOpen').click()`); await p.until(`document.querySelector('#queueDialog').open`); }, shut = async () => { await p.click('#queueDialog .image-preview-close'); await p.until(`!document.querySelector('#queueDialog').open`); };
+    await p.phone(390, 844); await p.click('#moreOpen'); await p.until(shown('#wayFilm')); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], []); await look('menu'); await p.click('#moreOpen');
+    // A picture waits behind a video, and says for what.
+    await control({steps_delay: 1.5}); await film('海浪慢慢湧上沙灘'); await p.until(`/^做影片|^剩/.test(${isle.says})||/做影片|第 /.test(${isle.told})`, 'the island tells of the video'); await film('風吹過草原');
+    await send('一座橋'); await p.until(`!!data.active&&/做影片/.test(data.jobs.find(j=>j.id===data.active)?.stage??'')`, 'the picture says what it waits for'); assert.equal(await p.run(`/生圖/.test(data.jobs.find(j=>j.id===data.active).stage)`), false); await look('waits');
+    await line(); await p.until(`${rows}.some(r=>r[0]==='海浪慢慢湧上沙灘'&&/^做影片，第 [1-8] \\/ 8 步$/.test(r[1])&&r[2]==='停止：海浪慢慢湧上沙灘')&&${rows}.some(r=>r[0]==='風吹過草原'&&r[1]==='做影片，排隊中'&&r[2]==='取消：風吹過草原')`, 'both are in the list');
+    assert.equal(await p.run(`${rows}.some(r=>r[0]==='一座橋')`), true, 'beside the picture');
+    for (const [w, h] of [[390, 844], [360, 740], [1366, 768]]) { if (w > 900) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(150); assert.deepEqual(await p.run(`[...document.querySelectorAll('#queueList li button')].map(b=>(r=>[r.width,r.height,b.title.length>0].join())(b.getBoundingClientRect())).filter(x=>x!=='48,48,true')`), [], 'every button is 48 x 48 at ' + w); assert.deepEqual(await p.run(OVERLAPS), []); await look('line-' + w); }
+    // The one that waits is taken out of the list, and the one that is made is stopped there.
+    await p.phone(390, 844); await p.run(`${button('風吹過草原')}.click()`); await p.until(`!${button('風吹過草原')}`); await p.run(`${button('海浪慢慢湧上沙灘')}.click()`); await p.until(`noctqFilms.going()===null&&![...document.querySelectorAll('#queueList b')].some(b=>b.textContent==='海浪慢慢湧上沙灘')`, 'stopped from the list'); await shut();
+    assert.deepEqual(Object.values(await states()).filter(s => ['drawing', 'line', 'writing'].includes(s)), []); await control({steps_delay: .01}); await p.until(finished(1), 'the picture is drawn after it');
+    // Stopped from the island. A long first line beside its buttons.
+    await control({steps_delay: 1.5}); await film('她抬頭看煙火，慢慢笑起來，風吹動她的頭髮和裙子'); await p.until(`/第 [1-8] \\/ 8 步/.test(${isle.told}+${isle.says})||/^做影片/.test(${isle.says})`); await isle.open(); await p.until(`/第 [1-8] \\/ 8 步/.test(${text('#isleSheet')})`, 'its step'); assert.deepEqual(await p.run(OVERLAPS), []); await look('island');
+    await isle.press('stop'); await p.until(`noctqFilms.going()===null`, 'stopped from the island'); assert.equal((await states())['她抬頭看煙火，慢慢笑起來，風吹動她的頭髮和裙子'], 'stopped'); if (await p.run(sheet)) await isle.shut();
+    // A video that is ready says so, and one press leads to it. Now it is known how long one takes.
+    await control({steps_delay: .4}); await film('雪落在湖面上'); await p.until(`noctqFilms.ended()?.state==='done'`, 'it is ready'); await p.until(`/影片做好了/.test(${isle.says}+${isle.told})`); await look('ready'); await isle.open(); await look('ready-open');
+    await p.touch(false); await p.size(1440, 900); await isle.shut(); await control({steps_delay: 1.5}); await film('雲慢慢飄過山頂'); await p.until(`noctqFilms.going()?.share>0`); await isle.open(); await look('island-wide'); await isle.press('film'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!document.querySelector('#watch').hidden`, 'the video on its page'); await control({steps_delay: .01});
+  },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
     const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
@@ -1536,6 +1559,7 @@ const flows = {
     await p.type('#prompt', '');
     assert.equal(await p.run(`(o=>kindOf({options:{...o,expand:true}})===kindOf({options:{...o,expanded:true}})&&kindOf({options:o})!==kindOf({options:{...o,expand:true}}))({preset:'quality',detail:'full'})`), true);
     assert.match(await p.run(`document.querySelector('#prompt').placeholder`), /寫一句話/);
+    assert.deepEqual(await p.run(`[document.querySelector('#wayFilm').hidden,noctqFilms.going(),performance.getEntriesByType('resource').some(r=>r.name.endsWith('/api/videos'))]`), [true, null, false], 'without a video model nothing speaks of videos');
     await control({steps_delay: 1.5}); // It is still drawn while the list is read and changed.
     await send('first harbour');
     await p.until(shown('#canvasWaiting'), 'the first one is drawn');
