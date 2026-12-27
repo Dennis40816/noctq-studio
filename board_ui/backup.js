@@ -7,7 +7,9 @@ async function askBackup(path='',body){
 }
 const backups=(()=>{
  const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',videos:'影片',settings:'工作台設定',results:'沒選用的 LoRA'};
- const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片','影片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told',ADVICE=['none','bare'];
+ const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片','影片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},ORDER=['設定','畫風','訓練','LoRA','歷史紀錄','參考圖','草稿和對話的圖','圖片','影片','沒選用的 LoRA'],CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',
+  OLD={same:'備份完成後，刪掉重複的檔案，例如已經另外存成加密的舊檔。每一次的版本都留著。',newest:'備份完成後，刪掉已有較新版本的檔案。電腦上已經沒有的圖和畫風會留著。',all:'不會自動刪掉任何檔案。這樣最占空間。'},
+  TOLD='noctq-backup-told',ADVICE=['none','bare'];
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false,latest;
  const count=n=>n.toLocaleString();
@@ -28,9 +30,11 @@ const backups=(()=>{
    said.push('上次備份：'+done.time+'。'+(done.files?'多了 '+count(done.files)+' 個檔案（'+weight(done.bytes)+'），'+where+'。':'沒有新的東西要存。')+'備份一共 '+weight(done.used)+'。');
    if(done.missed.length)said.push('有 '+done.missed.length+' 個沒有存成，下次會再試：'+done.missed.slice(0,5).join('、')+'。');
    if(done.busy)said.push('「'+done.busy+'」正在處理，做完會補上。');
+   if(done.cleared)said.push('清掉 '+count(done.cleared)+' 個舊檔案，騰出 '+weight(done.freed||0)+'。');
+   if(done.unknown)said.push('有 '+count(done.unknown)+' 個檔案是用別的密碼鎖的，看不出內容，所以留著。');
   }else if(!failed)said.push('還沒有備份過。'+(now.daily?'每天 '+now.at+' 會自動做，也可以現在就按「現在備份」。':'')+(all.items?'勾選的一共 '+weight(all.items.reduce((n,x)=>n+(x.on?x.bytes:0),0))+'。':''));
   if(!now.daily)said.push('每天自動備份沒有打開。');
-  if(!now.password){const left=unlocked();if(left)said.push((now.cannot||(now.lost?'這台電腦存的密碼讀不出來了，':'還沒有密碼，'))+'所以沒有備份'+left+'。'+(now.cannot?'':'到下面的「密碼與私人的內容」'+(now.lost?'再輸入一次':'設好密碼')+'，就會一起備份。')+'其他的照常備份。');}
+  if(!now.password){const left=unlocked();if(left)said.push((now.cannot||(now.lost?'這台電腦存的密碼讀不出來了，':'還沒有密碼，'))+'所以沒有備份'+left+'。'+(now.cannot?'':'到下面的「密碼與私人的內容」'+(now.lost?'再輸入一次':'設好密碼')+'，就會一起備份。')+'其他的照常備份，但沒有加密。');}
   return said.join('\n');
  }
  // What there is, but does not go anywhere without a password.
@@ -42,13 +46,13 @@ const backups=(()=>{
  function how(){
   const broken=now.folder&&(now.failed||now.lost||now.warning&&!ADVICE.includes(now.warning.id)); // Backups that stand still matter more than a restore that was cut off.
   const left=all.exposed??now.done?.exposed,bare=Array.isArray(left)?left.length:left; // An older version kept the names.
-  const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:now.cut&&!broken?['還原沒有做完',true]:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
+  const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:now.cut&&!broken?['還原沒有做完',true]:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?[now.password?'有檔案沒有加密':'有私人的檔案沒有加密',true]
    :now.warning&&now.warning.id!=='bare'?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:now.bare?[now.bareVideos?'還有內容沒備份，要設密碼':'圖和歷史還沒備份，要設密碼',true]:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
   settingsWindow.tell('backupBox',text,bad);
   const fold=(id,said,failed=false)=>{el(id+'Now').textContent=said;el(id).classList.toggle('warned',failed);};
   fold('backupMore',(!now.folder?'選好位置就會做':now.daily?'每天 '+now.at:'不會自動做')+(all.items?' · '+all.items.filter(x=>x.on).length+' 項':''));
   const hidden=all.names?.filter(x=>x.private).length;
-  fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(hidden?' · '+hidden+' 份私人':''),!!now.lost||!!now.bare&&!!now.done);
+  fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(now.password?' · 全部加密':hidden?' · '+hidden+' 份私人':''),!!now.lost||!!now.bare&&!!now.done);
   fold('backupBack',now.cut?'還原沒有做完':latest===undefined?(now.done?'最近一次 '+now.done.time:'還沒有備份過'):latest?'最近一次 '+when(latest):'沒有可還原的備份',!!now.cut);
  }
  // What the last restore did, and one that is still not finished: [text, failed].
@@ -57,18 +61,22 @@ const backups=(()=>{
   const busy=!!now.running;how();
   say('backupNote',told(),!!now.failed&&!busy);
   say('backupStyles',!now.folder?'':now.waiting?'還有 '+now.waiting+' 份選用的畫風沒有存過去'+(now.problem?'：'+now.problem:'')+'。連得上之後會自動補存。':now.last?'最近選用的畫風：'+now.last.file+'，'+now.last.time+'。':'');
-  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupLock').hidden=!now.bare;el('backupRestore').disabled=busy||!pick.querySelector('input');el('backupGiveUp').hidden=busy||!now.cut;
+  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupAnew').disabled=busy||removing;el('backupLock').hidden=!now.bare;el('backupRestore').disabled=busy||!pick.querySelector('input');el('backupGiveUp').hidden=busy||!now.cut;
   el('backupDaily').checked=now.daily;if(document.activeElement!==el('backupAt'))el('backupAt').value=now.at;
   const back=now.running?.do==='restore'?now.running:null;
   if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.cut||now.restored)say('backupDone',...wayBack());
  }
  function showAll(){
   const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:!now.folder?'':at?at.path:OWN;
-  setTip('backupTip','把畫風、訓練、歷史'+(all.videos?'、影片':'')+'和畫好的圖複製到另一個地方，每天一次。','只有你確認刪除時，工作台才會刪掉備份。','用不到顯示卡，畫圖不會變慢。');
-  el('backupVideoItem').textContent=el('backupVideoPrivate').textContent=all.videos?'、做好的影片':'';
+  setTip('backupTip','把畫風、訓練、歷史'+(all.videos?'、影片':'')+'和畫好的圖複製到另一個地方，每天一次。',now.password?'全部都會先用密碼加密。':'設好密碼，全部都會先加密。',old()==='all'?'只有你確認刪除時，工作台才會刪掉備份。':'備份完成後，會自動清掉'+(old()==='same'?'重複的檔案。':'已有較新版本的檔案。'),'用不到顯示卡，畫圖不會變慢。');
+  const words='歷史紀錄、參考圖'+(all.videos?'、做好的影片':'')+'和畫好的圖',without=words+'不會備份，其他的會直接放過去，沒有加密。';
+  el('backupItemsLock').textContent=now.password?'全部都會先加密。':now.cannot?without:'現在沒有密碼：'+without+'在下面設好密碼，全部都會先加密。';
+  el('backupPrivateLock').textContent=now.password?'全部都會加密，畫風、訓練、LoRA 和設定也一樣。檔名看不出內容。':(now.cannot?'':'設好密碼，全部都會先加密再放過去，檔名也看不出內容。')+'沒有密碼時，'+without;
+  el('backupNamesSay').textContent=now.password?'下面的勾選現在用不到，但會記住：哪天沒有密碼，勾起來的就不會放過去。':'私人的畫風和訓練請在這裡勾起來，沒有密碼時就不會放過去。沒勾的會直接放過去，沒有加密，雲端硬碟的公司讀得到。';
+  if(document.activeElement!==el('backupOld'))el('backupOld').value=old();say('backupOldSays',OLD[old()]);
   place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),new Option('自己填路徑…',OWN));
   place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=folder.title=now.folder;
-  say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。沒有加密的檔案，'+(now.where==='google'?'Google':'Microsoft')+' 讀得到。'+(now.done||!all.names.length?'':'私人的畫風請先在下面勾起來。')
+  say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。'+(now.password?all.exposed.length?'之後放過去的內容都會加密。':'內容都會加密，'+cloud()+' 讀不到。':'沒有加密的檔案，'+cloud()+' 讀得到。'+(now.done||!all.names.length?'':'設好密碼就會全部加密，或先在下面勾起私人的畫風。'))
    :at?'檔案放在 '+now.folder+'。'+(at.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':''):'');
   el('backupItems').replaceChildren(...all.items.map(item=>{
    const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+(item.id==='videos'?' 支':' 個')+' · '+weight(item.bytes):'沒有'});
@@ -79,14 +87,16 @@ const backups=(()=>{
   if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
   say('backupExposed',bare(all.exposed),true);
   el('backupBare').hidden=!all.exposed.length;
-  say('backupSecret',now.cannot?now.cannot+'所以這些內容不會備份。':now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，會用新密碼重新存一份。舊的備份還是要用舊密碼打開。':now.lost?'這台電腦存的密碼讀不出來了，換過 Windows 帳號或重新安裝時會這樣。請再輸入一次。用同一個密碼，已經放過的就不會重存。':'還沒有密碼。設好之後，這些內容才會放過去。',!!now.lost&&!now.cannot);
+  say('backupSecret',now.cannot?now.cannot+'所以這些內容不會備份。':now.password?'密碼已經存在這台電腦，只有你的 Windows 帳號讀得到。換了密碼，全部會用新密碼重新存一份。用舊密碼鎖的檔案會留著，還是要用舊密碼打開。':now.lost?'這台電腦存的密碼讀不出來了，換過 Windows 帳號或重新安裝時會這樣。請再輸入一次。用同一個密碼，已經放過的就不會重存。':'還沒有密碼。設好之後，全部都會備份，也都會加密。',!!now.lost&&!now.cannot);
  }
- // Files that lie there without a password. Whole folders of an older version are told in one line each.
+ const old=()=>now.old in OLD?now.old:'same',cloud=()=>now.where==='google'?'Google':'Microsoft';
+ // Files that lie there without a password. Whole folders are told in one line each. With a password everything should be locked, so then no single file is named.
  function bare(files){
   if(!files.length)return '';
-  const folders=LOCKED.map(kind=>[kind,files.filter(x=>x.startsWith(kind+'/')).length]).filter(x=>x[1]),single=files.filter(x=>!LOCKED.some(kind=>x.startsWith(kind+'/')));
-  return '備份的資料夾裡有 '+count(files.length)+' 個私人的檔案沒有加密：\n'+[...folders.map(([kind,n])=>'「'+kind+'」資料夾裡的 '+count(n)+' 個檔案'),...single.slice(0,8),...(single.length>8?['…']:[])].join('\n')
-   +'\n它們是舊版放的，或是在標成私人之前放的。請先'+(now.password?'':'設密碼、')+'按「現在備份」，存好加密的版本。到「備份裡的檔案」確認刪除後，工作台才會刪掉舊檔。舊清單仍有檔名。'+(now.where in CLOUD?'記得清空雲端垃圾桶。':'');
+  const kinds=now.password?[...new Set([...LOCKED,...files.filter(x=>x.includes('/')).map(x=>x.split('/')[0])])]:LOCKED;
+  const folders=kinds.map(kind=>[kind,files.filter(x=>x.startsWith(kind+'/')).length]).filter(x=>x[1]),single=files.filter(x=>!kinds.some(kind=>x.startsWith(kind+'/')));
+  return '備份的資料夾裡有 '+count(files.length)+' 個'+(now.password?'':'私人的')+'檔案沒有加密：\n'+[...folders.map(([kind,n])=>'「'+kind+'」資料夾裡的 '+count(n)+' 個檔案'),...single.slice(0,8),...(single.length>8?['…']:[])].join('\n')
+   +'\n它們是舊版放的，或是在'+(now.password?'設密碼':'標成私人')+'之前放的。請先'+(now.password?'':'設密碼，再')+'按「現在備份」，存好加密的版本。'+(old()==='all'?'再到「備份裡的檔案」刪掉舊檔。':'存好之後，重複的舊檔會自動清掉。電腦上已經沒有的會留著，要刪請到「備份裡的檔案」。')+'舊清單仍有檔名。'+(now.where in CLOUD?'記得清空雲端垃圾桶。':'');
  }
  // Two questions can be on their way at once. The answer to the earlier one never replaces what the later one brought.
  let asked=0,heard=0;
@@ -129,6 +139,7 @@ const backups=(()=>{
  el('backupStop').onclick=()=>{halted=true;void act('/stop',{},'backupNote','沒有停止。');};
  el('backupLock').onclick=()=>{const part=el('backupPrivate');part.open=true;part.scrollIntoView({block:'start'});caret(secret);};
  el('backupDaily').onchange=()=>void change({daily:el('backupDaily').checked});
+ el('backupOld').onchange=()=>void change({old:el('backupOld').value},'backupOldSays');
  el('backupAt').onchange=()=>{if(el('backupAt').value)void change({at:el('backupAt').value});else el('backupAt').value=now.at;};
  // 120 random bits. No letter looks like another one.
  el('backupMake').onclick=async()=>{
@@ -147,22 +158,26 @@ const backups=(()=>{
   date.replaceChildren(...dates.map(d=>new Option(when(d),d)));if(dates.includes(was))date.value=was;
   el('backupDateTrash').hidden=!dates.length;
   if(!dates.length)el('backupVideoSkip').textContent='';
-  if(!dates.length){pick.replaceChildren();say('backupGone','');el('backupOpenRow').hidden=true;if(!now.restored&&!now.cut)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
+  if(!dates.length){pick.replaceChildren();say('backupGone','');say('backupCleared','');el('backupOpenRow').hidden=true;if(!now.restored&&!now.cut)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
   show();
  }
  async function listItems(){
   const chosen=date.value,out=await askBackup('/dates/'+encodeURIComponent(chosen));if(date.value!==chosen)return;
   el('backupVideoSkip').textContent=out.kinds.some(g=>g.kind==='影片')?'已有的影片會略過。其他項目':'';
   const rows=[],tops=[],add=(value,...told)=>{const {label,box}=row(...told);box.dataset.wanted=JSON.stringify(value);rows.push(label);return box;};
-  for(const g of out.kinds){
-   const top=add(g.names.length?[]:[g.kind],KINDS[g.kind]??g.kind,{on:true,note:(g.locked?'加密 · ':'')+(g.kind==='歷史紀錄'?'':count(g.files)+(g.kind==='影片'?' 支':' 個')+' · ')+weight(g.bytes)});
-   const under=g.names.map(name=>add([g.kind+'/'+name],name,{on:true,under:true}));
+  // A locked file is known by its place, and by its name only on the computer that put it there. It stands with the others of its kind.
+  const named={},rest=[],sum=list=>list.reduce((n,x)=>n+x.bytes,0);
+  for(const x of out.private){const [kind,...name]=x.name.split('/');if(kind)(named[kind]??=[]).push({...x,name:name.join('/')});else rest.push(x);}
+  for(const kind of new Set([...ORDER,...out.kinds.map(g=>g.kind),...Object.keys(named)])){
+   const open=out.kinds.find(g=>g.kind===kind),g=open??{files:0,bytes:0,names:[],locked:true},locked=named[kind]??[];if(!open&&!locked.length)continue;
+   const parts=g.names.length||locked.some(x=>x.name),files=g.files+locked.length;
+   const top=add(parts?[]:[...(open?[kind]:[]),...locked.map(x=>x.at)],KINDS[kind]??kind,{on:true,note:(g.locked?'加密 · ':locked.length?'部分加密 · ':'')+(['歷史紀錄','設定'].includes(kind)?'':count(files)+(kind==='影片'?' 支':' 個')+' · ')+weight(g.bytes+sum(locked))});
+   const under=!parts?[]:[...open&&!g.names.length?[add([kind],g.locked?'其他的':'沒有加密的',{on:true,under:true,note:count(g.files)+' 個'})]:[],
+    ...g.names.map(name=>add([kind+'/'+name],name,{on:true,under:true})),...locked.map(x=>add([x.at],x.name||'看不出名稱的',{on:true,under:true,note:weight(x.bytes)}))];
    top.onchange=()=>under.forEach(box=>{box.checked=top.checked;});for(const box of under)box.onchange=()=>{top.checked=under.some(x=>x.checked);};
    if(under.length)tops.push([top,under]);
   }
-  const named=out.private.filter(x=>x.name),rest=out.private.filter(x=>!x.name),sum=list=>weight(list.reduce((n,x)=>n+x.bytes,0));
-  for(const x of named)add([x.at],x.name.replace('/','「')+'」',{on:true,note:'私人 · '+weight(x.bytes)});
-  if(rest.length)add(rest.map(x=>x.at),'私人的內容',{on:true,note:rest.length+' 份 · '+sum(rest)});
+  if(rest.length)add(rest.map(x=>x.at),'畫風、訓練和其他加密的內容',{on:true,note:count(rest.length)+' 份 · '+weight(sum(rest))});
   if(now.cut?.date===chosen){ // The same once more brings the rest.
    for(const label of rows){const box=label.querySelector('input'),value=JSON.parse(box.dataset.wanted);if(value.length)box.checked=value.every(x=>now.cut.wanted.includes(x));}
    for(const [top,under] of tops)top.checked=under.some(x=>x.checked);
@@ -171,6 +186,7 @@ const backups=(()=>{
   const gone=out.gone||[],left=out.missing-gone.length;
   say('backupGone',[left>0&&'備份時少了 '+count(left)+' 個。',gone.length&&'現在少了 '+count(gone.length)+' 個檔案，其餘的仍可還原。',...gone].filter(Boolean).join('\n'),true);
   el('backupGone').scrollTop=0;
+  say('backupCleared',out.cleared?count(out.cleared)+' 個已經有較新的版本，請從最近一次還原。':'');
   if(!now.restored)say('backupDone','');
   show();
  }
@@ -184,11 +200,11 @@ const backups=(()=>{
   if(await act('/restore',{date:date.value,wanted,password:el('backupOpen').value},'backupDone','沒有還原。'))el('backupOpen').value='';
  };
  // ---------- the files on disk ----------
- const fold=el('backupFiles'),list=el('backupList'),every=el('backupAll'),trash=el('backupTrash'),dateTrash=el('backupDateTrash');
+ const fold=el('backupFiles'),list=el('backupList'),every=el('backupAll'),trash=el('backupTrash'),dateTrash=el('backupDateTrash'),anew=el('backupAnew'),anewRow=el('backupAnewRow');
  const bin='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
  setIcon(el('backupUp'),'回到備份資料夾','M20 12H4m7-7-7 7 7 7');
  setIcon(trash,'刪除勾選的備份檔案',bin);setIcon(dateTrash,'刪除這次備份',bin);
- const kindName=kind=>kind==='bare'?'未加密的私人檔案':kind||'選用時的畫風';
+ const kindName=kind=>kind==='bare'?now.password?'沒有加密的檔案':'未加密的私人檔案':kind==='私人'?'私人（加密的檔案）':kind||'選用時的畫風';
  const amount=({files,bytes})=>count(files)+' 個 · '+weight(bytes);
  const when=d=>d.replace(/ (\d\d)(\d\d)(\d\d)/,' $1:$2:$3');
  const stamp=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -205,12 +221,12 @@ const backups=(()=>{
   button.onclick=()=>enter(group);return button;
  }
  function folders(){
-  opened=null;el('backupTools').hidden=true;
+  opened=null;el('backupTools').hidden=true;anewRow.hidden=!catalog.files;
   list.replaceChildren(...catalog.folders.filter(g=>g.kind!=='bare').map(directory));list.scrollTop=0;
-  say('backupFileNote',catalog.files?'':now.folder?'這裡還沒有備份檔案。':'請先選備份的位置。');
+  say('backupFileNote',catalog.files?'':now.running?.do==='backup'?'正在備份，做好就會列在這裡。':now.folder?'這裡還沒有備份檔案。':'請先選備份的位置。');
  }
  async function loadFiles(kind){
-  const turn=++reading;opened=null;el('backupTools').hidden=true;list.replaceChildren();
+  const turn=++reading;opened=null;el('backupTools').hidden=anewRow.hidden=true;list.replaceChildren();
   say('backupFileNote','正在讀取備份…');
   try{
    const out=await askBackup('/files');if(turn!==reading||!fold.open)return;
@@ -221,7 +237,7 @@ const backups=(()=>{
  }
  function enter(group){
   opened={...group,loaded:0,all:false,changed:new Set(),bytes:0,bytesTotal:group.bytes};
-  el('backupKind').textContent=kindName(group.kind);el('backupTools').hidden=false;
+  el('backupKind').textContent=kindName(group.kind);el('backupTools').hidden=false;anewRow.hidden=true;
   list.replaceChildren();list.scrollTop=0;selectedFiles();void moreFiles();
  }
  // With 全選 the set holds only the exceptions, including after another page of rows arrives.
@@ -271,40 +287,53 @@ const backups=(()=>{
   if(fold.open)void loadFiles('bare');else{shortcut=true;fold.open=true;}
   fold.scrollIntoView({block:'start'});
  };
- function question(plan,date){
+ function question(plan,{date,all:whole}){
   const dlg=el('purgeDialog'),body=el('purgeText'),loss=make('span');
   loss.className='backup-loss';
-  el('purgeTitle').textContent=date?'刪除這次備份？':'永久刪除 '+count(plan.files)+' 個檔案？';
-  el('purgeConfirm').textContent='永久刪除';
-  if(plan.gone.length)loss.append(make('strong',plan.gone.length===1?'工作台裡已經沒有：'+plan.gone[0]:'有 '+count(plan.gone.length)+' 個檔案的內容，工作台裡已經沒有。'));
-  loss.append((date?when(date)+'\n刪除清單和這次獨有的檔案，共 '+count(plan.files)+' 個。':'')+'可騰出 '+weight(plan.bytes)+'，不能復原。');
+  el('purgeTitle').textContent=whole?'全部刪掉，重新備份？':date?'刪除這次備份？':'永久刪除 '+count(plan.files)+' 個檔案？';
+  el('purgeConfirm').textContent=whole?'刪掉並重新備份':'永久刪除';
+  if(plan.gone.length)loss.append(make('strong',plan.gone.length===1?'工作台裡已經沒有：'+plan.gone[0]:whole?'有 '+count(plan.gone.length)+' 個檔案只有備份裡有，工作台已經沒有。':'有 '+count(plan.gone.length)+' 個檔案的內容，工作台裡已經沒有。'));
+  loss.append((whole?'備份裡的 '+count(plan.files)+' 個檔案全部刪掉，'+(plan.dates.length?count(plan.dates.length)+' 次備份都不能再還原。':''):date?when(date)+'\n刪除清單和這次獨有的檔案，共 '+count(plan.files)+' 個。':'')+'可騰出 '+weight(plan.bytes)+'，不能復原。');
   body.replaceChildren(loss);
-  if(!date&&plan.dates.length)body.append(make('span',(plan.lists?'這些日期將無法還原，檔案仍會保留：':'這些備份將無法還原所選的檔案：')+'\n'+plan.dates.map(when).join('\n')));
-  if(plan.index&&!date)body.append(make('span','刪掉加密的目錄，還原時可能連後來刪掉的圖也一起補回來。'));
-  if(plan.unreadable.length)body.append(make('span','讀不到這些清單：'+plan.unreadable.map(when).join('、')+'。'+(date?'只會刪除這次的清單。':'無法確認它們是否也用到這些檔案。')));
-  body.append(make('span','工作台還有的，下次會再備份，除非在「要備份什麼」取消勾選。'));
+  if(whole)for(const said of anewWords())body.append(make('span',said));
+  if(!date&&!whole&&plan.dates.length)body.append(make('span',(plan.lists?'這些日期將無法還原，檔案仍會保留：':'這些備份將無法還原所選的檔案：')+'\n'+plan.dates.map(when).join('\n')));
+  if(plan.index&&!date&&!whole)body.append(make('span','刪掉加密的目錄，還原時可能連後來刪掉的圖也一起補回來。'));
+  if(!whole&&plan.unreadable.length)body.append(make('span','讀不到這些清單：'+plan.unreadable.map(when).join('、')+'。'+(date?'只會刪除這次的清單。':'無法確認它們是否也用到這些檔案。')));
+  if(!whole)body.append(make('span','工作台還有的，下次會再備份，除非在「要備份什麼」取消勾選。'));
   if(plan.gone.length>1)body.append(make('span','工作台裡已經沒有：'+plan.gone.join('、')));
   dlg.returnValue='cancel';dlg.showModal();body.scrollTop=0;
   return new Promise(done=>dlg.addEventListener('close',()=>done(dlg.returnValue==='purge'),{once:true}));
+ }
+ // What somebody should know before the whole backup goes. The new one holds only what is ticked, and without a password not even all of that.
+ function anewWords(){
+  const left=all.items?.filter(x=>!x.on&&x.files).map(x=>ITEMS[x.id])??[],bare=now.password?'':unlocked();
+  return ['新的備份做好之前，不會有任何備份。',
+   !now.password&&(now.lost?'這台電腦存的密碼讀不出來了':'現在沒有密碼')+'，所以畫風和訓練會直接放過去，沒有加密。'+(bare?bare+'不會備份。':''),
+   left.length&&'沒有勾選的不會再備份：'+left.join('、')+'。',
+   old()!=='newest'&&'只想省空間的話，把「舊的備份」改成「只留最新一份」比較安全。',
+   now.where in CLOUD&&'雲端的垃圾桶要另外清空，空間才會回來。'].filter(Boolean);
  }
  async function remove(request){
   if(removing)return;
   const note=request.date?'backupDone':'backupFileNote',current=opened;
   request.folder=now.folder;
-  removing=true;trash.disabled=dateTrash.disabled=true;
+  removing=true;trash.disabled=dateTrash.disabled=anew.disabled=true;
   try{
    const plan=await askBackup('/delete',request);
    if(!dialog.open||request.folder!==now.folder||(request.date?request.date!==date.value:current!==opened))return;
-   if(!await question(plan,request.date))return;
-   await askBackup('/delete',{...request,confirm:plan.confirm});
-   toast('已刪除 '+count(plan.files)+' 個檔案，騰出 '+weight(plan.bytes)+'。');
+   if(!await question(plan,request))return;
+   if(request.all)say(note,'正在刪除…');
+   await askBackup('/delete',{...request,...(request.all?{again:true}:{}),confirm:plan.confirm}); // The workbench begins the new backup by itself, also when this page is gone by then.
+   toast('已刪除 '+count(plan.files)+' 個檔案，騰出 '+weight(plan.bytes)+'。'+(request.all?'開始重新備份。':''));
    latest=undefined;if(!fold.open)el('backupFilesNow').textContent='展開查看';
    await read();if(el('backupBack').open)await listDates();
+   if(request.all)el('backupNote').scrollIntoView({block:'nearest'});
   }catch(e){fail(note,e,'刪除未完成。');el(note).scrollIntoView({block:'nearest'});}
-  finally{removing=false;trash.disabled=dateTrash.disabled=false;}
+  finally{removing=false;trash.disabled=dateTrash.disabled=false;anew.disabled=!!now.running;}
  }
  trash.onclick=()=>{const files=[...opened.changed];void remove(opened.all?{kind:opened.kind,version:catalog.version,except:files}:{files});};
  dateTrash.onclick=()=>void remove({date:date.value});
+ anew.onclick=()=>void remove({all:true});
  // ---------- one word on the page ----------
  async function watch(){
   try{
