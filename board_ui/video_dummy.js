@@ -4,7 +4,7 @@ window.videoDummy=(()=>{
  const P=VideoPose,by=id=>document.getElementById(id),key='noctq.video.poses',enabled=!!document.documentElement.dataset.control;
  let draft={poses:[],ratio:480/832,seconds:5},at=0,history=[],playing=false,began=0,time=0,grab=-1,gesture=null,miniBegan=performance.now(),page=null,asking=null,idle=''; // idle: the pose that only stands there because the window opened.
  try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&[5,10].includes(saved.seconds)&&Array.isArray(saved.poses)&&saved.poses.every(p=>Number.isFinite(p.time)&&p.time<=saved.seconds&&p.joints?.length===18&&p.joints.every(q=>q.length===2&&q.every(Number.isFinite)))&&saved.poses.every((p,i)=>i?p.time>saved.poses[i-1].time:p.time===0)&&Number.isFinite(saved.ratio)&&saved.ratio>0)draft=saved;}catch{}
- const open=()=>by('dummy').open,save=()=>{localStorage.setItem(key,JSON.stringify(draft));preview();},snapshot=()=>history.push(P.copy({draft,at}));
+ const open=()=>by('dummy').open,save=()=>{localStorage.setItem(key,JSON.stringify(draft));preview();},snapshot=()=>history.push(P.copy({draft,at,idle}));
  const shape=()=>{const c=by('dummyCanvas');c.width=Math.round(832*draft.ratio);c.height=832;by('dummyStage').style.setProperty('--shape',draft.ratio);by('dummySeek').max=by('dummyTime').max=draft.seconds;};
  function refresh(){
   if(!enabled)return;
@@ -74,11 +74,11 @@ window.videoDummy=(()=>{
   by('dummyClose').onclick=()=>by('dummy').close();by('dummy').onclose=()=>{stop();if(idle&&JSON.stringify(draft.poses)===idle)draft.poses=[];idle='';save();gesture=null;grab=-1;pointers.clear();};
   by('dummyDone').onclick=()=>{idle='';save();by('dummy').close();};
   by('dummyOff').onclick=()=>{asking?.abort();snapshot();stop();draft.poses=[];save();by('dummy').close();};
-  by('dummyUndo').onclick=()=>{const was=history.pop();if(!was)return;stop();draft=was.draft;at=was.at;if(!draft.poses.length)draft.poses=P.preset('stand',draft.ratio,draft.seconds);time=draft.poses[at].time;shape();changed();};
+  by('dummyUndo').onclick=()=>{const was=history.pop();if(!was)return;stop();({draft,at,idle}=was);if(!draft.poses.length){draft.poses=P.preset('stand',draft.ratio,draft.seconds);idle=JSON.stringify(draft.poses);}time=draft.poses[at].time;shape();changed();};
   by('dummyAdd').onclick=()=>{stop();snapshot();const a=draft.poses[at],b=draft.poses[at+1];let t=b?(a.time+b.time)/2:(a.time+draft.seconds)/2;if(!b&&a.time===draft.seconds){a.time=((draft.poses[at-1]?.time||0)+a.time)/2;t=draft.seconds;}draft.poses.splice(++at,0,{...P.copy(a),time:t});time=t;changed();by('dummyPoses').children[at].scrollIntoView({block:'nearest',inline:'nearest'});};
   by('dummyDelete').onclick=()=>{stop();snapshot();draft.poses.splice(at,1);if(!draft.poses.length){asking?.abort();save();by('dummy').close();return;}draft.poses[0].time=0;at=Math.min(at,draft.poses.length-1);time=draft.poses[at].time;changed();};
   by('dummyTime').onchange=()=>{const t=Number(by('dummyTime').value);if(!Number.isFinite(t)||t<=0||t>draft.seconds||draft.poses.some((p,i)=>i!==at&&p.time===t)){by('dummyError').textContent='時間要在 0 秒之後、結尾之前，和別的姿勢錯開。';by('dummyError').hidden=false;by('dummyTime').value=draft.poses[at].time;return;}snapshot();const row=draft.poses[at];row.time=t;draft.poses.sort((a,b)=>a.time-b.time);at=draft.poses.indexOf(row);time=t;by('dummyError').hidden=true;stop();changed();};
-  const start=name=>{if(!name)return;idle='';snapshot();stop();draft.poses=P.preset(name,draft.ratio,draft.seconds);at=0;time=0;changed();};
+  const start=name=>{if(!name)return;snapshot();idle='';stop();draft.poses=P.preset(name,draft.ratio,draft.seconds);at=0;time=0;changed();};
   by('dummyPresets').onclick=e=>{const b=e.target.closest('[data-move]');if(b)start(b.dataset.move);};
   by('dummyPreset').onchange=()=>{start(by('dummyPreset').value);by('dummyPreset').value='';};
   by('dummyPlay').onclick=()=>{if(playing)stop();else play();};
