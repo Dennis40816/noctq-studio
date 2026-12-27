@@ -32,6 +32,7 @@ const noctqHow=(()=>{
  // ---- the room of the page where somebody writes. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
  const over=()=>{const card=by('paper');if(!card.hidden&&card.dataset.size!=='all'&&card.getBoundingClientRect().bottom>by('setOpen').getBoundingClientRect().top-12)return true; // The card would come too close to the row below it.
   const box=by('form').getBoundingClientRect(),first=[by('panelHead'),prompt].find(e=>e.checkVisibility()&&(card.hidden||e===prompt||!by('desktop').classList.contains('typing')));if(by('desktop').dataset.view==='home')return !!first&&first.getBoundingClientRect().top<box.top-1;
+  if(by('panelHead').checkVisibility()){const a=by('panelHead').getBoundingClientRect(),b=by('islePill').getBoundingClientRect();if(a.top<box.top-1||b.height&&a.top<b.bottom&&a.left<b.right&&a.right>b.left)return true;} // Its head is outside of it, or below the island.
   // In the panel the words give way first, down to three lines of them, and the button that starts has to stay in sight.
   const style=getComputedStyle(prompt),room=prompt.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),line=parseFloat(style.lineHeight);return by('submit').getBoundingClientRect().bottom>box.bottom-1||prompt.scrollHeight>prompt.clientHeight+1&&room<3*line-1;};
  function fitBox(){

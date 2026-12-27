@@ -198,7 +198,8 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home][data-tight]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(2lh + 16px)} /* What was chosen stays in sight, in the row above the words. */
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
- [data-view=home] #form:has(#setBox:not([hidden]))>:is(#addsRow,#paper,#negativeBox){display:none} /* The settings open below the box and need the height. */
+ [data-view=home] #form:has(#setBox:not([hidden]))>:is(#paper,#negativeBox){display:none} /* The settings open below the box and need the height. */
+ @media(max-width:959px),(max-height:500px){[data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none}} /* On a computer the title stays where it is when they open. */
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt),[data-view=home] #form:has(#setBox:not([hidden])) :is(#oddRow,#addImage,#homeArt,#setOpen,#submit){position:relative;z-index:41} /* The box is still there to be used. */
  [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--side);scroll-padding:var(--s2);border-radius:22px}
  [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}

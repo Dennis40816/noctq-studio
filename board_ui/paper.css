@@ -11,7 +11,7 @@
 #form>#negativeBox:not([hidden]){display:grid;gap:var(--s2);min-width:0;padding:0 var(--in)}
 #form>#negativeBox textarea{min-height:calc(2lh + 2*var(--s2))}
 /* On a phone that lies on its side the line stands beside the title, where it costs no height. */
-@media(min-width:700px) and (max-height:500px){#desktop[data-view=home]:not(.typing,.wide) #form>#addsRow:not([hidden]){display:flex;position:absolute;top:0;right:calc(2*var(--tool-size) + var(--s4));width:calc(100% - 180px - 2*var(--tool-size) - var(--s4));justify-content:flex-end}}
+@media(min-width:700px) and (max-height:500px){#desktop[data-view=home]:not(.typing,.wide) #form>#addsRow:not([hidden]){display:flex;position:absolute;top:0;right:calc(3*var(--tool-size) + var(--s4));width:calc(100% - 180px - 3*var(--tool-size) - var(--s4));justify-content:flex-end}}
 @media(max-height:500px){#desktop.typing:not(.wide) #form>#addsRow{display:none}#form>#negativeBox:not([hidden]){grid-template-columns:minmax(0,1fr) auto}#form>#negativeBox>.with-tip{display:none}#form>#negativeBox textarea{min-height:0;height:calc(1lh + 2*var(--s2))}}
 
 /* ---- the card */
@@ -118,13 +118,13 @@
 
 /* ---- the room for it. The sentence gives way first: it is short, and the words are what is read. */
 #desktop[data-paper]:not([data-paper=line]) #form>#prompt{min-height:calc(1lh + 16px);max-height:calc(4lh + 16px)}
-#desktop[data-paper=line] #form>#prompt{min-height:clamp(1lh + 16px,100dvh - 60px - var(--rest),7lh + 16px)}
+@media(max-width:959px),(max-height:500px){#desktop[data-paper=line] #form>#prompt{min-height:clamp(1lh + 16px,100dvh - 60px - var(--rest),7lh + 16px)}}
 @media(min-width:960px) and (min-height:501px){
  #paper{--lines:8}
  [data-tight] #paper[data-size=some]{--lines:6}
  #paper[data-size=all]>:is(#paperText,#paperHand){max-height:max(120px,min(60dvh,100dvh - 560px))}
  /* The room below the box that waits for the settings is there for the words, as long as these are shut. They take the place of the card when they open. */
- #desktop[data-view=home][data-paper]:not([data-paper=line]):has(#setBox[hidden]){--room:var(--s6)}
+ #desktop[data-view=home][data-paper]:has(#setBox[hidden]){--room:var(--s6)}
 }
 /* Low, or one step lower than that: fewer lines, and then only the head. */
 [data-low] #paper[data-size=some]{--lines:4}
@@ -132,7 +132,9 @@
 [data-low]:not([data-low="1"]) #paper[data-size=some]:not(.sent) #paperSent{display:none}
 :is([data-low="4"],[data-low="5"]) #paper[data-size=some]{--lines:2}
 :is([data-low="4"],[data-low="5"])[data-paper=some] #form>#draftSay{display:none}
-[data-low="5"] #paper[data-size=some]:not(.list,:has(#paperHint:focus))>:is(#paperFoot,#paperSet){display:none!important} /* A press on the text opens it with all of them. */
+.making[data-low="5"][data-paper=some] #form>#addsRow,.making:is([data-low="1"],[data-low="2"]):not([data-paper]) #form>#addsRow:not(:has([aria-expanded=true])){display:none}
+[data-low="5"] #paper[data-size=some]:not(.list,:has(#paperHint:focus))>#paperFoot{display:none!important}
+@media(max-height:500px){[data-low="5"] #paper[data-size=some]:not(.list)>#paperSet{display:none!important}} /* A press on the text opens it with all of them. */
 [data-low="5"] #paper[data-size=some]:has(#paperHint:focus)>:is(#paperText,#paperSet){display:none!important} /* The keyboard is open, and the field stays above it. */
 @media(max-height:500px){#paper[data-size=some]{--lines:2}#paper[data-size=some]:not(.sent) #paperSent{display:none}#paperList{max-height:max(64px,100dvh - 300px)}}
 

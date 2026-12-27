@@ -346,7 +346,8 @@ const noctqPaper=(()=>{
  // The words of a picture that writes for itself, below the place where it will be.
  let job=null;
  function watch(j){
-  const id=j?.status==='running'&&j.options?.expand&&!j.options.expanded?j.id:'';if(!id){if(job&&job.id!==j?.id){job.cut?.abort();job=null;}return job?.text??'';}
+  const id=j?.status==='running'&&j.options?.expand&&!j.options.expanded?j.id:'';if(j?.step>0){if(job)job.text='';return '';} // It is being drawn, and the words are done.
+  if(!id){if(job&&job.id!==j?.id){job.cut?.abort();job=null;}return job?.text??'';}
   if(job?.id!==id){
    job?.cut?.abort();const mine=job={id,text:'',cut:null,texts:[]};
    void (async()=>{for(let n=0;n<40&&job===mine&&!mine.end;n++){const cut=mine.cut=new AbortController();try{const r=await fetch('/api/writing/job:'+id,{cache:'no-store',signal:cut.signal});if(!r.ok)throw Error();await lines(r,cut,p=>{if('whole' in p)mine.texts[p.n]=p.whole;else if('add' in p)mine.texts[p.n]=(mine.texts[p.n]??'')+p.add;else if('done' in p||'failed' in p)mine.end=true;if('n' in p){mine.text=mine.texts[p.n]??'';tellJob();}});}catch{}if(job===mine&&!mine.end)await pause(700);}})();
