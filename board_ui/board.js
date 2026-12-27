@@ -730,7 +730,7 @@ const refsUsed=()=>intent==='style'||ownPhoto(slots[0])||!!slots[1]||!!regionFil
 function foldRefs(){
  const plus=el('addImage'),atHome=!!studio?.home(),off=atHome||!slots[0]&&intent!=='style';
  el('refGrid').classList.toggle('folded',!refsOpen&&!refsUsed());plus.hidden=!off&&refsUsed();plus.setAttribute('aria-pressed',String(!off&&refsOpen));
- plus.title=atHome?'加一張圖':off?'加入底圖':'參考圖、局部、分析';plus.setAttribute('aria-label',plus.title);
+ plus.title=atHome?'加一張圖':off?'加入底圖':'參考圖、只改一部分、分析';plus.setAttribute('aria-label',plus.title);
 }
 el('addImage').onclick=()=>{if(studio.home()||!slots[0]&&intent!=='style')return el('pick1').click();refsOpen=!refsOpen;foldRefs();};
 for(let i=0;i<2;i++){

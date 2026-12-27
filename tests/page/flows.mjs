@@ -1812,6 +1812,7 @@ const flows = {
     await p.click('#canvasEdit');
     await p.until(`!!slots[0]&&${shown('#modePicture')}`, 'the picture is attached');
     assert.equal(await p.run(shown('#circleOpen')), true, 'a part of it can be chosen'); await tidy('written');
+    assert.deepEqual(await p.run(`(e=>[e.title,e.getAttribute('aria-label')])(document.querySelector('#addImage'))`), Array(2).fill(`參考圖、${await p.run(`document.querySelector('#regionPanel>summary').title`)}、分析`), 'the part has the name of its own button');
     await p.click('#addImage'); await p.until(shown('#thumb1')); assert.equal(await p.run(shown('#regionPanel')), true);
     await tidy('attached');
     await make('Turn the season into winter', 1);
