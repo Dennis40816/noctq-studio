@@ -5981,6 +5981,11 @@ const flows = {
     // Somebody else wrote meanwhile. Both are kept: the typed words stand in the field, and the others behind the arrow.
     await large(); await p.type(field, '我這邊寫的。'); await p.run(`document.querySelector('#picDesk textarea').onchange=null`); await p.go(HERE); await p.run(`fetch('/api/training/'+encodeURIComponent('水彩')+'/words',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({file:'photo-00.jpg',words:'別處寫的。'})})`);
     await first(); await waits(['我這邊寫的。', '她叫小夜']); await p.click('.train-card .train-full'); await p.click('#picTurn button'); await p.until(`document.querySelector('${field}').value==='別處寫的。'`, 'nothing is lost'); await waits(['別處寫的。', '她叫小夜']); await p.run(`document.querySelector('#picDialog').close()`);
+    // The first press on the button that deletes a training is over after a moment, and with the window.
+    const forget = text('#trainForget span'), usual = '刪除這個訓練', menu = async on => { if (await p.run(`document.querySelector('#trainKeep').open`) !== on) await p.click('#trainKeep summary'); }; await menu(true); await p.click('#trainForget'); assert.equal(await p.run(forget), '再按一次就永久刪除'); await menu(false); await sleep(4300); await menu(true);
+    assert.equal(await p.run(forget), usual, 'a press of long ago does not count'); await p.click('#trainForget'); await sleep(300); assert.equal((await there('水彩')).length, 6, 'one press deletes nothing'); assert.equal(await p.run(forget), '再按一次就永久刪除');
+    await menu(false); await close(); await open(); await p.pick('#trainChoice', '水彩'); await p.until(`${cards}===6`); await menu(true); assert.equal(await p.run(forget), usual, 'nor does one from before the window was closed');
+    await p.click('#trainForget'); await p.click('#trainForget'); await p.until(`${told}==='已刪除「水彩」的訓練資料。'`, 'two presses are enough, as before'); assert.deepEqual(await there('水彩'), []); assert.equal(await p.run(store), '{}'); p.problems.length = 0;
   },
   // Pictures that come before the new training has a name wait for it.
   async waiting() {

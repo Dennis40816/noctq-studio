@@ -6103,13 +6103,15 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   if(out.training){await list(out.training);toast('已匯入畫風「'+name+'」和訓練用的圖片。');}else wear(name,'已匯入並選用畫風「'+name+'」。');
  }
  el('trainImport').onclick=()=>importStyle(arrived);
+ // The first press counts for this training and for a moment only, as for a video.
+ let sure=0;const calm=()=>{clearTimeout(sure);sure=0;if(!now||armed!==now.name)return;armed='';showKeep();};
  el('trainForget').onclick=async()=>{
-  const name=now.name;if(armed!==name){armed=name;return showKeep();}
-  armed='';turn++;
+  const name=now.name;if(armed!==name){armed=name;clearTimeout(sure);sure=setTimeout(calm,4000);return showKeep();}
+  clearTimeout(sure);armed='';turn++;
   try{await ask(address(name,'/forget'),{});for(const a of adds)a.gone||=a.name===name;dropTyped(n=>n===name);await list();toast('已刪除「'+name+'」的訓練資料。');}catch(e){showKeep();say(reason(e,'請再試一次。'),true);}
  };
  el('trainClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{if(dialog.open)return;leavePic();pic.close();trial.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
+ dialog.addEventListener('close',()=>{if(dialog.open)return;calm();leavePic();pic.close();trial.close();clearTimeout(timer);turn++;now=null;for(const c of cards.values())c.item.remove();cards.clear();});
 })();
 
 (()=>{
