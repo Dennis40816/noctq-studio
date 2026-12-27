@@ -37,6 +37,7 @@ from noctq_maintenance import BUILD, Maintenance, announce_ready
 maintenance = Maintenance()
 import noctq_after as after
 import noctq_ahead
+import noctq_before as before
 import noctq_beside as beside
 import noctq_brothers as brothers
 import noctq_comfy
@@ -159,6 +160,7 @@ def db():
 
 
 def boot():
+    before.keep(DB, DB.parent / 'backup')  # What follows may add to the history, and an older program would not take that back.
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL')
         c.execute("""CREATE TABLE IF NOT EXISTS jobs(
