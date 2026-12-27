@@ -1613,6 +1613,8 @@ function setThumb(image,url,full){
  if(url&&url!==full)image.addEventListener('error',()=>{image.src=full;},{once:true});
  image.src=url||full;
 }
+// The small copy of a picture that went into a job beside its base: /style_ref/ID is there as of=style_ref.
+const smallRef=url=>url?.replace(/^\/(reference2|style_ref2?)\/(\w+)$/,'/api/thumb/$2?of=$1');
 const needsLook=j=>j?.result?.checks?.level==='warn'||j?.result?.followed?.level==='warn';
 // fix: what a press on 重畫修正 does. Without it the button stands somewhere else.
 function showChecks(box,job,fix=null){
@@ -1839,7 +1841,7 @@ function fillParts(j,same){
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
- for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,'','參考圖'],...(j.style_urls??[]).map(url=>[url,'','畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
+ for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
  refs.hidden=!refs.children.length;
  const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
   deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['畫法',[j.options?.sampler,j.options?.schedule].filter(Boolean).join(' · ')],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['不要出現',typeof r?.negative==='string'?r.negative||'不使用':''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
@@ -3293,7 +3295,7 @@ function largeOf(img){
  if(job?.result&&!of&&!at.pathname.startsWith('/reference/'))return img.closest('.history')?[job,trigger,()=>visibleJobs,img]:[job,trigger,()=>studio.pictures(placeOf(job)),img];
  // Any other picture, with those beside it.
  const full=i=>{
-  const url=new URL(i.currentSrc||i.src,location.href),own=url.pathname.split('/').pop(),known=url.pathname.startsWith('/api/thumb/')&&everyJob().find(j=>j.id===own)?.reference_url;
+  const url=new URL(i.currentSrc||i.src,location.href),own=url.pathname.split('/').pop(),of=url.searchParams.get('of'),known=url.pathname.startsWith('/api/thumb/')&&(/^(?:reference2|style_ref2?)$/.test(of)?'/'+of+'/'+own:everyJob().find(j=>j.id===own)?.reference_url);
   const less=/^\/api\/training\/.+\/picture\//.test(url.pathname)&&url.searchParams.get('of')!=='trial',more=what=>{const to=new URL(url);to.searchParams.set(what,'1');return to.href;};
   return {title:i.alt||i.closest('[title]')?.title||'圖片',result:{url:known||(less?more('large'):url.href),...(less?{whole:more('whole')}:{}),...(i.naturalWidth&&!known&&!less?{size:[i.naturalWidth,i.naturalHeight]}:{})}};
  };

@@ -4985,7 +4985,9 @@ const flows = {
     await make('a red fox');
     assert.deepEqual(await p.run(`[${last}.style_urls.length,${last}.reference_url??null,${label}]`), [2, null, '我的畫風']);
     await previewAction('#previewInfo');
-    assert.equal(await p.run(`document.querySelectorAll('#infoRefs img').length`), 2); await closeDetails();
+    // Small copies stand there. A press shows the whole picture, and not the base of the job.
+    const refs = `[...document.querySelectorAll('#infoRefs img')]`; await p.until(`${refs}.length===2&&${refs}.every(i=>i.naturalWidth>0)`); assert.deepEqual(await p.run(`${refs}.map(i=>i.getAttribute('src').replace(${last}.id,'ID'))`), ['/api/thumb/ID?of=style_ref', '/api/thumb/ID?of=style_ref2']);
+    for (const [n, name] of [[1, 'style_ref'], [2, 'style_ref2']]) { await p.click(`#infoRefs button:nth-child(${n})`); await p.until(`imagePreview.open&&imagePreviewPhoto.naturalWidth>0&&new URL(imagePreviewPhoto.src).pathname==='/${name}/'+${last}.id`, 'the whole picture of the style'); for (let i = 0; i < 4 && await p.run(`!!document.querySelector('dialog[open]')`); i++) { await p.key('Escape', 27); await sleep(200); } if (n === 1) await previewAction('#previewInfo'); }
     // The result on the canvas can stand for the look instead. The style pictures stay as they are.
     await p.click('#canvasEdit'); await edit();
     assert.deepEqual(await p.run(`[document.querySelector('#recipeName').value,document.querySelector('#recipeEdit').open]`), ['我的畫風', true], 'its name and words are open at once');

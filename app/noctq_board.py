@@ -2155,7 +2155,7 @@ making = {}  # Small pictures on their way. Whoever asks for the same one meanwh
 
 def small_copy(jid, which, width):
     row = get(jid) if ID.fullmatch(jid) else None
-    path = result_file(row) if which == 'result' else helper_file(row, int(which[6:])) if which.startswith('helper') else reference_file(row)
+    path = result_file(row) if which == 'result' else helper_file(row, int(which[6:])) if which.startswith('helper') else reference_file(row, which)
     if not path:
         return None
     changed = path.stat().st_mtime_ns
@@ -2188,7 +2188,7 @@ async def thumb(req):
         width, n = min(2048, max(96, int(req.query.get('w', '320')))), int(req.query.get('n', '1'))
     except ValueError:
         return error(400, '縮圖寬度不正確。')
-    key = (jid, f'helper{n}' if which == 'helper' else which if which == 'result' else 'reference', width)
+    key = (jid, f'helper{n}' if which == 'helper' else which if which in ('result', 'reference2', 'style_ref', 'style_ref2') else 'reference', width)
     kept = thumbs.get(key)
     if not kept or not unchanged(kept):
         task = making.get(key)

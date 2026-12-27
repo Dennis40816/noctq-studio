@@ -125,6 +125,22 @@ class Fast(unittest.TestCase):
                     self.assertAlmostEqual(small.height, small.width * size[1] / size[0], delta=1)
         self.assertEqual(self.get(job['result']['thumb_url'] + '?w=wide')[0], 400)
 
+    def test_the_pictures_beside_the_base_have_small_ones_of_their_own(self):
+        style = {'name': '蠟筆', 'text': '用蠟筆畫'}
+        edit = self.main.wait(self.main.submit(upload=png(picture((1200, 600))), upload2=png(picture((700, 1400)))))
+        new = self.main.wait(self.main.submit(style=style, style_pictures=[png(picture((800, 600))), png(picture((600, 900)))]))
+        shapes = {}
+        for url in (edit['reference_thumb_url'], edit['reference2_url'], *new['style_urls']):
+            kind, jid = url.split('/')[1], url.split('/')[-1]
+            whole = f'/reference/{jid.split("?")[0]}' if kind == 'api' else url
+            small = url if kind == 'api' else f'/api/thumb/{jid}?of={kind}'
+            with Image.open(io.BytesIO(self.get(small)[1])) as a, Image.open(io.BytesIO(self.get(whole)[1])) as b:
+                self.assertEqual((a.format, a.width), ('WEBP', 320), small)
+                self.assertAlmostEqual(a.height / a.width, b.height / b.width, delta=.01, msg=small)
+                shapes[small] = round(a.height / a.width, 1)
+        self.assertEqual(list(shapes.values()), [.5, 2, .8, 1.5])
+        self.assertEqual(self.get(f"/api/thumb/{edit['id']}?of=style_ref")[0], 404, 'this job has none')
+
     def test_a_deleted_picture_has_no_small_one(self):
         jid, other = (self.main.wait(self.main.submit(upload=png(picture())))['id'] for _ in range(2))
         paths = [f'/api/thumb/{jid}{more}' for more in ('?w=320', '?w=640', '?w=1200', '?of=reference', '?of=reference&w=1200')]
