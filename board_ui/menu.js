@@ -8,7 +8,7 @@
 const noctqMenu=(()=>{
  const EDGE=8,HOLD=450,MOVED=10,DOTS='M5.500 12h.01M12 12h.01M18.500 12h.01';
  const things=new WeakMap(),seekers=[];
- let menu=null,from=null,place=null,thing=null,by='',lifts=false,opened=0; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down.
+ let menu=null,from=null,place=null,thing=null,knob=null,by='',lifts=false,opened=0; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down.
  const byHand=()=>by==='touch';
 
  const signed=d=>{
@@ -25,7 +25,7 @@ const noctqMenu=(()=>{
  }
  const writes=n=>n?.matches?.('textarea,[contenteditable],input:not([type=radio],[type=checkbox],[type=range],[type=file])');
  function close(back=false){
-  const m=menu;if(!m)return;menu=null;m.remove();
+  const m=menu;if(!m)return;menu=knob=null;m.remove();
   if(back&&from?.isConnected&&!(byHand()&&writes(from)))from.focus({preventScroll:true}); // No keyboard comes back by itself.
  }
  function lay(){
@@ -65,7 +65,7 @@ const noctqMenu=(()=>{
  const forget=()=>{clearTimeout(timer);start=null;};
  document.addEventListener('pointerdown',e=>{
   by=e.pointerType;forget();swallow=lifts=false;
-  if(menu&&!menu.contains(e.target)){close();if(byHand()){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
+  if(menu&&!menu.contains(e.target)){swallow=!!knob?.contains(e.target);close();if(byHand()){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
   if(!byHand()||!e.isPrimary||menu)return;
   const t=e.target;start={x:e.clientX,y:e.clientY,t};
   timer=setTimeout(()=>{
@@ -122,10 +122,10 @@ const noctqMenu=(()=>{
   of:(node,make)=>{things.set(node,make);node.classList.add('has-menu');return node;},
   // seek(what is under the press, 'touch', 'mouse' or ''): for things that are not nodes of their own.
   seek:find=>void seekers.push(find),
-  // A button with three dots. It opens the menu that make() tells.
+  // A button with three dots. It opens the menu that make() tells, and a second press closes it.
   dots(button,make){
    if(!button.firstElementChild)button.append(signed(DOTS));
-   button.setAttribute('aria-haspopup','menu');button.addEventListener('click',()=>{const made=make();button.focus({preventScroll:true});if(made)show(null,{at:button,...made});});return button;
+   button.setAttribute('aria-haspopup','menu');button.addEventListener('click',()=>{const made=make();button.focus({preventScroll:true});if(made){show(null,{at:button,...made});knob=button;}});return button;
   },
  });
 })();
