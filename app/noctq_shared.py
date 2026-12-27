@@ -297,7 +297,8 @@ def changes(c, since, store, picture, asking):
         since = 0
     drafts = c.execute(f"SELECT * FROM shared WHERE kind=? AND rev>? {'' if since else 'AND body IS NOT NULL'} ORDER BY rev", (DRAFT, since)).fetchall()
     talks = [row[0] for row in c.execute('SELECT DISTINCT key FROM shared WHERE kind IN (?,?) AND rev>?', (TURN, TALK, since)).fetchall()]
-    return {'store': here, 'rev': rev, 'since': since, 'drafts': [draft_of(row, picture) for row in drafts], 'talks': [head_of(c, talk, asking) for talk in talks], 'lacks': sorted(wanted(c) - there())}
+    words = [row[0] for row in c.execute("SELECT DISTINCT key FROM shared WHERE kind='words' AND rev>?", (since,)).fetchall()] if since else []  # The sheets with new versions, see noctq_writing.py. A page without a number asks for its own sheets.
+    return {'store': here, 'rev': rev, 'since': since, 'drafts': [draft_of(row, picture) for row in drafts], 'talks': [head_of(c, talk, asking) for talk in talks], **({'words': words} if words else {}), 'lacks': sorted(wanted(c) - there())}
 
 
 def turns(c, talk, since):

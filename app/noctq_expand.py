@@ -7,7 +7,7 @@ change. It never blocks a picture: whenever it fails, the original sentence is u
 import asyncio
 import re
 
-from noctq_helper import BUILT_IN, ask_during_job
+from noctq_helper import BUILT_IN, ask_during_job, settled
 from noctq_prompt import CONTROL, PromptRefused, _screen
 from noctq_reference import PIC
 from noctq_script import traditional
@@ -318,6 +318,7 @@ def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style
     """The text of the user, word for word, with new details behind it. Every further round adds to the last one.
 
     place: which part of the picture this round is about, when several rounds go through all of them."""
+    settled(text)
     system, reminder = _sized(MORE_SYSTEM, detail)
     first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
     for turn in range(3 if place is None else 1):
@@ -467,6 +468,7 @@ def _within(text, high, own):
 def _full(text, detail, further, own=''):
     """The model does not write much more when it is only told to. So the longest answer is a usual one and three further rounds.
     A length in numbers takes as many rounds as it needs. own: the words of the person at the beginning, which are never cut."""
+    settled(text)
     wanted = span(detail)
     if wanted:
         own = own.rstrip() if text.startswith(own.rstrip()) else ''
