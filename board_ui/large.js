@@ -91,7 +91,7 @@ window.noctqLarge=(()=>{
   by('previewUse').onclick=go(j=>studio.useHere(j));
   by('previewTiles').onclick=tile;
   by('previewInfo').onclick=showDetails;
-  by('previewGroup').onclick=by('previewTurn').onclick=group;
+  by('previewGroup').onclick=by('previewTurn').onclick=by('previewNth').onclick=group;
   menu.addEventListener('toggle',()=>{if(menu.open)draw();});
  }
  // The editor also works with a local photo that has no job yet.

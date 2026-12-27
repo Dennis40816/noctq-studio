@@ -328,7 +328,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   if(loading){due=true;draw();return;} // The numbers and the older pictures are not there yet. It goes out by itself when they are.
   const p=plan(),names=p.liked.map(castName).join('、'),wish=note.value.trim(),total=groupSize(),away=older();
   if(!p.text){toast('先點 ＋ 放回一張圖，或寫一句話。');return;}
-  dialog.close();document.querySelector('.batch-dialog[open]')?.close();
+  dialog.close();document.querySelector('.batch-dialog[open]')?.close();if(window.noctqBatchView?.railed())imagePreview.close();
   noctqRead.leave(); // They go on in the conversation.
   if(!p.sent.length){talk.diagnose({question:p.text});return;}
   const versions=p.sent.filter(isVersion),count=versions.length,at=cast.find(i=>i.now),topic=wish||saysOf((versions.find(i=>i.now)??versions.at(-1))?.job??{});

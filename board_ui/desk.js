@@ -87,7 +87,7 @@ window.noctqDesk=(()=>{
    ['怎麼畫的',PATHS.words,()=>noctqRead.from(j)],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
   ],[
-   inGroup&&ready&&!!j.reference_url&&['和底圖對照',sign('imageCompare'),()=>openCompare(j,at)],
+   inGroup&&ready&&!!j.reference_url&&['和之前對照',sign('imageCompare'),()=>openCompare(j,at)],
    many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
    ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],

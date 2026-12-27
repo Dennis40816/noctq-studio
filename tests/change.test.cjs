@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
-const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, wordsBeside, ownOf})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array});
+const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ
@@ -25,9 +25,15 @@ const scene = (more = () => null, dx = 0, light = 0) => {
 const box = (x0, y0, x1, y1, c) => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1 ? c : null, is = (a, b) => ui.differenceOf(a, b, W, H);
 
 test('the same picture has no place', () => assert.equal(is(scene(), scene()).kind, 'none'));
-test('a little more light or a shift of two points is no change', () => {
-  assert.equal(is(scene(), scene(undefined, 0, 8)).kind, 'none');
+test('what a model moves by itself, or a shift of two points, is no change', () => {
+  for (const light of [-5, 4]) assert.deepEqual([is(scene(), scene(undefined, 0, light)).kind, is(scene(), scene(undefined, 0, light)).tone], ['none', false]);
   assert.equal(is(scene(), scene(undefined, 2)).kind, 'none');
+});
+test('a picture that became colder, darker or paler is not called unchanged', () => {
+  const cast = by => { const o = scene(); for (let i = 0; i < o.length; i++) if (i % 4 < 3) o[i] += by[i % 4]; return o; }, by = f => { const o = scene(); for (let i = 0; i < o.length; i++) if (i % 4 < 3) o[i] = f(o[i], o, i - i % 4); return o; };
+  for (const [name, now] of [['colder', cast([-14, -14, 14])], ['a little warmer', cast([8, 0, -8])], ['lighter', cast([8, 8, 8])], ['much darker', cast([-30, -30, -30])], ['less light', by(v => v * .9)]]) assert.equal(is(scene(), now).kind, 'tone', name);
+  const d = is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30]), 0, 12));
+  assert.deepEqual([d.kind, d.places.length, d.tone], ['places', 1, true], 'a thing that changed too keeps its place');
 });
 test('one thing is one place, where it is', () => {
   const d = is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30])));
@@ -66,13 +72,28 @@ test('a cut fills its frame, and what was asked for lies in it', () => {
 });
 
 // ---- what else is different
-const job = (id, more = {}, result = {size: [1152, 864], steps: 8, turbo: true}) => ({id, status: 'done', options: {}, result, ...more});
+const job = (id, more = {}, result = {size: [1152, 864], steps: 8, turbo: true}) => ({id, status: 'done', options: {}, reference_url: '/reference/' + id, result, ...more}), fresh = (id, more, result) => job(id, {reference_url: null, ...more}, result);
 test('only what differs from the picture it was made from is told', () => {
   const from = job('a', {options: {style: {name: '水彩'}, negative: '人物, 文字'}}, {size: [1152, 864], steps: 25, turbo: false});
   const facts = ui.factsOf(job('b', {options: {previous: 'a', negative: '文字、車子'}}), from);
   assert.deepEqual(plain(facts.map(ui.factWords)), ['步數 完整 25 步 → 加速 8 步', '畫風 水彩 → 沒有', '不要有 +車子 −人物']);
   assert.deepEqual(plain(ui.factsOf(job('b'), job('a'))), []);
   assert.deepEqual(plain(ui.factsOf(job('b'), null)), [], 'without the other one nothing is claimed');
+});
+test('the usual list of a new picture is never told, and a change of it takes nothing off', () => {
+  const LIST = 'text, watermark, blurry subject', first = fresh('a', {options: {negative: LIST + '，文字'}}), told = (j, from) => plain(ui.factsOf(j, from).map(ui.factWords));
+  assert.deepEqual(told(job('b', {options: {previous: 'a'}}), first), []);
+  assert.deepEqual(told(job('b', {options: {previous: 'a', negative: '人物'}}), first), ['不要有 +人物']);
+  assert.deepEqual(told(job('c', {options: {previous: 'b'}}), job('b', {options: {negative: '人物'}})), ['不要有 −人物'], 'two changes can be compared');
+  assert.deepEqual(plain(ui.sharedOf([first, fresh('b', {options: {negative: LIST + '，文字'}})])), ['加速 8 步', '1152 × 864', '不要有 文字']);
+  assert.deepEqual(plain(ui.sharedOf([fresh('a', {options: {negative: LIST}}), fresh('b', {options: {negative: LIST}})])), ['加速 8 步', '1152 × 864']);
+});
+test('another way of drawing and another strength of a style are told', () => {
+  const told = (a, b) => plain(ui.factsOf(job('b', {options: b}), job('a', {options: a})).map(ui.factWords)), look = (strength, text = 'wash') => ({style: {name: '水彩', text, lora: 'w.safetensors', strength}});
+  assert.deepEqual(told({}, {sampler: 'euler', schedule: 'beta'}), ['畫法 標準 → euler · beta']);
+  assert.deepEqual(told({}, {sampler: 'er_sde', schedule: 'simple'}), [], 'the usual one by its name');
+  assert.deepEqual(told(look(1), look(.6)), ['畫風強度 1 → 0.6']);
+  assert.deepEqual(told(look(1), look(1, 'ink')), ['畫風 水彩 → 改過的 水彩']);
 });
 test('a side that was rounded is no other size, and a press without words tells only the size', () => {
   assert.deepEqual(plain(ui.factsOf(job('b', {}, {size: [1920, 1088]}), job('a', {}, {size: [1920, 1080]}))), []);
@@ -86,32 +107,46 @@ test('what all have in common is said once, and what differs somewhere is not in
 });
 
 // ---- the steps
+const said = list => plain(list.map(s => [s.words, ui.numberOf(s.pics), s.facts.map(ui.factWords).join('；'), s.pics.map(p => p.own).join('｜')]));
 const steps = (jobs, more = {}) => {
   const rows = jobs.map((j, i) => ({j, n: i + 1})).reverse(), at = new Map(rows.map(r => [r.j.id, r]));
   return ui.stepsIn(rows, {says: j => j.words, why: j => j.error ?? '', fromOf: j => {
-    const id = j.options.previous;
+    const id = j.options.previous, ahead = j.status === 'waiting' && at.get(j.options.after);
+    if (ahead) return {kind: 'after', job: ahead.j, n: ahead.n};
     if (!id) return j.reference_url ? {kind: 'own', job: null} : null;
     return at.has(id) ? {kind: 'here', job: at.get(id).j, n: at.get(id).n} : more.fromOf?.(id) ?? {kind: 'gone', job: null};
   }});
 };
 const edit = (id, words, previous, more = {}) => job(id, {words, options: {previous, ...more.options}, reference_url: '/reference/' + id, ...more.row}, more.result);
 test('one request is one step, however many pictures it gave', () => {
-  const list = steps([job('a', {words: '一'}), ...['b', 'c', 'd'].map((id, i) => edit(id, '二', 'a', {row: {batch: 'x', nth: i + 1}})), edit('e', '三', 'c')]);
+  const list = steps([fresh('a', {words: '一'}), ...['b', 'c', 'd'].map((id, i) => edit(id, '二', 'a', {row: {batch: 'x', nth: i + 1}})), edit('e', '三', 'c')]);
   assert.deepEqual(plain(list.map(s => [s.words, ui.numberOf(s.pics)])), [['三', '5'], ['二', '2–4'], ['一', '1']]);
   assert.deepEqual(plain(list.map((s, i) => ui.fromWords(s, list[i + 1] ?? null))), ['從 3 改的', '', '']);
 });
 test('two requests with the same words right after each other are one step, but not from another picture or with other settings', () => {
-  assert.equal(steps([job('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a')]).length, 2);
-  assert.equal(steps([job('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'b')]).length, 3);
-  assert.equal(steps([job('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a', {result: {size: [1152, 864], steps: 25, turbo: false}})]).length, 3);
+  assert.equal(steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a')]).length, 2);
+  assert.equal(steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'b')]).length, 3);
+  assert.equal(steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a', {result: {size: [1152, 864], steps: 25, turbo: false}})]).length, 3);
+  assert.deepEqual(said(steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a', {options: {sampler: 'euler', schedule: 'beta'}})])).slice(0, 2), [['二', '3', '畫法 標準 → euler · beta', ''], ['二', '2', '', '']]);
+  assert.equal(steps([fresh('a', {words: '一'}), fresh('b', {words: '一', options: {sampler: 'er_sde', schedule: 'beta'}})]).length, 2, 'new pictures too');
+});
+test('pictures of one request stay one step while they are drawn', () => {
+  const full = {size: [1152, 864], steps: 25, turbo: false}, part = (id, status) => edit(id, '戴上帽子', 'a', {row: {batch: 'x', status}, options: {turbo: true}, result: status === 'done' ? undefined : null});
+  const list = steps([fresh('a', {words: '一'}, full), part('b', 'done'), part('c', 'running')].map(j => ({...j, result: j.status === 'running' ? null : j.result})));
+  assert.deepEqual(said(list), [['戴上帽子', '2–3', '步數 完整 25 步 → 加速 8 步', '｜'], ['一', '1', '', '']]);
+});
+test('a change that waits for a picture stands behind that one, and not behind the one before', () => {
+  const wait = {...edit('d', '帽子換成紅色', 'b', {options: {after: 'c'}}), status: 'waiting', result: null}, list = steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '加一頂帽子', 'b'), wait]);
+  assert.equal(ui.fromWords(list[0], list[1]), '接在 3 後面');
+  assert.deepEqual(plain(list[0].facts), []);
 });
 test('a picture of a request that was drawn later once more says which one it belongs to', () => {
-  const list = steps([job('a', {words: '一'}), edit('b', '二', 'a', {row: {batch: 'x'}}), edit('c', '三', 'a'), edit('d', '二', 'a', {row: {batch: 'x'}})]);
+  const list = steps([fresh('a', {words: '一'}), edit('b', '二', 'a', {row: {batch: 'x'}}), edit('c', '三', 'a'), edit('d', '二', 'a', {row: {batch: 'x'}})]);
   assert.deepEqual(plain(list.map(s => s.again ?? 0)), [2, 0, 0, 0]);
 });
 test('what failed is a step of its own, and two alike are one line', () => {
   const lost = (id, error) => ({id, status: 'failed', words: '跳', options: {previous: 'a'}, error});
-  const list = steps([job('a', {words: '一'}), lost('b', '記憶體不夠'), lost('c', '記憶體不夠'), lost('d', '停電'), edit('e', '二', 'a')]);
+  const list = steps([fresh('a', {words: '一'}), lost('b', '記憶體不夠'), lost('c', '記憶體不夠'), lost('d', '停電'), edit('e', '二', 'a')]);
   assert.deepEqual(plain(list.map(s => [!!s.lost, s.pics.length, s.why ?? ''])), [[false, 1, ''], [true, 1, '停電'], [true, 2, '記憶體不夠'], [false, 1, '']]);
 });
 test('where it comes from is said only when the row below is not that picture', () => {
@@ -122,14 +157,28 @@ test('where it comes from is said only when the row below is not that picture', 
   assert.equal(ui.fromWords(list[2], null), '從你的照片改的');
 });
 test('a redraw after a check stands with the picture that it repairs, and says what it adds', () => {
-  const list = steps([job('a', {words: '一'}), job('b', {words: '一', options: {redraw_of: 'a', missed: [{want: '蘑菇'}]}})]);
+  const list = steps([fresh('a', {words: '一'}), fresh('b', {words: '一', options: {redraw_of: 'a', missed: [{want: '蘑菇'}]}})]);
   assert.equal(list.length, 1);
-  assert.equal(ui.ownOf(list[0].pics[0].j), '補上：蘑菇');
-  assert.equal(ui.ownOf(job('c', {batch: 'x', options: {apart: ['遠景', '黃昏']}})), '遠景，黃昏');
+  assert.deepEqual(plain(list[0].pics.map(p => p.own)), ['補上：蘑菇', '']);
 });
-test('the words stand beside upright pictures as long as nine letters fit', () => {
-  assert.equal(ui.wordsBeside(.75, 364, 15, 96), true);
-  assert.equal(ui.wordsBeside(.75, 364, 22, 96), false, 'enlarged letters');
-  assert.equal(ui.wordsBeside(.75, 312, 15, 96), false, 'a phone of 360');
-  assert.equal(ui.wordsBeside(1.33, 364, 15, 96), false, 'wide pictures');
+test('what only one of them has stands below that one, and a number between them that is another step is left out', () => {
+  const full = {size: [1152, 864], steps: 25, turbo: false}, lost = {id: 'c', status: 'failed', words: '二', options: {previous: 'a'}, error: '已停止'};
+  const list = steps([fresh('a', {words: '一'}), edit('b', '二', 'a', {row: {batch: 'x'}}), edit('c', '二', 'a', {row: {batch: 'x'}, options: {redraw_of: 'b'}, result: full})]);
+  assert.deepEqual(said(list)[0], ['二', '2–3', '', '完整 25 步｜']);
+  assert.equal(ui.numberOf([{n: 7}, {n: 5}]), '5、7');
+  assert.equal(ui.numberOf([{n: 8}, {n: 7}, {n: 5}]), '5、7–8');
+  assert.equal(steps([lost]).length, 1);
+});
+test('each picture of one sentence says what it has of its own', () => {
+  const own = jobs => [...ui.ownEach(jobs).values()], wrote = (id, prompt) => fresh(id, {prompt, options: {typed: '街角的咖啡館', expanded: true}});
+  assert.deepEqual(own([fresh('a', {batch: 'x', options: {apart: ['照原句']}}), fresh('b', {batch: 'x', options: {apart: ['遠景', '黃昏']}})]), ['照原句', '遠景，黃昏']);
+  assert.deepEqual(own([wrote('a', '街角的咖啡館，雪地，藍色腳踏車，天色灰藍。'), wrote('b', '街角的咖啡館，午後的光，藍色腳踏車，路面乾燥。'), fresh('c', {prompt: '街角的咖啡館'})]), ['雪地，天色灰藍', '午後的光，路面乾燥', '照原句'], 'older ones: what no other text has');
+  assert.deepEqual(own([wrote('a', '一樣的字。'), wrote('b', '一樣的字。')]), ['', '']);
+});
+test('pictures that differ only by the seed are called so, and no others', () => {
+  const chance = jobs => !!steps(jobs)[0].chance, drawn = (id, seed, more = {}) => fresh(id, {words: '一', prompt: '一', batch: 'x', ...more}, {size: [1152, 864], steps: 8, turbo: true, seed});
+  assert.equal(chance([drawn('a', 1), drawn('b', 2)]), true);
+  assert.equal(chance([drawn('a', 1), drawn('b', 1)]), false, 'the same seed');
+  assert.equal(chance([drawn('a', 1), drawn('b', 2, {prompt: '一，雪地'})]), false, 'another text');
+  assert.equal(chance([drawn('a', 1)]), false);
 });
