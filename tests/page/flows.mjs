@@ -18,6 +18,10 @@ const shut = async () => {
 };
 const side = async tab => { await p.click(`#trainTabs [value=${tab}]`); await p.until(`document.querySelector('#trainDialog').dataset.tab==='${tab}'`); }; // The training window: its pictures, its run, and what it kept.
 const text = id => `document.querySelector('${id}').textContent`;
+// The menu of a thing, see board_ui/menu.js: what it offers, and a press on one of its rows.
+const offers = `[...document.querySelectorAll('.context-menu .menu-row')].map(b=>b.textContent)`;
+const choose = async (name, at = p) => { await at.until(`${offers}.includes('${name}')`, 'the menu with ' + name); await at.run(`[...document.querySelectorAll('.context-menu .menu-row')].find(b=>b.textContent==='${name}').dataset.pick='1'`); await at.click('.context-menu [data-pick]'); };
+const fromMenu = async (q, name, at = p) => { await at.click(q); await choose(name, at); };
 // The window that brings a style in is open for whoever asked. A file of this device goes in there.
 const upload = async (button, file) => { await p.click(button); await p.until(`document.querySelector('#importDialog').open`); await p.file('#importFile', [file]); };
 // What the export window sends to the disk: the click on the link is caught, and the file is fetched instead.
@@ -837,6 +841,42 @@ const flows = {
     // On a phone there are no fields, and a paste works the same.
     await p.phone(390, 844); await sleep(150); assert.equal(await p.run(`document.querySelector('#addImage').title.includes('拖')`), false); await drag('dragEnter', .5, ['third.png']); await drag('dragOver', .5, ['third.png']); assert.equal(await p.run(shown('#dropFields')), false); await drag('drop', .5, ['third.png']);
     await p.until(`slots[1]?.label==='third.png'`); assert.equal(await p.run(`document.activeElement===prompt`), false, 'no keyboard comes by itself'); await tidy('dropped on a phone'); await look('phone');
+  },
+  // One menu for every thing: the same rows and keys at a style, a folder, a conversation and the picture that is changed. Under the right button, under a finger that rests, and with the keys.
+  async onemenu() {
+    const hand = fingersOf(p), says = (js, want, why = js) => p.until(`JSON.stringify(${js})===${JSON.stringify(JSON.stringify(want))}`, why), open = `!!document.querySelector('.context-menu')`, note = text('#toastText'), focus = `document.activeElement`;
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `onemenu-${name}.png`)); } };
+    const right = async q => { const at = await hand.box(q); for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', {type, button: 'right', clickCount: 1, x: at[0], y: at[1]}); await p.until(open, 'a menu at ' + q); };
+    const inside = async where => assert.deepEqual(await p.run(`(()=>{const m=document.querySelector('.context-menu').getBoundingClientRect(),rows=[...document.querySelectorAll('.context-menu .menu-row')],finger=matchMedia('(pointer:coarse)').matches;return [m.left>=7.5&&m.top>=7.5&&m.right<=innerWidth-7.5&&m.bottom<=innerHeight-7.5,rows.every(b=>b.offsetHeight>=(finger?44:32)&&b.scrollWidth<=b.clientWidth)]})()`), [true, true], 'on the screen, and large enough: ' + where);
+    const tile = name => `#artOwn .look:has([value="m:${name}"])`, arts = async () => { if (!await p.run(`document.querySelector('#artMenu').open`)) await p.click('#artMenu>summary'); await p.until(`document.querySelector('#artMenu').open`); };
+    const mine = `ownLooks.map(x=>x.name)`, kept = `[JSON.parse(localStorage.getItem('noctq.artUsed')),JSON.parse(localStorage.getItem('noctq-style-pins-v154'))]`;
+    await p.run(`(async()=>{for(const name of ['水彩','油畫'])await addLook({name,text:'painted as '+name,loras:[]});localStorage.setItem('noctq-style-pins-v154',JSON.stringify(['水彩']));})()`);
+    // A style of one's own. Its name goes along with everything that remembers it.
+    const own = ['用這個畫風', '編輯', '改名', '複製一份', '匯出', '移除'];
+    await arts(); await right(tile('水彩')); await says(offers, own); assert.equal(await p.run(`document.querySelector('.context-menu').lastElementChild.previousElementSibling.localName`), 'hr', 'what throws away stands apart'); await inside('a style'); await look('style');
+    await choose('用這個畫風'); await says(text('#artLabel'), '水彩'); await arts(); await p.click('#artMore'); await says(offers, own); await look('dots'); await p.key('Escape', 27); assert.deepEqual(await p.run(`[${open},${focus}.id,document.querySelector('#artMenu').open]`), [false, 'artMore', true], 'the focus goes back, and the menu behind it stays');
+    await fromMenu('#artMore', '改名'); await p.until(`document.querySelector('#nameDialog').open`); assert.equal(await p.run(`document.querySelector('#nameField').value`), '水彩'); await tidy('the name of a style'); await look('name');
+    await p.type('#nameField', '油畫'); await p.key('Enter', 13); await p.click('#nameSave'); await says(text('#nameWrong'), '已經有同名的畫風，請換一個名稱。'); await p.type('#nameField', '夜 雨'); await p.click('#nameSave'); await says(mine, ['夜 雨', '油畫']); await says(note, '已改名為「夜 雨」'); await says(kept, [['m:夜 雨'], ['夜 雨']], 'the last used style and the pin follow'); await says(text('#artLabel'), '夜 雨'); assert.equal(await p.run(`artNow()?.text`), 'painted as 水彩');
+    await arts(); await right(tile('夜 雨')); await choose('複製一份'); await says(mine, ['夜 雨', '油畫', '夜 雨-2']); await p.until(`/已複製成/.test(${note})`);
+    await arts(); await right(tile('夜 雨')); await choose('移除'); await says(mine, ['油畫', '夜 雨-2']); await says(note, '已移除畫風「夜 雨」'); await says(text('#artLabel'), '不套用'); await look('removed'); await p.click('#undoArchive'); await p.until(`${mine}.includes('夜 雨')`, 'it is back'); await says(text('#artLabel'), '夜 雨', 'and chosen again');
+    await arts(); await right(tile('油畫')); await choose('編輯'); await p.until(`document.querySelector('#styleDialog').open`); assert.deepEqual(await p.run(`[document.querySelector('#recipeName').value,art.key]`), ['油畫', 'm:夜 雨'], 'the one of the menu is opened, and the chosen one stays'); await p.click('#styleClose');
+    // A shipped one is used, or it is the beginning of one's own.
+    await arts(); await right('#artOwn .look:has([value^="m:日系"])'); await says(offers, ['用這個畫風', '用它做一個自己的']); await choose('用它做一個自己的'); await p.until(`document.querySelector('#styleDialog').open`); assert.deepEqual(await p.run(`[document.querySelector('#recipeName').value,document.querySelector('#recipeEdit').open,document.querySelector('#recipeSource').value.length>50]`), ['', true, true]); await p.click('#styleClose');
+    // The keys: the menu key opens it at what has the focus, the arrows walk, and a press beside it closes only the menu.
+    await arts(); await p.run(`document.querySelector('${tile('油畫')} input').focus()`); await p.key('F10', 121, 8); await p.until(open, 'Shift+F10'); await says(offers, own); assert.equal(await p.run(`${focus}.textContent`), own[0]); await p.key('End', 35); assert.equal(await p.run(`${focus}.textContent`), '移除'); await p.key('ArrowDown', 40); assert.equal(await p.run(`${focus}.textContent`), own[0]); await p.key('Escape', 27); assert.equal(await p.run(`${focus}.value`), 'm:油畫'); await p.key('Escape', 27); assert.equal(await p.run(`document.querySelector('#artMenu').open`), false);
+    // The picture that is changed, and the one that helps it.
+    await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(`slots[0]?.label==='base.png'`); await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2')); await right('#pick2'); await says(offers, ['看大圖', '換一張', '移除']); await look('second'); await choose('看大圖'); await p.until('imagePreview.open&&!imagePreviewPhoto.hidden'); await p.key('Escape', 27); await p.until('!imagePreview.open'); await right('#pick2'); await choose('移除'); await p.until('!slots[1]'); assert.equal(await p.run(`slots[0].label`), 'base.png');
+    // On a phone the finger rests. Its lift presses nothing, and one that moves scrolls.
+    await p.phone(390, 844); await p.go(HOME); await p.run(`setArt({key:'m:油畫',values:{}})`); await p.run(`document.querySelector('#setOpen').click()`); await arts(); await p.run(`document.querySelector('${tile('夜 雨')}').scrollIntoView({block:'center'})`); await sleep(300);
+    let at = await hand.box(tile('夜 雨')); await hand.touch('touchStart', at.slice(0, 2)); await p.until(open, 'a finger that rests'); await sleep(150); await inside('a style on a phone'); await look('phone'); await hand.touch('touchEnd'); await sleep(200); assert.deepEqual(await p.run(`[${open},art.key,document.querySelector('#artMenu').open]`), [true, 'm:油畫', true], 'the lift chooses nothing');
+    await hand.press([at[0] < 195 ? 380 : 10, 30]); await p.until(`!${open}`, 'a tap beside it'); assert.deepEqual(await p.run(`[art.key,document.querySelector('#artMenu').open]`), ['m:油畫', true], 'and only the menu is gone');
+    at = await hand.box(tile('夜 雨')); await hand.touch('touchStart', at.slice(0, 2)); await hand.touch('touchMove', [at[0], at[1] - 14]); await hand.touch('touchMove', [at[0], at[1] - 40]); await sleep(600); assert.equal(await p.run(open), false, 'a finger that moves scrolls'); await hand.touch('touchEnd'); await sleep(150); assert.equal(await p.run('art.key'), 'm:油畫');
+    await p.run(`document.querySelector('#artMenu').open=false;openSet(false)`);
+    // A folder and a conversation.
+    await p.run(`fetch('/api/folders',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({name:'風景'})}).then(()=>poll())`); await p.until(`data.folders?.length===1`); await p.run(`document.querySelector('#historyToggle').click()`); await p.until(shown('#foldersOpen')); await p.click('#foldersOpen'); await p.until(`document.querySelector('#folderDialog').open`); await sleep(300);
+    const rest = async q => { const at = await hand.box(q); await hand.touch('touchStart', at.slice(0, 2)); await p.until(open, 'rests on ' + q); await hand.touch('touchEnd'); await sleep(150); };
+    await rest('#folderDialog .folder-tile:last-child'); await says(offers, ['打開', '改名', '刪除資料夾']); await inside('a folder'); await look('folder'); await choose('刪除資料夾'); await p.until(`data.folders.length===0`); await p.click('#undoArchive'); await p.until(`data.folders.length===1`, 'the folder is back'); await rest('#folderDialog .folder-tile:last-child'); await choose('打開'); await p.until(`noctqFolders.open()!==''`); assert.equal(await p.run(`document.querySelector('#folderDialog').open`), false);
+    await p.click('#folderEdit'); await says(offers, ['改名', '刪除資料夾'], 'it is open already'); await hand.press([200, 700]); await p.until(`!${open}`);
   },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
@@ -2198,6 +2238,9 @@ const flows = {
     await control({others: true}); await p.click('text=直接用我的句子'); await view('watch'); await p.until(`[...document.querySelectorAll('#snap .note p')].some(e=>e.checkVisibility()&&e.textContent.includes('正在跑別的工作'))`); await every('waits'); await control({others: false}); await p.until(`!!document.querySelector('#snap video')`); assert.equal(await p.run(text('#watchWish')), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('done');
     // The button of the phone goes back to the works. There a wish is one picture, whatever number of versions it has.
     await p.click('text=做大'); await p.until(`${text('#which')}==='2 / 2'&&document.querySelectorAll('#snap video').length===2`); await p.run('history.back()'); await view('works'); await p.until(`${text('.front .top')}==='2 版'`); assert.deepEqual(await p.run(`(()=>{const f=document.querySelector('.front').getBoundingClientRect(),w=document.querySelector('.work').getBoundingClientRect();return [Math.abs(f.height/f.width-4/3)<.02,Math.abs(f.width-w.width)<2]})()`),[true,true],'the picture of a video fills its place'); await every('works');
+    // The menu of a tile, under a finger that rests. What throws away for good asks for a second press, in the same row.
+    { const hand = fingersOf(p), at = await hand.box('.work'); await hand.touch('touchStart', at.slice(0, 2)); await p.until(`!!document.querySelector('.context-menu')`, 'a finger that rests'); await hand.touch('touchEnd'); await sleep(200); assert.equal(await p.run(`!!document.querySelector('.context-menu')&&!document.querySelector('#works').hidden`), true, 'the lift opens nothing'); assert.deepEqual(await p.run(offers), ['打開', '放回輸入框', '下載', '接著做', '刪除最新一版']); await tidy('the menu of a video'); await look('menu');
+      await choose('刪除最新一版'); await p.until(`${offers}.at(-1)==='再按一次就永久刪除'`); await look('menu-sure'); await p.key('Escape', 27); assert.equal(await p.run(`document.querySelectorAll('.context-menu').length`), 0); assert.equal(await p.run(text('.front .top')), '2 版', 'nothing is gone'); }
     // What the model wrote is one line for every step, and a press on a line changes it.
     await control({film: JSON.stringify(written), plan: JSON.stringify({steps: [{n: 2, zh: '她大笑起來，雙手舉高過頭。', en: 'She laughs and raises both hands.'}]})});
     await p.click('#go'); await view('plan'); await p.until(`document.querySelectorAll('#beats .beat').length===6&&!document.querySelector('#make').hidden`); await quiet(); await every('written');
@@ -3570,8 +3613,8 @@ const flows = {
     await p.type('#search', 'a'); await p.until(`document.querySelectorAll('#jobs .job').length>3`); await p.type('#search', 'lighthouse'); await says(found, ['風景: a yellow lighthouse']); await tidy('found in a folder'); await phones('found in a folder'); await shot('search');
     await p.click('.job-place'); await says(names, ['a blue bicycle', 'a yellow lighthouse'], 'one press opens the folder'); assert.equal(await p.run(`document.querySelector('#search').value`), '');
     // Its name, and its end. No picture goes with it.
-    await p.click('#folderEdit'); await p.until(open); assert.equal(await p.run(`document.querySelector('#folderNewName').value`), '風景'); await tidy('the name of a folder'); await phones('the name of a folder'); await shot('edit'); await p.type('#folderNewName', '山與海'); await enter(); await says(shelf, ['成品 0', '挑過的 4', '山與海 2']); assert.equal(await p.run(note), '已改名為「山與海」');
-    await p.click('#folderEdit'); await p.until(open); await p.click('#folderErase'); await says(shelf, ['成品 2', '挑過的 4']); assert.equal(await p.run(note), '已刪除「山與海」，2 張回到「成品」'); await says(names, ['a blue bicycle', 'a yellow lighthouse']); await tidy('a folder is deleted');
+    await fromMenu('#folderEdit', '改名'); await p.until(`document.querySelector('#nameDialog').open`); assert.equal(await p.run(`document.querySelector('#nameField').value`), '風景'); await tidy('the name of a folder'); await phones('the name of a folder'); await shot('edit'); await p.type('#nameField', '山與海'); await enter(); await says(shelf, ['成品 0', '挑過的 4', '山與海 2']); assert.equal(await p.run(note), '已改名為「山與海」');
+    await fromMenu('#folderEdit', '刪除資料夾'); await says(shelf, ['成品 2', '挑過的 4']); assert.equal(await p.run(note), '已刪除「山與海」，2 張回到「成品」'); await says(names, ['a blue bicycle', 'a yellow lighthouse']); await tidy('a folder is deleted');
     await p.click('#undoArchive'); await says(shelf, ['成品 0', '挑過的 4', '山與海 2'], 'the folder is back with its pictures'); await says(names, ['a blue bicycle', 'a yellow lighthouse']);
     // Into the trash from a folder, and back into it.
     await p.hover('#jobs .job'); await p.click('#jobs .job .archive-row'); await says(names, ['a yellow lighthouse']); await p.click('#undoArchive'); await says(names, ['a blue bicycle', 'a yellow lighthouse'], 'back in its folder'); assert.equal(await p.run(`data.jobs.filter(j=>!j.folder).length`), 0);
@@ -3582,7 +3625,7 @@ const flows = {
     await go('挑過的'); await says(names, ['in the snow', 'a green teapot']);
     await q.send('Page.bringToFront'); await q.click(`.places [data-place="${mine}"]`); await q.until(`document.querySelectorAll('#jobs .job').length===2`); await q.hover('#jobs .job:nth-child(2)'); await q.click('#jobs .job:nth-child(2) .into-folder'); await q.click(`#folderDialog [data-place=""]`); await q.until(`document.querySelectorAll('#jobs .job').length===1`);
     await p.send('Page.bringToFront'); await says(names, ['in the snow'], 'this page follows'); await says(shelf, ['成品 1', '空的 0', '挑過的 3', '山與海 2']); assert.deepEqual(q.problems, []);
-    await q.send('Page.bringToFront'); await q.click('#folderEdit'); await q.click('#folderErase'); await q.until(`document.querySelectorAll('.places .place').length===3`); await p.send('Page.bringToFront'); await says(shelf, ['成品 4', '空的 0', '山與海 2'], 'the open folder is deleted over there'); await says(names, ['in the snow', 'a green teapot']);
+    await q.send('Page.bringToFront'); await fromMenu('#folderEdit', '刪除資料夾', q); await q.until(`document.querySelectorAll('.places .place').length===3`); await p.send('Page.bringToFront'); await says(shelf, ['成品 4', '空的 0', '山與海 2'], 'the open folder is deleted over there'); await says(names, ['in the snow', 'a green teapot']);
     // The picture to be changed next may lie in a folder. It is still there after the page is loaded again.
     await go('山與海'); await p.click('#jobs .job .preview'); await on('a blue bicycle'); await p.click('#previewEdit'); await p.until(`previous&&/bicycle/.test(previous.prompt??data.jobs.find(j=>j.id===previous.id)?.prompt)`); await sleep(400); await p.go(HOME); await p.until(`/bicycle/.test(data.jobs.find(j=>j.id===studio.box('change').previous?.id)?.prompt??'')`, 'it is still the one to change');
     // With a finger: one button names the place that is open, and leads to all of them.
@@ -3613,7 +3656,7 @@ const flows = {
     await p.until('data.folders.length===13'); await tidy('many folders'); await phones('many folders'); await shot('many');
     await p.click('#foldersOpen'); await p.until(`document.querySelector('#folderDialog').open`); await tidy('all of them'); await shot('many-window'); await phones('all of them'); await p.key('Escape', 27);
     // The end of a large folder.
-    await p.click(`.places [data-place="${old}"]`); await p.click('#folderEdit'); await p.click('#folderErase'); await p.until(`data.folders.length===12&&!data.jobs.some(j=>j.folder)`); await more(); assert.equal(await p.run(listed), down(230, 1), 'all are back, and none twice');
+    await p.click(`.places [data-place="${old}"]`); await fromMenu('#folderEdit', '刪除資料夾'); await p.until(`data.folders.length===12&&!data.jobs.some(j=>j.folder)`); await more(); assert.equal(await p.run(listed), down(230, 1), 'all are back, and none twice');
     await p.click('#undoArchive'); await p.until(`document.querySelector('.places [aria-pressed=true]').dataset.place==='${old}'`); await more(); assert.equal(await p.run(listed), down(200, 1).replace(',7,', ','), 'all but the one that was elsewhere');
   },
   // Whatever is moved, by this page or by another one: a list that was loaded has no gaps, as far as it goes.
@@ -3627,7 +3670,7 @@ const flows = {
     const where = answer => p.run(`(()=>{const real=window.realFetch??=window.fetch;window.questions=0;window.fetch=async(u,...r)=>{if(!String(u).endsWith('/api/folders/where'))return real(u,...r);questions++;${answer};};})()`);
     await post('archive', {ids: run(1, 230), archive: false}); const old = (await post('folders', {name: '很久以前', ids: run(1, 115)})).id;
     // All finished ones are loaded, and of the folder only its first page. Then the folder goes.
-    await load(); await listed(down(230, 116), 'the finished ones'); await go(old); await are(old, down(115, 16), 'its first page'); await p.click('#folderEdit'); await p.click('#folderErase'); await are('', down(230, 1), 'all of them come back, also those that this page never had'); await listed(down(230, 1), 'and all are listed');
+    await load(); await listed(down(230, 116), 'the finished ones'); await go(old); await are(old, down(115, 16), 'its first page'); await fromMenu('#folderEdit', '刪除資料夾'); await are('', down(230, 1), 'all of them come back, also those that this page never had'); await listed(down(230, 1), 'and all are listed');
     await p.click('#undoArchive'); await are(old, down(115, 1), 'and into the folder again'); await listed(down(115, 1), 'the folder'); await go(''); await listed(down(230, 116), 'the finished ones again');
     // Another page moves some that this one does not know, into lists that were loaded to their end.
     const other = (await post('folders', {name: '別的', ids: run(1, 14)})).id; await load();
@@ -3685,7 +3728,7 @@ const flows = {
     await post('folders/move', {ids: run(1, 11), to: land}); await says(lie(''), '12'); await look(12); await chip('風景'); await says(lie(''), ''); await p.until('!imagePreview.open', 'the viewer closes when the list is empty'); await says(canvas, 12); await p.click('#undoArchive'); await says(lie(''), '12'); await sleep(300); assert.equal(await p.run(canvas), 12, 'it is still there'); await post('folders/move', {ids: [...run(1, 4), ...run(7, 11)], to: null}); await says(lie(land), '6,5');
     // Chosen, and then another page moves one of them: it is not meant any more. A folder tells how many pictures it has, and so do all the messages.
     await library(); await go(''); await p.click('#manage'); await p.run(`for(const n of [1,2,9,11,12])selected.add('${id(0)}'.slice(8)+n.toString(16).padStart(8,'0'));draw()`); await says(text('#selectedCount'), '已選 5 筆'); await post('folders/move', {ids: [id(12)], to: land}); await says(text('#selectedCount'), '已選 4 筆');
-    await p.click('#bulkFolder'); await p.until(open); assert.equal(await p.run(text('#folderTitle')), '移 4 筆到資料夾'); await p.click(`#folderDialog [data-place="${land}"]`); await says(note, '已移 2 張到「風景」'); await go(land); await says(`data.folders.find(f=>f.id==='${land}').count`, 5); await p.click('#folderEdit'); await p.until(open); assert.match(await p.run(text('#folderChange p')), /裡面的 5 張會回到/); await p.click('#folderErase'); await says(note, '已刪除「風景」，5 張回到「成品」');
+    await p.click('#bulkFolder'); await p.until(open); assert.equal(await p.run(text('#folderTitle')), '移 4 筆到資料夾'); await p.click(`#folderDialog [data-place="${land}"]`); await says(note, '已移 2 張到「風景」'); await go(land); await says(`data.folders.find(f=>f.id==='${land}').count`, 5); await fromMenu('#folderEdit', '刪除資料夾'); await says(note, '已刪除「風景」，5 張回到「成品」');
     await p.click('#undoArchive'); await says(lie(land), '12,11,9,6,5,2,1'); await post('folders/move', {ids: [1, 2, 5, 6, 9, 11, 12].map(id), to: null}); await says(lie(land), '');
     // A group that a search has found is moved as a whole. The card still says how many they are.
     await go(''); await p.type('#search', 'picture 7 end'); await says(cards, '7'); await press(7, '.into-folder'); await p.until(open); await p.click('.folder-scope button:nth-child(2)'); await p.click(`#folderDialog [data-place="${night}"]`); await says(note, '已移 4 張到「夜景」'); await says(`document.querySelector('#job-${id(7)} .job-place')?.textContent+document.querySelector('#job-${id(7)} .job-family').textContent.match(/[0-9]+/)?.[0]`, '夜景4', 'its place and its number');
@@ -5248,7 +5291,7 @@ const flows = {
     const label = text('#artLabel'), last = 'data.jobs[0]', shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, name + '.png')); } }, shots = `document.querySelectorAll('#recipeShots .shot').length`;
     const files = [path.join(folder, 'base.png'), path.join(folder, 'small.png')];
     const open = async () => { await p.click('#artMenu summary'); await p.until(`document.querySelector('#artMenu').open`); };
-    const change = async button => { await open(); await p.click(button); await p.until(`document.querySelector('#styleDialog').open`); }, edit = () => change('#artEdit');
+    const change = async button => { await open(); await p.click(button); await p.until(`document.querySelector('#styleDialog').open`); }, edit = async () => { await open(); await fromMenu('#artMore', '編輯'); await p.until(`document.querySelector('#styleDialog').open`); };
     const cover = name => `document.querySelector('#artOwn .look:has([value="m:${name}"]) img')`;
     // Two pictures and a name are enough for a look of one's own.
     await open(); assert.equal(await p.run(shown('#artOwnRow')), false, 'nothing to change yet'); await p.key('Escape', 27);
@@ -5267,7 +5310,7 @@ const flows = {
     assert.match(await p.run(text('#artNote')), /附上 2 張參考圖/);
     await p.until(`${cover('我的畫風')}?.naturalWidth>0`, 'the list shows the picture');
     assert.equal(await p.run(`${cover('我的畫風')}.src===location.origin+ownNamed('我的畫風').pictures[0]`), true, 'the first style picture stands for the look');
-    assert.deepEqual(await p.run(`[${text('#artOwnName')},${shown('#artEdit')},${shown('#artLora')}]`), ['我的畫風', true, false], 'it can be changed, and it has no files to choose from');
+    assert.deepEqual(await p.run(`[${text('#artOwnName')},${shown('#artMore')},${shown('#artLora')}]`), ['我的畫風', true, false], 'it can be changed, and it has no files to choose from');
     await tidy('the list with an own picture');
     await p.key('Escape', 27);
     await make('a red fox');
@@ -5410,7 +5453,7 @@ const flows = {
   async folders() {
     const files = ['base.png', 'small.png'].map(x => path.join(folder, x)), said = text('#recipeNote'), unsaved = text('#recipeUnsaved'), url = HOME;
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `folders-${name}.png`)); };
-    const menu = async q => { await q.send('Page.bringToFront'); if (!await q.run(shown('#artMenu summary'))) await q.hover('#artMenu summary'); await q.run(`document.querySelector('#artMenu').open=true`); }, open = async (q, button = '#artEdit') => { await menu(q); await q.until(shown(button)); await q.click(button); await q.until(`document.querySelector('#styleDialog').open`); };
+    const menu = async q => { await q.send('Page.bringToFront'); if (!await q.run(shown('#artMenu summary'))) await q.hover('#artMenu summary'); await q.run(`document.querySelector('#artMenu').open=true`); }, open = async (q, button = '#artMore') => { await menu(q); await q.until(shown(button)); if (button === '#artMore') await fromMenu(button, '編輯', q); else await q.click(button); await q.until(`document.querySelector('#styleDialog').open`); };
     const pick = async (q, name) => { await menu(q); await q.until(`!!document.querySelector('[name=art-look][value="m:${name}"]')`); await q.run(`document.querySelector('[name=art-look][value="m:${name}"]').click()`); await q.until(`artEntry()?.name===${JSON.stringify(name)}`); };
     const save = async (q, button) => { await q.run(`${said}=''`); await q.click('text=' + button); await q.until(`/^已儲存/.test(${said})`); }, odd = '夜/雨: 誰?.';
     await open(p, '#styleOpen'); assert.equal(await p.run(unsaved), '');
@@ -7428,7 +7471,7 @@ const flows = {
       // The same in a folder, and in what a search finds.
       await p.run(`document.querySelector('#history').scrollTop=0`); await p.click('#gallery'); await p.until(`document.querySelector('#folderDialog').open`); await see('the folders', [[390, 844], [300, 560], [844, 390]]); await p.phone(390, 844);
       await p.click(`#folderDialog [data-place="${id}"]`); await p.until(`${count}>0`); assert.ok(await p.run(count) <= 48, 'a folder begins with some of them'); await down('a folder', from(130, 1)); await see('in a folder', [[390, 844], [360, 640]]); await p.phone(390, 844);
-      await p.run(`document.querySelector('#history').scrollTop=0`); await p.click('#folderEdit'); await see('the name of a folder', [[390, 844], [390, 510], [844, 390]]); await p.phone(390, 844); await p.key('Escape', 27);
+      await p.run(`document.querySelector('#history').scrollTop=0`); await fromMenu('#folderEdit', '改名'); await see('the name of a folder', [[390, 844], [390, 510], [844, 390]]); await p.phone(390, 844); await p.key('Escape', 27);
       await p.run(`document.querySelector('.places [aria-pressed=true]').click()`); await p.click(`#folderDialog [data-place=""]`); await p.type('#search', '海邊'); await p.until(`${count}>0`); await p.until(`(document.querySelector('#history').scrollTop=1e6,${over})`, 'a search comes to its end'); assert.equal(await p.run(order), from(260, 1), 'all that it finds');
       await p.type('#search', '沒有這種圖'); await p.until(`${over}&&${shown('#jobs .empty')}`, 'and says when there is nothing'); assert.equal(await p.run(`document.querySelector('#toast').hidden`), true, 'without a message about it'); await p.run(`document.querySelector('#historyClose').click()`);
     });

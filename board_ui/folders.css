@@ -41,9 +41,6 @@
 .folder-tile:disabled .folder-cover{opacity:.45}
 .folder-new{display:flex;gap:var(--s2);flex:none}
 .folder-new .button{flex:none}
-.folder-edit{display:grid;gap:var(--s4)}
-.folder-edit label{font-weight:600}
-.folder-edit .actions{justify-content:space-between}
 
 .batch-places{align-self:center;min-width:0;flex-wrap:wrap}
 .batch-places>button{display:flex;gap:var(--s1);max-width:100%;align-items:center}

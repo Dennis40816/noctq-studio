@@ -566,6 +566,7 @@ function createTalk(){
   });
  }
  let binOpen=false;
+ const OPEN='M5 5h14v10h-8l-4 4v-4H5z',BIN='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
  async function renderStart(){
   const turn=++listing;let past=[];
   try{
@@ -591,6 +592,7 @@ function createTalk(){
     if(pic){const img=make('img');img.alt='';setThumb(img,'/api/thumb/'+pic.id+(pic.of==='result'?'':'?of='+pic.of),'/'+(pic.of==='result'?'image':pic.of)+'/'+pic.id);open.append(img);}
     open.type='button';open.append(make('span','',shorten(titles[i],90)),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
     open.onclick=async()=>{if(talk.head){if(await openTalk(talk.id))caret(box);return;}now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();words.fit();caret(box);};row.append(open);
+    noctqMenu.of(row,()=>({label:'這段對話',at:open,groups:[[['打開',OPEN,()=>open.click()]],[!going&&['刪除',BIN,()=>row.lastElementChild.click()]]]}));
     if(!going){
      const drop=btn('×',async()=>{
       if(heads.has(talk.id)){if(await deleted(talk.id,true))toast('已刪除這段對話。',()=>{back();void deleted(talk.id,false);});caret(box);return;}
@@ -611,6 +613,7 @@ function createTalk(){
    for(const h of bin){
     const name=shorten(h.begins?.topic?'診斷：'+h.begins.topic:h.begins?.shown??h.begins?.question??'',90)||'圖片',row=make('div','bin-row');
     row.append(make('span','',name),btn('復原',()=>void deleted(h.id,false),'text-action'),btn('永久刪除',()=>forever(h.id,name),'text-action danger-outline'));fold.append(row);
+    noctqMenu.of(row,()=>({label:'刪掉的對話',groups:[[['復原','M4 5v5h5M4.600 10a8 8 0 1 1-.6 4',()=>void deleted(h.id,false)]],[['永久刪除',BIN,()=>forever(h.id,name)]]]}));
    }
    start.append(fold);
   }

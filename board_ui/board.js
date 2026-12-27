@@ -747,6 +747,11 @@ for(let i=0;i<2;i++){
 }
 window.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
 window.addEventListener('drop',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});
+// What can be done with the picture in a slot. A press on it takes another one, as before.
+for(let i=0;i<2;i++){const n=i+1,box=el('drop'+n),title=['底圖','參考圖'][i];noctqMenu.of(box,()=>slots[i]&&!el('thumb'+n).hidden?{label:title,at:el('pick'+n),groups:[[
+ ['看大圖','M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',()=>openImagePreview(data.jobs.find(j=>j.result?.url===slots[i].url)??{title,result:{url:slots[i].url}},el('pick'+n))],
+ ['換一張','M4 8h13l-3-3M20 16H7l3 3',()=>el('pick'+n).click()],
+],[['移除','M6 6l12 12M18 6 6 18',()=>el('rm'+n).click()]]]}:null);}
 var desktopRoleText;
 function effectiveEdit(){
  const text=noctqPlaces.sent(noctqPlan.words(prompt.value.trim()));return desktopRoleText?desktopRoleText(text):text;
@@ -1069,7 +1074,17 @@ async function keepLook(path,body){
 const addLook=({cover,pictures,taken,...look})=>inTurn(()=>keepLook('/add',{...styleTemplates.clean(look),cover,pictures,taken}));
 // was: the look that it replaces, as this page read it. Without one the name must be new.
 const saveLook=(look,was)=>inTurn(()=>keepLook('/save',{...look,version:was?.version}));
-const deleteLook=look=>inTurn(async()=>{await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();});
+// It gives the place in the trash folder, from where bringLook() takes it back.
+const deleteLook=look=>inTurn(async()=>{const {trash}=await askLooks('/delete',{name:look.name,version:look.version});ownLooks=ownLooks.filter(x=>x.name!==look.name);lookWritten();return trash;});
+const bringLook=trash=>inTurn(()=>keepLook('/back',{trash}));
+// Whatever remembers a look by its name goes along with a new one.
+const renameLook=(look,to)=>inTurn(async()=>{
+ const old=look.name,now=asOwn(await askLooks('/save',{was:old,name:to,version:look.version})),key='m:'+old,next='m:'+now.name;
+ for(const name in look)delete look[name];Object.assign(look,now);if(!ownLooks.includes(look))ownLooks=[...ownLooks.filter(x=>x.name!==old&&x.name!==now.name),look];
+ for(const [place,from,into] of [[ART_USED,key,next],['noctq-style-pins-v154',old,now.name]])try{const kept=JSON.parse(localStorage.getItem(place));if(Array.isArray(kept))localStorage.setItem(place,JSON.stringify(kept.map(x=>x===from?into:x)));}catch{}
+ artOrder=artOrder.map(x=>x===key?next:x);if(artBefore?.art.key===key)artBefore={art:{...artBefore.art,key:next}};if(art.key===key){art={...art,key:next};save();}
+ lookWritten();return look;
+});
 // A change that fits every version of the look, such as another file in use. When somebody else wrote it meanwhile, theirs gets the change.
 const changeLook=(name,change)=>inTurn(async()=>{
  for(let again=false;;again=true){
@@ -1254,8 +1269,41 @@ function lookItem(key,name,picture){
  label.onclick=e=>{if(e.detail&&e.target===radio&&key&&key===art.key&&!usesText())setArt({...art,anew:true});if(e.detail&&e.target===radio&&key!==artUse().key)radio.onchange(); // The browser tells of the change only after this, and what follows asks for the new one.
   if(e.detail&&e.target===radio)queueMicrotask(()=>{const entry=artEntry(),atHome=studio.home();if(!artKeys().length&&!(ownLooks.includes(entry)&&(atHome||loraOffers(entry).length>1))){artMenu.open=false;if(!atHome)caret();}});};
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
- label.append(radio,shown,said);return label;
+ label.append(radio,shown,said);return noctqMenu.of(label,()=>lookMenu(key));
 }
+let editLook=()=>{}; // see the window of styles
+// ---- what can be done with a look, on its tile and at the dots of the one that is chosen. See menu.js.
+const LOOK_SIGNS={use:'M5 12.500l4.500 4.500L19 7.500',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',name:'M4 7V5h16v2M12 5v14M9 19h6',copy:'M9 9h11v11H9zM15 9V4H4v11h5',out:'M12 15V3m-5 5 5-5 5 5M5 16v4h14v-4',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',own:'M12 5v14M5 12h14'};
+function wearNow(key){
+ if(key===art.key){if(!usesText())setArt({...art,anew:true});}else setArt({key,values:art.values});
+ const atHome=studio.home();if(!artKeys().length){artMenu.open=false;if(!atHome)caret();}
+}
+const lookTry=(work,failed)=>work().catch(e=>{if(e.changed)void readOwnLooks().catch(()=>{});toastError(failed+reason(e,'請再試一次。'));});
+const nameLook=look=>noctqMenu.name({title:'改畫風的名稱',name:look.name,save:async to=>{
+ if([GAME_LOOK,...looks,...ownLooks].some(x=>x!==look&&x.name===to))return '已經有同名的畫風，請換一個名稱。';
+ try{const was=look.name;await renameLook(look,to);toast('已改名為「'+to+'」',()=>lookTry(()=>renameLook(look,was),'沒有改回來。'));}
+ catch(e){if(e.changed)void readOwnLooks().catch(()=>{});return '沒有改名。'+reason(e,'請再試一次。');}
+}});
+const copyLook=look=>lookTry(async()=>{
+ const [cover,...pictures]=await Promise.all([look.cover,...look.pictures??[]].map(x=>x&&bytes(x)));
+ const made=await addLook({...look,cover,pictures,taken:[GAME_LOOK,...looks,...ownLooks].map(x=>x.name)});
+ toast('已複製成「'+made.name+'」',()=>nameLook(made),'改名');
+},'沒有複製。');
+const dropLook=look=>lookTry(async()=>{
+ const worn=art,{name}=look,trash=await deleteLook(look),off=worn.key==='m:'+name;if(off)setArt(NO_ART);const left=art;
+ toast('已移除畫風「'+name+'」',()=>lookTry(async()=>{const back=await bringLook(trash);if(off&&art===left)setArt({...worn,key:'m:'+back.name});toast('已復原「'+back.name+'」。');},'沒有復原。'));
+},'沒有移除。');
+// A window takes the place of the menu of styles, and the focus comes back to that menu.
+const fromArts=open=>()=>{if(artMenu.open){artMenu.open=false;artMenu.back=true;}open();};
+function lookMenu(key){
+ const look=artEntry(key),mine=ownLooks.includes(look),use=['用這個畫風',LOOK_SIGNS.use,()=>wearNow(key)];
+ if(!look||key==='once')return null;
+ return {label:'畫風「'+look.name+'」',groups:mine?[[use],[
+  ['編輯',LOOK_SIGNS.edit,fromArts(()=>editLook(key))],['改名',LOOK_SIGNS.name,()=>nameLook(look)],
+  ['複製一份',LOOK_SIGNS.copy,()=>void copyLook(look)],['匯出',LOOK_SIGNS.out,fromArts(()=>void openPack(look))],
+ ],[['移除',LOOK_SIGNS.drop,()=>void dropLook(look)]]]:[[use,['用它做一個自己的',LOOK_SIGNS.own,fromArts(()=>editLook(key))]]]};
+}
+noctqMenu.dots(el('artMore'),()=>lookMenu(artUse().key));
 let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
@@ -1273,7 +1321,7 @@ function renderArt(){
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
  el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
- if(mine){nameEnds(el('artOwnName'),entry.name);el('artEdit').title='編輯「'+entry.name+'」';}
+ if(mine){nameEnds(el('artOwnName'),entry.name);el('artMore').title='「'+entry.name+'」的選單';el('artMore').setAttribute('aria-label',el('artMore').title);}
  if(artShownLoras!==loras){artShownLoras=loras;list.replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
   const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
@@ -6394,17 +6442,17 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   }
   dialog.querySelector('.style-editor').scrollTop=0;
  }
- // 新增 starts with an empty look, or with the shipped one that is chosen. 編輯 opens the look of one's own that is chosen.
- let editing=false;
- el('artEdit').onclick=()=>{editing=true;el('styleOpen').click();};
+ // 新增 starts with an empty look, or with the shipped one that is chosen. editLook() opens the one that it is told: one's own to change it, a shipped one to begin with it.
+ let editing='';
+ editLook=key=>{editing=key;el('styleOpen').click();if(!ownNamed(key.slice(2))){el('recipeEdit').open=true;caret(name);}};
  el('styleOpen').onclick=()=>{
-  const change=editing;editing=false;examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
+  const change=editing,from=change||art.key;editing='';examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
   for(const o of mode.options)o.hidden=o.disabled=o.value==='field'?!artAllowed():o.value==='append'&&!before.trim();
   mode.value=artAllowed()?'field':before.trim()?'append':'replace';
   entries=[...ownLooks];notify('');
-  const mine=change?entries.findIndex(x=>'m:'+x.name===art.key):-1,key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name?'preset':'new';
-  fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
-  if(mine>=0){el('recipeEdit').open=true;if(art.lora!==undefined)useLora(art.lora);}
+  const mine=change?entries.findIndex(x=>'m:'+x.name===change):-1,key=mine>=0?String(mine):shipped(from)?from:from==='m:'+GAME_LOOK.name?'preset':'new';
+  fillChoices(key);if(from===art.key&&artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
+  if(mine>=0){el('recipeEdit').open=true;if(from===art.key&&art.lora!==undefined)useLora(art.lora);}
   dialog.showModal();dialog.scrollTop=0;void readTrained().then(()=>{if(dialog.open){stow();showLoras();}});
  };
  choice.onchange=()=>choose(choice.value);
