@@ -669,6 +669,46 @@ class Page(unittest.TestCase):
         for name in video.FILES:
             self.assertEqual(self.lab.call('/video/' + name, raw=True)[0], 200)
 
+    def kept(self, jid):
+        """What the disk says about a video."""
+        return json.loads((self.lab.folder / 'data/videos' / jid / 'about.json').read_text('utf-8'))
+
+    def drawn_while_somebody_reads(self):
+        """A video that became ready while another program had its about.json open. Returns (its id, that file)."""
+        self.engine(steps_delay=.1)
+        self.addCleanup(self.engine, steps_delay=.01)
+        jid = self.ask(way='lively')
+        self.until(jid, 'drawing')
+        for _ in range(100):
+            if self.kept(jid)['state'] == 'drawing':
+                break
+            time.sleep(.01)
+        reader = (self.lab.folder / 'data/videos' / jid / 'about.json').open('rb')
+        self.addCleanup(reader.close)
+        found = self.until(jid, 'done', 'failed')
+        self.assertEqual((found['state'], found['error']), ('done', ''))
+        return jid, reader
+
+    def test_a_finished_video_stays_finished_while_somebody_reads_its_note(self):
+        jid, reader = self.drawn_while_somebody_reads()
+        time.sleep(1.5)
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.kept(jid)['state']), ('done', 'drawing'))
+        reader.close()
+        for _ in range(100):
+            if self.kept(jid)['state'] == 'done':
+                break
+            time.sleep(.05)
+        self.assertEqual(self.kept(jid)['state'], 'done', 'it is written down later')
+        self.assertEqual([p.name for p in (self.lab.folder / 'data/videos' / jid).glob('*.new')], [])
+
+    def test_a_finished_video_without_its_note_is_found_after_a_restart(self):
+        jid, reader = self.drawn_while_somebody_reads()
+        self.lab.board.kill()
+        reader.close()
+        self.assertEqual(self.kept(jid)['state'], 'drawing')
+        self.lab.board.start()
+        self.assertEqual((self.until(jid, 'done', 'failed')['state'], self.kept(jid)['state']), ('done', 'done'))
+
     def test_what_a_restart_cut_off_is_told(self):
         self.engine(film=TOLD)
         jid = self.ask()

@@ -11,12 +11,15 @@ A video may have to end with a picture. That one and the poses stay in about.jso
 """
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import logging
+import os
 import random
 import re
 import shutil
+import threading
 import time
 import uuid
 
@@ -141,6 +144,14 @@ def counted(item):
     return length(item['seconds']) + (noctq_reel.OVER - 5 if item.get('before') else 0)
 
 
+def starts(item):
+    """With which picture of the whole every part begins, and how many pictures there are."""
+    at = [0]
+    for n, piece in enumerate(each(item)):
+        at.append(at[-1] + counted(piece) - (noctq_reel.OVER if n else 0))
+    return at
+
+
 def graph(item, images=(), control=None, past=(), ends=()):
     """The workflow of ComfyUI for this video. images: the first picture in the input folder, in every size that is drawn. past: the end of the part before in the same way. ends: the picture with which the video ends."""
     models = CONFIG.video_models
@@ -208,6 +219,13 @@ def files(outputs):
     return [row for rows in (outputs.get('save') or {}).values() if isinstance(rows, list) for row in rows if isinstance(row, dict) and str(row.get('filename', '')).endswith('.mp4')]
 
 
+def settle(film, target):
+    """Move a finished film. It may come from another disk, so it gets its name when it is there."""
+    fresh = target.with_name('new.mp4')
+    shutil.move(film, fresh)
+    fresh.replace(target)
+
+
 def reader(name):
     """The language model that writes: the one of the page, or a large one of Basalt when it chose none."""
     if name:
@@ -221,6 +239,7 @@ class Videos:
         self.items, self.tasks, self.handles = {}, {}, {}
         self.after = None  # The last picture that ComfyUI drew when a video left its models there.
         self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
+        self.pen = threading.Lock()  # The page and the thread that draws both write notes.
         self.load()
 
     def load(self, restored=False):
@@ -237,11 +256,21 @@ class Videos:
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 log.warning('A video cannot be read: %s', exc)
                 continue
-            if item['state'] in BUSY:
+            if item['state'] in BUSY and not self.made(item):
                 self.say(item, state=item.pop('back', 'failed'), error='工作台中途重新啟動，這支沒有做完。請再做一次。')
         first = {}  # Versions of one wish are shown together. Those from before that was so are found by the wish.
         for item in sorted(self.items.values(), key=lambda item: item['at']):
             item.setdefault('family', first.setdefault((item.get('before') or [item])[0]['words'], item['id']))
+
+    def made(self, item):
+        """The workbench ended before it could note that this video is finished. The film only gets its name when it is whole."""
+        try:
+            if item['state'] != 'drawing' or (self.place(item) / 'video.mp4').stat().st_mtime < item['began']:
+                return False
+        except OSError:
+            return False
+        self.say(item, state='done', note='', which='', **({'lasts': round(starts(item)[-1] / RATE, 1)} if item.get('before') else {}))
+        return True
 
     def busy(self):
         return any(not task.done() for task in self.tasks.values())
@@ -250,14 +279,38 @@ class Videos:
         return self.folder / item['id']
 
     def say(self, item, **news):
-        """Tell the page, and keep what must be there after a restart."""
+        """Tell the page, and keep what must be there after a restart. The work does not end because the note has to wait."""
         item.update(news)
         if set(news) - {'step', 'steps', 'note'}:
+            try:
+                self.write_down(item)
+            except OSError as exc:
+                if not isinstance(exc, PermissionError) and item['state'] != 'done':
+                    raise
+                threading.Thread(target=self.write_later, args=(item,), daemon=True, name='NoctQ note of a video').start()
+
+    def write_down(self, item):
+        with self.pen:
             place = self.place(item)
             place.mkdir(parents=True, exist_ok=True)
-            fresh = place / 'about.new'
-            fresh.write_text(json.dumps(item, ensure_ascii=False, indent=1), 'utf-8')
-            fresh.replace(place / 'about.json')
+            fresh = place / f'about.{uuid.uuid4().hex[:8]}.new'
+            try:
+                fresh.write_text(json.dumps(item, ensure_ascii=False, indent=1), 'utf-8')
+                os.replace(fresh, place / 'about.json')
+            except OSError:
+                with contextlib.suppress(OSError):
+                    fresh.unlink()
+                raise
+
+    def write_later(self, item):
+        """A virus scanner or the backup reads the note at this moment, and Windows does not let it be replaced. What is written then is the newest."""
+        wait = .05
+        while self.items.get(item['id']) is item:
+            time.sleep(wait)
+            try:
+                return self.write_down(item)
+            except OSError:
+                wait = min(2, wait * 1.5)
 
     def start(self, item, work):
         """work runs beside the page. Whatever goes wrong is told in the item."""
@@ -378,7 +431,7 @@ class Videos:
         every, took = each(item), 0
         if len(every) == 1:
             row, took, peak = self.part(item, None)
-            shutil.move(row, self.place(item) / 'video.mp4')
+            settle(row, self.place(item) / 'video.mp4')
         else:
             home = self.place(item) / 'parts'
             home.mkdir(parents=True, exist_ok=True)
@@ -386,7 +439,7 @@ class Videos:
             for number, piece in list(enumerate(every))[begin:]:
                 self.say(item, which=f'第 {number + 1} 段，共 {len(every)} 段' if begin < len(every) - 1 else '')
                 row, seconds, peak = self.part(piece, home / f'{number - 1}.mp4' if number else None, item)
-                shutil.move(row, home / f'{number}.mp4')
+                settle(row, home / f'{number}.mp4')
                 took += seconds
             there = self.parts(item)
             count = noctq_reel.join([there[n] for n in sorted(there)], self.place(item) / 'video.new.mp4', RATE)
@@ -456,12 +509,9 @@ class Videos:
             self.say(item, note=note.get(data['node'], '正在載入模型、讀圖片和描述'))
 
     def shown(self, item):
-        every = each(item)
-        starts = [0]
-        for n, piece in enumerate(every[:-1]):  # Where every part begins in the whole.
-            starts.append(starts[-1] + counted(piece) - (noctq_reel.OVER if n else 0))
+        every, begins = each(item), starts(item)[:-1]
         return {**{k: v for k, v in item.items() if k not in ('peak', 'back', 'before')}, 'ending': bool(item.get('ending')), 'sent': sent(item) if item['text'] else '',
-                'before': [{'words': piece['words'], 'at': round(start / RATE, 2)} for piece, start in zip(every, starts)][:-1], 'begins': round(starts[-1] / RATE, 2),
+                'before': [{'words': piece['words'], 'at': round(start / RATE, 2)} for piece, start in zip(every, begins)][:-1], 'begins': round(begins[-1] / RATE, 2),
                 'waits': bool(item.get('plan') and noctq_story.waiting(item['plan'])),
                 'now': max(0, round(time.time() - item['began'])) if item['state'] in ('writing', 'drawing') else 0}
 
