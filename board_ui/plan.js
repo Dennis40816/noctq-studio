@@ -58,23 +58,26 @@ const noctqPlan=(()=>{
  }
  // What stands in 「」 is written into the picture.
  const letters=text=>[...text.matchAll(/「([^「」\n]{1,40})」/g)].map(m=>m[1]);
- // Words that were written, and changed by hand after that: what the person put there, in his own clauses. null: something went without anything in its place, or it was in the sentence that they were written from. Then only the text itself says what he wants.
+ // Words that were written, and changed by hand after that. put: what the person wrote there, in his own clauses. gone: something is not there any more, or stands there in other words.
  const clausesOf=text=>text.split(/[，。,；;！!？?\n]+|\.(?=\s|$)/).map(x=>x.trim()).filter(Boolean);
- const pairsOf=text=>{const words=text.toLowerCase().match(/[\u3400-\u9fff]|[^\s\p{P}\u3400-\u9fff]+/gu)??[];return words.slice(1).map((w,i)=>words[i]+' '+w);};
- function changes(from,was,now){
-  const a=clausesOf(was),b=clausesOf(now),same=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0)),said=new Set(pairsOf(from)),out=[];let lost=false;
+ function changes(was,now){
+  const a=clausesOf(was),b=clausesOf(now),same=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0)),put=[];let gone=false;
   for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)same[i][j]=a[i]===b[j]?1+same[i+1][j+1]:Math.max(same[i+1][j],same[i][j+1]);
-  for(let i=0,j=0;i<a.length||j<b.length;){
-   if(i<a.length&&j<b.length&&a[i]===b[j]){i++;j++;continue;}
-   const gone=[],put=[];while((i<a.length||j<b.length)&&!(i<a.length&&j<b.length&&a[i]===b[j]))if(j===b.length||i<a.length&&same[i+1][j]>=same[i][j+1])gone.push(a[i++]);else put.push(b[j++]);
-   const kept=new Set(put.flatMap(pairsOf));if(gone.length&&!put.length||gone.flatMap(pairsOf).some(x=>said.has(x)&&!kept.has(x)))lost=true;out.push(...put);
-  }
-  return lost?null:out;
+  for(let i=0,j=0;i<a.length||j<b.length;)
+   if(i<a.length&&j<b.length&&a[i]===b[j]){i++;j++;}
+   else if(j===b.length||i<a.length&&same[i+1][j]>=same[i][j+1]){gone=true;i++;}
+   else put.push(b[j++]);
+  return {put,gone};
  }
- // What the other pictures of a batch are written from: his sentence with his changes, or all that stands in the box.
+ // What the other pictures of a batch are written from: his sentence with what he added, or all that stands in the box. The writer says his sentence in words of its own.
+ // So nobody can tell whether a clause that he changed or took out is said in the sentence too, and then the two would contradict each other: 白天的海邊, and 深夜只有月光.
  function request(from,was,now){
-  const put=from&&changes(from,was,now);if(!put)return now;if(!put.length)return from;
+  const {put,gone}=changes(was,now);if(!from||gone)return now;if(!put.length)return from;
   const chinese=/[\u3400-\u9fff]/.test(from+put[0]);return from.replace(/[\s。．.，,；;]+$/,'')+(chinese?'。':'. ')+put.join(chinese?'，':', ')+(chinese?'。':'.');
+ }
+ // The same for the words of a look. There is no sentence, so only his own clauses go along. before: those from before the last writing. They count as long as they stand there.
+ function wishes(before,was,now){
+  const {put}=changes(was,now),here=clausesOf(now);return [...clausesOf(before??'').filter(x=>here.includes(x)&&!put.includes(x)),...put].join('，');
  }
  // END PURE
 
@@ -134,5 +137,5 @@ const noctqPlan=(()=>{
   by('addsOther').onclick=()=>{ahead.other=true;ahead.ready=-1;planAhead(0);adds();};
   by('addsNone').onclick=()=>{page.close();const box=by('writeDetails');box.checked=false;box.onchange();toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();},'照常補寫');};
  }
- return Object.freeze({now,word,tap,words,adds,wire,read,without,letters,changes,request});
+ return Object.freeze({now,word,tap,words,adds,wire,read,without,letters,changes,request,wishes});
 })();
