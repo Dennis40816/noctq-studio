@@ -34,11 +34,13 @@
 :is(#onward,#undone) :is(.button,.icon){flex:none}
 #undone p{flex:1;min-width:0}
 #start{display:flex;align-items:center;gap:var(--s2)}
-#setOpen{display:block;min-width:0;min-height:var(--tap);padding:0 var(--in);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#setOpen{display:block;min-width:0;min-height:var(--tap);padding:var(--s1) var(--in);line-height:1.3;white-space:normal;text-wrap:balance}
+#setOpen span{white-space:nowrap}
 #cameraOpen{flex:none;min-width:var(--tap);min-height:var(--tap);padding:0 var(--in)}
 #lasts{flex:none;margin-right:auto;white-space:nowrap}
 #go{flex:none;margin-left:var(--s2);border-radius:999px;background:var(--moon);color:var(--on-moon)}
-@media(max-width:399px){#lasts{display:none}#cameraOpen{margin-right:auto}}
+/* On a phone the choices have the first line, so that none of them is cut. */
+@media(max-width:600px){#start{display:grid;grid-template-columns:minmax(0,max-content) auto 1fr;gap:var(--s4) var(--s2)}#lasts{grid-column:1}#go{grid-column:2/-1;justify-self:end}}
 #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:var(--s4) var(--s2)}
 @media(max-width:359px){#list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .work{display:grid;align-content:start;gap:var(--s2);min-width:0;padding:0;border:0;background:none;color:var(--text);text-align:left;cursor:pointer}

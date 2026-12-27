@@ -46,7 +46,7 @@
   if(view!==last){
    if(last==='works'||!last)worksAt=scrollY;
    for(const name of VIEWS)by(name).hidden=name!==view;
-   if(last)problem('');last=view;
+   if(last)problem('');last=view;by('cameraSet').close(); // It belongs to the view that it was opened in.
    if(view!=='watch')for(const film of document.querySelectorAll('#snap video'))film.pause();
    scrollTo(0,view==='works'?worksAt:0);
   }
@@ -64,7 +64,8 @@
  const moveName=is=>by('camera').querySelector('[data-is='+is+']').textContent;
  function told(){
   const seconds=Number(chosen.long);
-  by('setOpen').textContent=[NAMES.way[chosen.way],NAMES.long[chosen.long],NAMES.size[chosen.size],...(chosen.many==='1'?[]:[chosen.many+' 支'])].join(' · ');
+  const parts=[NAMES.way[chosen.way],NAMES.long[chosen.long],NAMES.size[chosen.size],...(chosen.many==='1'?[]:[chosen.many+' 支'])]; // In two lines on a small phone, and none of them is broken.
+  if(by('setOpen').textContent!==parts.join(' · '))by('setOpen').replaceChildren(...parts.flatMap((part,n)=>n===parts.length-1?[make('span','',part)]:[make('span','',part+' ·'),' ']));
   by('lasts').textContent='約 '+about(needs(chosen.size,seconds)*Number(chosen.many));
   const turn=chosen.camera==='auto'?'':moveName(chosen.camera);by('cameraWord').textContent=turn;by('cameraWord').hidden=!turn;by('cameraOpen').title=by('cameraOpen').ariaLabel='鏡頭：'+(turn||'自動');
   by('go').title=by('go').ariaLabel=chosen.way==='told'?'先寫描述':'做影片';
@@ -85,15 +86,16 @@
  // The movement of the camera: for the form, or for a plan that is already written. There one press changes the line, and nobody is asked.
  let aimed=null; // The version of the plan. It may become another one while a line before is being saved.
  function aim(id=''){
-  const v=find(id),auto=v?.plan?.auto,now=v?v.camera||(auto&&auto.zh===v.plan.camera.zh?'auto':''):chosen.camera,own=aimed=v?{id}:null;
+  const v=find(id),auto=v?.plan?.auto,now=v?v.camera||(auto&&auto.zh===v.plan.camera.zh?'auto':''):chosen.camera,own=aimed=v?{id,again:now&&v.plan?.own?.zh}:null; // again: the own words that a choice took the place of.
   if(own){edits.add(own);by('cameraSet').addEventListener('close',()=>edits.delete(own),{once:true});}
   for(const b of by('camera').children)b.setAttribute('aria-pressed',String(b.dataset.is===now));
   by('cameraOwn').hidden=!v;if(document.activeElement.matches('textarea,input'))document.activeElement.blur();by('cameraSet').showModal(); // Else the keyboard would come back with the page.
  }
- const turnTo=(id,is)=>{const own={id};edits.add(own);send(own,{camera:is==='auto'?'':is},()=>{edits.delete(own);show();});};
+ // The line comes into view with its frame, also when it was like that already.
+ const turnTo=(id,is)=>{const own={id};edits.add(own);send(own,{camera:is==='auto'?'':is},kept=>{edits.delete(own);if(kept){pointed=own.id;planned='';}show();if(kept&&!find(own.id)?.plan)problem('英文改過，就不再分行了。鏡頭請直接改英文。');});};
  by('cameraOpen').onclick=()=>aim();by('cameraClose').onclick=()=>by('cameraSet').close();
  by('camera').onclick=e=>{const b=e.target.closest('button');if(!b)return;by('cameraSet').close();if(aimed)turnTo(aimed.id,b.dataset.is);else choose('camera',b.dataset.is);};
- by('cameraOwn').onclick=()=>{by('cameraSet').close();edit(aimed.id,'camera');};
+ by('cameraOwn').onclick=()=>{by('cameraSet').close();edit(aimed.id,'camera',aimed.again);};
  by('words').value=kept('words')||'';by('words').oninput=()=>localStorage.setItem('noctq.video.words',by('words').value);
 
  // ---- the first and the last picture. They are made smaller here, so a phone does not send a large file.
@@ -208,7 +210,7 @@
   if(v.state==='odd')return '描述沒有照格式寫，也可能是模型不肯寫。下面是它的原文。';
   if(v.state==='line')return '排隊中，等顯示卡空出來';
   if(v.state==='drawing')return (v.which?v.which+'：':'')+(v.note||(v.steps?'正在做畫面，第 '+v.step+' / '+v.steps+' 步':'正在準備'))+'（'+clock(v.now)+'）';
-  if(v.state==='done')return [lasts(v),NAMES.size[v.size],...(v.took?['花了 '+clock(v.took)]:[])].join(' · ');
+  if(v.state==='done')return [lasts(v),NAMES.size[v.size],...(v.camera?['鏡頭'+moveName(v.camera)]:[]),...(v.took?['花了 '+clock(v.took)]:[])].join(' · ');
   if(v.state==='stopped')return '已停止';
   return '沒有完成：'+v.error;
  }
@@ -239,7 +241,7 @@
  // ---- the plan: what happens in which second. A line is changed by hand, or by one sentence to the helper.
  const LINES={camera:['鏡頭','自動。點一下可以選。'],sound:['聲音','沒有寫。點一下可以加。'],speech:['說話','沒有。點一下可以加台詞。'],music:['配樂','沒有。點一下可以加。']};
  const lineOf=(v,name)=>LINES[name]?v.plan[name]:v.plan.steps[Number(name.slice(1))];
- let planned='',editing=null;const edits=new Set(); // editing: the field that somebody writes in. edits: that one and those that are being saved.
+ let planned='',pointed='',editing=null;const edits=new Set(); // pointed: the plan whose camera was just chosen. editing: the field that somebody writes in. edits: that one and those that are being saved.
  function rowsOf(v,name){
   const line=lineOf(v,name),face=make('span','when');if(LINES[name])face.append(drawn(name),LINES[name][0]);else face.textContent=line.from+'–'+line.to+' 秒';
   return [face,make('span',line.zh?'':'none',line.zh||LINES[name][1])];
@@ -251,29 +253,29 @@
   say.textContent=v.miss&&!busy?'沒有改成，請換個說法再試。模型回的是：'+v.miss:state(v)+(v.error&&v.state!=='failed'?' '+v.error:'');say.className=['odd','failed'].includes(v.state)||v.miss?'wrong':'';bar.hidden=!busy;
   by('planStop').hidden=!busy;by('make').hidden=busy;by('rewrite').hidden=busy;
   const mark=JSON.stringify([v.id,v.state,v.text,v.plan,v.fresh,v.many]);if(mark===planned||editing&&editing.id===v.id&&!busy)return;
-  planned=mark;editing=null;
+  planned=mark;editing=null;const fresh=name=>pointed===v.id?name==='camera':v.fresh?.includes(name);
   by('planPicture').hidden=!src;if(src&&by('planPicture').getAttribute('src')!==src)by('planPicture').src=src;by('planWish').textContent=v.words;bars(v);
   const names=v.plan?[...v.plan.steps.map((s,n)=>'s'+n),...Object.keys(LINES)]:[];
-  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(v.fresh?.includes(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>press(name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
+  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(fresh(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>press(name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
   by('planMore').hidden=!words||busy;by('planText').value=v.text;if(!v.plan)by('planMore').open=words;
   by('quick').hidden=by('fix').hidden=!v.plan||busy;
   // The other way on is always there: without a description the own sentence is enough.
   const ready=words,label=v.state==='done'?'用這份描述再做一支':'做'+(v.many>1?' '+v.many+' 支':'')+'影片（約 '+about(needs(v.size,v.seconds)*(v.many||1)*(v.before.length&&v.size==='large'?v.before.length+1:1))+'）';
   by('make').textContent=ready?label:'重寫';by('make').onclick=()=>run(by('make'),async()=>{await saving;const mine=find(here().id);if(!ready){await call(at(mine),{what:'write'});return;}const got=await call(at(mine),{what:mine.state==='done'?'again':'make'});await look();go('watch',got.id,true);});
   let own=by('plain');if(ready||busy)own?.remove();else if(!own){own=make('button','button','直接用我的句子');own.type='button';own.id='plain';own.onclick=()=>run(own,async()=>{const got=await call('/api/videos/'+here().id,{what:'plain'});await look();go('watch',got.id,true);});by('planMake').append(own);}
-  if(v.fresh?.length)by('beats').querySelector('.new')?.scrollIntoView({block:'center',behavior:'smooth'});
+  by('beats').querySelector('.new')?.scrollIntoView({block:'center',behavior:'smooth'});
  }
  // A finished video stays as it is: what changes comes back as another version.
- const stays=async(id,body)=>{const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];for(const e of edits)if(e.id===id)e.id=got.id;if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
+ const stays=async(id,body)=>{pointed='';const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];for(const e of edits)if(e.id===id)e.id=got.id;if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
  // What was written goes to the version that the change before it made. While another line is open already, only this one is put back.
  const begin=(id,line)=>{const own=editing={id,line};edits.add(own);return own;};
  // A changed text in English takes the lines away, also the one that is open: nothing written there would be kept.
  const over=(own,row)=>{const v=find(own.id);edits.delete(own);if(editing===own||editing?.line&&editing.id===own.id&&v&&!v.plan){editing=null;planned='';show();}else if(v?.plan)row?.(v);};
  const send=(own,body,end)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>end(true),e=>{end(false);problem(plain(e));});};
- function edit(id,name){
+ function edit(id,name,again){
   const v=find(id),b=by('beats').querySelector('[data-name='+name+']'),field=make('textarea','beat-edit');if(!v?.plan||!b)return;let was=lineOf(v,name).zh;
   if(b.localName==='textarea'){b.focus();return;} // It is open already.
-  const own=begin(id,name);field.value=was;field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
+  const own=begin(id,name);field.value=again||was;field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);field.placeholder={speech:'例如：她笑著說：「終於不下了！」',camera:'例如：鏡頭跟著她走。'}[name]||'';b.replaceWith(field);field.focus();
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')field.value=was;field.blur();}};
   field.onblur=()=>{
    const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>press(name);field.replaceWith(b);},end=()=>{if(document.activeElement!==field)over(own,row);}; // The same line may have been pressed again.
@@ -315,7 +317,7 @@
   if(v.state==='done'){const more=make('button','button more');more.type='button';more.append(drawn('plus'),'接著做');more.onclick=()=>run(more,()=>goOn(v));by('segments').append(more);}
   by('segments').hidden=!by('segments').children.length;
   by('watchWish').textContent=v.words;by('watchMore').hidden=!v.sent||v.sent===v.words;
-  by('watchBeats').replaceChildren(...(v.plan?[...v.plan.steps.map((s,k)=>'s'+k),...Object.keys(LINES).filter(name=>v.plan[name].zh)]:[]).map(name=>{const row=make('p','beat');row.append(...rowsOf(v,name));return row;}));by('watchSent').textContent=v.sent;
+  by('watchBeats').replaceChildren(...(v.plan?[...v.plan.steps.map((s,k)=>'s'+k),...Object.keys(LINES).filter(name=>v.plan[name].zh)]:[]).map(name=>{const row=make('p','beat');row.append(...rowsOf(v,name));return row;}));if(!v.plan&&v.camera){const row=make('p','beat'),face=make('span','when');face.append(drawn('camera'),LINES.camera[0]);row.append(face,make('span','',moveName(v.camera)));by('watchBeats').append(row);}by('watchSent').textContent=v.sent;
  }
  // The version under the finger is the one of the address. Nothing is moved while a finger moves it.
  let swiping=0;
