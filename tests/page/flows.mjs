@@ -776,6 +776,33 @@ const flows = {
     assert.equal(await p.run('studio.making()'), true, 'and the page of the change stays'); const before = await p.run('data.jobs.length');
     await p.click('#setOpen'); await p.until(open); await p.click('#setGo'); await p.until(`data.jobs.length===${before + 1}&&!!data.jobs[0].reference_url`, 'the change begins');
   },
+  // The first letter, the length of what is written, the time of a set, and the keys that start it.
+  async firstword() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `firstword-${name}.png`)); } };
+    await p.run(`document.querySelector('#aheadCheck').checked&&document.querySelector('#aheadCheck').click();lengths.new='400-600';lengthChanged()`);
+    // The line about what is added takes its room from the empty part of the box, so nothing above it moves.
+    const tops = `['#homeTitle','#prompt','#submit'].map(q=>Math.round(document.querySelector(q).getBoundingClientRect().top))`, pen = `(()=>{const s=getComputedStyle(prompt);return prompt.getBoundingClientRect().top+parseFloat(s.paddingTop)-prompt.scrollTop})()`;
+    for (const [w, h] of [[1440, 900], [1920, 1080], [1366, 768]]) {
+      await p.touch(false); await p.size(w, h); await sleep(150); await p.run('prompt.focus()'); const was = await p.run(`[...${tops},${pen}]`); assert.equal(await p.run(shown('#addsRow')), false);
+      await p.type('#prompt', '一'); await p.until(shown('#addsRow'), 'the line is there'); await sleep(150); assert.deepEqual(await p.run(`[...${tops},${pen}]`), was, `one letter at ${w}x${h}`); await tidy('one letter at ' + w); await look('one-' + w);
+      await p.run(`putWords('',null)`); await sleep(150); assert.deepEqual(await p.run(`[...${tops},${pen}]`), was, `and gone again at ${w}x${h}`);
+    }
+    // A text that is long enough is drawn as it is, and the line says so.
+    await p.type('#prompt', '一隻紅狐狸'); assert.equal(await p.run(text('#addsSays')), '會補上細節，輪到時才寫');
+    await p.type('#prompt', '清晨的老街剛下過雨，石板路面映著兩側木造店家的暖黃燈光。'.repeat(20)); assert.deepEqual(await p.run(`[longEnough(),${text('#addsSays')},${shown('#addsFirst')}]`), [true, '字數夠了，會照你寫的畫', true]);
+    await p.click('#addsOpen'); assert.match(await p.run(text('#addsText')), /^會照你寫的畫/); await tidy('what is added to a long text'); await look('long'); await p.click('#addsDialog .image-preview-close'); await p.run(`putWords('',null)`);
+    // The time belongs to the whole set, whatever the number is.
+    const time = text('#setTime'); await p.type('#prompt', '一艘小船'); await p.until(`/^約/.test(${time})`, 'the time of one'); const one = await p.run('taskSteps.expected()');
+    await p.click('#setOpen'); await p.click('#countMenu [data-count="4"]'); await p.until(`/^全部約/.test(${time})`, 'the time of four'); assert.ok(await p.run('taskSteps.expected()') > one * 2); await look('four');
+    for (const [w, h] of [[412, 836], [360, 740], [320, 568]]) { await p.phone(w, h); await sleep(200); assert.ok(await p.run(`(e=>e.scrollWidth<=e.clientWidth)(document.querySelector('#setTime'))`), 'the whole time is there at ' + w); }
+    await p.touch(false); await p.size(1366, 768); await sleep(150);
+    // Ctrl and Enter start it from the settings too. Not from another window, and not while a word is composed.
+    const count = () => p.run('data.jobs.length'); if (!await p.run(shown('#setBox'))) await p.click('#setOpen'); await p.click('#countMenu [data-count="4"]'); assert.equal(await p.run('document.activeElement.dataset.count'), '4');
+    await p.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true,isComposing:true}))`); await p.run(`document.querySelector('#wayDialog').showModal()`); await p.key('Enter', 13, 2); await sleep(300); assert.equal(await count(), 0); await p.run(`document.querySelector('#wayDialog').close();document.querySelector('#countMenu [data-count="4"]').focus()`);
+    await p.key('Enter', 13, 2); await p.until(finished(4), 'four pictures'); assert.deepEqual([await count(), await p.run(shown('#setBox')), await p.run('prompt.value')], [4, false, '']);
+    // Without words the button is off, and so are the keys.
+    await p.click('#newPicture'); await p.until('studio.home()'); await p.click('#setOpen'); await p.click('#countMenu [data-count="1"]'); assert.equal(await p.run(`document.querySelector('#submit').disabled`), true); await p.key('Enter', 13, 2); await sleep(300); assert.deepEqual([await count(), await p.run(shown('#setBox'))], [4, true]);
+  },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
     const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };

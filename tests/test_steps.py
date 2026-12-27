@@ -76,6 +76,10 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True)), '', 'the words are ready')
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True, vary=True, count=2)), '', 'also those of the second picture')
 
+    def test_the_time_is_that_of_the_whole_set(self):
+        one, four = (sum(r['usual'] or 0 for r in steps.answer({'options': {}, 'draw': 60, 'count': n}, self.there(), [])['steps']) for n in (1, 4))
+        self.assertGreater(four, one * 3, 'four pictures take about four times as long')
+
     def test_a_text_that_names_only_its_own_model(self):
         with self.alone():
             self.assertEqual(loads(self.plan(expand=True)), 'UV', 'ComfyUI forgets what the text does not name')
