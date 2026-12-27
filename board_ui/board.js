@@ -3480,7 +3480,7 @@ function replacePrompt(text,message,mark=written){
 }
 // The settings that a diagnosis proposes, but for the writing, which needs the new words first. Gives what was changed, and what this workbench or this picture does not have.
 function takeSettings(set){
- const done=[],missed=[],news=usesText(),plain=t=>wide(t).replace(/[「」『』\s]/g,'').toLowerCase();
+ const done=[],missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase();
  const TAKE={
   steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
   quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},

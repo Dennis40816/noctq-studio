@@ -142,7 +142,7 @@ function avoidOf(text){
 }
 // The line with the settings to change. They come as [key, value], and what cannot be read comes back as it was written.
 const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
-const SET_NAMES=Object.fromEntries([...SET_KEYS].reverse().map(([name,key])=>[key,name])),OLD='数画质风强种张补写状开关随机',NEW='數畫質風強種張補寫狀開關隨機',wide=text=>text.normalize('NFKC').replace(/[数画质风强种张补写状开关随机]/g,c=>NEW[OLD.indexOf(c)]);
+const SET_NAMES=Object.fromEntries([...SET_KEYS].reverse().map(([name,key])=>[key,name])),SET_OLD='数画质风强种张补写状开关随机',SET_NEW='數畫質風強種張補寫狀開關隨機',setWords=text=>text.normalize('NFKC').replace(/[数画质风强种张补写状开关随机]/g,c=>SET_NEW[SET_OLD.indexOf(c)]);
 const SET_VALUES={
  steps:v=>/加速|turbo|^8\b/i.test(v)?'turbo':/完整|full|^25\b/i.test(v)?'all':/^40\b/.test(v)?'fine':'',
  write:v=>/^(?:開|打開|on\b)/i.test(v)?'on':/^(?:關|off\b)/i.test(v)?'off':'',
@@ -154,7 +154,7 @@ function settingsOf(said){
  const set=[],unread=[];
  if(!/^\s*(?:不用改|不變|無|没有|沒有|none|-)?[\s。.]*$/i.test(said))for(const part of said.split(/[、，,;；｜|]/)){
   const text=part.replace(/[*_`。]/g,'').trim();if(!text)continue;
-  const plain=wide(text).replace(/^[「\s]+/,''),found=SET_KEYS.find(([name])=>plain.startsWith(name)),after=found&&plain.slice(found[0].length).replace(/^.*(?:→|->|改成|改為|換成)/,'').replace(/^[」\s:=是]+/,'').replace(/[」\s]+$/,'').replace(/^「/,'');
+  const plain=setWords(text).replace(/^[「\s]+/,''),found=SET_KEYS.find(([name])=>plain.startsWith(name)),after=found&&plain.slice(found[0].length).replace(/^.*(?:→|->|改成|改為|換成)/,'').replace(/^[」\s:=是]+/,'').replace(/[」\s]+$/,'').replace(/^「/,'');
   const value=found&&after?SET_VALUES[found[1]]?SET_VALUES[found[1]](after):after:'';
   if(value===''||value===undefined||set.some(x=>x[0]===found[1]))unread.push(text);else set.push([found[1],value??'']);
  }
