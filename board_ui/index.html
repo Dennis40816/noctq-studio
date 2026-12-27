@@ -40,6 +40,7 @@
 <script defer src="/static/room.js?v={{assets}}"></script>
 <script defer src="/static/diagnose.js?v={{assets}}"></script>
 <script defer src="/static/talk.js?v={{assets}}"></script>
+<script defer src="/static/record.js?v={{assets}}"></script>
 <script defer src="/static/read.js?v={{assets}}"></script>
 <script defer src="/static/curve.js?v={{assets}}"></script>
 <script defer src="/static/large.js?v={{assets}}"></script>
@@ -143,7 +144,7 @@
 <section id="about" aria-label="這張圖的提示詞" hidden>
  <button type="button" id="aboutPlace" class="ghost named" hidden></button>
  <div id="aboutBefore" class="versions"></div>
- <div class="now"><img id="aboutPicture" alt="" hidden><div id="aboutWords" class="told"></div><div id="aboutMates" hidden></div><div id="aboutRow" class="told-row"><span id="aboutFacts"></span><button type="button" id="aboutMore" class="text-action" aria-haspopup="dialog" aria-controls="readDialog">全文</button></div></div>
+ <div class="now"><img id="aboutPicture" alt="" hidden><div id="aboutWords" class="told"></div><div id="aboutMates" hidden></div><div id="aboutRow" class="told-row"><span id="aboutFacts"></span><button type="button" id="aboutMore" class="text-action" aria-haspopup="dialog" aria-controls="readDialog">怎麼畫的</button></div></div>
  <div id="aboutAfter" class="versions"></div>
 </section>
 
@@ -388,7 +389,7 @@
  <form method="dialog"><button class="image-preview-close" aria-label="關閉預覽" title="關閉（Esc）" autofocus>×</button></form></div></div>
  <div class="image-preview-frame" role="region" aria-label="圖片預覽，滾輪縮放，拖曳平移"><p id="imagePreviewState" role="status"></p><img id="imagePreviewPhoto" alt="生成成品" hidden><img id="previewBefore" alt="改之前的圖" hidden><div id="previewPattern" role="img" aria-label="圖樣重複排列的樣子" hidden></div><button type="button" id="previewTurn" title="看整組" hidden></button></div>
  <div id="previewChecks" class="checks" hidden></div>
- <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-haspopup="dialog" aria-controls="readDialog">全文</button><button type="button" id="previewCopy" class="ghost"><span>複製或再用這些字</span></button></div></section>
+ <section id="previewAbout" aria-label="這張圖的提示詞" hidden><div id="previewWords" class="told"></div><div class="told-row"><span id="previewFacts"></span><button type="button" id="previewMore" class="text-action" aria-haspopup="dialog" aria-controls="readDialog">怎麼畫的</button></div></section>
  <div id="previewDeeds" hidden><button type="button" id="previewStar" class="ghost star"></button><button type="button" id="previewRefine" class="ghost direct" hidden></button><button type="button" id="previewRedo" class="ghost direct" hidden></button><button type="button" id="previewEdit" class="button"></button><a id="previewSave" class="ghost" download></a><button type="button" id="previewDrop" class="ghost" aria-controls="previewDelete"></button>
   <div id="previewDelete" class="sheet deeds" hidden><button type="button" class="deed" id="previewOnly">只移走這張</button><button type="button" class="deed" id="previewAll"></button></div>
   <button type="button" id="previewCancel" class="button" hidden>取消排隊</button><button type="button" id="previewRetry" class="button" hidden>帶回設定</button><button type="button" id="previewBack" class="button" hidden>還原</button></div>
@@ -400,11 +401,9 @@
   <div id="infoChecks" class="checks" hidden></div>
   <details id="infoWay" class="more" hidden><summary><b>步驟</b> <span id="infoWaySum"></span></summary><div id="infoWayList"></div></details>
   <section id="infoFollowed" hidden><div class="row between"><div class="with-tip"><h3>有沒有照指令做</h3><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。&#10;這是模型看圖判斷的，可能看錯。"></button></div><button type="button" id="infoLook" class="text-action">看圖核對</button></div><ul id="infoPoints" hidden></ul><p id="infoLookNote" class="quiet" role="status"></p><button type="button" id="infoRedraw" class="text-action" hidden></button></section>
-  <section id="infoSaid" hidden><h3>你寫的</h3><p id="infoTyped"></p><div class="row"><button type="button" id="infoTypedMore" class="text-action" aria-haspopup="dialog" aria-controls="readDialog" hidden>全文</button></div></section>
-  <details id="infoSent" class="more"><summary id="infoPromptLabel">提示詞</summary><p id="infoPrompt" tabindex="0" role="region" aria-label="完整提示詞"></p><div class="row"><button type="button" id="infoCopy" class="icon"></button></div></details>
+  <button type="button" id="infoHow" class="ghost named" aria-haspopup="dialog" aria-controls="readDialog"></button>
   <div id="infoRefs" class="small-refs" hidden></div>
   <dl id="infoFacts" class="facts"></dl>
-  <p id="infoNotes" class="quiet" hidden></p>
   <details id="infoMore" class="more"><summary>耗時與進階</summary><dl id="infoDeep" class="facts"></dl><p id="infoTimings" class="quiet"></p><div id="infoExtra" class="info-actions"></div></details>
  </div>
 </dialog>
@@ -760,10 +759,10 @@
  </div>
  <footer><p id="curveNow"></p><div class="curve-size" role="group" aria-label="縮放"><button type="button" id="curveLess" class="ghost" title="縮小" aria-label="縮小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" id="curveSize" class="ghost" title="看整條"></button><button type="button" id="curveMore" class="ghost" title="放大" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div></footer>
 </dialog>
-<dialog id="readDialog" class="reading" aria-label="這張圖的文字">
+<dialog id="readDialog" class="reading" aria-label="怎麼畫的">
  <header>
   <button type="button" id="readBack" class="ghost" autofocus></button>
-  <h2 id="readTitle" aria-live="polite"></h2>
+  <h2><span id="readName">怎麼畫的</span> <span id="readTitle" aria-live="polite"></span></h2>
   <button type="button" id="readPrev" class="ghost"></button><button type="button" id="readNext" class="ghost"></button>
  </header>
  <div id="readBody" class="read-body" tabindex="0">
@@ -771,23 +770,27 @@
    <figure id="readBase" hidden><button type="button" title="放大底圖" aria-label="放大底圖"><img alt=""></button><figcaption></figcaption></figure>
    <figure id="readNow" hidden><button type="button" title="放大圖片" aria-label="放大圖片"><img id="readPicture" alt=""></button><figcaption></figcaption></figure>
   </div>
-  <section id="readAskedRow" hidden><h3>你寫的</h3><p id="readAsked"></p></section>
-  <h3 id="readKind" hidden></h3><p id="readText"></p>
+  <section id="readAskedRow" class="read-part" hidden><div class="words-head"><h3>你寫的</h3></div><p id="readAsked"></p></section>
+  <button type="button" id="readMissed" class="text-action" hidden></button>
+  <section id="readTextRow" class="read-part"><div class="words-head"><h3 id="readKind"></h3></div><p id="readWritten" class="quiet" hidden></p><p id="readText"></p></section>
+  <section id="readAvoidRow" class="read-part" hidden><div class="words-head"><h3>不要出現</h3></div><p id="readAvoid" class="words-text"></p><p id="readFate" class="quiet" hidden></p></section>
+  <section id="readStyleRow" class="read-part" hidden><div class="words-head"><h3>畫風</h3></div><details class="more"><summary id="readStyleName"></summary><p id="readStyle" class="words-text"></p></details></section>
+  <section id="readSentRow" class="read-part" hidden><div class="words-head"><h3>實際送出</h3></div><p id="readBeside"></p><p id="readDrawn" class="quiet"></p>
+   <details id="readSentAll" class="more" hidden><summary>送進繪圖模型的全文</summary><p id="readSent" class="words-text"></p></details>
+   <details id="readLead" class="more" hidden><summary></summary><p class="words-text"></p></details>
+   <details id="readNegative" class="more" hidden><summary>繪圖模型收到的「不要出現」</summary><p class="words-text"></p></details></section>
+  <section id="readWayRow" class="read-part" hidden><div class="words-head"><h3>過程</h3></div><p id="readNotes" class="quiet" hidden></p><div id="readWay"></div><p id="readWayNone" class="quiet" role="status"></p><button type="button" id="readWayAgain" class="text-action" hidden>再試一次</button></section>
   <details id="wordsSteps" hidden><summary>之前幾步的文字</summary><div id="wordsBefore"></div></details>
- </div>
- <div id="readChoices" hidden>
-  <label id="wordsAfterRow" class="check" hidden><input type="checkbox" id="wordsAfter"><span>接在輸入框現有的字後面</span></label>
-  <div id="wordsList"></div><p id="wordsNone" class="quiet" hidden>這張圖沒有你寫的文字。</p>
  </div>
  <div id="readExtras" hidden>
   <button type="button" id="readShow" class="ghost named"></button>
-  <button type="button" id="readReuse" class="ghost named"></button>
+  <button type="button" id="readAll" class="ghost named"></button>
  </div>
  <div class="read-foot"><div class="row">
-  <button type="button" id="readCopy" class="ghost"></button>
-  <button type="button" id="readUse" class="ghost" aria-controls="readChoices" aria-expanded="false"></button>
+  <button type="button" id="readDiagnose" class="ghost"></button>
   <button type="button" id="readEdit" class="ghost"></button>
   <button type="button" id="readMore" class="ghost" aria-controls="readExtras" aria-expanded="false"></button>
+  <button type="button" id="readAgain" class="button" title="改字再畫" aria-label="改字再畫">改字再畫</button>
  </div></div>
 </dialog>
 <dialog id="diagnoseDialog" aria-labelledby="diagnoseTitle">
@@ -796,7 +799,8 @@
  <div id="diagnosePictures"></div>
  <div id="diagnoseWords" hidden><p id="diagnoseText" tabindex="0"></p></div>
  <div class="diagnose-foot">
-  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button></p>
+  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button><button type="button" class="text-action" hidden>再讀一次</button></p>
+  <label id="diagnoseRulesRow" class="check" hidden><input type="checkbox" id="diagnoseRules"><span>連補寫的規則一起看</span></label>
   <textarea id="diagnoseNote" rows="1" aria-label="哪裡一直改不好？" placeholder="哪裡一直改不好？可以不寫"></textarea>
   <div class="row"><button type="button" id="diagnoseShow" class="text-action">會送出的內容</button><button type="button" id="diagnoseCopy" class="icon" hidden>複製</button><button type="button" id="diagnoseGo" class="primary">開始診斷</button></div>
  </div>

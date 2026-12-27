@@ -101,6 +101,7 @@ node --check board_ui/take.js
 node --check board_ui/howto.js
 node --check board_ui/room.js
 node --check board_ui/diagnose.js
+node --check board_ui/record.js
 node --check board_ui/talk.js
 node --check board_ui/models.js
 node --check board_ui/steps.js
@@ -267,7 +268,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |
-| 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
+| 怎麼畫出來的 | `noctq_record.py`、`noctq_why.py`、`board_ui/record.js`、`read.js` | 見下面的[過程紀錄](#過程紀錄) |
+| 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」和之前幾步的複製與放進輸入框。輸入框有字時，用 `noctqDesk.menu()` 問要換掉還是接在後面。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
 | 一起啟動的指令 | `noctq_start_with.py`、`Start-NoctQ.ps1` | `start_with` 的每一句都由 PowerShell 執行。`Start-NoctQ.ps1` 只負責叫起這個程式，不等它。輸出先經過管線才寫進記錄，因為指令啟動的服務會一直握著拿到的檔案。`-With` 和 `-Without` 由 `noctq_setup.with_key()` 只改 JSON 裡的那一段文字 |
@@ -320,6 +322,31 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。
 - 別的地方要畫同一張清單，呼叫 `taskSteps.show(節點, 工作)`。它自己會更新，並回傳每一列。`taskSteps.present(列)` 給只放得下一步的地方，`taskSteps.remains(列)` 是還要幾秒，不知道時是 `null`。
 - 樣式不能寫在 HTML 裡，所以長度放在 `data-v`，由 `dress()` 套上。用 `listHTML()` 自己組畫面時，要經過 `put()`。
+
+## 過程紀錄
+
+一張圖從打字到畫好的每一步，記在資料夾的 `how-drawn.sqlite3`，由 `noctq_record.py` 寫入，和歷史分開。
+
+| 部分 | 做法 |
+| --- | --- |
+| 在哪裡記 | 三個每段字都會經過的地方：`noctq_helper.ask()` 和 `ask_during_job()`（每次問模型）、`noctq_comfy.execute()`（送給 ComfyUI 的整張圖，用 `noctq_why.told()` 讀出）、`noctq_board.details_for()`（哪幾次問答合成一段字） |
+| 屬於哪張圖 | 兩個 context variable：正在做哪一張、正在寫哪一段。都沒設定時什麼都不記，所以訓練、影片和翻譯不受影響 |
+| 先寫好的字 | 寫好的字先留在記憶體，最多 400 段，用「寫好的字加上原句」的 SHA-256 當鑰匙。工作開始時用送來的字找回那一段，照意見改寫過的也會找回更早那一次。沒送出的不會寫進檔案 |
+| 替排隊的圖先寫的字 | 用 `hold()` 寫進檔案，工作編號前面加 `HELD` 記號，重開之後還在。整批的字用 `hand_over()` 跟著下一張走，工作離開隊伍時用 `let_go()` 放掉 |
+| 問題的內容 | `q.really()` 在最後送出的地方更新指示和思考程度，所以記下的和模型收到的一樣 |
+| 決定和原因 | `noctq_why.choices()` 從這件工作的 `options` 和送出的圖推出來。加新的選項時，在這裡加一句 |
+| 工作台改了什麼 | `compared()` 把模型的回答和最後的字逐句比對，所以知道拿掉和加上哪些字，不知道是哪條規則做的。整份被換掉的回答不算 |
+| 漏掉的有沒有寫 | `stands()` 只看整個詞有沒有出現在同一句裡，不懂意思。頁面寫「有／沒有找到同樣的字」，診斷把它和工作台記下的事實分開，請模型自己讀 |
+| 不拖慢畫圖 | 工作只把一個小物件放進佇列，由一條背景執行緒寫檔。工作佔著工作台時，刪除用不等待的 `forget_soon()`。記不成時只寫一行日誌，不含內容 |
+| 共用 | 相同的字只存一次。同一批的圖指向同一段補寫 |
+| 刪除 | `purge()` 之後呼叫 `forget()`，檔案開著 `secure_delete`，並清空 WAL。清不掉時回覆 `record_left`，下次啟動時 `tidy()` 會再清 |
+| 不進備份 | `noctq_daily.gather()` 只拿它認得的檔案。`tests/test_record.py` 的 `Backup` 會證明記號不在任何一份裡。**不要把這些表搬進 `board-history.sqlite3`，那個檔案會整份備份** |
+| 讀不到 | 檔案被別的程式佔著時丟出 `Unread`，路由回答 503，和「沒有紀錄」分開。頁面會給「再讀一次」 |
+| 路由 | `GET /api/jobs/{id}/record` 是全部步驟。指示只給名稱和長度，內容要另外用 `/record/text/{n}` 拿。`POST /api/records` 是給診斷用的短版。`shared` 是另外幾張圖用同一段字 |
+| 頁面 | `record.js` 的純函式把步驟變成一列一列，測試是 `tests/record.test.cjs`。閱讀頁打開時才去拿，`/api/jobs` 的清單沒有多任何欄位 |
+| 診斷 | 對話會整段存進歷史，歷史會備份，所以題目裡只放記號 `ORIGIN_MARK` 和圖的編號（`turn.record`）。`talkRoom.compose()` 送出前才用 `noctqRecord.wordsOf()` 換成內容。同名的指示只附一份全文，其他的只附不同的那幾行，見 `rulesText()` |
+
+測試紀錄時用自己寫的指示。真的補寫規則只比對長度和雜湊，不要印出來，截圖時也不要展開。
 
 ## 對話能讀多少
 

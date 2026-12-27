@@ -55,6 +55,7 @@ import noctq_ollama
 import noctq_onward as onward
 import noctq_owned_png as owned_png
 import noctq_pose as posing
+import noctq_record
 import noctq_redraw as redraw
 import noctq_shared as shared
 import noctq_sizes as sizes
@@ -194,6 +195,11 @@ def boot():
     line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
     recovering.update(row['id'] for row in interrupted)
     return interrupted
+
+
+def all_jobs():
+    with db() as c:
+        return {row[0] for row in c.execute('SELECT id FROM jobs')}
 
 
 def stamp():
@@ -524,12 +530,14 @@ def composite(jid, reference, opts, res):
     return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0), exact=bool(opts.get('region_exact')))
 
 
-def details_for(opts, prompt, pictures, number=0):
+def details_for(opts, prompt, pictures, number=0, again=False):
     """The longer text for these options. For a style without words it says how the things in the picture look then.
 
-    number: which picture of a batch it is for, when each one gets a text of its own."""
-    with one_text(), thinking(opts.get('think')):
-        return _details_for(opts, prompt, pictures, number)
+    number: which picture of a batch it is for, when each one gets a text of its own. again: the text before it was no good, or nearly that of another picture."""
+    with one_text(), thinking(opts.get('think')), noctq_record.writing(prompt, said='' if opts.get('style_only') else opts.get('typed') or prompt) as written:
+        if again:
+            written.about['again'] = True
+        return written.became(_details_for(opts, prompt, pictures, number))
 
 
 def long_enough(text, detail):
@@ -563,7 +571,7 @@ def own_details(opts, prompt, pictures=(), number=0, others=()):
     """details_for() for one of several pictures that each have words of their own: (the text, how often it was written again, whether it still says nearly the same as one of the others)."""
     read = opts.get('first') and not number
     ready = None if read else ahead.take(noctq_ahead.key_of(prompt, opts), opts['seed'])  # It was compared when it was written. To try again now would load a large model a second time.
-    return ready or noctq_each.of_its_own(lambda seed, turn: details_for({**opts, 'seed': seed}, prompt, pictures, turn), opts['seed'], number, () if read else others, fixed_words(opts, prompt), Unchanged)
+    return ready or noctq_each.of_its_own(lambda seed, turn: details_for({**opts, 'seed': seed}, prompt, pictures, turn, turn != number), opts['seed'], number, () if read else others, fixed_words(opts, prompt), Unchanged)
 
 
 def put_details(opts, prompt, pictures=(), number=0, others=()):
@@ -683,11 +691,12 @@ def write_further(jid, run, number, pictures=(), others=()):
             opts = json.loads(run['options'])
             opts['seed'] = (opts['seed'] + begun + len(ready)) % 2**32
             progress(jid, stage=f"補寫第 {begun + len(ready) + 1} 份，共 {run['total']} 份")
-            with noctq_steps.for_others():
+            with noctq_steps.for_others(), noctq_record.for_another():
                 _, name = put_details(opts, run['prompt'], pictures, number + len(ready), [*others, *map(words_in, ready)])
             if 'write_note' in opts:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready.append(written_words(name or run['prompt'], opts))
+            noctq_record.hold(jid, [words_in(ready[-1])], run['prompt'])
             noctq_steps.told.get()('made', made=1 + len(ready))
             bump()  # The page shows them under the pictures that still wait.
     except Dropped:
@@ -745,7 +754,7 @@ def write_waiting(jid, opts, clock=None):
                         theirs = {**asked, 'seed': (asked['seed'] + len(ready)) % 2**32}
                         noctq_steps.told.get()('made', made=wrote + written)
                         progress(jid, stage=f'補寫第 {along + 2} 件（排隊中）' + (f'，第 {len(ready) + 1} 份' if count > 1 else ''))
-                        with noctq_steps.for_others():
+                        with noctq_steps.for_others(), noctq_record.for_another():
                             _, name = put_details(theirs, row['prompt'], pictures, number_of(row, asked) + len(ready), [*others, *map(words_in, ready)])
                         if 'write_note' in theirs:  # Something is wrong with the model. The job tries it again when it is its turn.
                             break
@@ -759,6 +768,7 @@ def write_waiting(jid, opts, clock=None):
             if waits(other):
                 first['line'] = {**plan, 'written': True, **({'words': ready[1:], 'asked': {'prompt': row['prompt'], 'options': {k: asked.get(k) for k in AS_ASKED}}} if count > 1 else {})}
                 update(other, prompt=ready[0]['prompt'], options=first)
+                noctq_record.hold(other, [*map(words_in, ready)], row['prompt'])
                 along += 1
         except Dropped:  # It was taken out of the line.
             break
@@ -779,8 +789,8 @@ def write_missed(jid, opts, text, pictures=()):
     if points and text and opts.get('expanded') and not opts.get('style_only'):
         keep_note(jid, sent=True)
         try:
-            with one_text(), thinking(opts.get('think')):
-                text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
+            with one_text(), thinking(opts.get('think')), noctq_record.writing(text, 'missed', opts.get('typed')) as written:
+                text = written.became(point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or ''))
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
         keep_note(jid, sent=False)
@@ -894,6 +904,10 @@ async def process(jid, opts, reference, prompt):
         progress(jid, stage='等待顯卡：' + message)
     told, stepped = notify.set(waits), noctq_steps.told.set(doing)
     sent = noctq_comfy.sending.set(lambda text: note_sent(jid, opts, text))
+    of = batch if batch and batch['current'] == jid else None
+    noting = noctq_record.start(jid, opts, reference, prompt, (len(of['ids']), of['total'], in_batch('vary')) if of else None)
+    if not of:
+        noctq_record.let_go([jid])  # The words that it waited with are its own now. Those of a batch are for its later pictures too, see end_batch().
 
     def seconds_to_keep():
         if yielding == jid:
@@ -917,7 +931,9 @@ async def process(jid, opts, reference, prompt):
             progress(jid, stage='補上畫風的空格')
             noted = at_work.set(lambda sent: keep_note(jid, sent))
             try:
-                opts['style'] = await stoppable(noctq_gaps.fill(opts['style'], prompt, opts.get('helper')))
+                with noctq_record.writing(opts['style']['text'], 'gaps') as written:
+                    opts['style'] = await stoppable(noctq_gaps.fill(opts['style'], prompt, opts.get('helper')))
+                    written.became(opts['style']['text'])
             finally:
                 at_work.reset(noted)
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
@@ -978,12 +994,14 @@ async def process(jid, opts, reference, prompt):
     except noctq_stop.Stopped:
         reason = '已依要求停止'
         way.close('halt')
+        noctq_record.note(jid, 'result', state='stopped')
         if yielding == jid:  # Nobody asked for this one, so it leaves no trace.
             await asyncio.to_thread(forget, jid)
         else:
             await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
     except Exception as exc:
         way.close('halt' if generation.dispatched else 'bad')
+        noctq_record.note(jid, 'result', state='stopped' if generation.dispatched else 'failed')
         if generation.dispatched:
             reason = '已要求停止'
             await settle(jid, status='failed', stage='停止後待確認', error='已要求停止，尚未確認顯卡作業是否結束。')
@@ -1000,6 +1018,7 @@ async def process(jid, opts, reference, prompt):
         notify.reset(told)
         noctq_steps.told.reset(stepped)
         noctq_comfy.sending.reset(sent)
+        noctq_record.end(noting)
         keep_warm.reset(warm)
         live.pop(jid, None)
         previews.pop(jid, None)
@@ -1050,6 +1069,7 @@ async def finish(jid, res, clock=None, opts=None, reference=None):
     if by_itself:
         res['behind'] = True  # Until it is known to be better than the one before, see weigh().
     await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
+    noctq_record.note(jid, 'result', state='done', seconds=res.get('seconds'), again=bool(res.get('retried')))
     ways.pop(jid, None)
     await hand_on(jid)
     if opts and opts.get('redraw_of'):
@@ -1205,6 +1225,9 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
         if instead:
             need_instead({row['id']: token})
+            noctq_record.hand_over([row['id']], token)  # What was left of its batch comes along.
+        elif points or by_itself:
+            noctq_record.note(row['id'], 'redraw', next=token, itself=bool(by_itself), missed=points or [], broken=opts.get('broken'))
     except (ValueError, KeyError, sqlite3.Error):
         log.exception('Could not draw %s again', row['id'])
         discard(made)
@@ -1231,6 +1254,7 @@ def forget(jid):
         gone = c.execute('DELETE FROM jobs WHERE id=? AND result IS NULL', (jid,)).rowcount
     if gone:
         discard(INBOX.glob(f'board-{jid}*.png'))
+        noctq_record.forget_soon([jid])  # Nobody may wait for a disk here: the workbench still has the card.
 
 
 def taken():
@@ -1640,10 +1664,13 @@ def following(batch):
     return token, opts, prompt
 
 
-def end_batch():
-    """reason: why some are missing, or None. It is the last one that was told."""
+def end_batch(kept=None):
+    """reason: why some are missing, or None. It is the last one that was told. kept: the job that has the words of the later ones in its options."""
     global batch, last_batch
     last_batch = {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, **({'reason': None} if batch['done'] == batch['total'] else {}), 'ended': stamp()}
+    if kept:
+        noctq_record.hand_over(batch['ids'], kept)
+    noctq_record.let_go([jid for jid in batch['ids'] if jid != kept])
     batch = None
 
 
@@ -1675,6 +1702,8 @@ def put_back(row, kept, tries=None):
         if not c.execute("UPDATE jobs SET status='waiting', stage='排隊中', error=NULL, created=?, options=? WHERE id=? AND archived_at IS NULL", (before_all(c), brothers.still_under(c, jid, opts), jid)).rowcount:
             return None
         underway.again(c, jid, kept['tries'] if tries is None else tries)
+    if rest:
+        noctq_record.hand_over(rest['ids'], jid)
     return in_line(jid, row['prompt'], opts)
 
 
@@ -1711,6 +1740,7 @@ def rest_to_line(rest, jid):
     except (ValueError, OSError, sqlite3.Error):
         discard(made)
         raise
+    noctq_record.hand_over(rest['ids'], token)
     return in_line(token, prompt, opts)
 
 
@@ -1793,7 +1823,7 @@ async def recover(rows):
                 batch.update(failed=batch['failed'] + 1, reason=reason)
                 if lost and batch['left']:  # This picture may bring the computer down, and the others like it. Drawn anew by hand, it brings them along, see redraw.instead().
                     more['options'] = {**opts, 'line': plan_of(batch, opts, 1 + batch['left'])}
-                    end_batch()
+                    end_batch(jid)
             await settle(jid, status='failed', stage='未完成', error=reason, **more)
             if batch and (job := await asyncio.to_thread(go_on, batch, jid)):
                 line.insert(0, job)
@@ -1936,7 +1966,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'record.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2332,12 +2362,15 @@ async def purge(req):
                 changed = purge_trash(c, revision, None if mode == 'all' else ids, before_delete=capture)
             with db() as c:
                 c.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            if (now := batch) and now['current'] not in gone:
+                noctq_record.hand_over([jid for jid in now['ids'] if jid in gone], now['current'])  # Its later pictures still need their words.
+            told = noctq_record.forget(gone)
             removed = owned_png.remove_confirmed(files, OUT, DB)
             # The crop was derived for the model. The uploaded picture and mask stay, as the page promises.
             discard([INBOX / f'board-{jid}-roi.png' for jid in gone])
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
-            return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed}
+            return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed, **({} if told else {'record_left': True})}
         try:
             done = await asyncio.to_thread(commit_then_remove)
         finally:  # Nothing that was deleted for good stays in memory.
@@ -2353,6 +2386,36 @@ async def purge(req):
     except sqlite3.Error:
         log.exception('Could not purge trash records')
         return error(503, '無法刪除記錄，沒有更動原始圖片。')
+
+
+async def how_drawn(req):
+    """How this picture came about, see noctq_record.py. The rules that a writer got are only named. The page asks for the text of one when somebody opens it."""
+    jid, number = req.match_info['jid'], req.match_info.get('text')
+    if not ID.fullmatch(jid) or not await asyncio.to_thread(get, jid):
+        return error(404, '找不到這張圖。')
+    try:
+        if number is None:
+            return reply({'steps': await asyncio.to_thread(noctq_record.read, jid)})
+        text = await asyncio.to_thread(noctq_record.rule, jid, int(number))
+    except noctq_record.Unread:
+        return error(503, '過程紀錄現在讀不到，請再試一次。')
+    return error(404, '這段文字已經不在了。') if text is None else reply({'text': text})
+
+
+async def how_several(req):
+    """The short form of several, for the diagnosis."""
+    try:
+        b = await body(req)
+        ids = b.get('ids')
+        if not isinstance(ids, list) or not all(isinstance(i, str) and ID.fullmatch(i) for i in ids):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        return error(400, '無法辨識要查的圖。')
+    try:
+        found, rules = await asyncio.to_thread(noctq_record.briefs, list(dict.fromkeys(ids)), b.get('rules') is True)
+    except noctq_record.Unread:
+        return error(503, '過程紀錄現在讀不到，請再試一次。')
+    return reply({'records': found, **({'rules': rules} if b.get('rules') is True else {})})
 
 
 def reference_file(row, key='reference'):
@@ -2610,7 +2673,13 @@ async def find_places(req):
     helper, think = chosen(b.get('helper')), thinks(b, b.get('helper'))
     if not await clear_way():
         return error(409, BUSY)
-    return await assist(noctq_front.find(b.get('text'), helper), 105, {'stage': 'prompt', 'task': 'places'}, '沒有找完，請再試一次。', helper, think)
+
+    async def find():
+        with noctq_record.ordering(b.get('text')) as asked:
+            found = await noctq_front.find(b.get('text'), helper)
+            asked.placed(found['places'])
+            return found
+    return await assist(find(), 105, {'stage': 'prompt', 'task': 'places'}, '沒有找完，請再試一次。', helper, think)
 
 
 async def read_helpers(b):
@@ -3334,6 +3403,7 @@ def create_app():
         launch(put_together())
         launch(asyncio.to_thread(times_before))
         launch(asyncio.to_thread(shared.tidy, db))
+        launch(asyncio.to_thread(noctq_record.tidy, all_jobs))
         yield
         await looker.pause(8)
         await ahead.pause(8)
@@ -3342,6 +3412,7 @@ def create_app():
         if tasks:
             await asyncio.wait(set(tasks), timeout=15)
         await asyncio.to_thread(LEASE.cool)
+        await asyncio.to_thread(noctq_record.close)
     app.cleanup_ctx.append(lifetime)
     app.add_routes([
         web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/samplers', samplers), web.get('/api/picture-room', picture_room), web.get('/api/trained-styles', trained_styles),
@@ -3353,7 +3424,7 @@ def create_app():
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/jobs/{jid}/skip', skip_failed), web.post('/api/trash/purge', purge),
         web.get('/reference/{id}', show_file), web.get('/reference2/{id}', show_file), web.get('/helper/{id}/{n:[0-9]{1,3}}', show_file), *(web.get(f'/{key}/{{id}}', show_file) for key in STYLE_FILES), web.get('/image/{id}', show_file),
         web.get('/api/thumb/{id}', thumb), web.get('/api/preview/{id}', preview), web.get('/api/jobs/{jid}/mask', show_region_mask), web.get('/api/jobs/{jid}/pose', show_region_mask),
-        web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
+        web.get('/api/jobs/{jid}/graph', running_graph), web.get('/api/jobs/{jid}/record', how_drawn), web.get('/api/jobs/{jid}/record/text/{text:[0-9]{1,12}}', how_drawn), web.post('/api/records', how_several), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     mount_pick(app, sys.modules[__name__])
     mount_style_form(app, sys.modules[__name__])

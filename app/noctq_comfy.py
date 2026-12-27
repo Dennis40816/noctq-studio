@@ -16,6 +16,7 @@ import uuid
 from contextvars import ContextVar
 from weakref import WeakValueDictionary
 
+import noctq_record
 import noctq_steps
 import noctq_stop
 from noctq_canvas import canvas, slot_names
@@ -347,6 +348,7 @@ def execute(graph, save_node):
         return outputs.get(save_node, {}).get('images', [])
     if tell := sending.get():
         tell(next(n['inputs']['prompt'] for n in graph.values() if n['class_type'] in ('TextEncodeQwenImage21', 'TextEncodeMingImageEdit')))
+    noctq_record.sent(graph)
     drawn = (nodes := loaders(graph)), dated(nodes)
     record, *numbers = finished(graph, pictures)
     _drawn = drawn

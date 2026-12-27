@@ -68,7 +68,7 @@ window.noctqDesk=(()=>{
     talk&&['加入對話',by('previewTalk').querySelector('path').getAttribute('d'),away(()=>talk.bring(drawn)),drawn.length],
    ],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen,true)]]];
   }
-  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>openImagePreview(j,at??document.activeElement)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')]]];
+  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>openImagePreview(j,at??document.activeElement)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['怎麼畫的',PATHS.words,()=>noctqRead.from(j)]]];
   const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const many=groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
   return [[
@@ -83,7 +83,7 @@ window.noctqDesk=(()=>{
    ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void setStars([j.id],!j.starred)],
    ready&&['移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
    ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],
-   ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
+   ['怎麼畫的',PATHS.words,()=>noctqRead.from(j)],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
   ],[
    many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
@@ -98,10 +98,13 @@ window.noctqDesk=(()=>{
   const m=menu;if(!m)return;menu=null;m.remove();
   if(back&&from?.isConnected)from.focus({preventScroll:true});
  }
- function show(e,about){
+ const show=(e,about)=>popup(e,entries(about),'對這張圖',about.at??e.target);
+ // The same menu below a button that has two ways to go.
+ function choose(button,label,groups){const r=button.getBoundingClientRect();popup({clientX:r.left,clientY:r.bottom},groups,label,button);}
+ function popup(e,groups,label,anchor){
   close();from=document.activeElement;
-  menu=document.createElement('div');menu.id='pictureMenu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','對這張圖');
-  for(const group of entries(about)){
+  menu=document.createElement('div');menu.id='pictureMenu';menu.setAttribute('role','menu');menu.setAttribute('aria-label',label);
+  for(const group of groups){
    const list=group.filter(Boolean);if(!list.length)continue;
    if(menu.children.length)menu.append(document.createElement('hr'));
    for(const [name,path,run,can=true] of list){
@@ -112,7 +115,7 @@ window.noctqDesk=(()=>{
   // A window makes everything outside it deaf, so the menu goes into the one on top.
   ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(menu);
   // The keyboard asks for it without a place.
-  const r=menu.getBoundingClientRect(),place=e.clientX||e.clientY?[e.clientX,e.clientY]:(b=>[b.left+b.width/2,b.top+b.height/2])((about.at??e.target).getBoundingClientRect()),EDGE=8;
+  const r=menu.getBoundingClientRect(),place=e.clientX||e.clientY?[e.clientX,e.clientY]:(b=>[b.left+b.width/2,b.top+b.height/2])(anchor.getBoundingClientRect()),EDGE=8;
   menu.style.left=Math.max(EDGE,place[0]+r.width+EDGE>innerWidth?place[0]-r.width:place[0])+'px';
   menu.style.top=Math.max(EDGE,Math.min(place[1],innerHeight-r.height-EDGE))+'px';
   menu.querySelector('.menu-row:not(:disabled)')?.focus({preventScroll:true});
@@ -145,5 +148,5 @@ window.noctqDesk=(()=>{
   document.addEventListener('close',e=>{if(menu&&e.target.contains?.(menu))close();},true);
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
- return Object.freeze({sync,free});
+ return Object.freeze({sync,free,menu:choose});
 })();
