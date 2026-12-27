@@ -4702,6 +4702,7 @@ function createStudio(){
    photo.removeAttribute('src');delete photo.dataset.of;if(data.active)showRuntime();message(!job||job.id===data.active?'':lost?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(why?'\n'+why:''):'排隊中，輪到後會自動開始。');return;
   }
   photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.dataset.of=src;photo.src=view;if(!el('canvasWaiting').hidden)showRuntime();
+  if(photo.complete&&photo.naturalWidth)photo.onload(); // It was seen before and is still in the memory. So it stands there at once, and nobody presses on an empty place.
  }
  let lastSeen={}; // the picture that was on the screen last, and whose it is
  photo.onload=()=>{

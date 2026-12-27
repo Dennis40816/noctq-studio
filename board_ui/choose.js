@@ -113,7 +113,7 @@ const noctqChoose=(()=>{
  document.addEventListener('pointerdown',e=>{
   ate=false;forget();const t=e.target instanceof Element&&e.target.closest(PLACES);
   if(!t||e.pointerType==='mouse'||!e.isPrimary||on)return;
-  at={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{
+  const r=t.getBoundingClientRect();at={x:e.clientX,y:e.clientY,t,left:r.x,top:r.y};timer=setTimeout(()=>{
    forget();if(!t.isConnected)return;
    if(t.closest('.batch-sheet')){const these=inGroup(t);if(!these.length||noctqBatchView.choosing())return;ate=true;navigator.vibrate?.(12);if(these.length>1)noctqBatchView.pickAll(these);else noctqBatchView.pick(these[0]);return;}
    if(document.querySelector('dialog[open]'))return;
@@ -122,7 +122,9 @@ const noctqChoose=(()=>{
   },LONG);
  },true);
  document.addEventListener('pointermove',e=>{if(at&&(!e.isPrimary||Math.hypot(e.clientX-at.x,e.clientY-at.y)>10))forget();},true);
- for(const kind of ['pointerup','pointercancel','scroll'])document.addEventListener(kind,forget,true);
+ for(const kind of ['pointerup','pointercancel'])document.addEventListener(kind,forget,true);
+ // Only when the picture moves away under the finger. The news of a scroll from before comes late, and another list is none of its business.
+ document.addEventListener('scroll',()=>{if(!at)return;const r=at.t.getBoundingClientRect();if(Math.abs(r.x-at.left)>1||Math.abs(r.y-at.top)>1)forget();},true);
  // The browser has a menu of its own for a long press.
  document.addEventListener('contextmenu',e=>{if((at||ate)&&e.target instanceof Element&&e.target.closest(PLACES))e.preventDefault();},true);
  document.addEventListener('click',e=>{

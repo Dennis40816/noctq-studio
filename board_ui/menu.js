@@ -10,7 +10,9 @@
 const noctqMenu=(()=>{
  const EDGE=8,HOLD=450,MOVED=10,FEW=8,DOTS='M5.500 12h.01M12 12h.01M18.500 12h.01';
  const things=new WeakMap(),seekers=[];
- let menu=null,from=null,place=null,thing=null,knob=null,by='',lifts=false,opened=0,back=null; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down. back: what hears the way back of a phone.
+ let menu=null,from=null,place=null,spot=null,knob=null,by='',lifts=false,opened=0,back=null; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down. back: what hears the way back of a phone.
+ // Where a thing stood when the finger came down or the menu opened. A scroll is told only with the next frame, so one from before says that something moved, while it lies where the finger found it.
+ const spotOf=n=>{const r=n.getBoundingClientRect();return {n,x:r.x,y:r.y};},left=s=>{const r=s.n.getBoundingClientRect();return Math.abs(r.x-s.x)>1||Math.abs(r.y-s.y)>1;};
  const byHand=()=>by==='touch',coarse=matchMedia('(pointer:coarse)'),isSheet=()=>!!menu?.classList.contains('as-sheet');
 
  const signed=d=>{
@@ -69,7 +71,7 @@ const noctqMenu=(()=>{
   }
   if(!node.children.length)return;
   node.addEventListener('pointerdown',e=>e.stopPropagation()); // What stands behind it does not take the press for one beside itself, and stays open.
-  menu=node;thing=at;from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at,beside};opened=performance.now();
+  menu=node;spot=spotOf(at);from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at,beside};opened=performance.now();
   // A window makes everything outside it deaf, so the menu goes into the one on top.
   ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(node);
   window.noctqPulls?.(node,()=>menu===node&&isSheet(),()=>close(true)); // A pull downwards closes the sheet, see windows.js.
@@ -88,7 +90,7 @@ const noctqMenu=(()=>{
   const lies=menu&&isSheet(),r=lies&&performance.now()-opened<HOLD&&knob?.getBoundingClientRect(),twice=r&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom; // The sheet may lie on its button. The second of two quick presses is still one on the button.
   if(menu&&(twice||!menu.contains(e.target))){swallow=!!knob?.contains(e.target);close();if(byHand()||lies){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
   if(!byHand()||!e.isPrimary||menu)return;
-  const t=e.target;start={x:e.clientX,y:e.clientY,t};
+  const t=e.target;start={x:e.clientX,y:e.clientY,t,spot:spotOf(t)};
   timer=setTimeout(()=>{
    start=null;const what=t.isConnected&&about(t);if(!what)return;
    swallow=lifts=true;navigator.vibrate?.(12);show(null,what);
@@ -110,7 +112,12 @@ const noctqMenu=(()=>{
  });
  document.addEventListener('wheel',e=>{forget();if(menu&&!lifts&&!menu.contains(e.target))close();},{capture:true,passive:true});
  // Only when the thing itself moved away under the menu. A text box that loses the focus also scrolls, and so does an answer that is being written.
- document.addEventListener('scroll',e=>{const moves=n=>n&&e.target.contains(n);if(moves(start?.t))forget();if(!lifts&&moves(thing))close();},{capture:true,passive:true});
+ // The page may still run out from a wheel that was turned before. The menu stays then, and goes along with its button.
+ document.addEventListener('scroll',e=>{
+  const moves=s=>s&&e.target.contains(s.n)&&left(s);if(start&&moves(start.spot))forget();
+  if(!menu||lifts||!moves(spot))return;
+  if(performance.now()-opened<HOLD){spot=spotOf(spot.n);lay();}else close();
+ },{capture:true,passive:true});
  for(const kind of ['blur','popstate'])addEventListener(kind,()=>close());
  // The keyboard of a phone goes when the menu comes, and the page grows. The menu stays and takes its new place.
  addEventListener('resize',()=>{if(menu)if(byHand()||performance.now()-opened<HOLD){shape();lay();}else close();});
