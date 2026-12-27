@@ -1674,7 +1674,7 @@ function updateRow(t,j,group={}){
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');groupNumber(family,size);family.onclick=e=>managing?trigger.click():window.noctqGroup.open(j.id,family,e.detail===0);
  t.node.classList.toggle('starred',!!j.starred);
- trigger.onclick=()=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}openImagePreview(j,trigger,()=>visibleJobs);};
+ trigger.onclick=e=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}void pressedPart(e,j).then(k=>k&&openImagePreview(k,trigger,cardsWith(j,k)));};
  trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
@@ -1927,7 +1927,7 @@ function renderReel(){
   // A group that is drawn on keeps its newest finished picture as the cover, and the progress lies on it.
   const j=f.shown,run=f.id===first&&!now.result?now:null;let tile=tiles.get(f.id);
   if(!tile){
-   tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(!k)return;studio.open(k,tile);};tiles.set(f.id,tile);
+   tile=document.createElement('button');tile.type='button';tile.onclick=async e=>{const shown=data.jobs.find(x=>x.id===tile.dataset.job),k=shown&&await pressedPart(e,shown);if(k)studio.open(k,tile);};tiles.set(f.id,tile);
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.open(tile.dataset.job,count,e.detail===0),'tile-count');
    const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);const next=()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];};void (noctqChoose.apart()?archiveNow([tile.dataset.job],true,next):trashFamily(f.id,drop,next));},'tile-drop');
@@ -2200,9 +2200,19 @@ const coverFor=f=>coverOf(f.all,covers.get(f.id+'/'+placeOf(f.shown)),new Set((d
 // The tile of a group, cut into as many parts as there are pictures to show. wanted: the address of the small picture of one of them.
 function cutCover(list,shape,wanted){
  const box=document.createElement('span');box.className='mosaic n'+list.length+(shape?.[1]>shape?.[0]?' tall':'');
- for(const j of list){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,wanted(j.result),j.result.url);showClear(x,j.result);box.append(x);}
+ for(const j of list){const x=document.createElement('img');x.alt='';x.draggable=false;x.dataset.id=j.id;setThumb(x,wanted(j.result),j.result.url);showClear(x,j.result);box.append(x);}
  return box;
 }
+// Which picture of a cut tile this is. Where a part is too small to be meant, as in the strip, the tile stands for its newest one.
+function partAt(node){const x=node instanceof Element?node.closest('.mosaic>[data-id]'):null,r=x?.getBoundingClientRect();return r&&Math.min(r.width,r.height)>=44?x.dataset.id:'';}
+// A mouse opens the picture that it is on. A finger and the keyboard open the one that the tile stands for. The page may have to ask for an older one first.
+async function pressedPart(e,j){
+ const id=e.detail&&e.pointerType==='mouse'?partAt(e.target):'',known=()=>data.jobs.find(x=>x.id===id&&!x.archived_at);if(!id||id===j.id)return j;
+ if(!known())try{await wholeFamily(familyOf(j),placeOf(j));}catch(e){toastError(reason(e,'請稍後再試。'));return null;}
+ return known()??j;
+}
+// The cards of the library, with the one that was pressed in the place of its group.
+const cardsWith=(shown,j)=>()=>j.id===shown.id?visibleJobs:visibleJobs.map(x=>x.id===shown.id?data.jobs.find(k=>k.id===j.id)??x:x);
 const familyOf=j=>j.family??j.id,placeOf=j=>j.folder??'',everyJob=()=>[...data.jobs,...(data.trash??[])];
 // Newest first in, newest first out. The newest finished picture is the cover of its group. Else it is one that is drawn, and a failed try comes last.
 function families(jobs,counts=null){

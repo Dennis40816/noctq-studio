@@ -41,15 +41,21 @@ window.noctqDesk=(()=>{
  // ---- the menu under the right button
  let menu=null,from=null;
  const jobOf=id=>data.jobs.find(j=>j.id===id)??everyJob().find(j=>j.id===id);
- // Which picture is there. at: what the menu of choosing works on.
+ // Which picture is there. at: what the menu of choosing works on. many: the tile stands for its whole group, of so many pictures.
+ // sure: whether j is the one under the pointer. An older one that is not known yet is asked for, and the next press finds it.
  function pictureAt(t){
+  const standing=(shown,at,together)=>{
+   const many=together&&shown&&!shown.archived_at?groupAt(familyOf(shown),placeOf(shown)):1,part=many>1?partAt(t):'',mine=part&&jobOf(part);
+   if(part&&!mine)void wholeFamily(familyOf(shown),placeOf(shown)).catch(()=>{});
+   return {j:mine||shown,at,shown,many,sure:!part||!!mine};
+  };
   const card=t.closest('.batch-card[data-id]'),row=t.closest('#jobs .job'),tile=t.closest('#reel .tile-slot')?.querySelector('.tile');
   if(card)return {j:jobOf(card.dataset.id),at:card};
-  if(row)return {j:everyJob().find(j=>'job-'+j.id===row.id),at:row};
-  if(tile)return {j:jobOf(tile.dataset.job),at:tile};
+  if(row)return standing(everyJob().find(j=>'job-'+j.id===row.id),row,rowPiled());
+  if(tile)return standing(jobOf(tile.dataset.job),tile,!noctqChoose.apart());
   if(t.closest('#imagePreview .image-preview-frame'))return {j:previewJob?.id?jobOf(previewJob.id)??previewJob:null,large:true};
   const cell=t.closest('#canvasSet [data-id]');if(cell)return {j:jobOf(cell.dataset.id)};
-  if(t.closest('#canvasSurface')&&!studio.home())return {j:jobOf(studio.current()),at:studio.onWall()?by('bigOpen'):null,stage:!studio.onWall()};
+  if(t.closest('#canvasSurface')&&!studio.home())return studio.onWall()?standing(jobOf(studio.current()),by('bigOpen'),!noctqChoose.apart()):{j:jobOf(studio.current()),at:null,stage:true};
   return {};
  }
  const png=async j=>{
@@ -57,8 +63,16 @@ window.noctqDesk=(()=>{
   catch{toast('沒有複製成功，可以改用下載。');}
  };
  const away=run=>()=>{noctqLarge.leave();run();};
+ // As a press on it does, so the arrows lead to the same neighbours.
+ function open({j,shown=j,at,stage}){
+  if(!at)openImagePreview(j,document.activeElement,stage?studio.pictures:undefined);
+  else if(at.matches('.batch-card'))openImagePreview(j,at.querySelector('.batch-open'),window.noctqBatchView.pictures);
+  else if(at.matches('.job'))openImagePreview(j,at.querySelector('.preview'),cardsWith(shown,j));
+  else studio.open(j,at);
+ }
  // [[name, sign, what it does, may it be pressed]], in groups. null: this one is not offered here.
- function entries({j,at,large,stage}){
+ function entries(about){
+  const {j,at,large,many:tile=1,sure=true}=about;
   const chosen=at&&noctqChoose.chosen(at),busy=sending||restoring||pollingError;
   if(chosen?.length>1&&chosen.includes(j.id)){
    const all=chosen.map(jobOf).filter(Boolean),drawn=all.filter(x=>x.result).map(x=>x.id),starred=drawn.length>0&&drawn.every(id=>jobOf(id)?.starred);
@@ -68,11 +82,12 @@ window.noctqDesk=(()=>{
     talk&&['加入對話',by('previewTalk').querySelector('path').getAttribute('d'),away(()=>talk.bring(drawn)),drawn.length],
    ],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen,true)]]];
   }
-  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>openImagePreview(j,at??document.activeElement)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')]]];
+  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')]]];
   const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
+  const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   const many=groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
   return [[
-   !large&&['打開大圖',PATHS.open,()=>openImagePreview(j,at??document.activeElement,stage?studio.pictures:undefined)],
+   !large&&['打開大圖',PATHS.open,()=>open(about)],
    ready&&['改這張',PATHS.edit,away(()=>studio.change(j))],
    ready&&['再畫一張',PATHS.again,away(()=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again')),!busy],
    larger&&['放大精修',sign('previewRefine'),send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
@@ -81,7 +96,8 @@ window.noctqDesk=(()=>{
    [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
   ],[
    ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void setStars([j.id],!j.starred)],
-   ready&&['移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
+   ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
+   tile>1&&['整組 '+tile+' 張移到資料夾',PATHS.folder,()=>noctqFolders.group(familyOf(j),placeOf(j))],
    ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],
    ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
@@ -91,7 +107,8 @@ window.noctqDesk=(()=>{
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
   ],[
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
-   eligible(j)&&['把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
+   eligible(j)&&sure&&[tile>1?'只把'+one+'移到垃圾桶':'把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
+   tile>1&&['整組 '+tile+' 張移到垃圾桶',PATHS.drop,()=>void trashFamily(familyOf(j),at,null,placeOf(j))],
   ]];
  }
  function close(back=false){
