@@ -2171,8 +2171,9 @@ function draw(){
   if(next!==t.node)target.insertBefore(t.node,next);prev=t.node;
  }
  const keep=new Set(visible.map(j=>'job-'+j.id));
- for(const n of Array.from(target.children))if(!keep.has(n.id))n.remove();
- if(!visible.length){const p=document.createElement('p');p.className='empty';p.textContent=showTrash?'垃圾桶目前沒有符合的記錄。':noctqFolders.empty(s,f)||data.jobs.length?noctqFolders.empty(s,f)||'沒有符合的任務。試試換關鍵字或篩選。':'送出第一張圖後，提示詞和成品會出現在這裡。';target.append(p);}
+ const none=visible.length?'':showTrash?'垃圾桶目前沒有符合的記錄。':noctqFolders.empty(s,f)||data.jobs.length?noctqFolders.empty(s,f)||'沒有符合的任務。試試換關鍵字或篩選。':'送出第一張圖後，提示詞和成品會出現在這裡。',about=none+'\n'+s+'\n'+f,note=[...target.children].find(n=>n.dataset.about===about); // The same words stay, with the button in them.
+ for(const n of Array.from(target.children))if(!keep.has(n.id)&&n!==note)n.remove();
+ if(none&&!note){const p=document.createElement('p'),all=showTrash?null:noctqFolders.everywhere(s,f);p.className='empty';p.dataset.about=about;p.textContent=none;if(all)p.append(all);target.append(p);}
  renderMore(jobs.length,showTrash?source.length:source.filter(j=>placeOf(j)===noctqFolders.open()).length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
@@ -2897,18 +2898,28 @@ function bulkUI(){
  if(purge.title!==says){purge.title=says;purge.setAttribute('aria-label',says);}
  purge.lastElementChild.hidden=!some;purge.lastElementChild.textContent=some||'';
  el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'完成':'多選';
- el('bulkbar').hidden=!managing;el('selectedCount').textContent='已選 '+selected.size+' 筆';
- el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
+ el('bulkbar').hidden=!managing;const count=el('selectedCount').children[1];if(count.textContent!==String(selected.size))count.textContent=selected.size;
+ barSays('bulkAction',showTrash?'還原所選':'移到垃圾桶',showTrash?'M4 5v5h5M4.600 10a8 8 0 1 1-.6 4':'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
- el('selectVisible').textContent=list.length&&list.every(chosenRow)?'取消本頁選取':'選取本頁';
+ barSays('selectVisible',list.length&&list.every(chosenRow)?'全部不選':'全選');
  el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
 }
+// A button of the bar for the chosen ones. On a phone it shows its sign, on a computer its words.
+function barSays(id,words,path){
+ const b=el(id);if(b.title===words)return;b.title=words;b.setAttribute('aria-label',words);b.lastElementChild.textContent=words;if(path)b.querySelector('path').setAttribute('d',path);
+}
+// Who looks into the trash comes back to what was chosen, as far as it is still there.
+let aside=null;
 function switchHistory(trash){
  if(showTrash===trash)return;
- showTrash=trash;managing=false;selected.clear();el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;draw();
+ const back=trash?null:aside;aside=trash&&managing?[...selected]:null;
+ showTrash=trash;managing=!!back;selected.clear();el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;
+ if(back){const here=new Set(data.jobs.map(j=>j.id));for(const id of back)if(here.has(id))selected.add(id);}
+ draw();
 }
 el('gallery').onclick=()=>switchHistory(false);
-el('trash').onclick=()=>switchHistory(true);
+el('trash').onclick=()=>switchHistory(!showTrash); // A second press leads back to where one was.
+el('bulkEnd').onclick=()=>{el('manage').click();el('manage').focus({preventScroll:true});};
 el('manage').onclick=()=>{managing=!managing;selected.clear();draw();if(managing&&!el('selectVisible').disabled)el('selectVisible').focus();};
 el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);void noctqChoose.put(list,rowPiled(),!list.every(chosenRow));};
 function confirmArchive(ids,archive){
@@ -2940,7 +2951,7 @@ function goBeside(seen,ids){
  if(!seen.beside.some(j=>j.id===seen.page)||studio.makeWay(j=>ids.includes(j.id),seen.beside,!!prompt.value.trim()||ownPhoto(slots[0])))return;
  const library=!el('history').hidden;studio.toWall();if(library)studio.library(true);seen.left=true; // It was the last one.
 }
-function lookAgain({page,view,left}){
+function backInView({page,view,left}){
  const back=id=>id&&data.jobs.find(j=>j.id===id&&j.result&&!j.missing),one=back(page),large=back(view),away=studio.home()||studio.onWall();
  if(one&&!away)studio.advance(studio.current(),one);else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
  if(large&&imagePreview.open)fillPreview(large);
@@ -2964,7 +2975,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
   if(!failedSince(since)){if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed,undefined,true);}
   if(document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
- }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)lookAgain(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
+ }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)backInView(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
  finally{atItsPlace(marks);}
  });
 }
@@ -3005,7 +3016,7 @@ async function undoArchive(){
  if(!lastArchive||lastArchive.expires<Date.now())return;
  const {ids,rows,seen}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id)),marks=new Set(rows.map(familyOf)).size===rows.length?sendOff(ids,'trash',rows):new Map(); // How many a group has, only the server knows.
  try{
-  const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();if(seen)lookAgain(seen);
+  const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();if(seen)backInView(seen);
   if(document.activeElement===el('undoArchive')||document.activeElement===document.body)restingPlace().focus({preventScroll:true});
   if(!failedSince(since))toast('已復原 '+j.changed+' 筆');
  }catch(e){putBack(marks,'trash',gone);toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{atItsPlace(marks);}

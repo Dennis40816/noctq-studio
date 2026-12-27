@@ -71,9 +71,3 @@
  .folder-dialog[open]{margin:auto;max-height:calc(100dvh - 2*var(--s2))}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
 }
-@media(max-width:520px){
- .bulk:has(>#bulkFolder:not([hidden])){display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);padding:var(--s2)}
- .bulk #selectedCount{margin:0}
- .bulk:has(>#bulkFolder:not([hidden])) #selectVisible{justify-self:end}
-}
-

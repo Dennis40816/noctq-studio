@@ -593,8 +593,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .tools>#submit{padding-inline:var(--in)}
  #setRow>#setOpen{padding-inline:var(--s2);font-size:13px}
  #counter{display:none}
- .filters{flex-wrap:wrap}
- .filters>#search{flex:1 0 100%;max-width:none}
  #wideBar{flex-wrap:wrap}
  #wideCount{flex:1 0 100%}
  #canvasToolbar #toWall{flex:none;font-size:13px}

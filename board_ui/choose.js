@@ -73,9 +73,9 @@ const noctqChoose=(()=>{
 
  // ---- in the library, and from a row that has no room for it
  function inLibrary(j){
-  if(by('history').hidden)studio.browse();if(showTrash!==!!j.archived_at)return;
+  const here=!by('history').hidden;if(!here)studio.browse();if(showTrash!==!!j.archived_at)return;
   if(!managing){managing=true;selected.clear();}
-  void put([j],noctqChoose.piled(),true,selected,draw);by('job-'+j.id)?.scrollIntoView({block:'nearest'});
+  void put([j],noctqChoose.piled(),true,selected,draw);if(!here)by('job-'+j.id)?.scrollIntoView({block:'nearest'}); // What was pressed in the library stays where it is.
  }
 
  // ---- a mouse, as in the Explorer: Ctrl takes one more, Shift takes the whole row, and Ctrl+A takes all of them.

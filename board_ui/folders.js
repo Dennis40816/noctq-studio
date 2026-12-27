@@ -118,9 +118,14 @@ const noctqFolders=(()=>{
  const searches=(words,filter)=>!!words.trim()||filter==='starred';
  const lying=(words,filter)=>data.jobs.filter(j=>open?j.folder===open:!j.folder||j.folder!==LOST&&searches(words,filter));
  function empty(words,filter){
-  if(open&&words.trim())return quoted(open)+'裡沒有符合的圖。到「成品」搜尋，會找所有的資料夾。';
+  if(open&&words.trim())return quoted(open)+'裡沒有符合的圖。';
   if(open&&!searches(words,filter)&&filter==='all')return find(open)?.rows?'載入中…':'這裡還沒有圖。看圖時按下面的資料夾圖示，就會放進來。一次要放很多張，在圖庫按「多選」。';
   return !open&&!searches(words,filter)&&filter==='all'&&all().some(f=>f.rows)?'圖都收進資料夾了。新畫的圖會出現在這裡。':'';
+ }
+ // A search in a folder that found nothing goes on in all of them, with the same words.
+ function everywhere(words,filter){
+  if(!open||!words.trim())return null;
+  return btnOf('','button','',()=>{go('');by('search').value=words;by('filter').value=filter;draw();},'在全部圖片裡找「'+shorten(words.trim(),12)+'」');
  }
  // The list that goes on after its last row: the open folder, or a search through all of them when the finished ones have no more.
  function side(words){
@@ -140,15 +145,15 @@ const noctqFolders=(()=>{
  }
  // Pictures for the conversation may come from several folders, so they stay chosen.
  function go(place,{focus=true}={}){
-  if(showTrash)switchHistory(false);
-  open=place;if(!el('history').classList.contains('for-talk')){managing=false;selected.clear();}el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;by('history').scrollTop=0;draw();void poll();
+  const back=showTrash&&place===open;if(showTrash)switchHistory(false);
+  open=place;if(!back&&!el('history').classList.contains('for-talk')){managing=false;selected.clear();}el('filter').value='all';el('search').value='';maxRows=PAGE_ROWS;by('history').scrollTop=0;draw();void poll();
   if(focus)(shelf.querySelector('[aria-pressed=true]')??el('gallery')).focus({preventScroll:true});
  }
  // From somewhere else: the library opens at this folder.
  function show(place){document.querySelector('.batch-dialog[open]')?.close();if(imagePreview.open)imagePreview.close();studio.library(true);go(place);}
- const shelf=make('div','places'),shelves=btnOf('全部資料夾','ghost',FOLDER,()=>browse()),change=btnOf('資料夾的名稱與刪除','ghost',DOTS,()=>edit()),many=btnOf('','button','',()=>several([...selected]));
- function btnOf(label,cls,icon,press){
-  const b=make('button',cls);b.type='button';b.onclick=press;
+ const shelf=make('div','places'),shelves=btnOf('全部資料夾','ghost',FOLDER,()=>browse()),change=btnOf('資料夾的名稱與刪除','ghost',DOTS,()=>edit()),many=btnOf('移到資料夾','button',INTO,()=>several([...selected]));
+ function btnOf(label,cls,icon,press,words=''){
+  const b=make('button',cls,words);b.type='button';b.onclick=press;
   if(icon)b.append(sign(icon));if(label){b.title=label;b.setAttribute('aria-label',label);}
   return b;
  }
@@ -310,7 +315,7 @@ const noctqFolders=(()=>{
   shelf.append(el('gallery'));group.replaceWith(shelf);shelf.after(shelves,change,trash);shelves.id='foldersOpen';change.id='folderEdit';change.hidden=true;
   trash.className='ghost named';const n=el('trash-count');trash.replaceChildren(sign('M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'),make('span','when-wide','垃圾桶'),n);trash.title='垃圾桶';
   shelf.addEventListener('wheel',e=>{if(!e.shiftKey&&!e.deltaX&&shelf.scrollWidth>shelf.clientWidth){shelf.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
-  many.id='bulkFolder';many.append('移到資料夾');el('bulkAction').before(many);
+  many.id='bulkFolder';many.append(make('span','','移到資料夾'));el('bulkAction').before(many);
   const into=btnOf('移到資料夾','ghost',INTO,()=>void one(data.jobs.find(j=>j.id===previewJob.id)??previewJob));into.id='previewFolder';el('previewDrop').before(into);
   // The window.
   dialog.id='folderDialog';title.id='folderTitle';dialog.setAttribute('aria-labelledby','folderTitle');shut.type='button';shut.title='關閉（Esc）';shut.setAttribute('aria-label','關閉');shut.onclick=()=>dialog.close();
@@ -327,5 +332,5 @@ const noctqFolders=(()=>{
  }
  document.addEventListener('DOMContentLoaded',start);
  // at: after a pull the same folder is open again. leave: the finished pictures are, for one of them has just come.
- return Object.freeze({join,keep,loaded,at:id=>{if(find(id))open=id;},leave:()=>{open='';},sizes,side,rows:lying,empty,asks,open:()=>open,draw:drawAll,card,bulk,places,one,group,several,show,browse,into:(j,to)=>put([j.id],to),says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
+ return Object.freeze({join,keep,loaded,at:id=>{if(find(id))open=id;},leave:()=>{open='';},sizes,side,rows:lying,empty,everywhere,asks,open:()=>open,draw:drawAll,card,bulk,places,one,group,several,show,browse,into:(j,to)=>put([j.id],to),says:j=>{const f=j&&find(j.folder);return f?'在「'+f.name+'」':'';},name:j=>find(j?.folder)?.name??''});
 })();
