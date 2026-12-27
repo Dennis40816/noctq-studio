@@ -18,6 +18,7 @@ FOLDER, MARK = 'before-update', 'program.txt'
 MOST = 3  # Copies that stay. What the person deleted for good is still in them, so there are few.
 log = logging.getLogger('noctq-board.before')
 problem = ''  # Why the last start made no copy although it should have. For the person.
+which = ''  # The program that it was for, so the next one is told about once more.
 
 
 def program():
@@ -46,11 +47,11 @@ def keep(db, place):
 
     A copy that fails is told in the log and in problem, and tried again at the next start. The workbench starts all the same:
     whether that should stop it is for the person to decide."""
-    global problem
+    global problem, which
     folder, problem = place / FOLDER, ''
     mark, half = folder / MARK, folder / 'copy.tmp'
     try:
-        now = program()
+        now = which = program()
         if mark.is_file() and mark.read_text('utf-8') == now:
             return None
         folder.mkdir(parents=True, exist_ok=True)
@@ -79,4 +80,4 @@ def keep(db, place):
 
 def warning():
     """{'id', 'text'}: a word for the page, or None. It is said once for every id."""
-    return {'id': 'before ' + problem, 'text': f'程式換了版本，但更新前的歷史紀錄沒有存下來：{problem}。工作台照常使用，下次啟動會再試一次。'} if problem else None
+    return {'id': f'before {which[:12]} {problem}', 'text': f'程式換了版本，但更新前的歷史紀錄沒有存下來：{problem}。工作台照常使用，下次啟動會再試一次。'} if problem else None

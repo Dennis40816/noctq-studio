@@ -66,6 +66,7 @@ class Before(unittest.TestCase):
             self.assertIsNone(self.start('one'))
         self.assertEqual(self.files(), [])
         self.assertIn('沒有存下來：磁碟空間不夠。', before.warning()['text'])
+        self.assertIn('one', before.warning()['id'], 'another version is told about once more')
         self.assertTrue(self.start('one').is_file())
         self.assertIsNone(before.warning())
 

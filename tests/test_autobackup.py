@@ -214,6 +214,25 @@ class AutoBackup(unittest.TestCase):
         for done in (None, {}, {'damaged': 0}):
             self.assertIsNone(auto.damage({'done': done}))
 
+    def test_which_word_comes_first(self):
+        now, day = time.time(), 86400
+        done = {'moment': now, 'time': 'a', 'damaged': 2, 'hurt': 'x'}
+
+        def word(**more):
+            said = auto.warning({**auto.DEFAULTS, 'folder': str(self.there), 'daily': True, 'since': now - 10 * day, 'done': done, **more}, now)
+            return said and said['id'].partition(' ')[0]
+        self.assertEqual(word(), 'damaged', 'before the advice to set a password')
+        self.assertEqual(word(failed={'count': 3, 'text': ''}), 'failed')
+        self.assertEqual(word(done={**done, 'moment': now - 5 * day}), 'failed')
+        self.assertEqual(word(done={**done, 'exposed': 1}), 'exposed')
+        self.assertEqual((word(daily=False), word(daily=False, done={**done, 'moment': now - 5 * day})), ('damaged', 'off'))
+        self.assertIsNone(word(daily=False, done={**done, 'damaged': 0}))
+
+    def test_a_history_that_was_not_copied_is_told_beside_the_backups(self):
+        self.assertIsNone(auto.view()['before'])
+        with mock.patch.multiple(auto.before, problem='磁碟空間不夠', which='abc'):
+            self.assertIn('磁碟空間不夠', auto.view()['before']['text'])
+
 
 if __name__ == '__main__':
     unittest.main()

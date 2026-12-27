@@ -29,6 +29,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+import noctq_before as before
 import noctq_daily as daily
 import noctq_places as places
 import noctq_secret as secret
@@ -167,7 +168,7 @@ def view():
     return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'old', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
             'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(), 'bare': bare,
             'videos': videos, 'bareVideos': bare and videos and 'videos' not in now['skip'],
-            'warning': None if due(now, moment, trained()) else warning(now, moment)}
+            'before': before.warning(), 'warning': None if due(now, moment, trained()) else warning(now, moment)}
 
 
 def away(folder):
@@ -233,9 +234,11 @@ def warning(now, moment):
     if not now['folder']:
         return {'id': 'none', 'text': '畫好的圖和畫風都還沒有備份。選一個位置，之後每天會自動存。'} if (began := first()) and moment - began > DAYS * 86400 else None
     if not now['daily']:
-        return None
+        return switched_off(now, moment) or damage(now)
     days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
     if failed.get('count', 0) < OFTEN and days < DAYS:
+        if hurt := damage(now):
+            return hurt
         if done and unlocked(now):
             left = '畫好的圖、歷史紀錄和對話'
             if has_videos() and 'videos' not in now['skip']:
@@ -243,7 +246,6 @@ def warning(now, moment):
             return {'id': 'bare', 'text': f'備份裡還沒有{left}，因為還沒有設密碼。'}
         return None
     return {'id': 'failed ' + str(done.get('time', now['folder'])), 'text': (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')}
-
 
 
 def switched_off(now, moment):
@@ -259,7 +261,13 @@ def switched_off(now, moment):
 def damage(now):
     """The same when files in the backup do not hold any more what was stored. Nothing is repaired or deleted before the person does something."""
     hurt = (now['done'] or {}).get('damaged')
-    return {'id': f'damaged {hurt}', 'text': f'備份裡有 {hurt:,} 個檔案壞了，還原時會少掉裡面的內容。請到「備份裡的檔案」查看。刪掉壞的檔案，下次備份就會重存電腦上還有的內容。'} if hurt else None
+    return {'id': f"damaged {now['done'].get('hurt')}", 'text': f'備份裡有 {hurt:,} 個檔案壞了，還原時會少掉裡面的內容。到備份設定按「查看壞掉的檔案」。刪掉它們，下次備份就會重存電腦上還有的內容。'} if hurt else None
+
+
+def harm(folder):
+    """What 'done' says about the damaged files: how many, and which, so other ones are told about once more."""
+    places = sorted(daily.damaged(folder))
+    return {'damaged': len(places), 'hurt': daily.digest(places) if places else ''}
 
 
 def settle(out, items):
@@ -277,7 +285,7 @@ def settle(out, items):
         return remember(tried=moment, again=moment + AGAIN, wanted=now['wanted'])
     if not small:
         bare = out['exposed'] or []  # There may be thousands of them, and this file is read all the time.
-        news |= {'tried': moment, 'done': {'named': out.get('named'), 'bared': out.get('bare', 0), 'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')}, **{k: out[k] for k in daily.NOTHING if k in out},
+        news |= {'tried': moment, 'done': {'named': out.get('named'), 'bared': out.get('bare', 0), 'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')}, **{k: out[k] for k in (*daily.NOTHING, 'checked') if k in out}, **harm(now['folder']),
                                            'exposed': len(bare), 'which': daily.digest(bare)}}
     if now['held'] and news['wanted'] is None and not out.get('missed'):
         news |= {'last': {**now['held'], 'time': time.strftime('%Y-%m-%d %H:%M')}, 'held': None}
@@ -680,6 +688,9 @@ def mount_autobackup(app, board):
             if rows:
                 groups['bare'] = {'kind': 'bare', 'files': len(rows), 'bytes': sum(r['bytes'] for r in rows),
                                   'rows': sorted(rows, key=lambda r: -r['time'])}
+            hurt = daily.damaged(folder)
+            if rows := [r for kind, g in groups.items() if kind != 'bare' for r in g['rows'] if r['at'].lower() in hurt]:
+                groups = {'damaged': {'kind': 'damaged', 'files': len(rows), 'bytes': sum(r['bytes'] for r in rows), 'rows': rows}, **groups}
         latest = max((r['name'][:-4] for r in groups.get(daily.LISTS, {}).get('rows', ())), default='')
         return {'folder': folder, 'groups': groups, 'version': daily.digest([folder, groups]), 'latest': latest,
                 'files': found['files'], 'bytes': found['bytes']}
@@ -733,7 +744,7 @@ def mount_autobackup(app, board):
                 if now['done']:
                     bare = daily.exposed(folder, Marks(now), locked(now))
                     named = daily.open_lists(folder, now['lock'], secret.revealed(PLACE / daily.PASSWORD)) if locked(now) else None
-                    news['done'] = {**now['done'], 'used': sum(daily.listed(daily.far(folder)).values()), 'exposed': len(bare), 'named': named, 'which': daily.digest(bare)}
+                    news['done'] = {**now['done'], 'used': sum(daily.listed(daily.far(folder)).values()), 'exposed': len(bare), 'named': named, 'which': daily.digest(bare), **harm(folder)}
                 if 'all' in b:  # The last backup is gone, so nothing is told about it any more.
                     news |= {'done': None, 'since': time.time()}
                 if now['last'] and ('all' in b or now['last']['file'] in b.get('files', ())):
