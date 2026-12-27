@@ -3532,7 +3532,7 @@ async function takeNext(text,{name='',id='',of='',family=''}={},set=[]){
   putDraft(mine);if(more)wordsBack=later(typed,mine.text);
   studio.lay(aside.text!==other.text?{...other,back:later(aside,other.text)}:other);
   if(before.kind==='new')studio.goFor('new');else{const j=data.jobs.find(j=>j.id===was);if(wall)studio.toWall();else if(j)studio.show(j);if(writing)studio.make(true);}
-  fitWriting();toast('已復原原本的草稿。'+(more?'剛才多寫的字，在輸入框按「重做」就會回來。':''));
+  fitWriting();toast('已復原原本的草稿。'+(more?'剛才多寫的字，在'+(studio.kind()===mine.kind?'':mine.kind==='new'?'主頁的':'改圖的')+'輸入框按「重做」就會回來。':''));
  }
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
