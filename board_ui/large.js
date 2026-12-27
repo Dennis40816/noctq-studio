@@ -60,7 +60,7 @@ window.noctqLarge=(()=>{
   by('previewInfo').hidden=!j?.id;
   by('previewTalk').hidden=!ready||!by('previewTalk').onclick;
   by('previewDiagnose').hidden=!here||!window.noctqDiagnose;
-  by('previewGroup').hidden=many<2;if(many>1)sign('previewGroup','整組 '+many+' 張');
+  by('previewGroup').hidden=many<2||!!window.noctqBatchView?.railed();if(many>1)sign('previewGroup','整組 '+many+' 張');
   const sizes=size?Object.keys(ASPECT_NAMES).filter(r=>extendSize(presets[preset.value],...size,r)):[];
   by('previewExtend').hidden=!sizes.length;
   by('previewRatios').replaceChildren(...sizes.map(r=>{
@@ -69,8 +69,8 @@ window.noctqLarge=(()=>{
   }));
   setButton();
  }
- function group(){
-  const {id}=previewJob,trigger=previewTrigger;
+ function group(){ // Not when it stands beside the picture already.
+  if(window.noctqBatchView.railed())return;const {id}=previewJob,trigger=previewTrigger;
   menu.open=false;imagePreview.close();window.noctqBatchView.openVersions(id,trigger);
  }
  function tile(){

@@ -2214,7 +2214,8 @@ function pastPage(rows,page,key){
 // How many of a group are at one place, and at all of them. '' is the place of the finished ones, else it is a folder, see folders.js.
 const groupAt=(id,place='')=>data.spread?.[id]?data.spread[id][place]??0:place?noctqFolders.sizes(place)[id]??1:data.families?.[id]??1;
 // Which one of its group a picture is, counted from the oldest as everywhere, and how many lie there. null for one that stands alone.
-const turnOf=j=>{const b=data.batch;if(b?.total>1&&b.ids?.includes(j.id))return [b.ids.indexOf(j.id)+1,b.total];const size=groupAt(familyOf(j),placeOf(j)),at=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)).findIndex(o=>o.id===j.id):-1;return at<0||at>=size?null:[size-at,size];}; // While a series is drawn, all that were asked for count, as on the way back.
+const newerFirst=(a,b)=>a.created<b.created?1:a.created>b.created?-1:a.id<b.id?1:a.id>b.id?-1:0; // As the workbench sorts them. The base of the next change may stand at the end of the list, and once more in it.
+const turnOf=j=>{const b=data.batch;if(b?.total>1&&b.ids?.includes(j.id))return [b.ids.indexOf(j.id)+1,b.total];const size=groupAt(familyOf(j),placeOf(j)),all=size>1?data.jobs.filter(o=>familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j)):[],at=all.some(o=>o.id===j.id)?new Set(all.filter(o=>newerFirst(o,j)<0).map(o=>o.id)).size:-1;return at<0||at>=size?null:[size-at,size];}; // While a series is drawn, all that were asked for count, as on the way back.
 const groupAll=(id,place)=>data.spread?.[id]?Object.values(data.spread[id]).reduce((a,b)=>a+b,0):groupAt(id,place);
 // Rows loaded beyond the newest page of the history and of the trash.
 const pastRows=(key,more,size)=>({key,more,size,rows:[],query:'',left:null,cursor:Object.create(null)});
@@ -6771,7 +6772,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  stars.append(starCount);head.append(close,title,note,stars,choose,more);sheet.append(head,same,places,steps,grid,line);dialog.append(sheet);document.body.append(dialog);
  const rail=part('aside','preview-rail');rail.setAttribute('aria-label','這組圖');rail.hidden=true;imagePreview.prepend(rail);
  // view: steps or pictures. gold: only those with a star. railed: the parts stand beside the large picture.
- let view='steps',gold=false,choosing=false,railed=false,touched=false,single=false,now=[];
+ let triedFor=0,view='steps',gold=false,choosing=false,railed=false,touched=false,single=false,now=[];
  const wide=noctqVersions.wide,isOpen=()=>dialog.open||railed,list=()=>view==='steps'?steps:grid;
  const jobs=()=>data.jobs??[],find=id=>jobs().find(j=>j.id===id),starred=id=>!!find(id)?.starred;
  function available(j){return !!j&&idOk(j.id)&&j.status==='done'&&!j.archived_at&&!j.missing&&j.result?.url==='/image/'+j.id}
@@ -6795,7 +6796,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   }
  }
  // A request keeps its own IDs even when a new one starts. Only its own updates fill future slots.
- const idsAt=place=>familyIds(jobs().filter(j=>placeOf(j)===place),versionRoot).reverse();
+ const idsAt=place=>[...new Set(familyIds(jobs().filter(j=>placeOf(j)===place).sort(newerFirst),versionRoot))].reverse();
  const live=()=>series&&series.id===data.batch?.id;
  function everyId(){
   if(!series)return idsAt(versionPlace);
@@ -6865,9 +6866,12 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  function bring(id){
   if(!id)return;const card=view==='pictures'?grid.querySelector('.batch-card[data-id="'+id+'"]'):steps.querySelector('[data-id="'+id+'"],[data-all~="'+id+'"]')?.closest('.vstep');card?.scrollIntoView({block:'center'});
  }
+ // Older pictures that the page has not got yet. After an undo they are missing again.
+ const lacks=root=>jobs().filter(j=>familyOf(j)===root).length<groupAll(root,versionPlace);
  // When a family spans pages, keep the visible rows usable while the older jobs arrive.
  function loadRest(root){
-  if(!root||jobs().filter(j=>familyOf(j)===root).length>=groupAll(root,versionPlace))return null;
+  if(!root||!lacks(root))return null;
+  triedFor=groupAll(root,versionPlace);
   const request=wholeFamily(root).then(()=>true,e=>{toastError(reason(e,'請稍後再試。'));return false;});
   void request.then(()=>{
    if(loading!==request||!isOpen())return;
@@ -6995,8 +6999,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   return card;
  }
  // Where a picture lies counts only while the group lies in several folders.
- const calledIn=(j,ids)=>{const at=placeOf(j)===versionPlace?ids:idsAt(placeOf(j));return (!series&&placeOf(j)!==versionPlace?(noctqFolders.name(j)||'成品')+' · ':'')+nameOf(j.id,at);};
- const beside=(a,b,trigger)=>{const ids=everyId();openCompare({reference_url:a.result.url,result:b.result},trigger,[calledIn(a,ids),calledIn(b,ids)]);};
+ const calledIn=(j,ids,far)=>{const at=placeOf(j)===versionPlace?ids:idsAt(placeOf(j));return (!series&&far?(noctqFolders.name(j)||'成品')+' · ':'')+nameOf(j.id,at);};
+ const beside=(a,b,trigger)=>{const ids=everyId(),far=placeOf(a)!==placeOf(b);openCompare({reference_url:a.result.url,result:b.result},trigger,[calledIn(a,ids,far),calledIn(b,ids,far)]);};
  // One after the other, or the browser takes only some of them.
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
  const plainOf=ids=>{const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));return plain.length?plain:able;}; // 全選 leaves the favourites out, as long as there are others.
@@ -7011,7 +7015,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    ready.length&&['整組下載',SIGNS.download,settled(ids=>void saveAll(those(ids)))],
    ready.length&&talk&&['整組加入對話',SIGNS.talk,settled(ids=>talkOf(ids.filter(pickable))())],
    ready.length>1&&['對照頭尾',SIGNS.compare,settled(ids=>{const list=series?series.ids.map(find).filter(j=>ids.includes(j?.id)&&available(j)):those(ids).reverse();beside(list[0],list.at(-1),more);})],
-   window.noctqDiagnose&&['診斷',SIGNS.diagnose,()=>noctqDiagnose.open(find(ids.includes(versionId)?versionId:ids[0]),more,series?ids:null)],
+   window.noctqDiagnose&&['診斷',SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(ids[0]),more,series?ids:null)],
   ],[
    able.length&&[kept&&kept<able.length?allToTrash(n):'整組 '+n+' 張移到垃圾桶',SIGNS.trash,settled(ids=>{
     const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
@@ -7039,7 +7043,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    ready.length&&[on?'收藏':'取消收藏',SIGNS.star,async()=>{if(await setStars(ready.map(j=>j.id),on))toast(on?'已收藏 '+ready.length+' 張':'已取消收藏');}],
    ready.length&&['下載',SIGNS.download,()=>void saveAll(ready)],
    ready.length&&talk&&['加入對話',SIGNS.talk,talkOf(picks)],
-   window.noctqDiagnose&&[noctqDiagnose.button(picks),SIGNS.diagnose,()=>noctqDiagnose.open(find(picks.includes(versionId)?versionId:picks[0]),tools.querySelector('[data-batch-focus=more]'),picks)],
+   window.noctqDiagnose&&[noctqDiagnose.button(picks),SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(picks[0]),tools.querySelector('[data-batch-focus=more]'),picks)],
   ],[
    one&&madeFrom(one).length>1&&['也選後來改的',SIGNS.pick,()=>pickAll(madeFrom(one))],
    one&&!!others(one).length&&['只留這張',SIGNS.keep,()=>retain(one)],
@@ -7113,6 +7117,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    barText.textContent=drawn<batch.total?'完成 '+drawn+' / '+batch.total+' 張':'';only.hidden=!others(here).length;
   }
   if(series)series=[data.batch,latest].find(view=>view?.id===series.id)??series;
+  else if(isOpen()&&!loading&&versionRoot){if(!lacks(versionRoot))triedFor=0;else if(triedFor!==groupAll(versionRoot,versionPlace))loading=loadRest(versionRoot);}
   render();
  }
  dialog.addEventListener('close',()=>{
