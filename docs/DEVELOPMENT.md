@@ -264,7 +264,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 每樣東西的選單 | `board_ui/menu.js` | 右鍵、長按、`Shift`＋`F10` 和三個點打開的是同一個 `noctqMenu`。東西是一個節點時用 `of(node, make)`，`make()` 給 `{label, groups}`；圖片用 `seek()` 找。危險的一列自己一組，放最後。第五個值是第一次按時先問的話。`/video` 也用它，所以裡面沒有 `board.js` 的名稱。改名的小視窗 `#nameDialog` 由 `name()` 打開。 |
 | 主頁上的影片 | `board_ui/films.js` | `noctqFilms` 只在有 `data-video` 時讀 `/api/videos`：有影片在做時每 1.5 秒，平常每 15 秒，頁面看不見時不讀。它把影片交給 `queue.join()`，動態島問 `going()` 和 `ended()`。租約裡影片也叫 `image`，`named()` 和 `waits()` 只在頁面上改寫成「做影片」。測試是 `films` 流程和 `tests/island.test.cjs` |
-| 貼上或拖進來的圖 | `board_ui/drops.js` | 主頁的貼上，和拖檔案時蓋住整頁的兩塊區域。改圖時先當參考圖，其他時候是要改的圖。被換掉的底圖、選區和句子由 `snapshotDraft()` 記住，按「復原」就回來。對話和視窗自己收自己的圖 |
+| 貼上或拖進來的圖 | `board_ui/drops.js` | 主頁的貼上，和拖檔案時蓋住整頁的兩塊區域。看著成品或改圖時先當參考圖，幫的是畫面上那一張（`studio.changes()`），其他時候是要改的圖。被換掉的底圖、選區和句子由 `snapshotDraft()` 記住，按「復原」就回來。對話和視窗自己收自己的圖 |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |

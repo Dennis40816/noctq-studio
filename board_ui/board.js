@@ -4686,14 +4686,14 @@ function createStudio(){
  }
  // With a mouse the cursor waits in the box, also while nobody sees it. The first key, or the first stroke of a Chinese keyboard, opens the panel and is not lost.
  const settle=()=>{if(hasKeys.matches&&!finger.matches&&!making&&(document.activeElement===document.body||!document.activeElement?.checkVisibility())&&!document.querySelector('dialog[open]')&&history.hidden&&el('talk').hidden)HTMLElement.prototype.focus.call(prompt,{preventScroll:true});};
- for(const kind of ['beforeinput','compositionstart'])prompt.addEventListener(kind,()=>{if(!making&&!home)begin();});
+ for(const kind of ['beforeinput','compositionstart'])prompt.addEventListener(kind,()=>{if(!making&&!home)write();});
  prompt.addEventListener('keydown',e=>{
   if(making||home||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
-  if(e.key==='Process')return begin(); // A Chinese keyboard starts with the next event, and the box has to hold the right sentence by then.
+  if(e.key==='Process')return write(); // A Chinese keyboard starts with the next event, and the box has to hold the right sentence by then.
   const by={ArrowUp:-90,ArrowDown:90,PageUp:-innerHeight*.8,PageDown:innerHeight*.8,Home:-1e6,End:1e6}[e.key],to={ArrowLeft:-1,ArrowRight:1}[e.key];
   if(by===undefined&&!to&&e.key!=='Enter')return;
   e.preventDefault();e.stopImmediatePropagation();
-  if(e.key==='Enter')begin();else if(by)desktop.scrollBy({top:by,behavior:calm.matches?'auto':'smooth'});else if(!onWall()&&resultView)turnTo(to);
+  if(e.key==='Enter')write();else if(by)desktop.scrollBy({top:by,behavior:calm.matches?'auto':'smooth'});else if(!onWall()&&resultView)turnTo(to);
  },true);
  setIcon(el('backToLook'),'收起','M6 9.500l6 6 6-6');el('backToLook').onclick=()=>{if(finger.matches)prompt.blur();make(false);};
  narrow.addEventListener('change',()=>paint(resultView));
@@ -4717,8 +4717,12 @@ function createStudio(){
   else if(j&&!resultView&&j===job)resultView=true;
   caret();
  }
+ // Where the bar leads, for a press and for the first letter: to the picture on the screen, or to the next sentence while that one is drawn.
+ function write(){if(!onward)return begin();toHome();prompt.focus({preventScroll:true});}
  // The one press that also opens the keyboard: it asks for a place to write.
- el('canvasEdit').onclick=()=>{if(!onward)return begin();toHome();prompt.focus({preventScroll:true});};document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
+ el('canvasEdit').onclick=from=>{const next=onward;write();if(!next)return;
+  // Home has pictures in the same place. The second half of a quick double press opens none of them, and the keyboard stays.
+  const over=performance.now()+400,rest=e=>{if(performance.now()<over){if(Math.hypot(e.clientX-from.clientX,e.clientY-from.clientY)<24){e.preventDefault();e.stopPropagation();}}else for(const kind of ['mousedown','click'])removeEventListener(kind,rest,true);};for(const kind of ['mousedown','click'])addEventListener(kind,rest,true);};document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
  // The switch is the only thing that turns a sentence from one picture to a new one.
  el('modeNew').onclick=()=>toNew();el('modeEdit').onclick=begin;
  el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
@@ -4816,7 +4820,9 @@ function createStudio(){
  function change(j){show(j);begin();}
  // The picture that an arrow would turn to, or nothing where none turns.
  const next=by=>making||home||onWall()||!resultView||!cells.hidden||el('canvasZoom').value!=='fit'?null:beside(by);
- return {change,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
+ // Whether a second picture has one to help: the base of the open panel, and else the picture that the bar means.
+ const changes=()=>!home&&!onWall()&&(making||!job?!!slots[0]&&intent==='edit':!!editable());
+ return {change,changes,begin,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
