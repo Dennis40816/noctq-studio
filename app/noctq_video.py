@@ -83,6 +83,11 @@ def joined(got):
     return '\n\n'.join([f'{PARTS[0]}: {said}', *(f'{p}: {got[p]}' for p in PARTS[1:])])
 
 
+def alone(item):
+    """The own sentence, for a video without a description. The movement of the camera that was chosen comes after it."""
+    return ' '.join(filter(None, [item['words'], noctq_story.aim(item.get('camera'), ending=bool(item.get('ending')))['en']]))
+
+
 def sent(item):
     """Exactly what H3 reads. The line about the pictures belongs to the long description only."""
     text, first = item['text'].strip(), item['picture'] and not item.get('before')
@@ -96,7 +101,7 @@ def sent(item):
 
 
 # What is said about one part of a video that goes on. Everything else is the same for all of them.
-PART = ('words', 'text', 'plan', 'way', 'seconds', 'reader', 'seed', 'poses', 'ending')
+PART = ('words', 'text', 'plan', 'way', 'seconds', 'reader', 'seed', 'poses', 'ending', 'camera')
 
 
 def each(item):
@@ -435,8 +440,8 @@ class Videos:
             png = await asyncio.to_thread(beside, png, base64.b64decode(ending))
         began = time.monotonic()
         for more in ({}, {'seed': noctq_helper.SEED + 1}):
-            said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses'))), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1, **more)
-            plan = noctq_story.read(said, item['seconds'], item['words']) if whole else None
+            said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses')), item.get('camera', '')), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1, **more)
+            plan = noctq_story.read(said, item['seconds'], item['words'], item.get('camera', ''), bool(ending)) if whole else None
             if plan or not noctq_story.spoiled(said):
                 break
         got = None if plan or not whole else parts(said)
@@ -447,9 +452,11 @@ class Videos:
         """The helper changes the lines that one sentence asks for, and writes the English of those that the person wrote. Without an answer that fits, everything stays."""
         self.say(item, state='writing', back='written', error='', note='', miss='', fresh=[], began=time.time())
         plan, own = item['plan'], noctq_story.waiting(item['plan'])
-        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds']), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
+        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds'], bool(item.get('ending'))), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
         after, fresh = noctq_story.merged(plan, said, item['seconds'], () if say else own) if whole else (None, [])
         item.pop('back', None)
+        if 'camera' in fresh:  # The helper wrote another line than the one that was chosen.
+            item.pop('camera', None)
         news = {'plan': after, 'text': noctq_story.told(after), 'fresh': fresh} if fresh else {'miss': said.strip()[:600]}
         self.say(item, state='written', **news)
 
@@ -689,6 +696,9 @@ def asked(data):
         raw = base64.b64decode(picture, validate=True) if picture else None
     except (ValueError, TypeError):
         raise ValueError('這張圖片讀不出來，請換一張。') from None
+    camera = data.get('camera') or ''
+    if camera and camera not in noctq_story.CAMERAS:
+        raise ValueError('影片的設定不完整，請重新整理頁面再試。')
     many, last = data.get('many', 1), data.get('last')
     if type(many) is not int or not 0 < many <= MANY:
         raise ValueError('影片的設定不完整，請重新整理頁面再試。')
@@ -700,8 +710,11 @@ def asked(data):
     noctq_helper.chosen(helper)
     motion = noctq_dummy.poses(data.get('poses'), seconds)
     name = uuid.uuid4().hex
-    return {'id': name, 'family': name, 'many': many, **({'ending': ending} if ending else {}), 'at': time.time(), 'words': words.strip(), 'text': words.strip() if way == 'lively' else '', 'way': way, 'size': size, 'seconds': seconds, 'reader': reads, **({'poses': motion} if motion else {}),
-            'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}, raw
+    item = {'id': name, 'family': name, 'many': many, **({'ending': ending} if ending else {}), 'at': time.time(), 'words': words.strip(), 'text': '', 'way': way, **({'camera': camera} if camera else {}), 'size': size, 'seconds': seconds, 'reader': reads, **({'poses': motion} if motion else {}),
+            'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}
+    if way == 'lively':
+        item['text'] = alone(item)
+    return item, raw
 
 
 def opened(raw):
@@ -851,7 +864,7 @@ def mount_video(app, board):
             return board.error(400 if isinstance(exc, ValueError) else 503, str(exc) if isinstance(exc, ValueError) else board.plain_error(exc))
 
     async def change(req):
-        """what: keep (the lines or the English as the person changed them), revise (what say asks for), write (again), make, plain (with the own sentence),
+        """what: keep (the lines, the camera or the English as the person changed them), revise (what say asks for), write (again), make, plain (with the own sentence),
         again (another seed), larger (a draft in full size). A finished video stays, and whatever changes gets a place of its own."""
         item = one(req)
         try:
@@ -863,18 +876,28 @@ def mount_video(app, board):
         what, words, text, say = (data.get(name) for name in ('what', 'words', 'text', 'say'))
         if what not in ('keep', 'revise', 'write', 'make', 'plain', 'again', 'larger') or any(v is not None and not isinstance(v, str) for v in (words, text, say)):
             return board.error(400, '內容不完整。')
-        news = {'words': words.strip()} if words and words.strip() else {}
+        news, camera, plan = {'words': words.strip()} if words and words.strip() else {}, data.get('camera'), item.get('plan')
+        if camera and (not isinstance(camera, str) or camera not in noctq_story.CAMERAS):
+            return board.error(400, '內容不完整。')
         try:
-            if data.get('rows') and item.get('plan'):
-                news['plan'] = noctq_story.edited(item['plan'], data['rows'], item['seconds'])
-                if not noctq_story.waiting(news['plan']):
-                    news['text'] = noctq_story.told(news['plan'])
+            if data.get('rows') and plan:
+                news['plan'] = noctq_story.edited(plan, data['rows'], item['seconds'])
+                if news['plan']['camera'] != plan['camera']:
+                    news['camera'] = ''  # Now the line has the person's own words.
         except ValueError as exc:
             return board.error(409, str(exc))
+        if camera is not None:  # '' is the line of the helper.
+            news['camera'] = camera
+            if plan:
+                news['plan'] = noctq_story.aimed(news.get('plan', plan), camera, bool(item.get('ending')))
+                if what == 'keep' and news['plan'] == plan and camera == item.get('camera', '') and not text:
+                    return board.reply(videos.shown(item))  # It was like that already, so a finished video needs no other version.
+        if news.get('plan') and not noctq_story.waiting(news['plan']):
+            news['text'] = noctq_story.told(news['plan'])
         if what in ('keep', 'make') and text and text.strip() and text.strip() != item['text']:
             news.update(text=text.strip(), plan=None)
         if what == 'plain':
-            news.update(text=news.get('words', item['words']), plan=None)
+            news.update(text=alone({**item, **news}), plan=None)
         if what == 'revise' and not (say and say.strip() and news.get('plan', item.get('plan'))):
             return board.error(400, '請先說要改哪裡。')
         if what in ('again', 'larger') or item['state'] == 'done':
@@ -885,10 +908,11 @@ def mount_video(app, board):
             item = await asyncio.to_thread(videos.copy, item, **news)
             videos.items[item['id']] = item
         item.update(news)
-        if not item.get('plan'):
-            item.pop('plan', None)
+        for name in ('plan', 'camera'):
+            if not item.get(name):
+                item.pop(name, None)
         if what == 'keep':
-            videos.say(item, state='written', error='', miss='', fresh=[])
+            videos.say(item, state='written', error='', miss='', fresh=['camera'] if camera is not None and item.get('plan') else [])
             return board.reply(videos.shown(item))
         videos.start(item, what if what in ('write', 'revise') else 'film', say.strip() if what == 'revise' else '')
         await asyncio.sleep(0)

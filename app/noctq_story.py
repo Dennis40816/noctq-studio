@@ -4,6 +4,7 @@ The helper writes a plan from one short wish. The person reads it, changes a lin
 and only then is the video made. A plan is
 {'look': English, 'steps': [{'from', 'to', 'zh', 'en'}], 'camera', 'sound', 'speech', 'music': {'zh', 'en'}}.
 Every line has a name: 's0', 's1'... for the steps, and the names in LINES. A line without English was changed by the person and waits for it.
+Plans of today also have 'who', the main subject in a few English words, and 'auto', the camera line of the helper, which comes back when the person wants no movement of their own.
 """
 import copy
 import json
@@ -12,6 +13,21 @@ import re
 from noctq_script import traditional
 
 LINES = ('camera', 'sound', 'speech', 'music')
+# What the camera can do, in Chinese and in English, as H3 followed it best. Each sentence has a second half that tells how a slow turn ends: without it H3 hardly moves.
+CAMERAS = {
+    'static': ('鏡頭不動', '', 'The camera holds a perfectly static shot', ''),
+    'in': ('鏡頭往主角推近', '', 'The camera pushes in toward {who}', ''),
+    'out': ('鏡頭從主角身邊拉遠', '', 'The camera pulls out, away from {who}', ''),
+    'around': ('鏡頭繞著主角轉', '', 'The camera moves in an arc shot around {who}', ''),
+    'left': ('鏡頭慢慢往左', '，主角移到畫面右邊，左邊多露出一些', 'The camera pans left at slow speed',
+             ' until {who} is in the right third of the frame, still clearly visible, and a little more of the place at the left has come into view'),
+    'right': ('鏡頭慢慢往右', '，主角移到畫面左邊，右邊多露出一些', 'The camera pans right at slow speed',
+              ' until {who} is in the left third of the frame, still clearly visible, and a little more of the place at the right has come into view'),
+    'up': ('鏡頭慢慢往上', '，主角移到畫面下半部，上面多露出一些', 'The camera tilts up at slow speed',
+           ' until {who} is in the lower half of the frame, still clearly visible, and a little more of what is above {who} has come into view'),
+    'down': ('鏡頭慢慢往下', '，主角移到畫面上半部，下面多露出一些', 'The camera tilts down at slow speed',
+             ' until {who} is in the upper half of the frame, still clearly visible, and a little more of what is below, right in front of {who}, has come into view'),
+}
 FIRST = 'The picture you see is the first frame.'
 GOES_ON = ('The picture you see is the last frame of the video until now. The new video goes on from it without a cut: the movement that is there goes on, and then the wish happens. '
            'Describe the person, the clothes and the place with the same words as before.')
@@ -27,7 +43,7 @@ MOVES = """How to tell a movement, so that it can be drawn:
 - A wish of one word is a whole scene: decide on a clear beginning, a middle and an end for it.
 - What the picture shows takes at most two sentences, since the model sees the picture. All the other words are about what changes.
 
-The camera: one movement, with its size and speed, that suits the action. It holds still only when much moves.
+The camera: {camera}
 The sound: one steady sound of the place, then the sound of each movement, recorded loudly and close.
 Somebody speaks only when the wish gives the words. Then "en" is, for example: At 2.5 seconds the young woman with a soft voice (S1) says: <d>[Chinese] the words, unchanged</d>
 Music only when the wish asks for it: instruments, tempo and how it changes.
@@ -38,11 +54,17 @@ SYSTEM = """You plan a short video for the model MiniMax H3 from one short wish.
 
 Answer with this JSON and nothing else:
 {"look": "the style, the framing, who is there and the place, English, at most two sentences",
+ "who": "the main subject in two to four English words, for example: the young woman",
  "steps": [{"from": 0, "to": 1.5, "zh": "這一步發生什麼，繁體中文，30 到 60 字", "en": "the same step in English, 35 to 60 words"}],
- "camera": {"zh": "繁體中文，一句", "en": "one sentence, for example: The camera pushes in with small amplitude at slow speed toward her face."},
+ "camera": {"zh": "繁體中文，一句", "en": "one sentence, for example: The camera pushes in toward the young woman."},
  "sound": {"zh": "繁體中文，一兩句", "en": "two or three sentences"},
  "speech": {"zh": "", "en": ""},
  "music": {"zh": "", "en": ""}}"""
+# When the person has not chosen, the helper does. It tells a movement in the same words that the table has.
+FREE = 'one movement that suits the action, in one plain sentence. It holds still only when much moves. '
+SIDES = ('A camera that goes left, right, up or down goes slowly, and the sentence says at which side of the frame the subject ends and what comes into view, for example: ',
+         'A camera that goes left, right, up or down goes slowly, for example: ')
+CHOSEN = 'the person has chosen its movement: {line} The workbench writes this line. Choose steps that go well with this movement and stay in view with it.'
 SHEET = """
 The attached sheet shows the movement of the person in time order. Each frame has its time in seconds. The first picture, when present, is beside these frames and gives the appearance and place.
 Tell the movement shown in the frames in your own words, with the matching times, through the whole video. Refer to the person and their body movements in natural words; the coloured guide is a movement plan, not part of the scene.
@@ -63,12 +85,29 @@ def ways(seconds):
     return '3 or 4' if seconds <= 6 else '5 or 6'
 
 
-def system(seconds, picture=True, onward=False, ending=False, poses=False):
+def aim(choice, who='', ending=False):
+    """The line of the camera for one of CAMERAS, or an empty one. ending: a last picture says already how the video ends."""
+    zh, zh_end, en, en_end = CAMERAS.get(choice, ('',) * 4)
+    if not zh:
+        return {'zh': '', 'en': ''}
+    return {'zh': zh + ('' if ending else zh_end) + '。', 'en': (en + ('' if ending else en_end) + '.').replace('{who}', who or 'the main subject')}
+
+
+def _camera(choice, ending):
+    """What the helper is told about the camera."""
+    if choice:
+        return CHOSEN.replace('{line}', aim(choice, ending=ending)['en'])
+    bare = ' '.join(aim(name, 'the young woman')['en'] for name in ('static', 'in', 'out', 'around'))
+    return FREE + 'For example: ' + bare + ' ' + SIDES[ending] + aim('left', 'the young woman', ending)['en']
+
+
+def system(seconds, picture=True, onward=False, ending=False, poses=False, camera=''):
     if onward:
         begins = GOES_ON + (ONWARD_TO if ending else '')
     else:
         begins = BOTH if picture and ending else FIRST if picture else LAST if ending else NOTHING
-    return (SYSTEM + (SHEET if poses else '')).replace('{beginning}', begins).replace('{seconds}', f'{seconds:g}').replace('{count}', ways(seconds))
+    text = re.sub(r'\n "camera": .*', '', SYSTEM) if camera else SYSTEM
+    return (text + (SHEET if poses else '')).replace('{beginning}', begins).replace('{camera}', _camera(camera, bool(ending))).replace('{seconds}', f'{seconds:g}').replace('{count}', ways(seconds))
 
 
 def _json(text):
@@ -117,15 +156,30 @@ def _times(steps, seconds):
     return steps
 
 
-def read(text, seconds, request=''):
-    """The plan in an answer, or None when it is something else, for example that the model will not."""
+def _who(value):
+    """The name goes into the middle of a sentence."""
+    return re.sub(r'^(?:the|an?)\s+', 'the ', _text(value).rstrip('.,; '), flags=re.I)
+
+
+def read(text, seconds, request='', camera='', ending=False):
+    """The plan in an answer, or None when it is something else, for example that the model will not. camera: what the person has chosen of CAMERAS."""
     got = _json(text)
     rows = got.get('steps') if got else None
     steps = [{**_line(row, request), 'from': row.get('from'), 'to': row.get('to')} for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     steps = [row for row in steps if row['en']]
     if not steps:
         return None
-    return {'look': _text(got.get('look')), 'steps': _times(steps, seconds), **{name: _line(got.get(name), request) for name in LINES}}
+    plan = {'look': _text(got.get('look')), 'who': _who(got.get('who')), 'steps': _times(steps, seconds), **{name: _line(got.get(name), request) for name in LINES}}
+    plan['auto'] = aim('') if camera else dict(plan['camera'])
+    return aimed(plan, camera, ending) if camera else plan
+
+
+def aimed(plan, choice, ending=False):
+    """The plan with another movement of the camera. Nobody is asked, so it is there at once. choice: one of CAMERAS, or '' for the line that the helper wrote."""
+    after = copy.deepcopy(plan)
+    after.setdefault('auto', dict(plan['camera']))  # A plan from before the choices.
+    after['camera'] = aim(choice, plan.get('who', ''), ending) if choice else dict(after['auto'])
+    return after
 
 
 def told(plan):
@@ -175,8 +229,8 @@ def question(plan, wish, say=''):
     return f'The wish of the video: {wish}\nThe plan now:\n{json.dumps(shown, ensure_ascii=False)}\n{want}'
 
 
-def change(seconds):
-    return CHANGE.replace('{seconds}', f'{seconds:g}').replace('{count}', ways(seconds))
+def change(seconds, ending=False):
+    return CHANGE.replace('{camera}', _camera('', bool(ending))).replace('{seconds}', f'{seconds:g}').replace('{count}', ways(seconds))
 
 
 def merged(plan, answer, seconds, own=()):
@@ -208,6 +262,8 @@ def merged(plan, answer, seconds, own=()):
         if isinstance(got.get(name), dict):
             new = _line(got[name])
             after[name] = {'zh': after[name]['zh'] if name in own else new['zh'], 'en': new['en']}
+            if name == 'camera' and name not in own and after[name] != plan[name]:
+                after['auto'] = dict(after[name])
     if _text(got.get('look')):
         after['look'] = _text(got['look'])
     before = {json.dumps(s, sort_keys=True) for s in plan['steps']}
