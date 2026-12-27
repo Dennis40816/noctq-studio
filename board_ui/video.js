@@ -212,7 +212,7 @@
   if(v.state==='writing')return 'Qwen4 '+(v.plan?'正在改':'正在寫描述')+'（'+clock(v.now)+'）';
   if(v.state==='written')return v.waits?'改過的中文，做影片前會先補英文。':v.fresh?.length?'只改了框起來的地方。':v.plan?'點一行就能改。':'描述是一整段英文，可以直接改。';
   if(v.state==='odd')return '描述沒有照格式寫，也可能是模型不肯寫。下面是它的原文。';
-  if(v.state==='line')return '排隊中，等顯示卡空出來';
+  if(v.state==='line')return v.note||'排隊中，等顯示卡空出來';
   if(v.state==='drawing')return (v.which?v.which+'：':'')+(v.note||(v.steps?'正在做畫面，第 '+v.step+' / '+v.steps+' 步':'正在準備'))+'（'+clock(v.now)+'）';
   if(v.state==='done')return [lasts(v),NAMES.size[v.size],...(v.camera?['鏡頭'+moveName(v.camera)]:[]),...(v.took?['花了 '+clock(v.took)]:[])].join(' · ');
   if(v.state==='stopped')return '已停止';

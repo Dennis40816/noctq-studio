@@ -83,6 +83,13 @@ LoRA、沒選用的 LoRA：內容不會變，所以每個檔案只放一次。
 '''
 
 
+def tidy(work):
+    """The folder around it goes too, unless the mark of a restore is in it, see noctq_autobackup.py."""
+    shutil.rmtree(work, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        work.parent.rmdir()
+
+
 class Trouble(Exception):
     """The backup or the restore cannot go on. The text is for the person."""
 
@@ -724,7 +731,7 @@ class Shelf:
         self.name, self.path, self.stop, self.say = job['folder'], far(job['folder']), stop, say
         self.half = self.path / f".{job.get('id') or 'NoctQ'}.part"  # Always the same name, so a backup that was cut off leaves no more than this one.
         self.lock, self.password, self.choices = job.get('lock'), job.get('password'), Choices(job['folder'])
-        self.date, self.work = moment(), PLACE / WORK
+        self.date, self.work = moment(), PLACE / WORK / 'now'
         self.told, self.saved = 0, time.monotonic()
         self.progress = {'done': 0, 'total': 0, 'files': 0, 'bytes': 0, 'text': ''}
         try:
@@ -1034,7 +1041,7 @@ def backup(job, say=lambda told: None, stop=None):
     except Unreadable as exc:
         problem = problem or f'備份清單沒有存成。{reason(exc)}'
     finally:
-        shutil.rmtree(shelf.work, ignore_errors=True)
+        tidy(shelf.work)
     return {'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
             'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now))}
 
@@ -1127,7 +1134,7 @@ class Return:
     """One restore. Nothing that exists is changed."""
 
     def __init__(self, say, stop, keep):
-        self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK
+        self.say, self.stop, self.keep, self.told, self.work = say, stop, keep, 0, PLACE / WORK / 'now'
         self.added, self.same, self.lines, self.called, self.places, self.drafts, self.talks = dict.fromkeys(KINDS, 0), 0, [], {}, 0, 0, 0
         self.mine = {key: (e.get('stamp'), e.get('same') if e['at'].startswith(SEALED + '/') else e['sha256']) for key, e in known(PLACE / BOOK).get('entries', {}).items()}
 
@@ -1453,7 +1460,7 @@ def restore(job, say=lambda told: None, stop=None, keep=lambda names, owners: No
     except OSError as exc:
         broken.append('這台電腦的磁碟空間不夠，後面的沒有還原。' if full(exc) else reason(exc))
     finally:
-        shutil.rmtree(back.work, ignore_errors=True)
+        tidy(back.work)
     units = {LOOKS: '個', TRAININGS: '個', HISTORY: '筆', SETTINGS: '份', VIDEOS: '支', '沒送出的草稿': '句', '對話': '段'}
     came = '、'.join(f'{kind} {n:,} {units.get(kind, "個")}' for kind, n in [*back.added.items(), ('資料夾', back.places), ('沒送出的草稿', back.drafts), ('對話', back.talks)] if n)
     text = [('已停止。' if halted else '') + (f'補回了{came}。' if came else '沒有缺少的東西，所以沒有加任何檔案。' if not broken and not gone and not halted else '')]

@@ -37,6 +37,7 @@ from noctq_training import HOME, RECIPES, got, state as last_run
 
 PLACE = daily.PLACE  # What waits, and which folder it goes to.
 STATE = PLACE / daily.CHOICES
+MARK = PLACE / daily.WORK / 'restoring'  # Beside the note of the same name. An older release keeps the note but empties this folder when it starts. So without the mark nobody knows whether the restore was done there.
 PRIVATE = ('圖片', '考題', '試畫的 ComfyUI 工作流')  # Parts of a recipe that hold words or file names of the person.
 AGAIN = 3600  # Seconds until a backup that failed is tried once more.
 OFTEN, DAYS = 3, 3  # So many failures in a row, or days without a backup, are worth a word on the page.
@@ -85,6 +86,12 @@ def remember(**changes):
                 if last:
                     raise
                 time.sleep(.025)
+
+
+def cut_off():
+    """The restore that was not ended, or None. When an older release ran in between, it may be done by now. Then what the person deleted since must not come back by itself."""
+    cut = state()['restoring']
+    return {**cut, 'by_hand': True} if cut and not MARK.is_file() else cut
 
 
 def marks():
@@ -404,7 +411,7 @@ def mount_autobackup(app, board):
     def shown():
         told = going.get('told')
         out = {**view(), 'running': told, 'restored': said.get('text') and {**said}, 'cut': None}
-        if not told and (cut := state()['restoring']):  # The workbench ended in the middle of it.
+        if not told and (cut := cut_off()):  # The workbench ended in the middle of it.
             typed, by_hand, away = cut['typed'], cut.get('by_hand', False), not Path(cut['folder']).is_dir()
             out['cut'] = {'date': cut['date'], 'wanted': cut['wanted'], 'alone': not (typed or by_hand or away), 'id': f"cut {cut['date']} {typed} {by_hand}",
                           'text': '還原做到一半，工作台就關了。' + ('請再輸入一次密碼，按「還原勾選的」就會接著做。' if typed else '按「還原勾選的」就會接著做。' if by_hand
@@ -449,10 +456,20 @@ def mount_autobackup(app, board):
             if process.returncode is None:
                 process.kill()
 
+    def unmark():
+        with contextlib.suppress(OSError):
+            MARK.unlink(missing_ok=True)
+            MARK.parent.rmdir()
+
     def note_restore(now):
         """Without it a restore that is cut off does not go on by itself. That is no reason to stop this one."""
         try:
+            if now:
+                MARK.parent.mkdir(parents=True, exist_ok=True)
+                MARK.touch()
             remember(restoring=now)
+            if not now:
+                unmark()
         except OSError as exc:
             log.warning('What is restored was not noted: %r', exc)
 
@@ -480,7 +497,7 @@ def mount_autobackup(app, board):
     def bring_back(folder, date, wanted, own='', typed=False):
         said.clear()
         job = {'folder': folder, 'date': date, 'wanted': wanted}
-        cut = state()['restoring']
+        cut = cut_off()
 
         def after(out):
             left = cut if out.get('problem') else None  # What was cut off before is still not done then.
@@ -501,7 +518,7 @@ def mount_autobackup(app, board):
         """Go on with a restore that was cut off, or begin a backup when it is time for one."""
         if going or board.maintenance.draining:
             return
-        cut = (await asyncio.to_thread(state))['restoring']
+        cut = await asyncio.to_thread(cut_off)
         if cut and not cut['typed'] and not cut.get('by_hand') and await asyncio.to_thread(os.path.isdir, cut['folder']) and not going:  # A cloud drive may come a while after the start.
             return bring_back(cut['folder'], cut['date'], cut['wanted'])
         if (await asyncio.to_thread(state))['private']:
@@ -561,6 +578,7 @@ def mount_autobackup(app, board):
         async def act(_):
             if not going.get('task') and state()['restoring']:  # Nothing runs, so this gives up the restore that was cut off.
                 await asyncio.to_thread(remember, restoring=None)
+                unmark()
             going.update({'stop': True} if going.get('task') else {})
             if going.get('process'):
                 going['process'].stdin.close()
@@ -701,7 +719,10 @@ def mount_autobackup(app, board):
 
     async def watch(app):
         soon()
-        shutil.rmtree(PLACE / daily.WORK, ignore_errors=True)  # A restore that was cut off may have left opened files.
+        for path in MARK.parent.glob('*'):  # A restore that was cut off may have left opened files.
+            if path != MARK:
+                with contextlib.suppress(OSError):
+                    path.unlink() if path.is_file() else shutil.rmtree(path, ignore_errors=True)
 
         async def always():
             await asyncio.sleep(10)  # The page comes first after a start.

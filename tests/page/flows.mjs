@@ -2132,7 +2132,8 @@ const flows = {
     await p.click('#setOpen'); await p.click('#long [data-is="5"]'); await p.click('#many [data-is="1"]'); await p.click('#size [data-is=draft]'); await p.click('#setClose');
     // The model answers with something else: it is shown, and there are two ways on.
     await p.click('#go'); await view('plan'); await p.until(`/I cannot help/.test(${text('#beats')})`); await quiet(); await every('odd');
-    await p.click('text=直接用我的句子'); await view('watch'); await p.until(`!!document.querySelector('#snap video')`); assert.equal(await p.run(text('#watchWish')), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('done');
+    // While ComfyUI works for somebody else, the page says why the video waits.
+    await control({others: true}); await p.click('text=直接用我的句子'); await view('watch'); await p.until(`[...document.querySelectorAll('#snap .note p')].some(e=>e.checkVisibility()&&e.textContent.includes('正在跑別的工作'))`); await every('waits'); await control({others: false}); await p.until(`!!document.querySelector('#snap video')`); assert.equal(await p.run(text('#watchWish')), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('done');
     // The button of the phone goes back to the works. There a wish is one picture, whatever number of versions it has.
     await p.click('text=做大'); await p.until(`${text('#which')}==='2 / 2'&&document.querySelectorAll('#snap video').length===2`); await p.run('history.back()'); await view('works'); await p.until(`${text('.front .top')}==='2 版'`); assert.deepEqual(await p.run(`(()=>{const f=document.querySelector('.front').getBoundingClientRect(),w=document.querySelector('.work').getBoundingClientRect();return [Math.abs(f.height/f.width-4/3)<.02,Math.abs(f.width-w.width)<2]})()`),[true,true],'the picture of a video fills its place'); await every('works');
     // What the model wrote is one line for every step, and a press on a line changes it.

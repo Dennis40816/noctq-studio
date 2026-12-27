@@ -20,7 +20,7 @@ class Maintenance:
 
     def working(self, board):
         """Something that a restart would cut off. A training is a process of its own, see training()."""
-        return bool(self.writes or self.draining or (board.active is not None or board.generation is not None) and not standing_by.is_set()
+        return bool(self.writes or self.draining or (board.active is not None or board.generation is not None) and board.generation not in standing_by
                     or board.vision_active or board.assistant_task is not None or getattr(board, 'videos', None) and board.videos.busy())
 
     def unavailable(self, board):

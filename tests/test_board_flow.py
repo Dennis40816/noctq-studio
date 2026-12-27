@@ -2658,6 +2658,75 @@ b.write_missed('a' * 32, {'missed': ['a hat'], 'expanded': True, 'seed': 1}, 'a 
 print(seen)''')
         self.assertEqual(said, "[True, ['a hat'], False]")
 
+    def gaps_that_wait(self, count):
+        """The question about the gap of their style waits for somebody else's work in ComfyUI. Returns (their ids, what waits until one of them does)."""
+        self.lab.control(writer='{"slot_0":"冬天"}', others=True, steps_delay=.01)
+        style = {'name': '卡片', 'text': '一張[季節]主題的卡片。', 'soft': True}
+        return [self.lab.submit(prompt='一隻貓', style=style, style_gaps=True) for _ in range(count)], lambda jid: self.lab.wait(jid, ('running',), where=lambda j: '別的工作' in j['stage'])
+
+    def test_a_gap_that_waited_for_comfyui_was_never_sent(self):
+        (jid,), waits = self.gaps_that_wait(1)
+        for _ in range(3):  # However often.
+            waits(jid)
+            self.lab.board.kill()
+            self.lab.board.start()
+        waits(jid)
+        self.assertEqual([row[2:] for row in self.noted()], [(0, 0)])
+        self.lab.control(others=False)
+        job = self.lab.wait(jid)
+        self.assertEqual((job['status'], '冬天' in job['options']['style']['text']), ('done', True))
+
+    def test_a_gap_that_waits_for_comfyui_stops_at_once(self):
+        (first, second, third), waits = self.gaps_that_wait(3)
+        waits(first)
+        self.assertEqual(self.lab.call('/api/stop', {'key': first})[0], 202)
+        self.assertEqual(self.lab.wait(first, ('failed',), seconds=3)['stage'], '已停止')
+        waits(second)
+        time.sleep(1.5)  # The question of the first one has ended as well.
+        health = self.lab.call('/health')[1]
+        self.assertEqual((health['busy'], health['working']), (False, False), 'the next one waits, and an update can still come')
+        self.lab.control(others=False)
+        self.assertEqual([self.lab.wait(jid)['status'] for jid in (second, third)], ['done', 'done'])
+        self.assertIn('冬天', self.lab.job(third)['options']['style']['text'])
+
+    def test_a_picture_in_the_trash_is_not_drawn_again(self):
+        def cut(jid):
+            """It was with ComfyUI, and that one is up but does not answer."""
+            self.begun(jid)
+            self.lab.board.kill()
+            self.lab.comfy.kill()
+            deaf = socket.create_server(('127.0.0.1', self.lab.comfy.port))
+            self.lab.board.start()
+            self.assertEqual(self.lab.job(jid)['status'], 'failed')
+            return deaf
+
+        def back(deaf):
+            deaf.close()
+            self.lab.comfy.start()
+            self.lab.control(steps_delay=.01)
+        # The rest of a batch goes on.
+        first = self.lab.submit(prompt='a tower', count=3, seed=5)
+        deaf = cut(first)
+        self.assertEqual(self.lab.call('/api/archive', {'ids': [first], 'archive': True})[1]['changed'], 1)
+        back(deaf)
+        jobs = self.drawn(2)
+        self.assertEqual([(j['status'], j['options']['seed'], j['nth']) for j in jobs], [('done', 6, 1), ('done', 7, 2)])
+        self.assertEqual(self.lab.control()['prompt'], 2)
+        self.assertEqual([(j['id'], j['status']) for j in self.now()['trash']], [(first, 'failed')])
+        self.assertEqual(self.noted(), [])
+        # Not when the others are there too.
+        self.lab.control(steps_delay=.15)
+        second = self.lab.submit(prompt='a boat', count=3)
+        self.lab.wait(second)
+        until = time.monotonic() + 20
+        while (now := self.now()['active']) in (None, second) and time.monotonic() < until:
+            time.sleep(.05)
+        deaf = cut(now)
+        self.assertEqual(self.lab.call('/api/archive', {'ids': [second, now], 'archive': True})[1]['changed'], 2)
+        back(deaf)
+        self.assertEqual(len(self.drawn(2)), 2)
+        self.assertEqual(self.lab.control()['prompt'], 0)
+
     def test_what_waited_for_the_card_was_never_sent(self):
         other = Lease(self.lab.folder / 'lease', 'other')
         with other.hold('train'):
