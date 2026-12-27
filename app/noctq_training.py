@@ -66,7 +66,18 @@ LATELY = 12 * 3600  # Seconds. A run that broke off longer ago is not taken up w
 SMALL = 512
 OWN_EDGE = 768, 1440  # A smaller picture is too small for the model to draw well. 1440 squared is 1920 x 1080, and what is larger takes too much time and memory.
 LOOKERS = (BUILT_IN, OTHER_CLIP, OLLAMA, *CONFIG.large)
-BEST = CONFIG.training_helper or OLLAMA if CONFIG.training_helper or CONFIG.vision_model else BUILT_IN  # Writes and checks in a new training, until the person chooses another one for it.
+
+
+def first_choice(config):
+    """The model that writes and checks in a new training, until the person chooses another one: the one of the settings file, or else one on Basalt, which answers fastest."""
+    if config.training_helper:
+        return config.training_helper
+    quick = [helper for helper in config.large if helper.startswith('basalt:')]
+    known = [helper for helper in quick if any(family in helper.lower() for family in CORRECTED)]
+    return next(iter(known or quick), OLLAMA if config.vision_model else BUILT_IN)
+
+
+BEST = first_choice(CONFIG)
 MODELS, THOUGHTS = ('描述模型', '檢查模型'), ('描述思考', '檢查思考')  # Who writes and who checks, and how much each of them thinks: {name of the model: level}, see noctq_effort. So every model keeps its own.
 
 
