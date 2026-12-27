@@ -557,7 +557,7 @@ def put_details(opts, prompt, pictures=(), number=0):
         if pictures and text == prompt:  # The first picture of an edit is drawn from the words as they were typed.
             return prompt, None
     except Unchanged as exc:
-        opts['write_note'] = f"{exc}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
+        opts['write_note'] = f"{str(exc).rstrip('。')}，已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。"
         return prompt, None
     if alone:  # The prompt of such a job is only its title, so it stays.
         opts.update(style_details=text, expanded=True)
@@ -582,12 +582,14 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
         progress(jid, stage='補寫畫面細節', step=0, total=0)
     keep_note(jid, sent=True)
-    run_words = []
+    fresh = {}  # {number: words} that a model wrote now. The others were read before.
     with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {len(run['ids'])} 份，共 {run['total']} 份")
         given = opts.get('first')
         text, name = put_details(opts, prompt, pictures, number)
+        if opts.get('expanded') and not (given and number == 0):
+            fresh[number] = text
         if live_words := hears.get():
             live_words.settled(text)
         changed = {'prompt': name} if name else {}
@@ -596,8 +598,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
             if is_large(opts.get('helper')) and 'write_note' not in opts:
                 noctq_steps.told.get()('made', made=1)
                 began = time.monotonic()
-                write_further(jid, run, number + 1, pictures)
-                run_words = [w and w['prompt'] for w in run['words']]
+                fresh.update(write_further(jid, run, number + 1, pictures))
                 if clock:
                     clock.texts, clock.more = 1 + len(run['words']), time.monotonic() - began
                 if clock and still_there():  # Words that were written ahead take no time, and nobody shall learn one from them.
@@ -613,21 +614,27 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
                 write_waiting(jid, opts, clock)
             finally:
                 hears.reset(quiet)
-        if opts.get('sheet') and not given and number == 0 and opts.get('expanded'):
-            note_words(jid, opts, prompt, [text, *run_words])
+        note_words(jid, opts, prompt, fresh, run)
     keep_note(jid, sent=False)
     return text
 
 
-def note_words(jid, opts, prompt, texts):
-    """The words that this picture wrote for itself are a version of its sentence too, so that one can go back to them."""
+def note_words(jid, opts, prompt, texts, run=None):
+    """The words that pictures wrote for themselves are a version of their sentence too, so that one can go back to them. texts: {number: words}. Every picture of the batch names the version that has its words."""
+    if not texts or not opts.get('sheet'):
+        return
+    typed = opts.get('typed')
+    body = {'sentence': '' if opts.get('style_only') else prompt, 'how': 'auto', **({'typed': typed} if typed and typed != prompt else {}), **{k: opts[k] for k in ('helper', 'think', 'seed', 'places') if opts.get(k) is not None},
+            **({'base': opts['previous']} if opts.get('previous') else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
+            **({'style': opts['style']['name']} if opts.get('style') else {}), **({'look': True} if opts.get('style_only') else {})}
     try:
-        noctq_writing.keep(sys.modules[__name__], opts['sheet'], jid, {'sentence': '' if opts.get('style_only') else prompt, 'how': 'auto', 'texts': texts, **{k: opts[k] for k in ('helper', 'think', 'seed') if opts.get(k) is not None},
-                                                                      **({'style': opts['style']['name']} if opts.get('style') else {}), **({'look': True} if opts.get('style_only') else {})})
-        opts['version'] = jid
+        opts['version'] = noctq_writing.filled(sys.modules[__name__], opts['sheet'], opts.get('version'), jid, texts, body)
         update(jid, options=opts)
     except sqlite3.OperationalError as exc:  # The picture matters more.
         log.warning('A version was not stored for %s: %s', jid, exc)
+        return
+    if run:
+        run['options'] = json.dumps({**json.loads(run['options']), 'version': opts['version']}, ensure_ascii=False)
 
 
 WRITTEN_AT_ONCE = noctq_steps.AT_ONCE  # Texts while a large model is there, for a batch and for the jobs in line. Loading it again takes longer than one more text.
@@ -651,8 +658,8 @@ class Further:
 
 
 def write_further(jid, run, number, pictures=()):
-    """The words for the next pictures of this batch, as long as the large model is there. number: of the first of them, see number_of()."""
-    ready, begun = run.setdefault('words', []), len(run['ids'])
+    """The words for the next pictures of this batch, as long as the large model is there. number: of the first of them, see number_of(). Returns {number: words} of the new ones."""
+    ready, begun, made = run.setdefault('words', []), len(run['ids']), {}
 
     def wanted():
         return batch is run and (run['left'] > len(ready) or None in ready[:run['left']])
@@ -670,12 +677,14 @@ def write_further(jid, run, number, pictures=()):
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
                 break
             ready[at:at + 1] = [{'prompt': name, **{k: opts[k] for k in ('expanded', 'typed', 'composed') if k in opts}}]
+            made[number + at] = name
             noctq_steps.told.get()('made', made=1 + sum(w is not None for w in ready))
             bump()  # The page shows them under the pictures that still wait.
     except Dropped:
         pass
     finally:
         noctq_stop.current.reset(token)
+    return made
 
 
 AS_ASKED = 'expand', 'vary', 'first', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
@@ -714,26 +723,40 @@ def write_waiting(jid, opts, clock=None):
             if not noctq_steps.early(asked, bool(row and row['reference'])) or any(asked.get(k) != opts.get(k) for k in ('helper', 'think')):
                 continue
             plan = asked.get('line') or {}
-            count, first, ready = plan.get('count', 1) if asked.get('vary') else 1, None, []
+            count, first, ready, fresh, fails = plan.get('count', 1) if asked.get('vary') else 1, None, [], {}, False
+            read = [asked.get('first'), *asked.get('texts', ())]  # He has read these, so nobody writes them anew.
             token = noctq_stop.current.set(Further(noctq_stop.current.get(), lambda: waits(other)))
             try:
                 with seen_by(asked, row['reference']) as pictures:
-                    while len(ready) < count and not (ready and full()):
-                        theirs = {**asked, 'seed': (asked['seed'] + len(ready)) % 2**32}
-                        noctq_steps.told.get()('made', made=wrote + written)
-                        progress(jid, stage=f'補寫第 {along + 2} 件（排隊中）' + (f'，第 {len(ready) + 1} 份' if count > 1 else ''))
+                    while (n := len(ready)) < count:
+                        given = read[n] if n < len(read) else None
+                        if ready and (given or fails or full()):  # None: that picture gets its own when it is its turn.
+                            ready += later_words([given], asked, row['prompt'], 1)
+                            continue
+                        theirs = {**asked, 'seed': (asked['seed'] + n) % 2**32}
+                        if not given:
+                            noctq_steps.told.get()('made', made=wrote + written)
+                            progress(jid, stage=f'補寫第 {along + 2} 件（排隊中）' + (f'，第 {n + 1} 份' if count > 1 else ''))
                         with noctq_steps.for_others():
-                            _, name = put_details(theirs, row['prompt'], pictures, number_of(row, asked) + len(ready))
+                            _, name = put_details(theirs, row['prompt'], pictures, 0 if given else number_of(row, asked) + n)
                         if 'write_note' in theirs or not name and (ready or not pictures):  # Something is wrong with the model. The job tries it again when it is its turn.
-                            break
+                            if not ready:
+                                break
+                            fails = True
+                            continue
                         first = first or theirs  # Of an edit it may be drawn from the words as they were typed, and has no other name then.
                         ready.append({'prompt': name or row['prompt'], **{k: theirs[k] for k in ('expanded', 'typed', 'composed') if k in theirs}})
-                        written += 1
+                        if not given:
+                            written += 1
+                            if theirs.get('expanded'):
+                                fresh[number_of(row, asked) + n] = name
             finally:
                 noctq_stop.current.reset(token)
             if not ready:
                 break
             if waits(other):
+                first.pop('texts', None)  # They are among the words now.
+                note_words(other, first, row['prompt'], fresh)
                 first['line'] = {**plan, 'written': True, **({'words': ready[1:], 'asked': {'prompt': row['prompt'], 'options': {k: asked.get(k) for k in AS_ASKED}}} if count > 1 else {})}
                 update(other, prompt=ready[0]['prompt'], options=first)
                 along += 1
@@ -903,11 +926,18 @@ async def process(jid, opts, reference, prompt):
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
             await asyncio.to_thread(keep_note, jid, False)
         if writing := opts.pop('writing', None):  # It was sent while its words were being written. The card is not ours yet, or they would never come.
-            texts = await noctq_writing.arrived(writing, lambda: (way.enter('wait', note='補寫寫完就畫'), progress(jid, stage='等補寫寫完'))) or await asyncio.to_thread(written_before, writing)
+            texts, kept, why = await noctq_writing.arrived(writing, lambda: (way.enter('wait', note='補寫寫完就畫'), progress(jid, stage='等補寫寫完')), lambda: asyncio.to_thread(written_before, writing))
+            ours, news = batch if batch and batch['current'] == jid else None, {}
             if texts and texts[0]:
-                opts.update(first=texts[0], version=writing)
-                if batch and batch['current'] == jid:
-                    batch['words'] = later_words(texts[1:], opts, prompt, batch['left'])
+                news = {'version': writing} if kept else {}
+                opts['first'] = texts[0]
+                if ours:
+                    ours['words'] = later_words(texts[1:], opts, prompt, ours['left'])
+            else:  # Never without a word: why, and what this one is drawn from.
+                news = {'unwritten': f"補寫沒有寫成：{why.removeprefix('補寫失敗：').rstrip('。')}。{'照先前那一版的字畫' if opts.get('first') else '這張自己再寫一次'}。"}
+            opts.update(news)
+            if ours and (kept or opts.get('first')):
+                ours['options'] = json.dumps({**json.loads(ours['options']), **news}, ensure_ascii=False)
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
         helpers = beside.of(opts)
         sizes.fine.set(bool(opts.get('fine')))  # The threads that draw get a copy of it.

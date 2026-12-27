@@ -84,6 +84,23 @@ class Writing(unittest.TestCase):
         graph = json.loads(Image.open(io.BytesIO(self.env.call('/image/' + jid, raw=True)[1])).info['prompt'])
         return max((n['inputs']['prompt'] for n in graph.values() if n['class_type'].startswith('TextEncode')), key=len)
 
+    def rows(self, first, seconds=40):
+        """The pictures of a batch, when all of them are there."""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            last = self.env.call('/api/jobs')[1]['last_batch']
+            if last and last['id'] == first:
+                return [self.env.job(j) for j in last['ids']]
+            time.sleep(.05)
+        raise AssertionError('the batch does not end')
+
+    def busy(self):
+        """A picture that writes, so that whatever is sent now stands in the line behind it."""
+        jid = self.env.submit(prompt='一座燈塔', expand=True, helper=FAST)
+        self.env.wait(jid, states=('running',))
+        time.sleep(.4)
+        return jid
+
     def test_the_letters_come_while_it_writes_and_the_end_is_what_is_kept(self):
         self.engine(pace=.01)
         id, sheet = self.begin()
@@ -151,12 +168,8 @@ class Writing(unittest.TestCase):
     def test_a_stop_keeps_what_is_there(self):
         self.engine(pace=.03)
         id, sheet = self.begin()
-        for _ in range(200):
-            time.sleep(.05)
-            with_text = self.env.call('/api/jobs')[1]['writing']
-            if with_text and with_text['state'] == 'write':
-                break
-        time.sleep(1.9)
+        letters = []
+        self.hear(id, until=lambda part: letters.append(part.get('whole') or part.get('add') or '') or len(''.join(letters)) >= LONG.index('。') + 8)
         self.env.call(f'/api/writing/{id}/stop', {})
         end = self.hear(id)[-1][1]['done']
         self.assertEqual((end['how'], end['texts'][0][-1]), ('half', '。'), end)
@@ -210,6 +223,8 @@ class Writing(unittest.TestCase):
                 raise RuntimeError('一個秘密')
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
         from noctq_live import Live
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
+        from noctq_live import Live
         live = Live()
         live._also.append(Bad())
         with self.assertLogs('noctq-board.live', 'WARNING') as log:
@@ -255,6 +270,7 @@ class Writing(unittest.TestCase):
         id, _ = self.begin(sheet)
         job = self.env.wait(self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, writing=id, sheet=sheet, texts=['我讀過的那一版。']))
         self.assertEqual((job['status'], job['prompt']), ('done', '我讀過的那一版。'), 'the version that was shown is drawn')
+        self.assertRegex(job['options']['unwritten'], '^補寫沒有寫成：.+。照先前那一版的字畫。$')
         job = self.env.wait(self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, writing=id))
         self.assertEqual((job['status'], job['prompt']), ('done', '湖邊的小木船'))
         self.assertTrue(job['options']['write_note'])
@@ -299,6 +315,121 @@ class Writing(unittest.TestCase):
         self.assertEqual([(v['id'], v['how'], v['texts']) for v in self.words(sheet)], [(jid, 'auto', [job['prompt']])])
         self.assertEqual(job['options']['version'], jid)
 
+    def test_a_set_in_the_line_keeps_the_words_that_were_read(self):
+        self.engine(pace=.03)
+        self.busy()
+        chats, read = self.engine()['chats'], ['第一隻狗在草地上。', '第二隻狗在沙灘上。', '第三隻狗在雪地上。']
+        first = self.env.submit(prompt='一隻狗', expand=True, helper=FAST, count=3, vary=True, sheet=name(), texts=read)
+        some = self.env.submit(prompt='一隻貓', expand=True, helper=FAST, count=3, vary=True, texts=['第一隻貓。', None, '第三隻貓。'])
+        self.engine(pace=.002)
+        rows = self.rows(first)
+        self.assertEqual([r['prompt'] for r in rows], read)
+        self.assertEqual({r['options']['typed'] for r in rows}, {'一隻狗'})
+        self.assertEqual(len({r['options']['seed'] for r in rows}), 3)
+        rows = [r['prompt'] for r in self.rows(some)]
+        self.assertEqual((rows[0], rows[1][:4], rows[2]), ('第一隻貓。', LONG[:4], '第三隻貓。'))
+        self.assertEqual(self.engine()['chats'], chats + 1, 'only the one without words was written')
+
+    def test_a_picture_in_the_line_waits_for_the_words_it_was_sent_with(self):
+        self.engine(pace=.03)
+        self.busy()
+        id, sheet = self.begin(prompt='一隻狗')
+        jid = self.env.submit(prompt='一隻狗', expand=True, helper=FAST, sheet=sheet, writing=id)
+        time.sleep(1)
+        self.engine(answer=NIGHT)
+        job, done = self.env.wait(jid), self.hear(id)[-1][1]['done']
+        self.assertEqual((self.job_text(jid), job['options']['version']), (done['texts'][0], id))
+        self.assertEqual([v['id'] for v in self.words(sheet)], [id], 'and nobody writes a second one')
+
+    def test_every_picture_of_a_set_names_the_version_that_has_its_words(self):
+        def named(rows, sheet):
+            texts = {v['id']: v['texts'] for v in self.words(sheet)}
+            for n, row in enumerate(rows):
+                self.assertEqual(texts[row['options']['version']][n], row['prompt'], n)
+            return texts
+        # Nobody looked at the card: the first one writes for all of them, or each one writes its own when it is its turn.
+        for helper in FAST, None:
+            with self.subTest(helper=helper):
+                self.env.control(writer=LONG)
+                sheet = name()
+                rows = self.rows(self.env.submit(prompt='一隻鳥', expand=True, count=3, vary=True, sheet=sheet, **({'helper': helper} if helper else {})))
+                self.assertEqual(len(named(rows, sheet)), 1, 'they are one version')
+        # One that was left open gets its words when it is its turn, and they are found there.
+        sheet, id = name(), name()
+        self.env.call('/api/words/' + sheet, {'id': id, 'texts': ['橋的第一份字。', None], 'how': 'first', 'sentence': '一座橋'})
+        rows = self.rows(self.env.submit(prompt='一座橋', expand=True, helper=FAST, count=2, vary=True, sheet=sheet, version=id, texts=['橋的第一份字。', None]))
+        self.assertEqual(list(named(rows, sheet)), [id])
+        # The same open place once more: what stands there by now is not replaced.
+        rows = self.rows(self.env.submit(prompt='一座橋', expand=True, helper=FAST, count=2, vary=True, sheet=sheet, version=id, texts=['橋的第一份字。', None]))
+        named(rows, sheet)
+        # Sent while a new set was being written, with the one before it in the card.
+        old = {'id': name(), 'texts': ['舊的一。', '舊的二。', '舊的三。'], 'how': 'hand', 'sentence': '一隻鳥'}
+        sheet = name()
+        self.env.call('/api/words/' + sheet, old)
+        self.engine(pace=.01)
+        id, _ = self.begin(sheet, prompt='一隻鳥', other=True, count=3, vary=True)
+        rows = self.rows(self.env.submit(prompt='一隻鳥', expand=True, helper=FAST, count=3, vary=True, sheet=sheet, writing=id, texts=old['texts'], version=old['id']))
+        self.assertEqual({r['options']['version'] for r in rows}, {id})
+        named(rows, sheet)
+
+    def test_a_job_that_is_faster_than_its_writing_waits_a_moment(self):
+        id, sheet = name(), name()
+        jid = self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, writing=id, sheet=sheet)
+        self.env.wait(jid, states=('running',))
+        time.sleep(1)  # Its pictures were on their way.
+        self.engine(answer=NIGHT)
+        self.begin(sheet, id)
+        job, done = self.env.wait(jid), self.hear(id)[-1][1]['done']
+        self.assertEqual((job['prompt'], job['options']['version']), (done['texts'][0], id))
+        # One that never comes does not hold it up for ever, and it says so.
+        job = self.env.wait(self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, writing=name(), sheet=sheet))
+        self.assertEqual((job['status'], job['prompt'], job['options']['unwritten']), ('done', NIGHT, '補寫沒有寫成：工作台沒有收到這次補寫。這張自己再寫一次。'))
+
+    def test_a_change_of_several_texts_keeps_the_ones_it_did_not_reach(self):
+        texts = ['第一段很長的字，他自己改過。', '第二段很長的字，他自己改過。', '第三段很長的字，他自己改過。']
+        self.engine(answer=NIGHT, pace=.02)
+        id, sheet = self.begin(hint='改成夜景', texts=texts)
+        self.hear(id, until=lambda part: part.get('n') == 1)
+        time.sleep(1)
+        self.env.call(f'/api/writing/{id}/stop', {})
+        end = self.hear(id)[-1][1]['done']
+        self.assertEqual((end['how'], end['texts'][0], end['texts'][2], end['stayed'][-1]), ('half', NIGHT, texts[2], 2), end)
+        self.assertTrue(all(end['texts']), end)
+        self.engine(answer=NIGHT, pace=.02)
+        id, _ = self.begin(sheet, hint='改成夜景', texts=texts)
+        self.hear(id, until=lambda part: part.get('n') == 0)
+        time.sleep(.3)
+        self.engine(answer='短', pace=0)
+        end = self.hear(id)[-1][1]['done']
+        self.assertEqual((end['texts'], end['stayed']), ([NIGHT, *texts[1:]], [1, 2]), 'and the page can say which ones')
+
+    def test_a_stop_keeps_one_short_sentence_and_is_never_lost(self):
+        self.engine(answer='霧很濃。船只露出船頭，' + LONG, pace=.12)
+        id, sheet = self.begin()
+        seen = []
+        self.hear(id, until=lambda part: seen.append((0, part)) or '船只' in self.joined(seen))
+        self.env.call(f'/api/writing/{id}/stop', {})
+        end = self.hear(id)[-1][1]['done']
+        self.assertEqual((end['how'], end['texts']), ('half', ['霧很濃。']))
+        # The stop comes before the writing: its pictures were still on their way.
+        self.engine(pace=.002)
+        id, chats = name(), self.engine()['chats']
+        self.env.call(f'/api/writing/{id}/stop', {})
+        self.begin(sheet, id)
+        self.assertIsNone(self.hear(id, 5)[-1][1]['done'])
+        self.assertEqual((self.engine()['chats'], len(self.words(sheet)), self.env.call('/api/jobs')[1]['writing']), (chats, 1, None))
+
+    def test_the_page_hears_which_round_it_is_and_how_long_it_took(self):
+        self.engine(answer=NIGHT, pace=.03)
+        id, sheet = self.begin(typed='小木船')
+        self.assertEqual(self.env.call('/api/jobs')[1]['writing']['typed'], '小木船', 'another page can bring the sentence back')
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual((done['rounds'], done['seconds'] >= 1), (1, True), done)
+        id, _ = self.begin(sheet, detail='rich')
+        rounds = [(part['round'], part['why']) for _, part in self.hear(id) if part.get('round')]
+        self.assertIn((2, 'more'), rounds)
+        self.assertGreater(self.words(sheet)[1]['rounds'], 1)
+
     def test_words_on_their_way_are_taken_over(self):
         self.engine(pace=.02)
         chats, draft = self.engine()['chats'], {'prompt': '一座燈塔', 'expand': True, 'helper': FAST}
@@ -324,6 +455,11 @@ class Writing(unittest.TestCase):
                 self.assertEqual(self.env.wait(jid)['status'], 'done')
                 self.assertEqual(seen['text'], self.job_text(jid))
                 self.assertEqual(sum(len(p['text']) for p in seen['parts']) <= len(seen['text']), True)
+        # Of a set it is the picture that is on the page.
+        read = ['第一隻貓在窗邊。', '第二隻貓在屋頂上，天空很藍。', None]
+        for n, (text, later) in enumerate([(read[0], ['其他張：輪到時才寫']), (read[1], ['其他張：輪到時才寫']), ('一隻貓', ['補寫：輪到時才寫'])]):
+            seen = self.env.call('/api/sent', {'prompt': '一隻貓', 'expand': True, 'count': 3, 'vary': True, 'texts': read, 'nth': n})[1]
+            self.assertEqual((seen['text'], seen['later']), (text, later))
         seen = self.env.call('/api/sent', {'prompt': '一隻貓', 'turbo': True, 'negative': '雨傘', 'expand': True, 'count': 3, 'vary': True})[1]
         self.assertEqual((seen['text'], seen['unread'], seen['later']), ('一隻貓', True, ['補寫：輪到時才寫', '其他張：輪到時才寫']))
 
@@ -357,6 +493,18 @@ class Writing(unittest.TestCase):
 
 class Alone(unittest.TestCase):
     """What needs a workbench of its own."""
+
+    def test_a_further_question_says_why_it_is_asked(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
+        from noctq_live import Live
+        live = Live()
+        seen = lambda: (live.state.get('round'), live.state.get('why'))
+        live.asks(False), live.ready()
+        self.assertEqual(seen(), (None, None), 'the first one needs no word')
+        live.heard('短'), live.asks(False), live.ready()
+        self.assertEqual(seen(), (2, 'again'), 'the answer did not serve')
+        live.settled('湖面停著一艘船。'), live.asks(False), live.ready()
+        self.assertEqual(seen(), (3, 'more'), 'it goes on behind what stands')
 
     def test_a_restart_in_the_middle_and_a_backup(self):
         with own_folder(Together()) as folder:

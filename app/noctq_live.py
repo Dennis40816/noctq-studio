@@ -31,8 +31,11 @@ class Live:
         self.state = {'state': 'wait'}
         self.texts = {}  # {number: [what is settled, what is being written]}
         self.at = 0  # The picture of the set whose words are written now.
+        self.tries = {}  # {number: how often the model was asked for this text}
+        self.round = {}  # From the second question on: which one it is, and why there is one more.
         self.turn = 0  # Grows with every change.
         self.end = None  # The last thing that a page hears.
+        self.since = None  # When its turn came.
         self._lock, self._news, self._also = threading.RLock(), {}, []
 
     # ---------- the thread that writes ----------
@@ -47,7 +50,8 @@ class Live:
     @safely
     def tell(self, state, text=None, **more):
         with self._lock:
-            now = {'state': state, **({'text': text} if text else {}), **more}
+            now = {'state': state, **({'text': text} if text else {}), **more, **self.round}
+            self.since = self.since or (time.monotonic() if state != 'wait' else None)
             if now != self.state:
                 self.state = now
                 self._changed()
@@ -69,6 +73,8 @@ class Live:
         """A question begins. The words of one that did not serve go."""
         with self._lock:
             kept, _ = self.texts.get(self.at, ('', ''))
+            self.tries[self.at] = turn = self.tries.get(self.at, 0) + 1
+            self.round = {'round': turn, 'why': 'more' if kept else 'again'} if turn > 1 else {}  # Behind words that stand it goes on. Without any, the last answer did not serve.
             self.texts[self.at] = [kept, '']
             self._sees = sees
             self._changed()
@@ -90,7 +96,7 @@ class Live:
             kept, raw = self.texts.get(self.at, ('', ''))
             self.texts[self.at] = [kept, piece if anew else (raw + piece).lstrip()]
             if self.state['state'] != 'write':
-                self.state = {'state': 'write'}
+                self.state = {'state': 'write', **self.round}
             self._changed()
             for other in self._also:
                 other.at = self.at
@@ -99,7 +105,7 @@ class Live:
     def joins(self, other):
         """other goes on as a copy of this one: somebody asked for the very words that are on their way."""
         with self._lock:
-            other.at, other.texts, other.state = self.at, {n: [*text] for n, text in self.texts.items()}, self.state
+            other.at, other.texts, other.state, other.since = self.at, {n: [*text] for n, text in self.texts.items()}, self.state, self.since
             self._also.append(other)
             other._changed()
 
@@ -119,7 +125,7 @@ class Live:
 
     # ---------- whoever listens ----------
     async def listen(self, write, gone):
-        """write() gets {'state'} and more, {'n', 'whole'} for all of a text, {'n', 'add'} for what goes behind it, and at last the end. sure: so many letters of it are settled."""
+        """write() gets {'state'} and more (ran: the seconds since its turn came), {'n', 'whole'} for all of a text, {'n', 'add'} for what goes behind it, and at last the end. sure: so many letters of it are settled."""
         loop, news = asyncio.get_running_loop(), asyncio.Event()
         news = self._news.setdefault(loop, news)
         turn, state, seen, spoke = -1, None, {}, time.monotonic()
@@ -127,7 +133,7 @@ class Live:
             with self._lock:
                 fresh, now, texts, end = self.turn != turn, self.state, self.shown() if self.turn != turn else {}, self.end
                 turn = self.turn
-            parts = [now] if fresh and now != state else []
+            parts = [{**now, **({'ran': round(time.monotonic() - self.since)} if self.since else {})}] if fresh and now != state else []
             state = now
             for n, (text, sure) in texts.items():
                 had, was = seen.get(n, (None, 0))
