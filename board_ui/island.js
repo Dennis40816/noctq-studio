@@ -478,7 +478,7 @@ function createIsland(){
   // A picture always has a way into the reader. Other tasks unfold their text in place.
   const full=!w.id&&said.dataset.of===String(w.id)&&!!said.querySelector('.i-asked.all');
   const several=!!w.sents?.length,action=w.id?'data-act="words" data-id="'+safe(w.id)+'" aria-haspopup="dialog" aria-controls="readDialog"':'data-act="all" aria-expanded="false" hidden';
-  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" '+action+'><span>全文</span>'+icon(w.id?'right':'down')+'</button>',
+  part(said,JSON.stringify([w.id,w.asked]),()=>'<p class="i-asked">'+safe(w.asked)+'</p><button type="button" class="i-more" '+action+'><span>'+(w.id?'怎麼畫的':'全文')+'</span>'+icon(w.id?'right':'down')+'</button>',
    q=>{const p=q('.i-asked');if(!w.id&&!p.classList.contains('all')&&!sheet.hidden)q('[data-act=all]').hidden=p.scrollHeight<=p.clientHeight+2;});
   said.dataset.of=w.id;if(full&&!said.querySelector('.i-asked.all'))deeds.all(said.querySelector('[data-act=all]'));
   const same=node.dataset.of===String(w.id),unfolded=same?[...node.querySelectorAll('[aria-expanded=true]')].map(b=>b.dataset.act):[];
