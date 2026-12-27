@@ -94,6 +94,15 @@ window.noctqDesk=(()=>{
   const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   const many=groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
+  const keep=[
+   ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void starAsked([j.id],!j.starred)],
+   ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
+   tile>1&&['整組 '+tile+' 張移到資料夾',PATHS.folder,()=>noctqFolders.group(familyOf(j),placeOf(j))],
+   ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],
+   ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
+   ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
+  ];
+  if(finger.matches)keep.splice(1,0,keep.pop()); // Four signs stand in a row there, and a picture is saved more often than its words.
   return [stage?ofStage():[],[
    !large&&['打開大圖',PATHS.open,()=>open(about)],
    ready&&['改這張',PATHS.edit,away(()=>studio.change(j))],
@@ -102,14 +111,7 @@ window.noctqDesk=(()=>{
    plain&&['去背',sign('previewCut'),send({backdrop:'none'}),!busy],
    ready&&['借畫風',sign('previewStyle'),away(()=>{studio.change(j);by('intentStyle').click();})],
    [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
-  ],[
-   ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void starAsked([j.id],!j.starred)],
-   ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
-   tile>1&&['整組 '+tile+' 張移到資料夾',PATHS.folder,()=>noctqFolders.group(familyOf(j),placeOf(j))],
-   ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],
-   ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
-   ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
-  ],[
+  ],keep,[
    many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
    ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
    ready&&!!document.documentElement.dataset.video&&['做成影片',sign('previewVideo'),()=>location.assign('/video?from='+j.id)],
@@ -118,7 +120,7 @@ window.noctqDesk=(()=>{
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
    eligible(j)&&sure&&[tile>1?'只把'+one+'移到垃圾桶':'把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
    tile>1&&['整組 '+tile+' 張移到垃圾桶',PATHS.drop,()=>void trashFamily(familyOf(j),at,null,placeOf(j))],
-  ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,()=>{},false]]];
+  ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,null]]];
  }
  const menuOf=about=>({id:'pictureMenu',label:'對這張圖',at:about.at,groups:entries(about)});
  // A button with three dots opens the same list. It stands beside the button, so it hides as little of the picture as it can. id: another picture than the one on the page.

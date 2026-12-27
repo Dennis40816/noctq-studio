@@ -658,7 +658,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .tile.landing>img{visibility:hidden} /* It is there at once afterwards, without a second fade. */
 #flight{position:fixed;z-index:18;margin:0;object-fit:cover;pointer-events:none;border-radius:6px;transform-origin:0 0}
 @media(prefers-reduced-motion:no-preference){
- html:not(.motion-off) :is(.drawer:not(#setBox),#form,.composer>.said>#notice){animation:rise .2s var(--ease)}
+ html:not(.motion-off) :is(.drawer:not(#setBox),#form,.composer>.said>#notice,.as-sheet){animation:rise .2s var(--ease)}
  html:not(.motion-off) body>#toast{animation:rise .18s var(--ease)}
  html:not(.motion-off) .wall:not(.still)>#reel>.tile-slot{transition:left .22s var(--ease),top .22s var(--ease)}
 }

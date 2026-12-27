@@ -28,7 +28,7 @@ html,body{height:100%;overscroll-behavior-x:none}
 /* Two fingers never enlarge the page: its lower edge would be out of sight then. Pictures have their own way to grow. A browser that is told to enlarge every page still can, and then two fingers make it small again. */
 html:not(.page-large){touch-action:pan-x pan-y}
 /* Every box that scrolls down needs it by itself. A row that scrolls sideways is a box of its own, so it still does. */
-body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#addsMore,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
+body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,.context-menu,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#addsMore,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
 html{scrollbar-color:#ffffff30 transparent}
 body{margin:0;background:var(--night);color:var(--text);overflow:hidden}
 h1,h2,h3,p,dl,dd,figure,fieldset{margin:0;padding:0;border:0}
@@ -1089,6 +1089,16 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .has-menu{-webkit-touch-callout:none}
 .has-menu:is(button,label),.has-menu :is(button,label){user-select:none;-webkit-user-select:none}
 .context-menu>hr{width:auto;height:1px;margin:var(--s1) var(--s2);border:0;background:var(--hair)}
+/* A long list under a finger, or in a window that is too low for it: signs in rows of four, at the lower edge. Every group begins a row. */
+.context-menu.as-sheet{inset:auto 0 0;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);width:min(100%,560px);max-width:none;max-height:calc(100dvh - var(--s6));margin-inline:auto;padding:var(--s4) max(var(--s2),env(safe-area-inset-right)) calc(var(--s2) + env(safe-area-inset-bottom)) max(var(--s2),env(safe-area-inset-left));border-radius:26px 26px 0 0;overscroll-behavior:contain;box-shadow:0 0 0 100vmax #0000007a}
+.as-sheet>.menu-row{display:grid;justify-items:center;align-content:start;gap:var(--s1);min-width:0;min-height:64px;padding:var(--s1) 0;font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
+.as-sheet>.menu-row svg{width:22px;height:22px;color:inherit}
+.as-sheet>.menu-row span{max-width:100%;overflow-wrap:anywhere;text-wrap:balance}
+.as-sheet>.menu-row.only-tells{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:var(--s2);min-height:24px;padding:0;color:var(--dim);opacity:1;cursor:default}
+.as-sheet>.menu-row.only-tells svg{width:18px;height:18px}
+.as-sheet>hr{grid-column:1/-1;margin:0 var(--s2)}
+@media(min-width:700px) and (max-height:760px){.context-menu.as-sheet{grid-template-columns:repeat(8,minmax(0,1fr));width:min(100%,720px)}}
+@media(max-height:620px){.context-menu.as-sheet{max-height:calc(100dvh - var(--s4))}.as-sheet>.menu-row{min-height:48px}.as-sheet>hr{margin-block:calc(-1*var(--s1))}} /* A small phone, or a turned one, shows them all as well. */
 #picStrip{display:flex;gap:var(--s2);padding:var(--s1);overflow:auto hidden;scrollbar-width:thin}
 .pic-thumb{position:relative;flex:none;width:60px;height:60px;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--night)}
 .pic-thumb img{width:100%;height:100%;object-fit:cover;opacity:.55}

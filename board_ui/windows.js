@@ -49,7 +49,7 @@
  // has to be longer and slow; not for a while, or never, and it closes as easily as what does not scroll. So a quick finger that wants back to the top never closes what it reads.
  // What counts is where the finger would come to rest: a short flick is enough, and a finger that turns back keeps the panel.
  const OWN='input[type=range],canvas,.curve,.curve-large,.image-preview-frame,.compare-track,.pic-turn,#maskViewport,#trialCut';
- const layers=new Map(); // each one, and what it is: is it open, and how does it close
+ const layers=new WeakMap(); // each one, and what it is: is it open, and how does it close
  const still=()=>document.documentElement.classList.contains('motion-off')||matchMedia('(prefers-reduced-motion:reduce)').matches;
  let pull=null;
  const moved=new WeakMap(),REST=450,CALM=1500,SLOW=180,EDGE=64,GLIDE=160; // when a list scrolled last; until when it still scrolls, until when a pull in it has to be long and slow, how slow, how high the edge is, and how many milliseconds a finger glides on
@@ -106,6 +106,7 @@
   };
   d.addEventListener('touchend',lift);d.addEventListener('touchcancel',lift);
  };
+ window.noctqPulls=pulls; // For a sheet that is made when it opens, see menu.js.
  // The window of the folders is made when the page is ready.
  document.addEventListener('DOMContentLoaded',()=>{
   for(const d of document.querySelectorAll('dialog')){pulls(d);atButton(d);}
