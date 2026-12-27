@@ -5344,17 +5344,18 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  fitNames(el('trainChoice'),24);
  const dialog=el('trainDialog'),choice=el('trainChoice'),grid=el('trainGrid'),go=el('trainGo'),note=el('trainNote'),bar=el('trainBar'),stop=el('trainStop');
  const lookInput=el('trainLook'),fields=[...dialog.querySelectorAll('[data-key]')],cards=new Map();
- let now=null,version,timer=0,turn=0,line=Promise.resolve(),read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
+ let now=null,version,timer=0,turn=0,read='',armed='',kept=null,told=null; // kept: pictures that came before their training had a name. told: how adding or checking went, until the person does something else.
  let sweep='';try{sweep=sessionStorage.getItem('noctq.sweep')??'';}catch{} // The style whose pictures are all being described or checked, not one of them alone.
  const setSweep=name=>{sweep=name;try{sessionStorage.setItem('noctq.sweep',name)}catch{}};
- // What is typed about a picture stays in this browser until the workbench has it. what: 'words' or 'told'. was: what the workbench had then.
+ // What is typed about a picture stays in this browser until the workbench has it. what: 'words', 'told', or 'aside' for words that wait behind the arrow. was: what the workbench had then, or was about to have. made, size: of the picture, because another one may get its name. An empty field is nothing to keep.
  const TYPED='noctq.trainTyped',typedKey=(...at)=>JSON.stringify(at),allTyped=()=>{try{const v=JSON.parse(localStorage.getItem(TYPED));return v&&typeof v==='object'?v:{};}catch{return {};}};
  const storeTyped=all=>{try{localStorage.setItem(TYPED,JSON.stringify(all));}catch{}},typedOf=(...at)=>allTyped()[typedKey(...at)];
- const keepTyped=(name,file,what,text,was)=>{const all=allTyped();all[typedKey(name,file,what)]={text,was};storeTyped(all);};
+ const keepTyped=(name,p,what,text,was,done=false)=>{if(!text.trim())return arrivedTyped(name,p.file,what);const all=allTyped();all[typedKey(name,p.file,what)]={text,was,made:p.made,size:p.size.join(),done};storeTyped(all);};
+ const asideOf=(name,file)=>Object.keys(allTyped()).map(key=>JSON.parse(key)).filter(([n,f,what])=>n===name&&f===file&&what==='aside').map(at=>at[3]);
  const dropTyped=gone=>{const all=allTyped(),kept=Object.entries(all).filter(([key])=>!gone(...JSON.parse(key)));if(kept.length<Object.keys(all).length)storeTyped(Object.fromEntries(kept));};
  const arrivedTyped=(name,file,what,text)=>{if(text===undefined||typedOf(name,file,what)?.text.trim()===text)dropTyped((...at)=>typedKey(...at)===typedKey(name,file,what));}; // Not what was typed after it.
- const stillTyped=(name,what)=>{if(!dialog.open||choice.value!==name)toastError('「'+name+'」有'+what+'還沒送到工作台。字留在這個瀏覽器，再打開這個訓練就會送出。');};
- const adds=[],adding=()=>adds.find(a=>a.name===now?.name)?.says??''; // What still goes in, one training after the other. It goes on when the window is closed.
+ const stillTyped=(name,file,key,what)=>{if(typedOf(name,file,key)&&(!dialog.open||choice.value!==name))toastError('「'+name+'」有'+what+'還沒送到工作台。字留在這個瀏覽器，再打開這個訓練就會送出。');};
+ const adds=[],addsTo=name=>adds.find(a=>a.name===name&&!a.gone),adding=()=>addsTo(now?.name)?.says??''; // What still goes in, one training after the other. It goes on when the window is closed.
  const address=(name,rest='')=>'/api/training/'+encodeURIComponent(name)+rest;
  const pictureAt=(file,trial=false)=>address(now.name,'/picture/'+encodeURIComponent(file))+(trial?'?of=trial':'');
  const cutAt=(p,more='')=>pictureAt(p.file)+'?of=cutout&v='+p.cut.made+more;
@@ -5364,14 +5365,17 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  }
  const say=(text,failed=false)=>{note.textContent=text;note.className=failed?'error':'quiet';};
  note.onclick=()=>note.classList.toggle('whole'); // a phone shows two lines of it
- // One after the other: words that were just typed arrive before the training that needs them. Every answer is the whole state.
+ // One after the other in each training: words that were just typed arrive before the training that needs them. Every answer is the whole state.
+ // To stop waits for nothing but a start of the same training that is still on its way.
+ const lines=new Map(),starts=new Map();
  function act(what,body={},name=now.name){
   const here=()=>dialog.open&&choice.value===name; // The pictures of another training may still go in.
   if(here()){turn++;told=null;}
-  return line=line.then(async()=>{
+  const before=lines.get(name),done=Promise.resolve(what==='stop'?starts.get(name):before).then(async()=>{
    try{const next=await ask(address(name,'/'+what),typeof body==='function'?body():body);if(what!=='run'&&what!=='stop')read=next.run?.text??'';if(here())show(next);return next;}
-   catch(e){const why=reason(e,'請再試一次。');if(here())say(why,true);else if(!adds.some(a=>a.name===name))toastError(why);if(shown){toastError(why);if(now)fillPic();}return null;} // The large view lies over the note.
+   catch(e){const why=reason(e,'請再試一次。');if(here())say(why,true);else if(!addsTo(name))toastError(why);if(shown){toastError(why);if(now)fillPic();}return null;} // The large view lies over the note.
   });
+  lines.set(name,Promise.all([before,done]));if(what==='run')starts.set(name,done);return done;
  }
  async function look(name){
   clearTimeout(timer);const at=turn;
@@ -5404,14 +5408,14 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  const anew=(p,said)=>!said||!!p.words&&said===p.said&&said!==p.hint;
  function card(p){
   const node=(tag,more={},...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-  const file=p.file,name=now.name;let unsent=null,tries=0,saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p;
+  const file=p.file,name=now.name;let unsent=null,tries=0,saved=p.words,wordings=[...new Set([...p.older,saved])],at=wordings.indexOf(saved),sending=0,seen=p,had=[saved],aside=[],resent=''; // had: what the workbench has, or gets in a moment.
   const cut=node('img',{className:'clear',alt:''}),pair=node('button',{type:'button',className:'train-pair',title:'點一下放大',ariaLabel:'放大 '+file},node('img',{loading:'lazy',alt:file,src:pictureAt(file)}),cut);
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
   const about=node('small',{className:'quiet'}),long=node('small',{className:'quiet',hidden:true}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'});
   // An answer to an earlier change still holds the words from before the last one.
-  const send=(keep=false)=>{const text=saved;sending++;keepTyped(name,file,'words',text,seen.words);void act('words',{file,words:text,keep},name).then(out=>{sending--;unsent=out?null:{keep};if(out)arrivedTyped(name,file,'words',text);else stillTyped(name,'描述');});};
+  const send=(keep=false)=>{const text=saved;sending++;keepTyped(name,seen,'words',text,had);had=[...had,text];void act('words',{file,words:text,keep},name).then(out=>{sending--;unsent=out?null:{keep};if(out)arrivedTyped(name,file,'words',text);else stillTyped(name,file,'words','描述');});};
   const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send(true);};
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
@@ -5438,7 +5442,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const write=deed(()=>rewrite((hints.get(file)??seen.told).trim())),compare=deed(()=>single('check')),empty=deed(()=>void clearWords([file]));
   const recut=deed(()=>single('cut')),whole=deed(()=>flip('不去背')),kept=deed(()=>flip('考題'),'考題不拿去訓練。訓練後照它的描述畫一張，和它並排比。');
   words.onchange=()=>{saved=wordings[at]=words.value.trim();tries=0;send();};
-  words.oninput=()=>{const text=words.value;if(text.trim()===seen.words)arrivedTyped(name,file,'words');else keepTyped(name,file,'words',text,seen.words);};
+  words.oninput=()=>{const text=words.value;if(text.trim()===seen.words&&!sending)arrivedTyped(name,file,'words');else keepTyped(name,seen,'words',text,had);};
   // What the check found. A click takes over what the picture shows, or takes out what is not there. The words can still be typed.
   let doubted='';
   const doubt=list=>{
@@ -5463,17 +5467,24 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   // The same words serve the card and the large view, so that both always say the same.
   const lend=()=>{item.style.minHeight=item.offsetHeight+'px';el('picTurn').replaceChildren(line);el('picDesk').replaceChildren(desk);};
   const home=()=>{if(words.value.trim()!==saved)words.onchange();row.prepend(line);doing.after(desk);item.style.minHeight='';};
-  // Typed before, and the workbench does not have it. Words that it got from somewhere else meanwhile stay behind the arrow.
-  const left=typedOf(name,file,'words');if(left&&left.text.trim()===p.words)arrivedTyped(name,file,'words',p.words);
-  else if(left){words.value=saved=left.text.trim();wordings=[...wordings.filter(w=>w!==saved),saved];at=wordings.length-1;which();send(p.words!==left.was);}
+  // Typed before, and the workbench does not have it. It goes there while this is the same picture with the same words, and those stay behind the arrow.
+  // Otherwise the workbench keeps what it has, and what was typed waits behind the arrow.
+  const left=typedOf(name,file,'words'),own=left?.text.trim();if(left&&own!==p.words){
+   if(left.made===p.made&&left.was.includes(p.words)){resent=p.words?'over':'new';words.value=saved=own;send(true);}
+   else{const all=allTyped();all[typedKey(name,file,'aside',own)]={text:own};storeTyped(all);arrivedTyped(name,file,'words');}
+  }else if(left)arrivedTyped(name,file,'words');
+  aside=asideOf(name,file);if(left||aside.length){wordings=[...new Set([...p.older,...aside,p.words].filter(w=>w&&w!==saved)),saved];at=wordings.length-1;which();}
   const deeds={picWrite:rewrite,picCheck:()=>single('check'),picClear:()=>void clearWords([file]),picRecut:()=>single('cut'),picOnly:()=>flip('不去背',!el('picOnly').checked),picExam:()=>flip('考題',el('picExam').checked),picDrop:()=>away.onclick()};
-  return {item,file,pair,lend,home,deeds,waits:()=>waits,fill(p){
+  return {item,file,pair,lend,home,deeds,resent,waits:()=>waits,aside:()=>aside.length>0,fill(p){
+   if(!p.words&&!p.older.length&&(seen.words||seen.older.length))aside=[];
+   const still=aside.filter(w=>w!==p.words&&!p.older.includes(w));if(still.length<aside.length){dropTyped((n,f,what,w)=>n===name&&f===file&&what==='aside'&&!still.includes(w));aside=still;}
+   if(!sending)had=[p.words];
    if(seen.older.length&&!p.older.length&&!p.words)wordings=[saved],at=0,which(); // Emptied, and what stood there before too.
    seen=p;const size=narrow.matches?words.value.length:0,told=size?size.toLocaleString()+' 字':'';if(long.textContent!==told){long.textContent=told;long.hidden=!told;}
    const run=now.run,going=!!run?.going,mine=isInWork(file);if(!asking)waits=going&&['describe','cut','check'].includes(run.step)&&(run.file?!mine&&!!run.waits?.includes(file):waits);
    const exam=now.settings['考題'].includes(file),all=now.settings['不去背'].includes(file),cuts=now.settings['去背']&&!exam,busy=!!now.elsewhere||going&&!['describe','cut','check'].includes(run.step);
    // Writing the same into a hundred cards every two seconds makes the page stutter. Words that are not kept yet are looked after below.
-   const said=(hints.get(file)??p.told).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
+   const said=(hints.get(file)??p.told).trim(),next=JSON.stringify([p,mine,waits,exam,all,cuts,busy,said,aside]);if(next===drawn&&p.words===saved&&!unsent)return;drawn=next;
    item.classList.toggle('doing',mine);doing.classList.toggle('waits',waits);doing.hidden=!mine&&!waits;if(waits)doing.lastChild.textContent='排隊中';
    const src=p.cut?.found?cutAt(p):'';cut.hidden=!src;
    if((cut.getAttribute('src')??'')!==src){if(src)cut.src=src;else cut.removeAttribute('src');}
@@ -5484,7 +5495,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    if(p.words===saved&&wordings.length<2&&p.older.some(w=>w!==saved)){wordings=[...new Set([...p.older,saved])];at=wordings.indexOf(saved);which();}
    write(!anew(p,said)?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
-   about.textContent=[exam?'考題':cuts&&all?'不去背':'',said?'有提示':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.odd?.length?'提示和圖不同':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
+   about.textContent=[exam?'考題':cuts&&all?'不去背':'',said?'有提示':'',aside.length?'有沒送出的描述':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.odd?.length?'提示和圖不同':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
    weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.odd?.length?'你說「'+p.odd.join('、')+'」，模型看到的不一樣。描述照你的寫了。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
   }};
  }
@@ -5496,7 +5507,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  // To begin anew. For a moment one click brings back the words, and those that they were before.
  async function clearWords(files){
   const name=now.name,n=files.length;
-  if(await act('clear',{files},name)){dropTyped((n,f,what)=>n===name&&what==='words'&&files.includes(f));wayBack(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>act('clear',{files,back:true},name));}
+  if(await act('clear',{files},name)){dropTyped((n,f,what)=>n===name&&what!=='told'&&files.includes(f));wayBack(n>1?'已清空 '+n+' 張的描述。':'已清空這張的描述。',()=>act('clear',{files,back:true},name));}
  }
  function showPictures(){
   const keys=now.pictures.map(p=>JSON.stringify([now.name,p.file,p.size]));
@@ -5526,7 +5537,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  function keepHint(file=shown?.file){
   const p=now?.pictures.find(p=>p.file===file),name=now?.name;if(!p||!hints.has(file))return;
   const text=hints.get(file).trim();if(text===p.told){arrivedTyped(name,file,'told',text);return void hints.delete(file);}
-  void act('tell',{file,text}).then(out=>{if(!out)return stillTyped(name,'提示');arrivedTyped(name,file,'told',text);if(now?.name===name&&hints.get(file)?.trim()===text){hints.delete(file);if(shown)fillPic();}});
+  keepTyped(name,p,'told',hints.get(file),p.told,true);
+  void act('tell',{file,text}).then(out=>{if(!out)return stillTyped(name,file,'told','提示');arrivedTyped(name,file,'told',text);if(now?.name===name&&hints.get(file)?.trim()===text){hints.delete(file);if(shown)fillPic();}});
  }
  // The words go back to their card, and its menu tells of a hint that was typed here.
  function leaveCard(){const last=shown;if(!last)return;keepHint();last.home();const p=now?.pictures.find(p=>p.file===last.file);if(p)last.fill(p);}
@@ -5581,7 +5593,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  el('picBack').onclick=()=>stepPic(-1);el('picNext').onclick=()=>stepPic(1);
  wireWipe(photo.parentElement,()=>el('picZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))stepPic(-wayOf(x));}); // To the right is the one before, as everywhere.
  for(const [id,on] of [['picWhole',false],['picCut',true]])el(id).onclick=()=>{cutToo=on;if(shown)fillPic();};
- hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);keepTyped(now.name,shown.file,'told',hint.value,now.pictures.find(p=>p.file===shown.file)?.told??'');fillPic();}};
+ hint.oninput=()=>{if(shown){hints.set(shown.file,hint.value);const p=now.pictures.find(p=>p.file===shown.file);if(p)keepTyped(now.name,p,'told',hint.value,p.told);fillPic();}};
  hint.onchange=()=>keepHint();
  hint.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat&&!el('picWrite').disabled){e.preventDefault();el('picWrite').click();}};
  el('picWrite').onclick=()=>{
@@ -5810,7 +5822,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  const long=m=>m<90?m+' 分鐘':(m/60).toFixed(1)+' 小時';
  function showFoot(){
   const run=now.run,going=!!run?.going,empty=now.pictures.filter(p=>!p.words).length,bare=now.uncut.length,first=el('trainCutNow');
-  stop.hidden=!going;bar.hidden=!going||trains()&&dialog.dataset.tab==='run';el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file&&!(trains()&&held);go.hidden=going||!!adding();el('trainOnward').hidden=true;
+  stop.hidden=!going;bar.hidden=!going||trains()&&dialog.dataset.tab==='run';el('trainSpin').hidden=bar.hidden;el('trainClock').hidden=bar.hidden||!run.file&&!(trains()&&held);go.hidden=going||!!adding()&&!addsTo(now.name).left;el('trainOnward').hidden=true;
   el('trainRestart').hidden=go.hidden||now.next==='open'||!el('trainRestart').textContent; // It only tells. The button works.
   showNeeds();
   first.hidden=go.hidden||now.next!=='describe'||!bare;first.textContent='先去背 · '+bare+' 張';first.disabled=!!now.elsewhere;
@@ -5973,15 +5985,27 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const only=!grid.contains(document.activeElement)&&!pic.open;if(only)grid.classList.add('doubted');
   told={text:'檢查好了，'+bad+' 張有可能寫錯的句子。'+(only?'下面先只列出這幾張。':'')+'按一下標出來的句子就會改。'+more};
  }
+ // What became of the words that did not arrive the last time.
+ function tellTyped(){
+  const all=[...cards.values()],back=all.filter(c=>c.resent),aside=all.filter(c=>c.aside()).length;
+  if(back.length||aside)told={text:(back.length?'上次沒送出的描述，已經放回 '+back.length+' 張。'+(back.some(c=>c.resent==='over')?'要拿回原本的，按 ‹。':''):'')+(aside?'有 '+aside+' 張在別處改過，所以沒有換成你上次沒送出的描述。要換就按 ‹。':'')};
+ }
  function show(state){
-  sift(state);now=state;if(placed!==state.name)for(const p of state.pictures){const left=typedOf(state.name,p.file,'told');if(left){hints.set(p.file,left.text);if(p.told===left.was)keepHint(p.file);}} // Typed before, and not sent.
+  sift(state);now=state;
+  // A hint that was typed before and did not arrive is in its field again. It goes by itself when it was finished or takes the place of nothing: a hint has no arrow.
+  if(placed!==state.name)for(const p of state.pictures){
+   const left=typedOf(state.name,p.file,'told');if(!left)continue;
+   if(left.size!==p.size.join())arrivedTyped(state.name,p.file,'told');else{hints.set(p.file,left.text);if(left.made===p.made&&p.told===left.was&&(left.done||!p.told))keepHint(p.file);}
+  }
   if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
   const before=trains();still(()=>{showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showTabs();
-  const fresh=placed!==state.name,turns=fresh||trains()!==before&&(before?dialog.dataset.tab==='run':!typing());placed=state.name;if(turns)turnTab(fitting());else showFoot();
+  const fresh=placed!==state.name;if(fresh)tellTyped();
+  const turns=fresh||trains()!==before&&(before?dialog.dataset.tab==='run':!typing());placed=state.name;if(turns)turnTab(fitting());else showFoot();
   if(shown)fillPic();if(viewed)fillTrial();tick();if(!state.run?.going&&!state.elsewhere&&!adding())void seek();
   if(state.run?.going)warned='';else if(shown&&state.run?.failed&&state.run.text!==read&&state.run.text!==warned)toastError(warned=state.run.text);
  }
  function choose(name){
+  for(const a of adds)a.left=true; // Whoever comes back need not wait for the rest of them.
   leavePic();pic.close();trial.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=tabs.hidden=true;el('trainKeep').open=el('trainAll').open=el('trainNeeds').open=false;placed='';
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=el('trainUse').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');caret(el('trainName'));return;}
@@ -6017,7 +6041,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const texts=new Map(files.filter(isText).map(f=>[stem(f),f])),others=files.filter(f=>!isText(f)&&!isSystem(f)),pictures=folder?others.filter(isPicture):others;
   if(!pictures.length){if(folder)say('這個資料夾裡沒有 PNG、JPG 或 WebP 圖片。',true);return;}
   pictures.sort((a,b)=>place(a).localeCompare(place(b),undefined,{numeric:true}));
-  const name=now.name,first=!adds.length;let a=adds.find(a=>a.name===name);if(!a)adds.push(a={name,list:[],failed:[],had:now.pictures.map(p=>p.file),put:0,same:0,skipped:0,says:'等一下就加入圖片'});
+  const name=now.name,first=!adds.length;let a=addsTo(name);if(!a)adds.push(a={name,list:[],failed:[],had:now.pictures.map(p=>p.file),put:0,same:0,skipped:0,says:'等一下就加入圖片'});
   for(const file of pictures)if(valid(file))a.list.push([file,texts.get(stem(file))]);else a.failed.push(file.name);
   a.skipped+=others.length-pictures.length;if(first)void putIn();else showFoot();
  }
@@ -6027,10 +6051,10 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    for(let i=0;i<a.list.length&&!a.gone;i++){ // The list may get longer meanwhile.
     const [file,text]=a.list[i];a.says='正在加入第 '+(i+1)+' / '+a.list.length+' 張';if(here(a))showFoot();
     const data=file.at?'':await bytes(file).catch(()=>null),next=data===null?null:await(file.at?act('copy',{path:file.at},a.name):act('picture',{file:file.name,data},a.name)),added=next?.pictures.find(p=>!a.had.includes(p.file));
-    if(next)a.had=next.pictures.map(p=>p.file);
+    if(next)for(const b of adds)if(b.name===a.name)b.had=next.pictures.map(p=>p.file); // Also for one that was made again under this name.
     if(!next)a.failed.push(file.name);
     else if(!added)a.same++;
-    else{a.put++;const words=text?(await text.text().catch(()=>'')).trim():'';if(words)await act('words',{file:added.file,words},a.name);}
+    else if(!a.gone){a.put++;const words=text?(await text.text().catch(()=>'')).trim():'';if(words)await act('words',{file:added.file,words},a.name);}
    }
    adds.shift();if(!a.gone)tellAdded(a,here(a));
   }
