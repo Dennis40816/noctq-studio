@@ -1997,6 +1997,21 @@ class Served(unittest.TestCase):
         self.assertEqual((done['cut'], done['restored']['failed'], tree(home)), (None, False, was), done)
 
     @unittest.skipIf(secret.available(), 'needs Windows')
+    def test_a_restore_that_an_older_release_may_have_done_does_not_run_by_itself(self):
+        call = self.two_backed_up()
+        chosen, home = self.cut_off()
+        with mock.patch.object(daily, 'PLACE', self.place), daily.alone(threading.Event()):  # The process that restored has ended too.
+            pass
+        shutil.rmtree(self.place / daily.WORK, ignore_errors=True)  # So does an older release when it starts, and it leaves the note as it is.
+        self.env.board.start()
+        time.sleep(15)
+        self.assertEqual((self.cut()[:2], call('/api/backup')[1]['restored'], tree(home)), ((chosen, False), None, {}), 'nothing that was deleted since then comes back')
+        self.assertIn('按「還原勾選的」', self.cut()[2])
+        self.assertEqual(call('/api/backup/restore', {**chosen})[0], 200)
+        self.until(lambda told: told['restored'])
+        self.assertEqual((self.cut(), sorted(p.name for p in home.iterdir()), (self.place / daily.WORK).exists()), (None, ['家人', '水彩'], False))
+
+    @unittest.skipIf(secret.available(), 'needs Windows')
     def test_a_restore_that_was_cut_off_can_be_given_up(self):
         call = self.two_backed_up()
         chosen, _ = self.cut_off()
