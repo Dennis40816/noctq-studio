@@ -960,11 +960,28 @@ def readers(command, before, cwd):
                 raise Stop(lock_note(file.name))
 
 
+INTO = re.compile(r'(?i)(?:::writeall\w+\(\s*|^(?:[\w-]+)\s+(?:-(?:literal)?path\s+)?)\$(\w+)')  # The variable that holds the path of what is written.
+
+
 def rewrites(commands, words):
     """Whether one of these files is also written here. Then the command is an edit, and shows nothing."""
     names = lambda some: set(re.findall(r'\$_|[\w*-]+\.\w+', ' '.join(some).lower()))  # noqa: E731
-    return any(names(words) & names(c.words) for c in commands if c.name in WRITES) or any(
+    return set_before(commands, names(words), names) or any(names(words) & names(c.words) for c in commands if c.name in WRITES) or any(
         names(words) & names(w for one in commands[n:statement(commands, n)[1] + 1] for w in one.words) for n, c in enumerate(commands) if '::writeall' in ' '.join(c.words).lower())  # WriteAllText((Resolve-Path x), $t)
+
+
+def set_before(commands, wanted, names):
+    """The same when the path was put into a variable first: $full = (Resolve-Path x).Path; ...; Set-Content $full $t. Only that variable counts: the others hold what is written."""
+    for n, command in enumerate(commands):
+        line = ' '.join(command.words)
+        into = INTO.search(line) if command.name in WRITES or '::writeall' in line.lower() else None
+        at = next((i for i in range(n - 1, -1, -1) if into and into[1] in commands[i].sets), None)
+        if at is not None:
+            first, last = statement(commands, at)
+            its = commands[first:last + 1]
+            if not any(c.name in READ for c in its) and wanted & names(w for c in its for w in [*c.words, *c.sets.values()]):
+                return True
+    return False
 
 
 def unseen(commands, n, powershell):

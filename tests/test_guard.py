@@ -354,6 +354,11 @@ class Guard(unittest.TestCase):
         paths = '(Resolve-Path {0})', '(Resolve-Path {0}).Path', "(Join-Path $PWD '{0}')", "(Join-Path (Get-Location) '{0}')", '"$PWD/{0}"'
         self.runs(*(f'{read}[IO.File]::WriteAllText({p.format(x)}, $t)' for p in paths), *(f'{read}[System.IO.File]::WriteAllText({p.format(x)}, $t, [Text.UTF8Encoding]::new($false))' for p in paths), tool='PowerShell')
         self.stops('OWNER-LOCK', *(f'{read}[IO.File]::WriteAllText({p.format("app/other.py")}, "one"); $t' for p in paths), f'{read}$t', f'{read}Resolve-Path {x}; $t', tool='PowerShell')
+        # The path stands in a variable first, and the file is read by its plain name.
+        full = [f'$full = {p.format(x)}; {read}' for p in (*paths, 'Resolve-Path {0}', '(Get-Item {0}).FullName')]
+        self.runs(*(f + w for f in full for w in ('[IO.File]::WriteAllText($full, $t)', 'Set-Content $full $t', '$t | Set-Content -Path $full', '$t | Out-File $full')), tool='PowerShell')
+        other = f"$full = Join-Path $PWD 'copy.txt'; {read}"
+        self.stops('OWNER-LOCK', *(f + '$t; $full' for f in full), full[0] + 'Set-Content copy.txt $full; $t', other + "[IO.File]::WriteAllText($full, 'one'); $t", f"{read}[IO.File]::WriteAllText('copy.txt', $t); $t", tool='PowerShell')
 
     def test_edits_in_place_and_files_that_differ(self):
         x = 'app/noctq_expand.py'

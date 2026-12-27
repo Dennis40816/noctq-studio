@@ -38,9 +38,9 @@
   - 先複製或轉存再讀、腳本裡面的讀檔、`gh` 顯示的差異、從 `main` 取出的檔案。
   - PowerShell 用指令組出來的路徑，例如 `Get-Content (Join-Path app x.py)`，以及用逗號連在一起的幾個檔。
   - .NET 的其他讀法，例如 `StreamReader`。hook 只認得 `[IO.File]` 的 `ReadAllText`、`ReadAllLines` 這一類。同一段指令也用 `WriteAll…`、`Set-Content` 或 `Out-File` 寫回同一個檔時，當成改檔，不擋。
-  - 路徑先放進變數，例如 `$f = (Resolve-Path x.py); [IO.File]::ReadAllText($f)`。
+  - 路徑先放進變數，例如 `$f = (Resolve-Path x.py); [IO.File]::ReadAllText($f)`，或 `Get-Content $f`。
   - 用另一個 Git 指令找出檔案，例如 `git cat-file -p $(git rev-parse :app/noctq_expand.py)`。
-- hook 抓不到的結束方式，只能靠規則 6：先把 PID 存成檔案再讀回來，或名稱放在它查不到的變數裡。篩選寫成 `"python" -eq $_.ProcessName` 或 `$_.ProcessName.StartsWith("python")` 時，它也認不出來。用腳本檔名、路徑、參數或父程式篩選時，它會放行，請自己確認那是你啟動的。
+- hook 抓不到的結束方式，只能靠規則 6：先把 PID 存成檔案再讀回來，或名稱放在它查不到的變數裡，例如 `$p = Get-Process; $p = $p | ? Name -eq python; $p | Stop-Process`。`Get-WmiObject` 的 `.Terminate()` 也抓不到。篩選寫成 `"python" -eq $_.ProcessName` 或 `$_.ProcessName.StartsWith("python")` 時，它也認不出來。用腳本檔名、路徑、參數或父程式篩選時，它會放行，請自己確認那是你啟動的。
 - 正式版的資料夾只能靠規則 2。主資料夾有 `.closed-folders.local` 時，hook 會擋讀檔工具讀裡面寫的資料夾，一行一個。Git 會忽略這個檔，由維護者建立。
 - hook 自己出錯時不會擋住工作，只會說「沒有查成」。看到時請自己確認，並回報。
 - hook 擋錯時，先照訊息的做法完成工作，再把那個指令加進 `tests/test_guard.py` 的 `runs` 並修好它。不要換一種寫法繞過去。
