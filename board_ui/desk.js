@@ -53,6 +53,7 @@ window.noctqDesk=(()=>{
   if(card)return {j:jobOf(card.dataset.id),at:card};
   if(row)return standing(everyJob().find(j=>'job-'+j.id===row.id),row,rowPiled());
   if(tile)return standing(jobOf(tile.dataset.job),tile,!noctqChoose.apart());
+  const square=t.closest('#homeRow .sq[data-job]');if(square)return standing(jobOf(square.dataset.job),square,true);
   if(t.closest('#imagePreview .image-preview-frame'))return {j:previewJob?.id?jobOf(previewJob.id)??previewJob:null,large:true};
   const cell=t.closest('#canvasSet [data-id]');if(cell)return {j:jobOf(cell.dataset.id)};
   if(t.closest('#canvasSurface')&&!studio.home())return studio.onWall()?standing(jobOf(studio.current()),by('bigOpen'),!noctqChoose.apart()):{j:jobOf(studio.current()),at:null,stage:true};
@@ -77,7 +78,7 @@ window.noctqDesk=(()=>{
   if(chosen?.length>1&&chosen.includes(j.id)){
    const all=chosen.map(jobOf).filter(Boolean),drawn=all.filter(x=>x.result).map(x=>x.id),starred=drawn.length>0&&drawn.every(id=>jobOf(id)?.starred);
    return [[
-    [starred?'取消收藏這 '+drawn.length+' 張':'收藏這 '+drawn.length+' 張',PATHS.star,()=>void setStars(drawn,!starred),drawn.length],
+    [starred?'取消收藏這 '+drawn.length+' 張':'收藏這 '+drawn.length+' 張',PATHS.star,()=>void starAsked(drawn,!starred),drawn.length],
     ['移到資料夾',PATHS.folder,()=>noctqFolders.several(chosen)],
     talk&&['加入對話',by('previewTalk').querySelector('path').getAttribute('d'),away(()=>talk.bring(drawn)),drawn.length],
    ],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen,true)]]];
@@ -95,7 +96,7 @@ window.noctqDesk=(()=>{
    ready&&['借畫風',sign('previewStyle'),away(()=>{studio.change(j);by('intentStyle').click();})],
    [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
   ],[
-   ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void setStars([j.id],!j.starred)],
+   ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void starAsked([j.id],!j.starred)],
    ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
    tile>1&&['整組 '+tile+' 張移到資料夾',PATHS.folder,()=>noctqFolders.group(familyOf(j),placeOf(j))],
    ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],

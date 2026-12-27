@@ -1559,6 +1559,11 @@ function setStars(ids,on){
   return !failed;
  });
 }
+// Pressed in a menu, which goes away. So a message says that it was done, and takes it back.
+async function starAsked(ids,on){
+ const other=data.jobs.filter(j=>ids.includes(j.id)&&!!j.starred!==on).map(j=>j.id);
+ if(await setStars(ids,on))toast((on?'已收藏':'已取消收藏')+(ids.length>1?' '+ids.length+' 張':'')+'。',()=>void setStars(other,!on));
+}
 // A picture that was marked can go into a folder with the next press. The offer leaves by itself.
 let offerEnds=0;
 const endOffer=()=>{clearTimeout(offerEnds);el('starTo').hidden=true;};
@@ -1909,6 +1914,8 @@ function renderShelf(){
  row.hidden=!all&&!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))),...signs?[signs]:[]);
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
+// A favourite has a small star on the wall. It is only a sign, and the name of the tile says it too.
+function starSign(){const s=setIcon(document.createElement('span'),'',STAR);s.className='tile-star';s.removeAttribute('title');s.removeAttribute('aria-label');s.setAttribute('aria-hidden','true');return s;}
 let reelFollows=false; // draw() comes at once and goes through the wall itself.
 function renderReel(){
  if(studio?.home()){el('desktop').classList.remove('few');return noctqHome.draw();} // The wall stays as it is for the way back.
@@ -1931,19 +1938,19 @@ function renderReel(){
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.open(tile.dataset.job,count,e.detail===0),'tile-count');
    const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);const next=()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];};void (noctqChoose.apart()?archiveNow([tile.dataset.job],true,next):trashFamily(f.id,drop,next));},'tile-drop');
-   setIcon(drop,'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');drop.tabIndex=-1;slot.append(tile,count,drop);
+   setIcon(drop,'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');drop.tabIndex=-1;slot.append(tile,count,drop,starSign());
   }
   const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1,parts=many?coverFor(f):[];if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
-  slot.classList.toggle('stacked',many);
+  const starred=f.all.some(x=>x.starred);slot.classList.toggle('stacked',many);slot.classList.toggle('starred',starred);
   drop.hidden=!!run||!eligible(j);tile.dataset.job=run?.id??j.id;
-  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':'')+(onWall&&noctqWall.fresh(j)?' fresh':''),key=[cls,none,tile.dataset.job,j.id,f.size,onWall,parts.map(x=>x.id)].join();
+  const none=run?'':noPicture(j),part=run?.total>0?run.step/run.total:0,cls='tile'+(run?' running':'')+(run&&j.result?' over':'')+(none?' lacks':'')+(needsLook(j)?' warned':'')+(onWall&&noctqWall.fresh(j)?' fresh':''),key=[cls,none,tile.dataset.job,j.id,f.size,onWall,starred,parts.map(x=>x.id)].join();
   if(tile.key!==key){
    tile.key=key;tile.className=cls;tile.replaceChildren();
    const small=result=>result.thumb_url&&onWall?result.thumb_url+'?w=640':result.thumb_url;
    if(parts.length>1)tile.append(cutCover(parts,j.result?.size,small));
    else if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,small(j.result),j.result.url);showClear(x,j.result);tile.append(x);}
    if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
-   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+words+(many?'（這組 '+f.size+' 張）':''));
+   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+(starred?many?'有收藏：':'收藏：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    groupNumber(count,f.size);
    drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
   }
@@ -3381,6 +3388,13 @@ function bringLarge(mine){
  for(const f of [mine.a,mine.b])previewZoom.move(f.id,f.x,f.y,performance.now());
 }
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
+el('keysDialog').addEventListener('close',()=>{if(document.activeElement===document.body)restingPlace().focus({preventScroll:true});});
+// ? opens the list wherever pictures are looked at. The box for the words keeps the cursor while nobody sees it, and then nobody writes.
+document.addEventListener('keydown',e=>{
+ if(e.key!=='?'||e.defaultPrevented||e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!(e.target instanceof Element)||document.querySelector('dialog[open]:not(.batch-dialog,#imagePreview),#pictureMenu,.context-menu'))return;
+ const box=e.target.closest('textarea,input:not([type=checkbox],[type=radio],[type=range]),[contenteditable]:not([contenteditable="false"])');if(box&&(box!==prompt||studio.making()||studio.home()))return;
+ e.preventDefault();el('keys').click();
+});
 document.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]:not(.batch-dialog,#imagePreview)'))return; // What was deleted in the large view comes back there.
  const t=e.target;if(!(t instanceof Element)||t.closest('textarea,select,[contenteditable]:not([contenteditable="false"]),input:not([type=checkbox])'))return;
@@ -3392,7 +3406,6 @@ document.addEventListener('keydown',e=>{
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&visibleJobs.some(eligible)&&!archiving){e.preventDefault();if(!managing){managing=true;selected.clear();}void noctqChoose.put(visibleJobs.filter(eligible),rowPiled(),true);}
  else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected],true);}
  else if(!ctrl&&!e.altKey&&key==='escape'&&managing){e.preventDefault();managing=false;selected.clear();draw();el('manage').focus();}
- else if(!ctrl&&!e.altKey&&e.key==='?'){e.preventDefault();el('keys').click();}
 });
 function visionControls(){
  const inUse=reading||occupied()||!!data.analyzing||sending||!!candidates;
@@ -4368,7 +4381,7 @@ function createStudio(){
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
   desktop.classList.toggle('roomy',!now&&!column&&!narrow.matches&&(desktop.clientWidth-high*s)/2>=250);
   const beside_=!now&&innerHeight<=500,pic=el('canvasSurface');if((pic.dataset.keep==='soft')!==beside_){if(beside_)pic.dataset.keep='soft';else delete pic.dataset.keep;island?.look();} // On a phone that is turned the words stand beside the picture, and the island above them.
-  el('toWall').hidden=home||now||making&&!column||!hasWall();for(const id of ['bigOpen','reelAll','reelTop'])el(id).hidden=!now;el('bigDrop').hidden=!now||!job?.result||!eligible(job);
+  el('toWall').hidden=home||now||making&&!column||!hasWall();for(const id of ['bigOpen','reelAll','reelTop'])el(id).hidden=!now;el('bigDrop').hidden=!now||!job?.result||!eligible(job);const kept=now&&!!job?.starred;el('canvasSurface').classList.toggle('starred',kept);el('bigOpen').setAttribute('aria-label',(kept?'收藏：':'')+'打開這張圖');
   if(was!==now){if(now){desktop.classList.add('still');renderReel();desktop.scrollTop=mark;requestAnimationFrame(()=>requestAnimationFrame(()=>desktop.classList.remove('still')));}else desktop.scrollTop=0;desktop.classList.toggle('far',now&&desktop.scrollTop>90);}
   setOut();
  }
@@ -4483,7 +4496,7 @@ function createStudio(){
   const place=placeOf(j),list=()=>data.jobs.filter(x=>!x.missing&&!x.archived_at&&placeOf(x)===place);
   openImagePreview(j,tile,list,tile===el('bigOpen')?photo:tile.querySelector('img'));
  }
- el('bigOpen').onclick=()=>open(job);
+ el('bigOpen').onclick=()=>open(job);el('bigOpen').after(starSign());
  // A short strip has no wall overlay. Leave a double click to the editor's zoom.
  let frameClick=0;
  frame.addEventListener('click',e=>{
@@ -6889,6 +6902,11 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   loading=anchor&&view.ids.some(id=>!find(id))?loadRest(familyOf(anchor)):null;
   openSheet(trigger,index);
  }
+ // Ctrl+A chooses what 全選 does. Once more leaves them chosen.
+ dialog.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=='a'||e.isComposing||isField(e.target))return;
+  e.preventDefault();const all=tools.querySelector('[data-batch-focus=all]');if(all&&all.dataset.full!=='true')all.click();
+ });
  grid.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.matches('.batch-open'))return;
   const cells=[...grid.querySelectorAll('.batch-open')],at=cells.indexOf(e.target);
@@ -6993,9 +7011,10 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   compareNote.textContent=!whole?'已選 '+picks.length+' 張'+(far?'，'+far+' 張在別的地方':''):kept?plain.length?'整組移到垃圾桶時，收藏的 '+kept+' 張會留下。':'這組都是收藏，移到垃圾桶之前會先問你。':'勾選圖片，就只處理那幾張。';
   compareNote.classList.toggle('visually-hidden',whole&&!kept);
   const every=plain.length?plain:able,full=every.every(id=>selected.has(id));
-  if(able.length>1||!whole)tools.append(deed(full?'取消選取':kept&&plain.length?'全選（不含收藏）':'全選',()=>{
-   selected=new Set(full?[]:[...selected,...every]);render();
-  },'all'));
+  if(able.length>1||!whole){
+   const all=deed(full?'取消選取':kept&&plain.length?'全選（不含收藏）':'全選',()=>{selected=new Set(full?[]:[...selected,...every]);render();},'all');
+   all.dataset.full=String(full);tools.append(all);
+  }
   head.querySelector('[data-batch-focus=diagnose]')?.remove();
   if(window.noctqDiagnose){
    const look=deed(noctqDiagnose.button(picks),()=>noctqDiagnose.open(find(ids.includes(versionId)?versionId:picks[0]??ids[0]),look,whole?series?ids:null:picks),'diagnose');head.append(look);

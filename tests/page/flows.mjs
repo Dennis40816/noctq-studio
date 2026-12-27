@@ -2940,7 +2940,28 @@ const flows = {
     }
     // With a mouse the cursor waits in the box, as before.
     await p.touch(false); await p.size(1366, 768); await pictures(); await p.click('#newPicture'); assert.equal(await p.run(field), 'prompt');
-    await p.click('#talkOpen'); await p.until(shown('.talk-hello')); assert.equal(await p.run(field), 'talkText');
+    await p.click('#talkOpen'); await p.until(shown('.talk-hello')); assert.equal(await p.run(field), 'talkText'); await p.click('#talkClose');
+    // The list of keys: ? opens it wherever pictures are looked at, and is a question mark where somebody writes.
+    const list = `document.querySelector('#keysDialog').open`, ask = async () => { for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', {type, key: '?', code: 'Slash', windowsVirtualKeyCode: 191, modifiers: 8, ...(type === 'keyDown' ? {text: '?'} : {})}); await sleep(80); };
+    const opens = async where => { await ask(); assert.equal(await p.run(list), true, '? opens the list: ' + where); await p.key('Escape', 27); await p.until(`!${list}`); }, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `keyboard-${name}.png`)); };
+    if (!await p.run('studio.home()')) await p.click('#newPicture'); await p.click('#prompt'); await ask(); assert.deepEqual(await p.run(`[prompt.value,${list}]`), ['?', false], 'a question mark'); await p.click('#promptClear'); await p.run('document.activeElement.blur()'); await opens('home');
+    // The pictures on home have the same menu. What it did is said, and can be taken back.
+    const kept = `data.jobs.filter(j=>j.starred).length`; const deeds = await rightMenu.open('#homeRow .sq[data-job]'); assert.ok(['打開大圖', '改這張', '收藏', '把這張移到垃圾桶'].every(x => deeds.includes(x)), deeds.join()); await look('home-menu');
+    await rightMenu.press('收藏'); await p.until(`${kept}===1&&${text('#toastText')}==='已收藏。'`); await p.click('#undoArchive'); await p.until(`${kept}===0`, 'and back'); await rightMenu.on('#homeRow .sq[data-job]', '收藏'); await p.until(`${kept}===1`); await p.run('hideToast()');
+    for (const words of ['a tall tower', 'a paper boat', 'a green apple', 'a yellow bus', 'a blue kite']) { if (!await p.run('studio.home()')) await p.click('#newPicture'); await make(words); }
+    await pictures(); await p.until(`document.querySelectorAll('#reel .tile').length===6`); await opens('the wall'); assert.equal(await p.run('prompt.value'), '');
+    // A favourite has a small star on the wall, which is no button.
+    const star = `#reel .tile-slot.starred>.tile-star`; assert.deepEqual(await p.run(`[document.querySelectorAll('${star}').length,document.querySelector('${star}').checkVisibility(),document.querySelector('${star}').getAttribute('aria-hidden'),getComputedStyle(document.querySelector('${star}')).pointerEvents,/收藏：/.test(document.querySelector('#reel .starred .tile').getAttribute('aria-label'))]`), [1, true, 'true', 'none', true]);
+    await rightMenu.on('#bigOpen', '收藏'); await p.until(`${kept}===2&&${shown('#canvasSurface>.tile-star')}`, 'also on the large picture'); await p.run('hideToast()'); await look('wall-stars');
+    for (const w of [390, 1366]) { await p.size(w, w < 500 ? 844 : 768); await sleep(200); const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`); assert.ok(press.length <= 7, press.join()); }
+    await rightMenu.on('#bigOpen', '取消收藏'); await p.until(`${kept}===1&&${text('#toastText')}==='已取消收藏。'`); await p.run('hideToast()');
+    await p.run('studio.show(data.jobs[1])'); await sleep(200); await opens('one picture'); assert.equal(await p.run('prompt.value'), ''); await p.click('#canvasLarge'); await p.until('imagePreview.open'); await opens('the large view'); assert.equal(await p.run('imagePreview.open'), true, 'which stays'); await p.key('Escape', 27); await p.until('!imagePreview.open');
+    // The group window.
+    await p.click('#canvasEdit'); await make('with a hat'); await p.run(`window.noctqBatchView.openVersions(data.jobs[0].id,document.querySelector('#moreOpen'))`); const picked = `document.querySelectorAll('.batch-card.picked').length`; await p.until(`document.querySelectorAll('.batch-card').length===2`);
+    await opens('the group'); await p.key('a', 65, 2); assert.equal(await p.run(picked), 2, 'Ctrl+A chooses all'); await p.key('a', 65, 2); assert.equal(await p.run(picked), 2, 'and never takes them away'); await p.key('Escape', 27); await p.until(`!document.querySelector('.batch-dialog[open]')`);
+    // It stands in the round menu, and no more at the head of the library. A phone has no use for it.
+    await p.click('#moreOpen'); await look('menu'); await p.click('#keys'); await p.until(list); await look('keys'); assert.equal(await p.run(shown('#moreBox')), false); await p.key('Escape', 27); await p.until(`!${list}`); assert.equal(await p.run(`!!document.querySelector('#history #keys')`), false);
+    await p.phone(390, 844); await p.click('#moreOpen'); assert.equal(await p.run(shown('#keys')), false); await look('menu-phone');
   },
   async region() {
     await guess();

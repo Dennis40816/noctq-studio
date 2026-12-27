@@ -16,7 +16,7 @@
 .folder-count{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #folderEdit svg{stroke-width:3;stroke-linecap:round}
 #foldersOpen{flex:none}
-:is(#folderEdit,#trash,#keys,#reload){flex:none}
+:is(#folderEdit,#trash,#reload){flex:none}
 #trash #trash-count{margin-left:0}
 .job-place{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;padding:0;font-size:13px}
 .job-place svg{width:15px;height:15px}

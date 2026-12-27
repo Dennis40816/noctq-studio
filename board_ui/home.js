@@ -96,7 +96,7 @@ const noctqHome=(()=>{
    const many=run&&data.batch?.current===run.id&&data.batch.total>1?data.batch.ids.length+' / '+data.batch.total:''; // Which one of a series it is.
    const group=groups.find(f=>f.shown.id===one.id),parts=!run&&group?.size>1?coverFor(group):[];
    const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many,parts.map(x=>x.id)]),'button',b=>{
-    b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=words(run??job);b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
+    b.dataset.job=one.id;b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=words(run??job);b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
     if(parts.length>1)b.append(cutCover(parts,null,result=>result.thumb_url));else if(job){const img=picture('');setThumb(img,job.result.thumb_url,job.result.url);showClear(img,job.result);b.append(img);}if(run){if(many){const of=document.createElement('b');of.className='cell-number';of.textContent=many;b.append(of);}b.append(document.createElement('span'));}
     b.onclick=()=>{const j=data.jobs.find(x=>x.id===one.id);if(j)studio.open(j,b);};
    });

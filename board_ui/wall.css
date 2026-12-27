@@ -216,6 +216,13 @@ button.cell{cursor:pointer}
 .wall .tile img{transition:filter .15s}
 @media(hover:hover){.wall .tile:hover img{filter:brightness(1.08)}}
 .wall .tile.fresh::before{content:"";position:absolute;z-index:1;left:8px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--moon);box-shadow:0 0 0 2px #0007}
+/* A favourite. The star is a sign and no button. */
+.tile-star{display:none}
+.wall .starred>.tile-star{position:absolute;z-index:5;left:7px;top:7px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#0c0c0db8;color:var(--warn);pointer-events:none}
+.tile-star svg{width:14px;height:14px}
+.tile-star path{fill:currentColor}
+.wall .starred>.tile.fresh::before{left:calc(20px + 7px + var(--s1));top:13px}
+.picking .starred>.tile-star{left:calc(var(--s2) + 26px + var(--s1));top:11px}
 .wall>#reel .tile.warned{background:var(--raised2)}
 .wall .tile.warned.warned::after{content:"!";left:7px;right:auto;top:auto;bottom:7px;width:18px;height:18px;border-radius:50%;background:#0c0c0db8;color:var(--warn);font:600 12px/18px var(--face);text-align:center;box-shadow:none}
 .wall>#reelMore{grid-area:5/2/6/4;justify-self:center;margin-top:var(--s4);min-height:44px}
