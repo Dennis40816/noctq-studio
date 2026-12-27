@@ -192,7 +192,7 @@ button.cell{cursor:pointer}
 #chooseBar>.ghost{flex:none;width:44px;min-width:44px;height:44px;padding:0}
 #chooseBar>.ghost:disabled{opacity:.35}
 @media(max-width:359px){#chooseBar>.stack-switch{display:none}} /* The number needs the room. The same switch stands above the pictures. */
-.picking #nextRow>:not(#chooseBar),.picking :is(#bigDrop,.tile-drop){visibility:hidden}
+.picking #nextRow>:not(#chooseBar),.picking :is(#bigDrop,.tile-drop,.shelf-signs){visibility:hidden} /* The bar has the switch, and choosing goes on already. */
 .picking .tile.fresh.fresh::before{content:none}
 .picking :is(.tile-count,#bigCount){pointer-events:none}
 .picking #reel .tile,.picking #bigOpen{cursor:pointer}

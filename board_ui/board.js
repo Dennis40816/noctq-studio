@@ -3003,7 +3003,7 @@ el('purgeDialog').addEventListener('close',async()=>{
   const res=await fetch('/api/trash/purge',{method:'POST',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(request)});
   const result=await res.json();if(!res.ok)throw Error(result.error??'刪除未完成。');
   if(request.ids)forget(request.ids);
-  selected.clear();lastArchive=null;el('trash').focus({preventScroll:true});
+  selected.clear();if(request.mode==='all')managing=false;lastArchive=null;el('trash').focus({preventScroll:true}); // In an empty trash there is nothing to choose.
   const note=request.delete_owned_png&&Number.isInteger(result.removed_png)?'刪除成品 '+result.removed_png+' 張，保留 '+result.kept_png+' 張。':'保留所有圖片。';
   toast('已永久刪除 '+result.changed+' 筆記錄。'+note);
  }catch(e){toastError('永久刪除沒有確認。'+reason(e,'請查看更新後的垃圾桶。'));}
