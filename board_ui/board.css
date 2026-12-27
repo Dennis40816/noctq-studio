@@ -1426,8 +1426,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-dialog.fitted .batch-grid{justify-content:center}
 .batch-dialog.fitted :is(.batch-thumb,.batch-name){grid-area:1/1}
 .batch-dialog.fitted .batch-name{align-self:end;z-index:1;margin:var(--s1);padding-left:var(--s2);border-radius:var(--card-radius);background:linear-gradient(transparent,#000b);pointer-events:none}
-.batch-dialog.fitted .batch-name :is(button,h3){pointer-events:auto}
-.batch-dialog.fitted .batch-name .quiet{color:var(--text)}
+.batch-dialog.fitted .batch-name :is(button,h3,.quiet){pointer-events:auto}
+.batch-dialog.fitted .batch-name .quiet{flex:0 1 auto;margin-right:auto;color:var(--text)}
 .batch-dialog.fitted .batch-thumb .job-flag{bottom:calc(var(--hit) + var(--s2))}
 .batch-dialog.fitted .batch-words:not(.open){min-height:0;-webkit-line-clamp:1}
 .batch-line,.batch-actions{display:flex;align-items:center;justify-content:center;flex:none;gap:var(--s2)}
