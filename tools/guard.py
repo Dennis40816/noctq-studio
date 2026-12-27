@@ -41,7 +41,10 @@ CODE = {'python', 'python3', 'py', 'node', 'pythonw', 'deno', 'bun', 'npx'}
 SEARCH = {'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'ag', 'findstr', 'select-string', 'sls'}
 READ = SEARCH | {'cat', 'bat', 'head', 'tail', 'less', 'more', 'nl', 'tac', 'sed', 'awk', 'gawk', 'mawk', 'perl', 'cut', 'sort', 'uniq', 'strings', 'xxd', 'od', 'hexdump', 'fold', 'paste',
                  'diff', 'comm', 'type', 'get-content', 'gc', 'base64', 'column', 'tr', 'rev', 'iconv', 'format-hex'}
+WRITES = {'set-content', 'sc', 'add-content', 'out-file', 'out-null'}
+NUMBER = re.compile(r'(?i)\.(?:count|length|linenumber|contains\(|indexof\()')  # (Get-Content x).Count
 COUNTS = {'wc', 'sha256sum', 'sha1sum', 'md5sum', 'cksum', 'cmp', 'measure-object', 'get-filehash'}  # These tell nothing about the words.
+DISK = re.compile(r'(?is)\[(?:system\.)?io\.file\]::(?:readall\w+|readlines|opentext)\((.+)')
 LISTS = {'get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'find'}
 NAMES = READ | COUNTS | {'git', 'gh', 'codex', 'claude', 'echo', 'printf', 'write-output', 'write-host', 'set-content', 'add-content', 'out-file', 'new-item', 'test', '[', '[[', 'jq'}  # They may name an address.
 KILL = {'taskkill', 'stop-process', 'spps', 'kill', 'pkill', 'killall', 'tskill'}
@@ -57,19 +60,19 @@ class Unclear(Exception):
     """Something could not be found out."""
 
 
-def git(cwd, *args, seconds=4):
+def git(cwd, *args, seconds=4, fine=0):
     try:
         done = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except (OSError, subprocess.SubprocessError) as exc:
         raise Unclear('git ' + args[0]) from exc
-    return done.stdout.decode('utf-8', 'replace') if not done.returncode else None
+    return done.stdout.decode('utf-8', 'replace') if done.returncode in (0, fine) else None
 
 
 # The words of a command
 
 class Command:
     def __init__(self):
-        self.words, self.follows, self.leads, self.body, self.to_file, self.sets, self.level = [], '', '', '', False, {}, ()
+        self.words, self.follows, self.leads, self.body, self.to_file, self.silent, self.sets, self.level = [], '', '', '', False, False, {}, ()
 
     @property
     def name(self):
@@ -131,9 +134,17 @@ def split(text, powershell=False):
             at += 1
         return at
 
+    def of_word():
+        """Whether this bracket of PowerShell belongs to the word before it, as in $_.Kill(), and not to (Get-Content x)[1]."""
+        if c == ')':
+            return word.count('(') > word.count(')')
+        return re.search(r'[\w@]\Z', word) and word.lower() not in ('if', 'elseif', 'while', 'foreach', 'switch')
+
     while i < len(text):
         c = text[i]
-        if c == escape and i + 1 < len(text):
+        if powershell and c == '@' and word is None and re.match(r'@\(\s*[A-Za-z]', text[i:i + 99]):
+            i += 1  # @(Get-Content x) is a command in brackets, and @(1, 2) is not.
+        elif c == escape and i + 1 < len(text):
             if text[i + 1] != '\n':
                 word = (word or '') + text[i + 1]
             i += 2
@@ -208,7 +219,7 @@ def split(text, powershell=False):
                 continue
             end('|' if sign == '|&' else sign)
             i += len(sign)
-        elif c in '()' and not (powershell and word):
+        elif c in '()' and not (powershell and word and of_word()):
             end_word()
             before, level = level, level if powershell else (*level, object()) if c == '(' else level[:-1]
             now.level = before
@@ -227,7 +238,7 @@ def split(text, powershell=False):
 def plain(commands):
     """Without the words that only wrap another command, and with the values of simple variables."""
     values, found = {}, []
-    for command in commands:
+    for n, command in enumerate(commands):
         words = []
         for word in command.words:
             many = [word]
@@ -236,6 +247,8 @@ def plain(commands):
                     many = [re.sub(r'\$\{?' + name + r'\b\}?', lambda _, value=value: value, w) for w in many for value in values[name]]
             words += many
         while words:
+            if m := re.fullmatch(r'(?s)(\$(?:env:)?\w+)=(.*)', words[0]):  # $x=1 of PowerShell
+                words[:1] = [w for w in (m[1], '=', m[2]) if w]
             if m := re.fullmatch(r'(?s)([A-Za-z_]\w*)=(.*)', words[0]):
                 command.sets[m[1]] = m[2]
                 words = words[1:]
@@ -252,7 +265,7 @@ def plain(commands):
                 values[words[1].strip('$(')] = [w.strip(',)') for w in words[words.index('in') + 1:]]
                 words = []
             elif words[0].startswith('$') and words[1:2] == ['in']:  # foreach ($f in Get-ChildItem app)
-                values[words[0][1:]], words = [w.strip(',)') for w in words[2:]], []
+                values[words[0][1:]], words = [w.strip(',)') for w in words[2:] or [w for c in commands[n + 1:n + 2] for w in c.words]], []
             elif words[0] in ('timeout', 'nice', 'stdbuf'):
                 words = words[1:]
                 while words and (words[0].startswith('-') or re.fullmatch(r'[\d.]+[smhd]?', words[0])):
@@ -288,6 +301,7 @@ def plain(commands):
 
 def path_of(word, cwd):
     """An absolute path. None when it depends on something that only the shell knows."""
+    word = re.sub(r'(?i)\$(?:PWD\b|\{PWD\})', lambda _: str(cwd), word) if cwd else word
     word = re.sub(r'(?i)\$env:(\w+)|\$\{(\w+)\}|\$(\w+)|%(\w+)%', lambda m: ENV.get(next(g for g in m.groups() if g).upper(), m[0]), word)
     if re.search(r'\$|`', word):
         return None
@@ -523,7 +537,7 @@ def ports(command):
     if not words or any(re.split(r'[\\/]', w)[-1] == 'training_progress.py' for w in words):
         return  # The one way that is allowed. It gives numbers only.
     if name in NETWORK:
-        found = PORT.search(line)
+        found = PORT.search(re.sub(r'((?:\w+://|(?<!\S))[\w.$-]+(?::\w+)?)[/?#]\S*', r'\1', line))  # A number behind the host is no port.
     elif name in CODE and (command.body or re.search(r'^(?:(?!\.\w*(?:py|js)\b).)*?\s(?:-\w*[cep]|--eval|--print)\s', ' '.join(words))):
         code = uncommented(line + '\n' + command.body, '#' if name.startswith('py') else '//')
         found = PLACE.search(code) and TALKS.search(code)
@@ -574,6 +588,25 @@ def statement(commands, n):
     return first, last
 
 
+NARROW = re.compile(r'(?i)\bwt-|/|\\\\|:\\\w|\$[\w{($]|\b\d{3,}|\w\s+[\w./-]|\b(?!noctq_)\w+\.(?:py|[cm]?js|sh|ps1)\b')  # More than the name of a program: a worktree, a path, a number, an argument, a script.
+
+
+def by_list(commands, powershell):
+    """Whether these take numbers out of a list of all programs, and nothing but a name chooses: ps -ef | grep python."""
+    listed, patterns = False, []
+    for c in [*commands, *[one for c in commands for w in [*c.words, *c.sets.values()] if '$(' in w or '`' in w and not powershell for one in plain(split(w, powershell))]]:
+        line = ' '.join(c.words)
+        if c.name == 'tasklist' or c.name == 'ps' and not powershell:
+            if re.search(r'(?i)\s--?(?:p|q|g|ppid|pid)(?:\b|\d)|\b(?:pid|windowtitle) eq', line):
+                return False
+            listed = True
+        elif c.name in SEARCH and not (asked := search_of(c.name, c.words[1:]))['all']:
+            patterns += asked['patterns']
+        elif c.name in ('awk', 'gawk', 'mawk'):
+            patterns += [w for w in c.words if re.match(r'\w+=', w)] + re.findall(r'(?<=/)[^/]+(?=/)|(?<===)\s*"?[\w.$]+', line)
+    return listed and not any(map(NARROW.search, patterns))
+
+
 def kills(commands, n, powershell):
     """A program is ended by its number. What finds the number must not look for a name, or for a port of the daily workbench."""
     command, words = commands[n], [w.lower() for w in commands[n].words[1:]]
@@ -584,17 +617,24 @@ def kills(commands, n, powershell):
     by_name = name in ('pkill', 'killall') or name == 'taskkill' and any(re.fullmatch(r'//?im|-im', w) or 'imagename' in w for w in words) or name in ('stop-process', 'spps', 'kill') and any(re.fullmatch(r'-(?:name|processname|n)', w) for w in words)
     first, last = statement(commands, n)
     of = lambda some: ' '.join(' '.join([*c.words, *c.sets.values()]) for c in some)  # noqa: E731
-    line, known = of([*commands[first:n], *commands[n + 1:last + 1]]) + (' ' + own if '$(' in own or '`' in own or method else ''), True
+    linked = [*commands[first:n], *commands[n + 1:last + 1]]
+    line, known = of(linked) + (' ' + own if '$(' in own or '`' in own or method else ''), True
     for variable in dict.fromkeys(re.findall(r'\$\{?([A-Za-z]\w*)', own + ' ' + line)):  # Where its value comes from.
-        at = next((i for i in range(n - 1, -1, -1) if variable in commands[i].sets), None)
+        if powershell and variable.lower() == 'pid':
+            continue  # The shell itself.
+        at = next((i for i in range(n - 1, -1, -1) if variable in commands[i].sets or commands[i].words[:1] == ['read'] and variable in commands[i].words), None)
         known = known and at is not None
-        line += ' ' + of(commands[at:statement(commands, at)[1] + 1]) if at is not None else ''
+        if at is not None:
+            start, stop = statement(commands, at)
+            linked += commands[start:stop + 1]
+            line += ' ' + of(commands[start:stop + 1])
     if not known:
         line += ' ' + of(c for c in commands[:n] if c.name not in NAMES or c.leads in ('|', '(', ')'))
     if PORT.search(line):
         raise Stop('這個指令會結束正式版的程式。正式版不能動。只結束你自己啟動、而且記下 PID 的程式。')
-    if known and re.search(r'(?i)\b(?:get-process|gps|ps)\s+(?:-name\s+)?[\w*]|\bpidof\s|\bpgrep\s(?!.*-P)|\bname\s*(?:=|like|-eq|-like|-match)', line):
-        by_name = by_name or not re.search(r'(?i)(?:where|\?|-filter|pgrep).*(?:path|commandline|starttime|parent|title|\bid\b|processid|\bwt-)', line)
+    if known and re.search(r'(?i)\b(?:get-process|gps' + ('|ps' if powershell else '') + r')\s+(?:-name\s+)?[\w*]|\bpidof\s|\bpgrep\s(?!.*-P)|\b(?:process)?name\s*(?:=|like|-[ci]?(?:eq|like|match|in)\b)', line):
+        by_name = by_name or not re.search(r'(?i)(?:where|\?|-filter|pgrep).*(?:path|commandline|starttime|parent|title|\b(?:process)?id\s*(?:=|-(?:eq|in|notin|gt|lt|ge|le|like|match)\b)|contains\s+\$_\.(?:process)?id\b|\bwt-)', line)
+    by_name = by_name or by_list([*linked, command], powershell)
     if by_name:
         raise Stop('用名稱結束程式，會連正式版和其他工作階段的程式一起關掉。\n'
                    '改成：只結束你自己啟動的 PID。啟動時記下 PID，或用 tests/programs.py 的 Together().run()，它結束時會自己收乾淨。')
@@ -605,7 +645,7 @@ def stash(words, cwd):
     rest = words[1:]
     if what in ('list', 'show', 'create', 'store'):
         return
-    if what in ('push', 'save') and any(w in ('-m', '--message') or re.match(r'-m.|--message=', w) for w in rest) or what == 'save' and any(not w.startswith('-') for w in rest):
+    if what in ('push', 'save') and any(re.match(r'-[pSkuaq]*m|--message', w) for w in rest) or what == 'save' and any(not w.startswith('-') for w in rest):
         return
     if what in ('apply', 'drop', 'branch') and any(re.fullmatch(r'[0-9a-f]{7,40}' + ('' if what == 'apply' else r'|stash@\{\d+\}'), w) for w in rest):
         return
@@ -634,6 +674,9 @@ VALUED = {'-L', '-S', '-G', '-O', '-n', '--format', '--author', '--committer', '
           '--ignore-rev', '--ignore-revs-file', '--source', '--inter-hunk-context', '--src-prefix', '--dst-prefix', '--line-prefix', '--word-diff-regex'}  # Their value may be the next word.
 
 
+OF_INDEX = re.compile(r':(?:[0-3]:)?[^!^(/:]')  # :app/x.py and :2:app/x.py are files of the index. :!x, :^x, :/x and :(top)x are rules for paths.
+
+
 def parted(words, cwd, sub='log'):
     """The commits, the paths, and the flags with their values, among the words of a Git command."""
     before, paths = (words[:words.index('--')], words[words.index('--') + 1:]) if '--' in words else (words, [])
@@ -644,19 +687,22 @@ def parted(words, cwd, sub='log'):
         elif w.startswith('-'):
             flags.append(w)
         else:
+            rule = w.startswith(':') and not OF_INDEX.match(w) and not (sub == 'show' and w.startswith(':/'))  # git show :/words looks for a commit.
             path = path_of(w, cwd) if not w.startswith(':') else None
-            (paths if w.startswith(':') or path and path.exists() else revs).append(w)
+            (paths if rule or path and path.exists() else revs).append(w)
     return revs, paths, flags
 
 
 def patch_shows(cwd, before, sub, words):
     """The locked file whose sealed lines this patch would print. It asks Git for the same patch and looks where the lines stand: three more lines around a change, and the heading of a part, may be sealed ones."""
     words = [w for w in words if not re.match(r'--(?:color|ext-diff|output|abbrev|graph|line-prefix)', w)]
-    said = git(cwd, *before, sub, '--no-color', '--no-ext-diff', '--full-index', *words, seconds=2)
+    said = git(cwd, *before, sub, '--no-color', '--no-ext-diff', '--full-index', *words, seconds=2, fine=1)
     for part in re.split(r'(?m)^(?=diff --(?:git|cc|combined) )', said or '')[1:]:
         name = next((n for n in open_lines.FILES if n in part.partition('\n')[0]), None)
         if not name:
             continue
+        if '--no-index' in words:
+            return name
         here = top_of(cwd) / 'app' / name
         here = here.read_text('utf-8', 'replace') if here.is_file() else ''
         blobs = re.search(r'^index ([0-9a-f,]+)\.\.([0-9a-f]+)', part, re.M)
@@ -678,8 +724,15 @@ def patch_shows(cwd, before, sub, words):
 def git_reads(command, cwd, line):
     """line: what the same line did before, {'new': a commit or a change of the index, 'scan': a clean scan}."""
     sub, words, cwd, before = git_words(command.words, cwd)
+    how = ''
     if sub == 'stash':
-        return stash(words, cwd)
+        stash(words, cwd)
+        if words[0] != 'show' or not any(re.match(r'-p|--patch|-U|--unified', w) for w in words):
+            return None
+        revs, paths, said = parted(words[1:], cwd, 'diff')
+        kept = (revs or ['0'])[0]
+        kept = f'stash@{{{kept}}}' if kept.isdigit() else kept
+        sub, words, how = 'diff', [*[w for w in said if w not in ('-u', '--include-untracked', '--only-untracked')], kept + '^1', kept, '--', *paths], f'改用 git diff "{kept}^1" "{kept}"，並'
     if sub == 'reflog':
         sub, words = 'log', ['-g', *[w for w in words if w != 'show']]
     changed, line['new'] = line['new'], line['new'] or sub in ('add', 'rm', 'mv', *COMMITS)
@@ -695,17 +748,19 @@ def git_reads(command, cwd, line):
     if sub in ('checkout', 'restore', 'cherry-pick'):
         return brings(sub, words, cwd)
     revs, paths, said = parted(words, cwd, sub)
-    silent = command.to_file or command.leads == '|' and command.after in COUNTS
+    if sub == 'diff' and not revs and '--no-index' not in said and any(top_of(p) != top_of(cwd) for p in meant(paths, cwd)):  # Git does it by itself for a path outside.
+        words, said = ['--no-index', *words], ['--no-index', *said]
+    silent = command.silent or sub == 'cat-file' and any(w in ('-e', '-s', '-t') for w in said)
     head = lambda rev: re.split(r':', rev, maxsplit=1)[0] or 'HEAD'  # noqa: E731
     if sub in ('show', 'cat-file', 'archive', 'diff'):
         for rev in revs:
-            if ':' in rev and not rev.startswith(':'):
+            if ':' in rev and not rev.startswith(':/'):
                 if closed_tree(cwd, head(rev)):
                     raise Stop(CLOSED_SAYS)
                 name = rev.rsplit('/', 1)[-1].rsplit(':', 1)[-1]
                 if name in open_lines.FILES and sub != 'diff' and not silent:
                     raise Stop(lock_note(name))
-        revs = [r for r in revs if ':' not in r]
+        revs = [r for r in revs if ':' not in r or r.startswith(':/')]
     if sub == 'grep':
         flags, rest = options(words, GREP)
         patterns = [v for k, v in flags if k in ('-e', '--regexp')] or rest[:1]
@@ -745,7 +800,7 @@ def git_reads(command, cwd, line):
                 if titles(cwd, rev):
                     raise Stop(CLOSED_SAYS)
                 continue
-            sha = (git(cwd, 'rev-parse', '--verify', '-q', rev + '^{commit}') or '').strip()
+            sha = (git(cwd, 'rev-parse', '--verify', '-q', rev + ('' if rev.startswith(':/') else '^{commit}')) or '').strip()
             found = titles(cwd, rev) if sha else []
             if sha in (found or ()) or any(not f.startswith(WORKED_ON) for f in found or ()):
                 raise Stop(CLOSED_SAYS)
@@ -756,8 +811,12 @@ def git_reads(command, cwd, line):
     elif sub == 'archive':
         if any(closed_tree(cwd, r) for r in revs):
             raise Stop(CLOSED_SAYS)
+    elif '--no-index' in said:
+        for path in meant(paths, cwd):
+            closed_folder(path)
+            open_to_read(path)
     elif sub != 'cat-file':
-        if any(w in ('--quiet', '--exit-code', '--shortstat', '--no-index') for w in said) and not any(w in ('-p', '--patch') for w in said):
+        if any(w in ('--quiet', '--shortstat') for w in said) and not any(w in ('-p', '--patch') for w in said):
             return None
         ends = [e or 'HEAD' for r in revs for e in re.split(r'\.{2,3}', r)]
         if len(revs) == 1 and '...' in revs[0]:  # From where the second one began, so nothing of the first one is shown.
@@ -771,9 +830,11 @@ def git_reads(command, cwd, line):
         name = patch_shows(cwd, before, sub, words)
         if not name and changed:  # What the same line adds or commits first is still in the files.
             name = patch_shows(cwd, before, 'diff', [*[w for w in said if re.match(r'-U|--unified|--stat|--name|--numstat|--shortstat|-W|-s$|--no-patch', w)], 'HEAD', '--', *paths])
+        if name and '--no-index' in said:
+            raise Stop(lock_note(name))
         if name:
             raise Stop(f'這個差異會印出 {name} 的 OWNER-LOCK 段落。每處修改前後會多印三行，標題列也會帶出上面的一行。\n'
-                       f'改成：排除這兩個檔，在最後加 -- . ":!app/{open_lines.FILES[0]}" ":!app/{open_lines.FILES[1]}"。要看它們的修改，用 git -c diff.default.xfuncname="^-$" {sub} -U0。')
+                       f'改成：{how}排除這兩個檔，在最後加 -- . ":!app/{open_lines.FILES[0]}" ":!app/{open_lines.FILES[1]}"。要看它們的修改，用 git -c diff.default.xfuncname="^-$" {sub} -U0。')
     return None
 
 
@@ -843,7 +904,6 @@ def readers(command, before, cwd):
         said, deep = [*said, *came], True
         include = include or [came[n + 1] for n, w in enumerate(came[:-1]) if w.lower() in ('-name', '-iname', '-filter', '-include')]
         exclude = exclude or [came[n + 1] for n, w in enumerate(came[:-1]) if w.lower() == '-exclude']
-    silent = command.leads == '|' and command.after in COUNTS or command.to_file
     looked = set()
     for path in meant(said, cwd):
         closed_folder(path)
@@ -857,8 +917,30 @@ def readers(command, before, cwd):
             looked.add(folder)
             open_to_read(path)
         for file in locked_below(path) if path.is_dir() else [path] if is_locked(path) else []:
-            if not silent and not leaves_out(file, include, exclude) and shows(command, file, asked):
+            if not command.silent and not leaves_out(file, include, exclude) and shows(command, file, asked):
                 raise Stop(lock_note(file.name))
+
+
+def unseen(commands, n):
+    """Whether what it prints is only counted, or goes into a file."""
+    command = commands[n]
+    if command.to_file or n + 1 == len(commands):
+        return command.to_file
+    then = commands[n + 1]
+    return ('|' in (command.leads, then.follows) and then.name in COUNTS or command.leads == then.follows == ')' and bool(NUMBER.match(' '.join(then.words)))
+            or commands[statement(commands, n)[1]].name in WRITES)
+
+
+def from_disk(commands, n, cwd, text):
+    """[IO.File]::ReadAllText('app/x.py') of PowerShell. A script that also writes with .NET changes a file, and shows nothing."""
+    command = commands[n]
+    for line in [' '.join(command.words), *command.sets.values()]:
+        line += ' '.join(commands[n + 1].words) if line.endswith('(') and commands[n + 1:] else ''  # ReadAllText((Resolve-Path x))
+        if m := DISK.search(line):
+            each = Command()
+            each.words = ['get-content', *filter(None, [re.split(r'[,)]', m[1])[0], *re.split(r'[(),\s]+', m[1])])]
+            each.silent = command.silent or '::writeall' in text.lower() or bool(re.search(r'\)' + NUMBER.pattern[4:], m[1], re.I))
+            readers(each, [], cwd)
 
 
 def lister(commands, n, powershell):
@@ -945,10 +1027,10 @@ def shell(text, cwd, powershell):
     for n, command in enumerate(commands):
         level = next(command.level[:k] for k in range(len(command.level), -1, -1) if command.level[:k] in places)
         cwd = places[level]
-        command.after = commands[n + 1].name if n + 1 < len(commands) else ''
+        command.silent = unseen(commands, n)
         if command.name == 'xargs':
             command.sets['xargs'] = ''
-            command.words = [w for w in command.words[1:] if not re.fullmatch(r'-(?:0|r|d.*|n\d*|P\d*|I.*|\{\})', w) and not (w.isdigit() or w == '{}')]
+            command.words = [w for w in command.words[1:] if not re.fullmatch(r'-(?:0|r|-no-run-if-empty|L\d+|d.*|n\d*|P\d*|I.*|\{\})', w) and not (w.isdigit() or w == '{}')]
         before = []
         for earlier in reversed(commands[:n]):
             if (commands[commands.index(earlier) + 1]).follows != '|':
@@ -966,6 +1048,8 @@ def shell(text, cwd, powershell):
             places[command.level] = left.pop() if left else None
             continue
         defaults(command, cwd, text)
+        if '::' in text and command.name not in NAMES:
+            from_disk(commands, n, cwd, text)
         if command.name == 'git':
             notes += git_reads(command, cwd, line) or []
         elif command.name in READ | {'sqlite3'}:

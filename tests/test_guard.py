@@ -121,6 +121,11 @@ class Guard(unittest.TestCase):
             self.assertRegex(self.ask(tool, given) or '', '正式版的埠', tool)
         self.assertIsNone(self.ask('mcp__claude-in-chrome__navigate', {'url': 'http://127.0.0.1:18213/'}))
 
+    def test_a_number_in_an_address_is_no_port(self):
+        self.runs('curl "http://127.0.0.1:18212/history?since=18189"', 'curl -s http://localhost:18213/jobs/18188', 'curl "127.0.0.1:18212/x?seed=18190&n=2"', 'curl "https://example.com/?id=18886#18189"')
+        self.runs('irm "http://127.0.0.1:18212/history?since=18189"', tool='PowerShell')
+        self.stops('正式版的埠', 'curl "http://127.0.0.1:18189/history?since=18212"', 'curl "127.0.0.1:18188/x?seed=1"', 'curl http://127.0.0.1:18212/x?a=1 http://127.0.0.1:18189/x', 'nc 127.0.0.1 18189', 'H=127.0.0.1; curl "http://$H:18189/x?a=1"')
+
     def test_a_workbench_without_its_own_settings(self):
         self.stops('沒有自己的設定', 'python -s -B app/noctq_board.py', f'python "{self.work.as_posix()}/app/noctq_board.py"')
         self.runs('NOCTQ_CONFIG=x.json python app/noctq_board.py', 'export NOCTQ_CONFIG=x.json; python app/noctq_board.py', 'python -m py_compile app/noctq_board.py')
@@ -144,20 +149,33 @@ class Guard(unittest.TestCase):
         self.runs('Stop-Process -Id 1234', 'Get-CimInstance Win32_Process | Where-Object CommandLine -match "wt-work" | ForEach-Object { Stop-Process -Id $_.ProcessId }',
                   'Get-Process python | Where-Object Path -like "*wt-work*" | Stop-Process', tool='PowerShell')
 
+    def test_a_name_picked_from_the_list_of_programs(self):
+        self.stops('用名稱結束', "ps -ef | grep python | awk '{print $2}' | xargs kill -9", "kill $(ps -ef | grep python | awk '{print $2}')", "ps -W | grep python | awk '{print $1}' | xargs kill -9",
+                   "tasklist | grep python | awk '{print $2}' | xargs -I{} taskkill //F //PID {}", "kill $(tasklist | grep python | awk '{print $2}')", "ps -ef | grep -i 'python.exe' | grep -v grep | awk '{print $2}' | xargs --no-run-if-empty kill",
+                   "ps -ef | awk '/python/ {print $2}' | xargs -L1 kill", "P=$(ps -ef | grep node | awk '{print $2}'); kill $P", "for p in $(ps -ef | grep python | awk '{print $2}'); do kill $p; done", "ps -ef | grep python | awk '{print $2}' | while read p; do kill $p; done",
+                   'tasklist //FI "IMAGENAME eq python.exe" | awk \'{print $2}\' | xargs -n1 taskkill //F //PID', "kill `ps -ef | grep noctq_board.py | awk '{print $2}'`", "ps aux | grep -E 'python|node' | awk '{print $2}' | xargs kill")
+        self.stops('用名稱結束', 'Get-Process | ? ProcessName -eq python | Stop-Process -Force', 'Get-Process | Where-Object { $_.ProcessName -like "python*" } | Stop-Process', 'Get-Process | ? Name -in python,node | Select-Object -ExpandProperty Id | Stop-Process',
+                   'Get-Process | ? { $_.ProcessName -eq "python" -and $_.Id -ne $PID } | Stop-Process', '$p=(Get-Process python); Stop-Process -Id $p.Id', '@(Get-Process python) | Stop-Process', 'ps python | kill', tool='PowerShell')
+        self.runs("ps -ef | grep wt-work | awk '{print $2}' | xargs kill -9", "ps -ef | grep python | grep wt-work | awk '{print $2}' | xargs kill", 'kill $(ps -ef | grep "$PWD/app" | awk \'{print $2}\')', "ps aux | grep '/tmp/mine/python' | awk '{print $2}' | xargs kill",
+                  "ps -ef | grep 'python -m http.server' | awk '{print $2}' | xargs kill", "ps -ef | grep my_server.py | awk '{print $2}' | xargs kill", "ps -ef | awk '$3 == 4321 {print $2}' | xargs kill", 'kill $(ps -o pid= --ppid 4321)', "ps -ef | grep python | grep 18213 | awk '{print $2}' | xargs kill",
+                  "ps -ef | grep python | awk '{print $2}'", 'ps -ef | grep python; kill 1234', 'ps -p 1234 && kill 1234', 'tasklist | grep python; taskkill //F //PID 1234', "ps -ef | grep python | awk -v p=$$ '$3==p {print $2}' | xargs kill", 'cat mine.pid | xargs kill')
+        self.runs('Get-Process | ? Path -like "*wt-work*" | Stop-Process', 'Get-Process | ? ProcessName -eq python | ? Path -like "C:/mine/*" | Stop-Process', 'Get-CimInstance Win32_Process | ? ParentProcessId -eq 4321 | % { Stop-Process -Id $_.ProcessId }', 'Get-Process | ? Id -eq 1234 | Stop-Process',
+                  '$old = 1, 2; Get-Process python | ? Id -notin $old | Stop-Process', 'Get-Process | ? ProcessName -eq python', 'Get-Process -Id 1234 | Stop-Process', tool='PowerShell')
+
     # Git
 
     def test_the_shared_stash(self):
-        self.stops('stash', 'git stash', 'git stash -u', 'git stash pop', 'git stash push', 'git stash clear', 'git stash drop', 'git stash apply', f'cd "{self.work}" && git stash && ls', 'git -C . stash pop', 'git stash apply stash@{0}')
+        self.stops('stash', 'git stash', 'git stash -u', 'git stash pop', 'git stash push', 'git stash clear', 'git stash drop', 'git stash apply', f'cd "{self.work}" && git stash && ls', 'git -C . stash pop', 'git stash apply stash@{0}', 'git stash push -u', 'git stash push -u more.md')
         self.stops('stash', 'git stash; git checkout x', tool='PowerShell')
-        self.runs('git stash list', 'git stash push -u -m "wt-work before the merge"', 'git stash list --format="%H %gs"', 'git stash apply 1234567890abcdef', 'git stash drop "stash@{2}"', 'echo git stash', 'grep -n "git stash" docs/GUIDE.md')
+        self.runs('git stash list', 'git stash push -u -m "wt-work before the merge"', 'git stash list --format="%H %gs"', 'git stash apply 1234567890abcdef', 'git stash push -um "tag"', 'git stash push -kum tag', 'git stash show', 'git stash drop "stash@{2}"', 'echo git stash', 'grep -n "git stash" docs/GUIDE.md')
 
     def test_closed_commits(self):
         self.stops('提交', f'git show {self.old}', f'git show {self.old[:8]} --stat', f'git show {self.closed} --name-only', 'git show main', 'git show main:app/other.py', 'git diff main', 'git diff main..HEAD', 'git diff main HEAD -- app',
                    f'git diff {self.old}~1 HEAD', 'git log -p', 'git log -p -- app/other.py', 'git log --stat', 'git log -Sone', 'git log -G"one" --format=%h -2', 'git blame app/other.py', 'git format-patch main', 'git grep one main',
                    'git blame -L 1,5 app/other.py', 'git blame -L 1,+3 -- app/other.py', 'git log -p -S one', 'git log -S one --oneline --name-only', 'git log -G one -- app', 'git log -p --format "%h"', 'git reflog -p -3 main',
-                   'git archive main', f'git -C "{self.work}" log -p main -1', 'git cat-file -p main:app/other.py')
-        self.stops('提交', 'git diff', 'git diff HEAD~1', 'git grep one', cwd=self.main)
-        self.runs('git log --oneline -20', 'git log --all --format="%h %ad %s"', 'git log -p -1', 'git log --stat -2', 'git show', 'git show HEAD --stat', f'git show {self.first}:app/more.py', f'git show -s {self.closed}', 'git diff', 'git diff --stat',
+                   'git archive main', f'git -C "{self.work}" log -p main -1', 'git cat-file -p main:app/other.py', 'git show ":/Claude do not read"', 'git diff --exit-code main')
+        self.stops('提交', 'git show :app/other.py', 'git cat-file -p :0:app/other.py', 'git diff', 'git diff HEAD~1', 'git grep one', cwd=self.main)
+        self.runs('git log --oneline -20', 'git log --all --format="%h %ad %s"', 'git log -p -1', 'git log --stat -2', 'git show', 'git show HEAD --stat', f'git show {self.first}:app/more.py', f'git show -s {self.closed}', 'git show ":/More"', 'git show :app/more.py', 'git diff', 'git diff --stat',
                   'git diff HEAD~1', f'git diff {self.fork}..HEAD', 'git diff --cached', 'git diff main...HEAD', 'git status', 'git merge-base main HEAD', 'git log main --format=%s', 'git grep one', 'git diff --quiet main', 'git branch --contains main', 'git fetch', 'git reflog -5', 'git log -p -n 1', 'git log -L 1,1:app/more.py -s -1')
         self.runs('git status', 'git log --oneline', 'git merge work', cwd=self.main)
 
@@ -235,6 +253,51 @@ class Guard(unittest.TestCase):
         self.save(self.work, 'Beside')
         self.stops('OWNER-LOCK', 'git show', 'git log -p -1', 'git diff HEAD~1', 'git diff HEAD~1 -- app')
         self.runs('git show --stat', 'git show -U0', f'git show {out}', 'git log -p -1 -- tests')
+
+    def test_the_files_of_the_index(self):
+        self.stops('OWNER-LOCK', 'git show :app/noctq_expand.py', 'git show :0:app/noctq_expand.py', 'git show :2:app/noctq_prompt.py', 'git cat-file -p :app/noctq_expand.py', 'git show :./app/noctq_expand.py', 'git show :app/noctq_expand.py | head -40', 'git grep RULE :app/noctq_expand.py')
+        self.runs('git show :app/other.py', 'git show :0:app/other.py', 'git cat-file -p :app/other.py', 'git show :app/noctq_expand.py | wc -l', 'git show :app/noctq_expand.py > x.py', 'git cat-file -s :app/noctq_expand.py', 'git diff -- ":!app/noctq_expand.py"', 'git grep "one =" -- ":(top)app"', 'git show HEAD -- ":/app"')
+        self.addCleanup(self.git, self.work, 'reset', '-q')
+        for number, name, words in ((1, 'prompt', LOCKED), (2, 'prompt', LOCKED), (3, 'prompt', LOCKED.replace('open line 20\n', 'open line twenty\n')), (2, 'expand', LOCKED), (3, 'expand', LOCKED.replace('open line 3\n', 'open line three\n'))):  # As a merge with a conflict leaves them.
+            self.put(self.work / 'cache.txt', words)
+            blob = self.git(self.work, 'hash-object', '-w', 'cache.txt')
+            (self.work / 'cache.txt').unlink()
+            subprocess.run(['git', '-C', str(self.work), 'update-index', '--index-info'], input=f'100644 {blob} {number}\tapp/noctq_{name}.py\n'.encode(), check=True)
+        self.assertIn(SECRET, self.git(self.work, 'diff', ':2:app/noctq_prompt.py', ':3:app/noctq_prompt.py'))
+        self.stops('OWNER-LOCK', 'git diff :2:app/noctq_prompt.py :3:app/noctq_prompt.py', 'git show :3:app/noctq_prompt.py')
+        self.runs('git diff :2:app/noctq_expand.py :3:app/noctq_expand.py', 'git diff -U0 :2:app/noctq_prompt.py :3:app/noctq_prompt.py', 'git diff --stat :2:app/noctq_prompt.py :3:app/noctq_prompt.py')
+
+    def test_a_patch_of_two_files_and_of_a_stash(self):
+        self.put(self.work / 'x.py', LOCKED.replace('line 20', 'line twenty'))
+        self.addCleanup((self.work / 'x.py').unlink)
+        shutil.copy(self.work / 'x.py', self.main.parent)
+        self.stops('OWNER-LOCK', 'git diff --no-index app/noctq_expand.py x.py', 'git diff --no-index -- x.py app/noctq_expand.py', f'git diff app/noctq_expand.py "{self.main.parent.as_posix()}/x.py"')
+        self.stops('不能讀', f'git diff --no-index "{self.main.as_posix()}/app/other.py" x.py', 'git diff app/other.py ../../app/other.py')
+        self.runs('git diff --no-index app/other.py app/more.py', 'git diff --no-index --stat app/noctq_expand.py x.py', 'git diff --no-index app/noctq_expand.py x.py | wc -l', 'git diff --no-index app/noctq_expand.py app/noctq_expand.py')
+        path = self.work / 'app/noctq_expand.py'
+        self.addCleanup(self.git, self.work, 'stash', 'clear')
+        self.put(path, LOCKED.replace('open line 3\n', 'open line three\n'))
+        self.git(self.work, 'stash', 'push', '-m', 'far')
+        self.put(path, LOCKED.replace('open line 20\n', 'open line twenty\n'))
+        self.git(self.work, 'stash', 'push', '-m', 'near')
+        self.assertIn(SECRET, self.git(self.work, 'stash', 'show', '-p'))
+        self.stops('OWNER-LOCK', 'git stash show -p', 'git stash show -p stash@{0}', 'git stash show --patch 0', 'git stash show -p -u', 'git stash show -p -- app', 'git diff --exit-code stash@{0}')
+        self.runs('git stash show', 'git stash show --stat', 'git stash show -p stash@{1}', 'git stash show -p 1', 'git stash show -p | wc -l', 'git diff "stash@{0}^1" "stash@{0}" -- . ":!app/noctq_expand.py"')
+
+    def test_powershell_reads_in_brackets(self):
+        reads = ('(Get-Content app/{0})[15..30]', '(Get-Content app/{0}) | Select-Object -First 30', '$l = (Get-Content app/{0}); $l[15..30]', '$l=(Get-Content "app/{0}"); $l[15..30]', '$l=Get-Content app/{0}; $l[15..30]', '@(Get-Content app/{0})[15..30]',
+                 'foreach($l in (Get-Content app/{0})){{$l}}', '((Get-Content app/{0}) -join "x").Substring(5)', 'Write-Output (gc app/{0} -Raw)', '[IO.File]::ReadAllText("app/{0}")', "[System.IO.File]::ReadAllLines('app/{0}')[15..30]", '$t = [IO.File]::ReadAllText("$PWD/app/{0}", [Text.Encoding]::UTF8); $t',
+                 '[IO.File]::ReadAllText((Resolve-Path app/{0}))', '([IO.File]::ReadAllLines("app/{0}")) | Select-Object -Skip 15')
+        self.stops('OWNER-LOCK', *(r.format('noctq_expand.py') for r in reads), tool='PowerShell')
+        self.stops('不能讀', *(r.format('other.py') for r in reads), tool='PowerShell', cwd=self.main)
+        self.stops('OWNER-LOCK', 'foreach ($f in @(Get-ChildItem app/*.py)) { Get-Content $f }', '(Select-String -Path app/*.py -Pattern RULE)', tool='PowerShell')
+        self.runs(*(r.format('other.py') for r in reads), tool='PowerShell')
+        self.runs('(Get-Content app/noctq_expand.py).Count', '(Get-Content app/noctq_expand.py | Measure-Object -Line).Lines', '(Get-Content app/noctq_expand.py) | Measure-Object -Line', '(gc app/noctq_expand.py -TotalCount 15)', '[IO.File]::ReadAllText("app/noctq_expand.py").Length',
+                  "(Get-Content app/noctq_expand.py) -replace 'line 3', 'line three' | Set-Content app/noctq_expand.py", "$t = [IO.File]::ReadAllText('app/noctq_expand.py'); [IO.File]::WriteAllText('app/noctq_expand.py', $t.Replace('line 3', 'x'))", '(Select-String -Path app/*.py -Pattern RULE).Count',
+                  '(Get-Item app/noctq_expand.py).Length', "Write-Host '[IO.File]::ReadAllText(app/noctq_expand.py)'", 'if (Test-Path app/noctq_expand.py) { "there" }', '$x = @(1, 2); $x[0]', tool='PowerShell')
+        self.runs('(cat app/noctq_expand.py) | wc -l', 'grep -n "ReadAllText(.app/noctq_expand.py.)" app/other.py')
+        self.stops('OWNER-LOCK', '(cat app/noctq_expand.py); wc -l app/other.py', 'cat "$PWD/app/noctq_expand.py"')
+        self.stops('正式版的埠', 'foreach ($p in @(18212, 18189)) { curl.exe "127.0.0.1:$p" }', tool='PowerShell')
 
     def test_a_program_that_prints_a_locked_file_is_told(self):
         self.assertIn('open_lines.py', self.told('''python -c "print(open('app/noctq_expand.py').read())"'''))
