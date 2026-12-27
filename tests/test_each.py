@@ -1,8 +1,10 @@
 """n pictures of one request have n texts and n seeds, whichever way they were asked for."""
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -44,6 +46,9 @@ class Measure(unittest.TestCase):
         self.assertFalse(each.alike(one, [other], ONE + '\n' + style))
         self.assertTrue(each.alike(one, [one], one), 'word for word the same counts, although nothing is left beyond the request')
         self.assertFalse(each.alike('把帽子改成紅色', ['帽子改成紅色的'], '帽子改成紅色'), 'too little is left to tell')
+        coat = '把左邊那個人的外套換成深藍色的羊毛大衣，釦子是銀色的，領子立起來，圍巾換成米白色粗針織的。'
+        self.assertTrue(each.alike(coat + '其他都不變。', [coat], coat), 'a long request with a few words behind it is still the same text')
+        self.assertFalse(each.alike(coat + '桌上多了一盞黃銅檯燈和兩本書。', [coat], coat), 'one that says something more is not')
 
     def test_no_list_of_directions_comes_back_with_another_try(self):
         import noctq_vary as vary
@@ -127,6 +132,40 @@ class Pictures(Workbench):
         jobs = self.batch(self.lab.submit(prompt=box, first=box, expand=True, vary=True, count=2))
         self.all_differ(jobs, 2)
         self.assertEqual((self.texts(jobs)[0], [bool(j['options'].get('expanded')) for j in jobs]), (box, [False, True]))
+
+    def test_without_a_writer_the_words_in_the_box_are_drawn(self):
+        """The request may say less than the box, and a style alone says nothing of what he changed."""
+        self.lab.control(writer='too short')
+        box = '一碗麵，放在石桌上，熱氣往上。旁邊坐著我外婆。'
+        jobs = self.batch(self.lab.submit(prompt='一碗麵。旁邊坐著我外婆', first=box, given=box, expand=True, vary=True, count=3))
+        self.all_differ(jobs, 3, texts=1)
+        self.assertEqual(self.texts(jobs), [box] * 3)
+        self.assertNotIn('write_note', jobs[0]['options'])
+        for job in jobs[1:]:
+            self.assertIn('已用框裡的字生圖', job['options']['write_note'])
+        self.lab.control(writer=MANY)
+        self.assertEqual(self.again(jobs[2]['id'])['prompt'], box, 'one more of these is drawn from the same words, like one more of the first')
+        self.lab.control(writer='too short')
+        read, style = '貓的毛是藍色的粗墨線，牆平塗成米白。', {'name': '墨線', 'text': '粗的墨線，平塗的顏色。'}
+        jobs = self.batch(self.lab.submit(prompt='', first=read, given=read, wants='貓的毛是藍色的粗墨線', style=style, upload=png(picture()), expand=True, vary=True, count=3))
+        self.all_differ(jobs, 3, texts=1)
+        self.assertEqual(self.texts(jobs), [read] * 3)
+        self.assertIn('已用框裡的字改圖', jobs[2]['options']['write_note'])
+        self.assertEqual(self.again(jobs[2]['id'])['options']['style_details'], read)
+        # The box itself was the request. Nothing else changes then.
+        job = self.batch(self.lab.submit(prompt='換成藍色', first='換成藍色', upload=png(picture()), expand=True, vary=True, count=2))[1]
+        self.assertEqual((job['prompt'], 'expanded' in job['options'], '已用框裡的字改圖' in job['options']['write_note']), ('換成藍色', False, True))
+
+    def test_a_later_picture_that_failed_before_its_words_still_gets_its_own(self):
+        """It carries the words of the box only for the case that nobody writes."""
+        self.lab.control(writer=MANY)
+        box = '一碗麵，放在石桌上，熱氣往上。'
+        cut = self.batch(self.lab.submit(prompt='一碗麵', first=box, given=box, expand=True, vary=True, count=2))[1]
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c, c:
+            c.execute("UPDATE jobs SET status='failed', prompt='一碗麵', result=NULL, options=? WHERE id=?", (json.dumps({'preset': 'draft', 'aspect': '16:9', 'seed': 5, 'expand': True, 'vary': True, 'first': box}), cut['id']))
+        again = self.again(cut['id'])
+        self.assertNotEqual(again['prompt'], box)
+        self.assertTrue(again['options']['expanded'])
 
     def test_words_that_are_long_enough_get_different_ends(self):
         """With 400 to 600 characters asked for, a sentence of that length was drawn n times as it is."""
@@ -221,6 +260,20 @@ class Large(Workbench):
         now = self.lab.control('ollama_url')
         self.assertEqual((now['chats'] - before['chats'], now['loads'] - before['loads']), (7, 1), 'it is loaded once for all tries')
         self.assertEqual([bool(j['options'].get('same_note')) for j in jobs], [False, True, True])
+
+
+    def test_words_that_were_written_ahead_are_not_written_again(self):
+        """They were compared while the model was there. To try again when the job begins would load it a second time."""
+        helper, same = 'ollama:second:35b', '一鍋粥放在木桌上，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+        self.lab.control('ollama_url', answer=same)
+        before = self.lab.control('ollama_url')
+        self.assertTrue(self.lab.call('/api/write-ahead', {'prompt': '一鍋粥', 'preset': 'draft', 'expand': True, 'vary': True, 'count': 2, 'helper': helper})[1]['ready'])
+        there = self.lab.control('ollama_url')
+        jobs = self.batch(self.lab.submit(prompt='一鍋粥', expand=True, vary=True, count=2, helper=helper))
+        now = self.lab.control('ollama_url')
+        self.assertEqual((there['chats'] - before['chats'], now['chats'] - there['chats'], now['loads'] - before['loads']), (4, 0, 1))
+        self.assertEqual([bool(j['options'].get('same_note')) for j in jobs], [False, True], 'and the second one still says so')
+        self.assertIn('再寫 2 次還是很像', jobs[1]['options']['same_note'])
 
 
 class Lots(unittest.TestCase):

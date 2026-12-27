@@ -550,7 +550,7 @@ def _details_for(opts, prompt, pictures, number):
         return restyle({**style, 'text': style['text'].rstrip() + '\n' + opts['wants']} if opts.get('wants') else style, pictures, seed, helper, detail)
     if pictures:
         return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number, noctq_graph.to_avoid(opts.get('negative'), True))
-    return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
+    return (ahead.take(noctq_ahead.key_of(prompt, opts), seed) or [None])[0] or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
 
 
 def fixed_words(opts, prompt):
@@ -560,7 +560,9 @@ def fixed_words(opts, prompt):
 
 def own_details(opts, prompt, pictures=(), number=0, others=()):
     """details_for() for one of several pictures that each have words of their own: (the text, how often it was written again, whether it still says nearly the same as one of the others)."""
-    return noctq_each.of_its_own(lambda seed, turn: details_for({**opts, 'seed': seed}, prompt, pictures, turn), opts['seed'], number, () if opts.get('first') and not number else others, fixed_words(opts, prompt), Unchanged)
+    read = opts.get('first') and not number
+    ready = None if read else ahead.take(noctq_ahead.key_of(prompt, opts), opts['seed'])  # It was compared when it was written. To try again now would load a large model a second time.
+    return ready or noctq_each.of_its_own(lambda seed, turn: details_for({**opts, 'seed': seed}, prompt, pictures, turn), opts['seed'], number, () if read else others, fixed_words(opts, prompt), Unchanged)
 
 
 def put_details(opts, prompt, pictures=(), number=0, others=()):
@@ -576,9 +578,11 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
         if text == prompt and (pictures or given):  # The first picture is drawn from the words as they were typed.
             return prompt, None
     except Unchanged as exc:
-        tries = getattr(exc, 'tries', 0)
-        opts['write_note'] = f"{exc}，{f'再試 {tries} 次也沒寫成，' if tries else ''}已{'只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。" + ('同一批裡沒寫成的，用的都是同一份字，只有種子不同。' if vary else '')
-        return prompt, None
+        tries, same, text = getattr(exc, 'tries', 0), False, opts.pop('first', None)
+        opts['write_note'] = f"{exc}，{f'再試 {tries} 次也沒寫成，' if tries else ''}已{'用框裡的字' if text else '只照畫風' if alone else '用原句'}{'改' if pictures else '生'}圖。" + ('同一批裡沒寫成的，用的都是同一份字，只有種子不同。' if vary else '')
+        if text in (None, prompt):
+            return prompt, None  # Else the person has read these words and changed them. They say more than the request.
+        opts.pop('wants', None)
     if same:
         opts['same_note'] = f'這份字和同一批的另一張幾乎一樣，再寫 {tries} 次還是很像，所以照樣畫了。'
     if alone:  # The prompt of such a job is only its title, so it stays.
@@ -1186,6 +1190,8 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         opts.update(by_itself or {})
         if not instead:
             opts.pop('vary', None)  # It is one picture. When it needs words, they are those of the first one.
+            if row['nth']:
+                opts.pop('first', None)  # This is not the one that is drawn from the words in the box.
         plan = opts.pop('line', None) or {}
         count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
         if not fixed:
@@ -1625,7 +1631,7 @@ def following(batch):
         for key in ('expand', 'vary'):
             opts.pop(key, None)
         opts.update(ready)
-    for key in ('asked_seed', 'given', *(('first', 'wants') if 'expand' not in opts else ('first',))):  # They belong to the first one.
+    for key in ('asked_seed', 'given', *(() if 'expand' in opts else ('first', 'wants'))):  # They belong to the first one. One that still has to be written falls back on `first`.
         opts.pop(key, None)
     opts['series'] = batch['id']
     # One after the other they differ by themselves. A number that is drawn by lot could come twice.
@@ -2715,8 +2721,8 @@ def take_seed(key, opts, fixed):
 
 
 def ahead_text(opts, prompt, number):
-    """One text of a draft. It is compared with those that are there already, while the model is there too."""
-    return own_details(opts, prompt, (), number, ahead.there())[0] if opts.get('vary') else details_for(opts, prompt, (), number)
+    """One text of a draft, as own_details() returns it. It is compared with those that are there already, while the model is there too."""
+    return own_details(opts, prompt, (), number, ahead.there()) if opts.get('vary') else (details_for(opts, prompt, (), number), 0, False)
 
 
 async def write_ahead(req):

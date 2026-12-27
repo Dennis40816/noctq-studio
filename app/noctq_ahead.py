@@ -42,7 +42,7 @@ class Ahead:
     def __init__(self, api):
         self._api = api
         self._key = self._seed = self._task = self._handle = None
-        self._texts = {}  # {seed: words}. The pictures of a batch have seeds that follow one another.
+        self._texts = {}  # {seed: (words, how often they were written again, whether they still are nearly those of another picture)}. The pictures of a batch have seeds that follow one another.
         self._given = False  # The seed belongs to a picture already.
         self._asked = 0
         self.wanted = 0  # Requests that are here at this moment, the ones that wait for another text included.
@@ -59,11 +59,11 @@ class Ahead:
 
     def words(self, key):
         """What is written for this key and not used yet."""
-        return self._texts.get(self._seed) if self.seed(key) is not None else None
+        return self._texts.get(self._seed, [None])[0] if self.seed(key) is not None else None
 
     def there(self):
         """The words that are written and not used yet."""
-        return list(self._texts.values())
+        return [words for words, *_ in self._texts.values()]
 
     def has(self, key, seeds):
         """Whether all these words are there, also when the seed belongs to a picture already."""
@@ -86,7 +86,7 @@ class Ahead:
         return self.seed(key) is not None and seed in (None, self._seed)
 
     def take(self, key, seed):
-        """The words, once. The next picture of the same request gets words of its own."""
+        """The words with what was found out about them, once. The next picture of the same request gets words of its own."""
         return self._texts.pop(seed, None) if key and key == self._key else None
 
     async def write(self, *args, **more):

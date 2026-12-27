@@ -15,7 +15,8 @@ TURNS = 101  # From one try to the next every line of the direction changes: no 
 # two that were written on their own share .14 of it as a rule and .30 at most. With one sentence of about six taken from the other text it is .53 to .89,
 # and with every colour, side and material exchanged .71 at least.
 SAME = .45
-ENOUGH = 8  # Pairs of words. With fewer than that beyond the request, only a text that is the same word for word counts.
+ENOUGH = 8  # Pairs of words. With fewer than that beyond the request, there is too little to compare.
+LONG = 4 * ENOUGH  # Two texts of that length which both say hardly more than the request are nearly the same. A short one may differ in the one word that counts.
 
 # These come from the text that the model happened to write. Another seed gives another one.
 CHANCE = ('補寫的內容無法使用', '補寫的內容不完整', '助手不願意改寫這句', '這次沒有補出新的細節')
@@ -34,9 +35,13 @@ def shared(one, other, fixed=''):
     """How much of what two texts say beyond the request is the same, from 0 to 1. fixed: all that the person wrote or chose. Every text of the batch has that, so it does not count."""
     if _words(one) == _words(other):
         return 1.0
-    known = _pairs(fixed)
-    one, other = _pairs(one) - known, _pairs(other) - known
-    return len(one & other) / len(one | other) if min(len(one), len(other)) >= ENOUGH else 0.0
+    known, one, other = _pairs(fixed), _pairs(one), _pairs(other)
+    more, others = one - known, other - known
+    if max(len(more), len(others)) >= ENOUGH or min(len(one), len(other)) < LONG:
+        one, other = more, others
+        if min(len(one), len(other)) < ENOUGH:
+            return 0.0
+    return len(one & other) / len(one | other)
 
 
 def alike(text, others, fixed=''):

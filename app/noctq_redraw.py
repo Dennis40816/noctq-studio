@@ -48,7 +48,7 @@ def again(row, points=None):
     old = json.loads(row['options'])
     opts = {k: v for k, v in old.items() if k not in FIRST or (k in ('redraw', 'mend') and points is None)}
     typed_edit = points is not None and row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS)
-    if old.get('write_note') or typed_edit:  # The helper wrote nothing the first time.
+    if old.get('write_note') and not old.get('expanded') or typed_edit:  # The helper wrote nothing the first time, and nobody had read any words.
         opts['expand'] = True
     return row['prompt'], {**opts, 'again_of': row['id']} if points is None else {**opts, 'redraw_of': row['id'], 'missed': points}
 
