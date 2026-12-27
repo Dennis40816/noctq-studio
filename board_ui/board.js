@@ -899,7 +899,7 @@ function renderBackdrop(){
 }
 function renderSteps(){
  setTip('stepsTip',...usesText()?['完整：姿勢、手和人數比較不會畫錯，一張約 40 秒。','加速：一張約 18 秒，適合先試構圖。','40 步：比完整慢約三成，細節處的雜訊可能較少。','放大精修固定用加速，成品一樣清楚。']:
-  ['加速：改圖平常用它。改動作、顏色和表情都比較準，也比較快。','完整：比較常照抄底圖，大動作通常改不動。','40 步：和完整一樣，再慢約三成。']);
+  ['加速：改圖平常用它，最快，改動作也準。','完整：改顏色這類小地方時，比較不會動到別處。','40 步：和完整一樣，再慢約三成。']);
  if(preset.options.length!==offered().length)renderChoices();
  const chip=el('stepsChip'),kind=pickedSteps();chip.hidden=kind===usualSteps();chip.textContent=STEP_NAMES[kind]+' ×';
  for(const x of document.getElementsByName('steps')){x.checked=x.value===(turboNow()?'turbo':fineNow()?'fine':'all');if(x.value==='turbo')x.parentElement.hidden=!PAGE.turboLora;}
