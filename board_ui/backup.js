@@ -7,7 +7,7 @@ async function askBackup(path='',body){
 }
 const backups=(()=>{
  const ITEMS={styles:'自訂畫風',training:'訓練資料',loras:'選用中的 LoRA',history:'歷史紀錄、參考圖、草稿和對話',pictures:'畫好的圖',videos:'影片',settings:'工作台設定',results:'沒選用的 LoRA'};
- const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片','影片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told';
+ const LOCKED=['歷史紀錄','參考圖','草稿和對話的圖','圖片','影片'],KINDS={'訓練':'訓練資料','LoRA':'LoRA','圖片':'畫好的圖','設定':'工作台設定（放在旁邊，不會套用）'},CLOUD={google:'Google Drive',onedrive:'OneDrive'},OWN='own',TOLD='noctq-backup-told',ADVICE=['none','bare'];
  const dialog=el('settingsDialog'),place=el('backupPlace'),folder=el('backupFolder'),names=el('backupNames'),pick=el('backupPick'),date=el('backupDate'),secret=el('backupPassword');
  let now={},all={},following=false,typing=false,halted=false,latest;
  const count=n=>n.toLocaleString();
@@ -40,24 +40,27 @@ const backups=(()=>{
  }
  // The same in a few words, beside the name of the group and of what is folded away.
  function how(){
+  const broken=now.folder&&(now.failed||now.lost||now.warning&&!ADVICE.includes(now.warning.id)); // Backups that stand still matter more than a restore that was cut off.
   const left=all.exposed??now.done?.exposed,bare=Array.isArray(left)?left.length:left; // An older version kept the names.
-  const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
+  const [text,bad]=now.running?.do==='backup'?['正在備份']:now.running?['正在還原']:now.cut&&!broken?['還原沒有做完',true]:!now.folder?['還沒設定']:now.failed?['上次沒有成功',true]:now.lost?['密碼讀不出來了',true]:bare?['有私人的檔案沒有加密',true]
    :now.warning&&now.warning.id!=='bare'?[now.done?'很久沒有備份':'還沒有備份過',true]:!now.done?['還沒有備份過']:now.bare?[now.bareVideos?'還有內容沒備份，要設密碼':'圖和歷史還沒備份，要設密碼',true]:['上次 '+now.done.time+(now.daily?'':'，不會自動做')];
   settingsWindow.tell('backupBox',text,bad);
   const fold=(id,said,failed=false)=>{el(id+'Now').textContent=said;el(id).classList.toggle('warned',failed);};
   fold('backupMore',(!now.folder?'選好位置就會做':now.daily?'每天 '+now.at:'不會自動做')+(all.items?' · '+all.items.filter(x=>x.on).length+' 項':''));
   const hidden=all.names?.filter(x=>x.private).length;
   fold('backupPrivate',(now.cannot?'這台電腦不能加密':now.lost?'密碼讀不出來了':now.password?'密碼已設好':'還沒有密碼')+(hidden?' · '+hidden+' 份私人':''),!!now.lost||!!now.bare&&!!now.done);
-  fold('backupBack',latest===undefined?(now.done?'最近一次 '+now.done.time:'還沒有備份過'):latest?'最近一次 '+when(latest):'沒有可還原的備份');
+  fold('backupBack',now.cut?'還原沒有做完':latest===undefined?(now.done?'最近一次 '+now.done.time:'還沒有備份過'):latest?'最近一次 '+when(latest):'沒有可還原的備份',!!now.cut);
  }
+ // What the last restore did, and one that is still not finished: [text, failed].
+ const wayBack=()=>[[(!now.cut||now.restored?.failed)&&now.restored?.text,now.cut?.text].filter(Boolean).join('\n'),!!now.cut||!!now.restored?.failed];
  function show(){
   const busy=!!now.running;how();
   say('backupNote',told(),!!now.failed&&!busy);
   say('backupStyles',!now.folder?'':now.waiting?'還有 '+now.waiting+' 份選用的畫風沒有存過去'+(now.problem?'：'+now.problem:'')+'。連得上之後會自動補存。':now.last?'最近選用的畫風：'+now.last.file+'，'+now.last.time+'。':'');
-  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupLock').hidden=!now.bare;el('backupRestore').disabled=busy||!pick.querySelector('input');
+  el('backupNow').disabled=busy||!now.folder;el('backupStop').hidden=!busy;el('backupLock').hidden=!now.bare;el('backupRestore').disabled=busy||!pick.querySelector('input');el('backupGiveUp').hidden=busy||!now.cut;
   el('backupDaily').checked=now.daily;if(document.activeElement!==el('backupAt'))el('backupAt').value=now.at;
   const back=now.running?.do==='restore'?now.running:null;
-  if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.restored)say('backupDone',now.restored.text,now.restored.failed);
+  if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.cut||now.restored)say('backupDone',...wayBack());
  }
  function showAll(){
   const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:!now.folder?'':at?at.path:OWN;
@@ -100,11 +103,12 @@ const backups=(()=>{
   try{await ask('',what);await read();}
   catch(e){await read().catch(()=>{});fail(id,e,'沒有存下設定。');}
  }
+ const soon=()=>!!now.cut?.alone; // The workbench goes on with it a few seconds after its start.
  // Until it has ended, also when the window was closed or a phone had no network meanwhile.
  async function follow(){
-  if(following||!now.running)return;
-  following=true;const what=now.running.do;let misses=0;
-  while(now.running){
+  if(following||!now.running&&!soon())return;
+  following=true;const what=now.running?.do??'restore';let misses=0;
+  while(now.running||soon()){
    await new Promise(done=>setTimeout(done,misses<10?1000:5000));
    try{await ask();misses=0;show();}catch{misses++;}
   }
@@ -112,7 +116,7 @@ const backups=(()=>{
   if(what==='backup'){latest=undefined;el('backupFilesNow').textContent='展開查看';}
   if(halted){halted=false;toast('已停止。做好的部分都留著。');}
   if(dialog.open){await read().catch(()=>{});if(el('backupBack').open)await listDates().catch(()=>{});if(what==='restore')el('backupDone').scrollIntoView({block:'nearest'});return;}
-  const bad=what==='restore'?now.restored?.failed:now.failed,said=what==='restore'?now.restored?.text??'':now.failed?.text??'備份好了。';
+  const [said,bad]=what==='restore'?wayBack():[now.failed?.text??'備份好了。',now.failed];if(!said)return;
   if(bad)toastError(said);else toast(said.split('\n')[0]);
  }
  async function act(path,body={},id='backupNote',what='沒有開始。'){
@@ -138,26 +142,31 @@ const backups=(()=>{
  };
  // ---------- the way back ----------
  async function listDates(){
-  const {dates}=await askBackup('/dates'),was=date.value;
+  const {dates}=await askBackup('/dates'),was=now.cut?.date??date.value;
   latest=dates[0]||'';
   date.replaceChildren(...dates.map(d=>new Option(when(d),d)));if(dates.includes(was))date.value=was;
   el('backupDateTrash').hidden=!dates.length;
   if(!dates.length)el('backupVideoSkip').textContent='';
-  if(!dates.length){pick.replaceChildren();say('backupGone','');el('backupOpenRow').hidden=true;if(!now.restored)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
+  if(!dates.length){pick.replaceChildren();say('backupGone','');el('backupOpenRow').hidden=true;if(!now.restored&&!now.cut)say('backupDone',now.folder?'這個資料夾裡還沒有備份。':'請先在上面選放備份的位置。');}else await listItems();
   show();
  }
  async function listItems(){
   const chosen=date.value,out=await askBackup('/dates/'+encodeURIComponent(chosen));if(date.value!==chosen)return;
   el('backupVideoSkip').textContent=out.kinds.some(g=>g.kind==='影片')?'已有的影片會略過。其他項目':'';
-  const rows=[],add=(value,...told)=>{const {label,box}=row(...told);box.dataset.wanted=JSON.stringify(value);rows.push(label);return box;};
+  const rows=[],tops=[],add=(value,...told)=>{const {label,box}=row(...told);box.dataset.wanted=JSON.stringify(value);rows.push(label);return box;};
   for(const g of out.kinds){
    const top=add(g.names.length?[]:[g.kind],KINDS[g.kind]??g.kind,{on:true,note:(g.locked?'加密 · ':'')+(g.kind==='歷史紀錄'?'':count(g.files)+(g.kind==='影片'?' 支':' 個')+' · ')+weight(g.bytes)});
    const under=g.names.map(name=>add([g.kind+'/'+name],name,{on:true,under:true}));
    top.onchange=()=>under.forEach(box=>{box.checked=top.checked;});for(const box of under)box.onchange=()=>{top.checked=under.some(x=>x.checked);};
+   if(under.length)tops.push([top,under]);
   }
   const named=out.private.filter(x=>x.name),rest=out.private.filter(x=>!x.name),sum=list=>weight(list.reduce((n,x)=>n+x.bytes,0));
   for(const x of named)add([x.at],x.name.replace('/','「')+'」',{on:true,note:'私人 · '+weight(x.bytes)});
   if(rest.length)add(rest.map(x=>x.at),'私人的內容',{on:true,note:rest.length+' 份 · '+sum(rest)});
+  if(now.cut?.date===chosen){ // The same once more brings the rest.
+   for(const label of rows){const box=label.querySelector('input'),value=JSON.parse(box.dataset.wanted);if(value.length)box.checked=value.every(x=>now.cut.wanted.includes(x));}
+   for(const [top,under] of tops)top.checked=under.some(x=>x.checked);
+  }
   pick.replaceChildren(...rows);el('backupOpenRow').hidden=!out.private.length&&!out.kinds.some(g=>g.locked);el('backupOpen').placeholder=now.password?'這台電腦有存，可以空白':'備份時設的密碼';
   const gone=out.gone||[],left=out.missing-gone.length;
   say('backupGone',[left>0&&'備份時少了 '+count(left)+' 個。',gone.length&&'現在少了 '+count(gone.length)+' 個檔案，其餘的仍可還原。',...gone].filter(Boolean).join('\n'),true);
@@ -168,6 +177,7 @@ const backups=(()=>{
  const tryTo=what=>what().catch(e=>fail('backupDone',e,'讀不到備份。'));
  el('backupBack').ontoggle=()=>{if(el('backupBack').open)void tryTo(listDates);};
  date.onchange=()=>void tryTo(listItems);
+ el('backupGiveUp').onclick=async()=>{if(await act('/stop',{},'backupDone','沒有存下。')&&!now.cut){say('backupDone','');toast('不再接著還原。補回的都留著。');}};
  el('backupRestore').onclick=async()=>{
   const wanted=[...pick.querySelectorAll('input:checked')].flatMap(box=>JSON.parse(box.dataset.wanted));
   if(!wanted.length)return say('backupDone','請先勾選要還原的項目。',true);
@@ -298,10 +308,11 @@ const backups=(()=>{
  // ---------- one word on the page ----------
  async function watch(){
   try{
-   await ask();how();const {warning}=now;
-   if(warning&&localStorage.getItem(TOLD)!==warning.id&&el('notice').hidden){localStorage.setItem(TOLD,warning.id);showNotice(warning.text,'看備份設定',()=>openSettings('backupBox'),!['none','bare'].includes(warning.id));} // Those two are advice. On a phone they go by themselves.
+   await ask();how();if(now.running?.do==='restore'||soon())void follow();
+   const news=[[TOLD,now.warning],[TOLD+'-cut',!soon()&&now.cut]].filter(([place,said])=>said&&localStorage.getItem(place)!==said.id);
+   if(news.length&&el('notice').hidden){for(const [place,said] of news)localStorage.setItem(place,said.id);showNotice(news.map(([,said])=>said.text).join('\n'),'看備份設定',()=>openSettings('backupBox'),news.some(([,said])=>!ADVICE.includes(said.id)));} // Advice goes by itself on a phone.
   }catch{/* The page tells by itself when the workbench is away. */}
  }
  setTimeout(watch,8000);setInterval(watch,1800000);
- return {watch,going:()=>following?now.running:null,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();if(el('backupBack').open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
+ return {watch,going:()=>following?now.running:null,open:async()=>{typing=false;now.restored=null;say('backupDone','');try{await read();const back=el('backupBack');if(now.cut&&!back.open)back.open=true;else if(back.open)await listDates();}catch(e){fail('backupNote',e,'讀不到備份的設定。');}}};
 })();

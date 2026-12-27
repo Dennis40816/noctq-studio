@@ -5,6 +5,7 @@ import secrets
 import threading
 
 from noctq_config import CONFIG
+from noctq_gpu import standing_by
 from noctq_training import running
 
 BUILD = CONFIG.build
@@ -19,9 +20,8 @@ class Maintenance:
 
     def working(self, board):
         """Something that a restart would cut off. A training is a process of its own, see training()."""
-        return bool(self.writes or self.draining or board.active is not None
-                    or board.vision_active or board.assistant_task is not None
-                    or board.generation is not None or getattr(board, 'videos', None) and board.videos.busy())
+        return bool(self.writes or self.draining or (board.active is not None or board.generation is not None) and board.generation not in standing_by
+                    or board.vision_active or board.assistant_task is not None or getattr(board, 'videos', None) and board.videos.busy())
 
     def unavailable(self, board):
         return self.working(board) or bool(running())

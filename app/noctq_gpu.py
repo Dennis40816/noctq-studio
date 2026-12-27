@@ -14,6 +14,8 @@ import noctq_stop
 from noctq_config import CONFIG
 from noctq_lease import Lease, notify
 
+OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
+standing_by = set()  # The stop handles of the pictures and videos that only wait for ComfyUI. A restart cuts nothing off then: the next start puts them back into the line.
 LIMIT_MIB = CONFIG.gpu_admission_mib
 IMAGE_WAIT = 1800
 HELPER_WAIT = 20
@@ -38,6 +40,18 @@ class NoRoom(GpuAdmissionError):
         self.used, self.limit = used, limit
 
 
+class Away(GpuAdmissionError):
+    """ComfyUI does not answer. nobody: nothing listens on its port, so it has nothing of ours either."""
+
+    def __init__(self, text, nobody=False):
+        super().__init__(text)
+        self.nobody = nobody
+
+
+class Busy(GpuAdmissionError):
+    """ComfyUI works on something that this workbench does not wait for: a graph of its own page, or a video from before a restart."""
+
+
 def used_vram_mib(quiet=False):
     used = noctq_nvml.used_mib()
     if used is not None:
@@ -58,13 +72,14 @@ def require_idle(api, needed=True):
     try:
         queue = api('/queue')
     except OSError as exc:
-        if not needed and isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+        nobody = isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError)
+        if not needed and nobody:
             return False
-        raise GpuAdmissionError('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。') from None
+        raise Away('連不上 ComfyUI，這次未送出。請執行 Start-NoctQ.ps1 啟動它。', nobody) from None
     if not isinstance(queue, dict) or 'queue_running' not in queue or 'queue_pending' not in queue:
         raise GpuAdmissionError('無法確認 Noct-Q 的工作佇列，這次未送出。')
     if queue['queue_running'] or queue['queue_pending']:
-        raise GpuAdmissionError('Noct‑Q ComfyUI 已有任務在跑或排隊，請等它完成。')
+        raise Busy('Noct‑Q ComfyUI 已有任務在跑或排隊，請等它完成。')
     return True
 
 
@@ -165,9 +180,26 @@ def wait_for_room(full, *, seconds=15, now=time.monotonic, sleep=time.sleep):
         sleep(.5)
 
 
+def wait_for_queue(api, *, sleep=time.sleep):
+    """The same for a ComfyUI that is at work for somebody else."""
+    notify.get()(OUTSIDE)
+    mine = noctq_stop.current.get()
+    mine = getattr(mine, 'within', None) or mine
+    standing_by.add(mine)
+    try:
+        while True:
+            noctq_stop.check()
+            try:
+                return require_idle(api)
+            except Busy:
+                sleep(.5)
+    finally:
+        standing_by.discard(mine)
+
+
 @contextmanager
 def image_slot(api, task='image', uses=None):
-    """The card for one piece of work, see one_slot. A picture that stands in the line waits until there is room. Everything else ends with the reason."""
+    """The card for one piece of work, see one_slot. A picture that stands in the line waits until there is room and ComfyUI is free. Everything else ends with the reason."""
     with ExitStack() as held:
         while True:
             try:
@@ -177,7 +209,11 @@ def image_slot(api, task='image', uses=None):
                 if task != 'image' or noctq_stop.current.get() is None:
                     raise
                 full = exc
-            wait_for_room(full)
+            except Busy:
+                if task != 'image' or noctq_stop.current.get() is None or notify.get(None) is None:  # A video waits by itself, see patiently() in noctq_video.py.
+                    raise
+                full = None
+            wait_for_room(full) if full else wait_for_queue(api)
         yield slot
 
 

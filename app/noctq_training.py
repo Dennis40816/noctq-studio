@@ -418,7 +418,7 @@ def drop_doubts(folder):
         words = words_of(path)
         if wrong := doubts(words, found.get(path.name))[1]:
             keep_old(path, words)
-            path.with_suffix('.txt').write_text(without(words, {said for said, _ in wrong}), 'utf-8')
+            put(path.with_suffix('.txt'), without(words, {said for said, _ in wrong}))
 
 
 def unchecked(folder):
@@ -498,10 +498,10 @@ _settings = threading.RLock()  # The page asks and writes at once. Another proce
 def put(path, text):
     """Write a small file in one go: who reads it meanwhile gets the old one or the new one, never half of it."""
     fresh = path.with_name(f'{path.name}.{uuid.uuid4().hex[:8]}.tmp')
-    fresh.write_text(text, 'utf-8')
     try:
+        fresh.write_text(text, 'utf-8')
         shift(fresh, path)
-    except PermissionError:
+    except (OSError, ValueError):
         fresh.unlink(missing_ok=True)
         raise
 
@@ -1345,7 +1345,7 @@ def mount_training(app, board):
                 raise ValueError('請寫描述。')
             if b.get('keep') is True:  # The page shows another version of the words. The one that it leaves may have been changed by hand.
                 keep_old(folder / file, words_of(folder / file))
-            (folder / file).with_suffix('.txt').write_text(b['words'].strip(), 'utf-8')
+            put((folder / file).with_suffix('.txt'), b['words'].encode('utf-8', 'ignore').decode().strip())  # Half an emoji is no reason to lose the words.
         elif what == 'tell':
             if not isinstance(b.get('text'), str):
                 raise ValueError('請寫提示。')

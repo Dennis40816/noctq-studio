@@ -1297,6 +1297,18 @@ class TrainStyle(unittest.TestCase):
             put(other)
             self.assertEqual(seen(), [], 'nothing was put right in these words')
 
+    def test_a_write_that_fails_leaves_the_words_that_were_there(self):
+        path = self.add(words='我寫的').with_suffix('.txt')
+        there = sorted(p.name for p in self.folder.iterdir())
+        real = Path.write_text
+
+        def full(self, text, *more, **how):
+            real(self, text[:1], *more, **how)
+            raise OSError(28, 'No space left on device')
+        with mock.patch.object(Path, 'write_text', full), self.assertRaises(OSError):
+            training.put(path, '新的描述')
+        self.assertEqual((path.read_text('utf-8'), sorted(p.name for p in self.folder.iterdir())), ('我寫的', there), 'and nothing half written beside it')
+
     def test_older_words_can_be_brought_back_after_the_page_was_closed(self):
         path = self.add(words='我寫的')
         older = lambda: training.detail('我的')['pictures'][0]['older']
@@ -4423,6 +4435,12 @@ class TrainingPage(unittest.TestCase):
         for private in ('只有我知道', '不給別人看的描述', 'a.png'):
             self.assertNotIn(private, json.dumps(answer, ensure_ascii=False))
         self.assertEqual(training_progress.ask(self.main.board_port), answer)
+
+    def test_half_an_emoji_does_not_empty_the_words(self):
+        self.style('半個', 'ollama')
+        for said, kept in (('我手寫的長描述', '我手寫的長描述'), ('新的描述 \ud83d', '新的描述'), ('好\ud83d的 \U0001f600', '好的 \U0001f600')):
+            self.send('半個/words', {'file': 'a.png', 'words': said})
+            self.assertEqual((self.home / '半個/a.txt').read_text('utf-8'), kept)
 
     def test_an_older_workbench_cannot_be_asked_how_far_it_is(self):
         with mock.patch.object(training_progress, 'ask', side_effect=urllib.error.HTTPError('', 404, '', {}, None)), mock.patch('builtins.print') as said:

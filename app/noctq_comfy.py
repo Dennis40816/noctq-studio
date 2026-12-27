@@ -44,6 +44,10 @@ class ComfyUnavailable(ComfyError):
     """HTTP 5xx. ComfyUI has a problem of its own, so the same question may work a moment later."""
 
 
+class Unreachable(ComfyError):
+    """It has not answered for UNREACHABLE_LIMIT seconds. It may still have the job."""
+
+
 class Refused(ComfyError):
     """ComfyUI has no such model file or node, so it says the same about every other picture of a batch."""
 
@@ -260,7 +264,7 @@ def wait_for(pid, *, limit=HARD_LIMIT, clock=time.monotonic, sleep=None):
             last_contact = now
         except (OSError, ValueError, ComfyUnavailable):
             if now - last_contact > UNREACHABLE_LIMIT:
-                raise ComfyError(f'ComfyUI 已超過 {UNREACHABLE_LIMIT} 秒沒有正常回應，請確認它是否還在執行。') from None
+                raise Unreachable(f'ComfyUI 已超過 {UNREACHABLE_LIMIT} 秒沒有正常回應，請確認它是否還在執行。') from None
             record = None
         if record is not None:
             return record, peak
@@ -305,14 +309,16 @@ def beside(graph):
     return {**{key: n for key, n in nodes.items() if n not in graph.values()}, **graph} if dated(nodes) == dates else graph
 
 
-def finished(graph, complete=bool, limit=HARD_LIMIT):
+def finished(graph, complete=bool, limit=HARD_LIMIT, sent=None):
     """Return (history record, seconds, peak MiB, submitted again). One crash of ComfyUI costs time, not the job.
 
-    complete(outputs) says whether everything the caller needs is there."""
+    complete(outputs) says whether everything the caller needs is there. sent(id) is told every time that the graph was submitted."""
     noctq_stop.check()
     started, again = time.monotonic(), False
     while True:
         pid = noctq_steps.LOADED.through(graph, submit, api)
+        if sent:
+            sent(pid)
         try:
             record, peak = wait_for(pid, limit=limit)
             break

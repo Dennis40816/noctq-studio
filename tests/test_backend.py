@@ -797,6 +797,19 @@ class Pictures(unittest.TestCase):
             self.assertEqual(sent.convert('RGB').getpixel((9, 9)), (255, 255, 255))
 
 
+    def test_a_picture_that_cannot_be_changed_in_one_place_says_why(self):
+        import noctq_board as board
+        def saved(kind, size, **more):
+            buffer = io.BytesIO()
+            Image.new('RGBA', size, (200, 0, 0, 90)).save(buffer, kind, **more)
+            return buffer.getvalue()
+        with self.assertRaisesRegex(ValueError, '背景是透明的.*直接寫要改什麼'):
+            board.validate_mask_source(saved('PNG', (1200, 300)))
+        with self.assertRaisesRegex(ValueError, '不支援動畫'):
+            board.validate_mask_source(saved('WEBP', (1200, 300), save_all=True, append_images=[Image.new('RGBA', (1200, 300))]))
+        board.validate_mask_source(saved('PNG', (900, 300)))
+
+
 class Helpers(unittest.TestCase):
     def test_a_model_that_became_the_main_one_is_found_under_its_old_name(self):
         with mock.patch.object(helper, 'CONFIG', mock.Mock(vision_model='big:35b', helper_clip='')), mock.patch.object(ollama, 'MODELS', {'ollama': 'big:35b', 'ollama:other:32k': 'other:32k'}):
@@ -805,6 +818,25 @@ class Helpers(unittest.TestCase):
             with mock.patch.object(helper, 'release_memory') as released, self.assertRaisesRegex(RuntimeError, '不在設定裡'):
                 helper.ask_during_job('', '', helper='ollama:gone:7b', seed=1, temperature=.1, tokens=9, look=.8)
             released.assert_not_called()
+
+    def test_a_model_that_is_missing_names_the_place_that_changes_it(self):
+        """The page calls it 模型. No part of it is called 助手."""
+        async def gone(work):
+            async with TestServer(web.Application()) as server, ClientSession() as session:  # It knows no address, so every question gets 404.
+                with mock.patch.object(ollama, 'HOST', str(server.make_url('')).rstrip('/')), mock.patch.object(ollama, 'CONFIG', mock.Mock(ollama_autostart=False)):
+                    await work(session)
+        told = [noctq_basalt.NO_ENGINE]
+        for work in (ollama.ensure, lambda session: ollama.about(session, 'gone:7b')):
+            with self.assertRaises(RuntimeError) as why:
+                asyncio.run(gone(work))
+            told.append(str(why.exception))
+        for words in told:
+            self.assertRegex(words, '[可或]到「設定」的「模型」改選')
+        for name in ('basalt:gone', 'nothing'):
+            with self.assertRaises(ValueError) as why:
+                helper.chosen(name)
+            told.append(str(why.exception))
+        self.assertNotIn('助手', ''.join(told))
 
 
 class WaitingForARestart(unittest.TestCase):

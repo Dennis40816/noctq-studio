@@ -11,14 +11,19 @@ A video may have to end with a picture. That one and the poses stay in about.jso
 """
 import asyncio
 import base64
+import contextlib
+import hashlib
 import io
 import json
 import logging
+import os
 import random
 import re
 import shutil
+import threading
 import time
 import uuid
+from collections import OrderedDict
 
 from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps
@@ -34,7 +39,8 @@ import noctq_stop
 import noctq_story
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
-from noctq_gpu import GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_gpu import IMAGE_WAIT, LEASE, OUTSIDE, RELEASE_WAIT, Away, Busy, GpuAdmissionError, image_slot, keep_warm, release_memory, require_idle, standing_by
+from noctq_lease import LANGUAGE
 from noctq_reference import flatten
 
 log = logging.getLogger('noctq-board')
@@ -45,6 +51,10 @@ LIMIT = 3600  # seconds for one video
 RATE = 24  # pictures a second, as the model was trained
 USES = {'model': 'MiniMax H3 · ComfyUI', 'use': '做影片'}
 BUSY = ('writing', 'line', 'drawing')
+GONE = 'deleted'  # An empty file in the folder of a video that was deleted while somebody still had its film open.
+CUT = '工作台中途重新啟動，這支沒有做完。請再做一次。'
+BACK = '接回先前的工作'
+OWN = ('peak', 'back', 'before', 'asked', 'part', 'pid')  # What the page has no use for.
 # The sides have to be divisible by 32. pixels: about so many, in the shape of the picture. show: what is left after the cut.
 # draft: the small video that a large one begins with. With the same seed the large one moves the same way.
 SIZES = {'draft': {'pixels': 1344 * 768}, 'fast': {'pixels': 864 * 480}, 'tall': {'size': (800, 1216), 'show': (800, 1200)}, 'large': {'pixels': 1344 * 768}}
@@ -52,7 +62,8 @@ SECONDS = (5, 10)
 MANY = 3  # videos of one press
 WAYS = ('told', 'lively')
 KEEP = 120  # seconds that the models stay for the next video, unless somebody else asks for the card
-PATIENCE = 60  # Seconds to wait for an engine that is still busy with the work of somebody else.
+PATIENCE = 60  # Seconds to try again when the card cannot be had for another reason than in patiently().
+AWAY = 'ComfyUI 沒有回應，連上後會自動接著做'
 PARTS = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
 FIRST = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
 BOTH = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot {shot}) aligns with the {at}-second mark of the target video.'
@@ -75,6 +86,11 @@ def joined(got):
     return '\n\n'.join([f'{PARTS[0]}: {said}', *(f'{p}: {got[p]}' for p in PARTS[1:])])
 
 
+def alone(item):
+    """The own sentence, for a video without a description. The movement of the camera that was chosen comes after it."""
+    return ' '.join(filter(None, [item['words'], noctq_story.aim(item.get('camera'), ending=bool(item.get('ending')))['en']]))
+
+
 def sent(item):
     """Exactly what H3 reads. The line about the pictures belongs to the long description only."""
     text, first = item['text'].strip(), item['picture'] and not item.get('before')
@@ -88,7 +104,7 @@ def sent(item):
 
 
 # What is said about one part of a video that goes on. Everything else is the same for all of them.
-PART = ('words', 'text', 'plan', 'way', 'seconds', 'reader', 'seed', 'poses', 'ending')
+PART = ('words', 'text', 'plan', 'way', 'seconds', 'reader', 'seed', 'poses', 'ending', 'camera')
 
 
 def each(item):
@@ -139,6 +155,14 @@ def control_model():
 def counted(item):
     """How many pictures are drawn. A part that goes on begins with the end of the one before."""
     return length(item['seconds']) + (noctq_reel.OVER - 5 if item.get('before') else 0)
+
+
+def starts(item):
+    """With which picture of the whole every part begins, and how many pictures there are."""
+    at = [0]
+    for n, piece in enumerate(each(item)):
+        at.append(at[-1] + counted(piece) - (noctq_reel.OVER if n else 0))
+    return at
 
 
 def graph(item, images=(), control=None, past=(), ends=()):
@@ -208,6 +232,39 @@ def files(outputs):
     return [row for rows in (outputs.get('save') or {}).values() if isinstance(rows, list) for row in rows if isinstance(row, dict) and str(row.get('filename', '')).endswith('.mp4')]
 
 
+def where(row):
+    return CONFIG.comfy_output / row.get('subfolder', '') / row['filename']
+
+
+def newer(film, item):
+    """Whether this file was written since the item, or its part, began to be drawn."""
+    try:
+        return film.stat().st_mtime >= (item.get('began') or 0)
+    except OSError:
+        return False
+
+
+def clear(folder):
+    """Delete a video that is off the list. True when nothing is left. Without the mark no folder is touched: a film that lost its note may be the only one there is."""
+    if not (folder / GONE).is_file():
+        return True
+    for path in sorted(folder.rglob('*'), key=lambda path: -len(path.parts)):
+        if path != folder / GONE:
+            with contextlib.suppress(OSError):  # Somebody plays it.
+                path.rmdir() if path.is_dir() else path.unlink()
+    if any(path.name != GONE for path in folder.iterdir()):
+        return False
+    shutil.rmtree(folder, ignore_errors=True)
+    return True
+
+
+def settle(film, target):
+    """Move a finished film. It may come from another disk, so it gets its name when it is there."""
+    fresh = target.with_name('new.mp4')
+    shutil.move(film, fresh)
+    fresh.replace(target)
+
+
 def reader(name):
     """The language model that writes: the one of the page, or a large one of Basalt when it chose none."""
     if name:
@@ -218,13 +275,19 @@ def reader(name):
 class Videos:
     def __init__(self, board):
         self.board, self.folder = board, CONFIG.data_dir / 'videos'
-        self.items, self.tasks, self.handles = {}, {}, {}
+        self.items, self.tasks, self.handles, self.clearing = {}, {}, {}, set()
         self.after = None  # The last picture that ComfyUI drew when a video left its models there.
         self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
+        self.behind = set()  # The videos that stand in that line.
+        self.gate = asyncio.Lock()  # Where they wait for ComfyUI, in their order.
+        self.pen = threading.Lock()  # The page and the thread that draws both write notes.
+        self.waiting, self.cut, self.over = [], set(), False  # What goes on after a restart, and of these the videos that ComfyUI may still draw. over: the workbench closes.
         self.load()
 
     def load(self, restored=False):
         for about in self.folder.glob('*/about.json'):
+            if (about.parent / GONE).is_file():
+                continue
             if restored and about.parent.name in self.items:
                 continue  # A live task still owns this video.
             try:
@@ -237,37 +300,118 @@ class Videos:
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 log.warning('A video cannot be read: %s', exc)
                 continue
-            if item['state'] in BUSY:
-                self.say(item, state=item.pop('back', 'failed'), error='工作台中途重新啟動，這支沒有做完。請再做一次。')
+            if item['state'] in BUSY and not self.made(item) and not self.goes_on(item):
+                self.say(item, state=item.pop('back', 'failed'), error=CUT)
         first = {}  # Versions of one wish are shown together. Those from before that was so are found by the wish.
         for item in sorted(self.items.values(), key=lambda item: item['at']):
             item.setdefault('family', first.setdefault((item.get('before') or [item])[0]['words'], item['id']))
 
+    def made(self, item):
+        """The workbench ended before it could note that this video is finished. The film only gets its name when it is whole."""
+        if item['state'] != 'drawing' or not newer(self.place(item) / 'video.mp4', item):
+            return False
+        self.say(item, state='done', note='', which='', **({'lasts': round(starts(item)[-1] / RATE, 1)} if item.get('before') else {}))
+        return True
+
+    def goes_on(self, item):
+        """Whether the work that a restart cut off is done after all, see resume(). What only waited always is. What had begun gets one more try, because it may have brought everything down."""
+        asked, state = item.get('asked'), item['state']
+        if not asked or state == 'drawing' and asked['work'] not in ('film', 'draw') or state == 'writing' and asked.get('tried'):
+            return False
+        if state == 'writing':
+            asked['tried'] = True
+        elif state == 'drawing':
+            self.cut.add(item['id'])
+        item.update(note=BACK if state == 'drawing' else '', step=0, steps=0)
+        self.waiting.append(item)
+        return True
+
+    def resume(self):
+        """After a start: first the video that ComfyUI may still draw, then the others in their old order."""
+        rows, self.waiting = sorted(self.waiting, key=lambda item: (item['id'] not in self.cut, item['asked']['at'])), []
+        for item in rows:
+            self.start(item)
+        for mark in self.folder.glob('*/' + GONE):
+            self.clear_later(mark.parent)
+
+    async def delete(self, item):
+        """Off the list at once. Windows keeps a film that somebody plays, so its folder gets a mark and goes as soon as it can. Returns whether it is gone."""
+        place = self.place(item)
+        with contextlib.suppress(FileNotFoundError):
+            await asyncio.to_thread((place / GONE).touch)
+        with self.pen:  # No note is written after this one.
+            self.items.pop(item['id'], None)
+        gone = await asyncio.to_thread(clear, place)
+        if not gone:
+            self.clear_later(place)
+        return gone
+
+    def clear_later(self, folder):
+        async def run():
+            while not await asyncio.to_thread(clear, folder):
+                await asyncio.sleep(5)
+        task = asyncio.create_task(run())
+        self.clearing.add(task)
+        task.add_done_callback(self.clearing.discard)
+
     def busy(self):
-        return any(not task.done() for task in self.tasks.values())
+        """Whether a restart would cut something off. What only waits for ComfyUI, and what stands behind that, goes on after it."""
+        return any(not task.done() and jid not in self.behind and self.handles.get(jid) not in standing_by for jid, task in self.tasks.items())
 
     def place(self, item):
         return self.folder / item['id']
 
     def say(self, item, **news):
-        """Tell the page, and keep what must be there after a restart."""
+        """Tell the page, and keep what must be there after a restart. The work does not end because the note has to wait."""
         item.update(news)
         if set(news) - {'step', 'steps', 'note'}:
+            try:
+                self.write_down(item)
+            except OSError as exc:
+                if not isinstance(exc, PermissionError) and item['state'] != 'done':
+                    raise
+                threading.Thread(target=self.write_later, args=(item,), daemon=True, name='NoctQ note of a video').start()
+
+    def write_down(self, item, later=False):
+        with self.pen:
+            if later and self.items.get(item['id']) is not item:
+                return  # It was deleted.
             place = self.place(item)
             place.mkdir(parents=True, exist_ok=True)
-            fresh = place / 'about.new'
-            fresh.write_text(json.dumps(item, ensure_ascii=False, indent=1), 'utf-8')
-            fresh.replace(place / 'about.json')
+            fresh = place / f'about.{uuid.uuid4().hex[:8]}.new'
+            try:
+                fresh.write_text(re.sub('[\ud800-\udfff]', '\ufffd', json.dumps(item, ensure_ascii=False, separators=(',', ':'))), 'utf-8')  # An older version cannot send half an emoji.
+                os.replace(fresh, place / 'about.json')
+            except OSError:
+                with contextlib.suppress(OSError):
+                    fresh.unlink()
+                raise
 
-    def start(self, item, work):
-        """work runs beside the page. Whatever goes wrong is told in the item."""
+    def write_later(self, item):
+        """A virus scanner or the backup reads the note at this moment, and Windows does not let it be replaced. What is written then is the newest."""
+        wait = .05
+        while True:
+            time.sleep(wait)
+            try:
+                return self.write_down(item, True)
+            except OSError:
+                wait = min(2, wait * 1.5)
+
+    def start(self, item, work=None, say=''):
+        """The work runs beside the page. Whatever goes wrong is told in the item. work: write, revise (what say asks for), film or draw. None goes on with what was asked for before a restart."""
+        if work:
+            self.cut.discard(item['id'])
+            item['asked'] = {'work': work, 'say': say, 'at': time.time()}
+        asked = item['asked']
+        work = self.draw if item['id'] in self.cut else {'write': self.write, 'revise': lambda item: self.revise(item, asked['say']), 'film': self.film, 'draw': self.draw}[asked['work']]
+
         async def run():
             handle = self.handles[item['id']] = noctq_stop.Generation(item['id'])
             noctq_stop.current.set(handle)
             try:
-                for left in range(PATIENCE, -1, -1):  # Work that was just stopped may take the engine a moment longer.
+                for left in range(PATIENCE, -1, -1):
                     try:
-                        await work(item)
+                        await self.patiently(item, lambda: work(item))
                         break
                     except GpuAdmissionError:
                         if not left:
@@ -275,19 +419,70 @@ class Videos:
                         self.say(item, state='line', note='')
                         await asyncio.sleep(1)
             except (asyncio.CancelledError, noctq_stop.Stopped):
-                if not noctq_stop.closing.is_set():
+                if not self.over and not noctq_stop.closing.is_set():
+                    if item['id'] in self.cut:  # It was stopped before anybody could ask ComfyUI about it.
+                        self.cut.discard(item['id'])
+                        threading.Thread(target=noctq_comfy.clear_staged, args=(item['id'],), daemon=True).start()
                     self.say(item, state=item.pop('back', 'stopped'), note='')
             except noctq_stop.Detached:
-                pass  # The next start tells it, see load().
+                pass  # The next start goes on with it, see goes_on().
             except Exception as exc:
                 self.say(item, state=item.pop('back', 'failed'), error=self.board.plain_error(exc), note='')
             finally:
                 self.handles.pop(item['id'], None)
         self.tasks[item['id']] = asyncio.create_task(run())
 
+    def hindered(self, item):
+        """In a thread: why this has to wait for ComfyUI, or None. A video that it may still draw since before a restart only needs an answer. Where nothing listens, nothing is drawn."""
+        cut = item['id'] in self.cut
+        try:
+            require_idle(noctq_comfy.api)
+        except Busy:
+            now = LEASE.describe()
+            if cut or now['state'] == 'busy' and now['mine'] and now['task'] not in ('train', *LANGUAGE):
+                return None  # Our own work, so it stands in the line of the card like everybody else.
+            return '' if self.cut or self.board.recovering else OUTSIDE  # '': it still draws something of ours from before the restart.
+        except Away as exc:
+            return None if cut and exc.nobody else AWAY
+        except noctq_comfy.ComfyUnavailable:
+            return AWAY
+        except (OSError, ValueError, RuntimeError):
+            pass  # The work itself says what is wrong.
+        return None
+
+    async def wait(self, item):
+        """Until ComfyUI is there and free, and the page shows why. The work was not begun, so a stop ends it at once and a restart costs nothing."""
+        handle, cut, told = noctq_stop.current.get(), item['id'] in self.cut, None
+
+        async def hindered():
+            nonlocal told
+            why = await asyncio.to_thread(self.hindered, item)
+            if why is not None and why != told:
+                told = why
+                self.say(item, **({} if cut else {'state': 'line'}), note=why)  # The note on the disk goes on saying that ComfyUI may have it.
+            return why is not None
+        standing_by.add(handle)
+        try:
+            if await hindered():
+                async with contextlib.nullcontext() if cut else self.gate:
+                    while await hindered():
+                        await asyncio.sleep(.5)
+                self.say(item, note=BACK if cut else '')
+        finally:
+            standing_by.discard(handle)
+
+    async def patiently(self, item, work):
+        """Like a picture, a video waits as long as ComfyUI is away or at work for somebody else."""
+        while True:
+            try:
+                return await work()
+            except (Busy, Away):
+                await self.wait(item)
+
     async def write(self, item):
         self.say(item, state='writing', error='', note='', miss='', fresh=[], began=time.time())
         onward, ending = bool(item.get('before')), item.get('ending')
+        await asyncio.to_thread(self.mend, item)
         picture = self.place(item) / ('last.png' if onward else 'first.png') if onward or item['picture'] else None
         png = await asyncio.to_thread(noctq_helper.smaller, picture, 1) if picture else None
         wish = f"The wish: {item['words']}\nThe video lasts {item['seconds']:g} seconds."
@@ -301,8 +496,8 @@ class Videos:
             png = await asyncio.to_thread(beside, png, base64.b64decode(ending))
         began = time.monotonic()
         for more in ({}, {'seed': noctq_helper.SEED + 1}):
-            said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses'))), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1, **more)
-            plan = noctq_story.read(said, item['seconds'], item['words']) if whole else None
+            said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses')), item.get('camera', '')), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1, **more)
+            plan = noctq_story.read(said, item['seconds'], item['words'], item.get('camera', ''), bool(ending)) if whole else None
             if plan or not noctq_story.spoiled(said):
                 break
         got = None if plan or not whole else parts(said)
@@ -312,10 +507,12 @@ class Videos:
     async def revise(self, item, say=''):
         """The helper changes the lines that one sentence asks for, and writes the English of those that the person wrote. Without an answer that fits, everything stays."""
         self.say(item, state='writing', back='written', error='', note='', miss='', fresh=[], began=time.time())
-        plan, own = item['plan'], noctq_story.waiting(item['plan'])
-        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds']), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
-        after, fresh = noctq_story.merged(plan, said, item['seconds'], () if say else own) if whole else (None, [])
+        plan, camera, ending = item['plan'], item.get('camera', ''), bool(item.get('ending'))
+        said, whole = await noctq_helper.ask(noctq_story.change(item['seconds'], ending, camera, plan.get('who', '')), noctq_story.question(plan, item['words'], say), helper=reader(item['helper']), tokens=3000, keep=1)
+        after, fresh = (None, []) if not whole else noctq_story.merged(plan, said, item['seconds'], camera, ending) if say else noctq_story.english(plan, said, noctq_story.waiting(plan))
         item.pop('back', None)
+        if 'camera' in fresh and after['camera'] != noctq_story.aim(camera, after.get('who', ''), ending):  # The helper wrote another line than the one that was chosen.
+            item.pop('camera', None)
         news = {'plan': after, 'text': noctq_story.told(after), 'fresh': fresh} if fresh else {'miss': said.strip()[:600]}
         self.say(item, state='written', **news)
 
@@ -328,40 +525,70 @@ class Videos:
         for _ in range(more):
             other = await asyncio.to_thread(self.copy, item, seed=random.randrange(2 ** 32))
             self.items[other['id']] = other
-            self.start(other, self.draw)
+            self.start(other, 'draw')
         await self.draw(item)
 
     def copy(self, old, **news):
         """The same video in a place of its own. In another size every part is made again. Otherwise only the last one is."""
         item = {**old, 'id': uuid.uuid4().hex, 'at': time.time(), 'state': 'line', 'error': '', 'note': '', 'miss': '', 'fresh': [], 'step': 0, 'steps': 0, **news}
-        for name in ('took', 'peak', 'lasts', 'back', 'which'):
+        for name in ('took', 'peak', 'lasts', 'back', 'which', 'asked', 'part', 'pid'):
             item.pop(name, None)
-        home, there = self.place(item), self.place(old)
+        home, there, same = self.place(item), self.place(old), item['size'] == old['size']
         home.mkdir(parents=True, exist_ok=True)
         for name in (['first.png'] if item['picture'] else []) + (['last.png'] if item.get('before') else []):
             if (there / name).is_file():
                 shutil.copyfile(there / name, home / name)
-        if item.get('before') and item['size'] == old['size']:
-            (home / 'parts').mkdir(exist_ok=True)
-            for number, path in self.parts(old).items():
-                if number < len(item['before']):
-                    shutil.copyfile(path, home / 'parts' / path.name)
+        if item.get('before'):
+            parts = [path for number, path in self.parts(old).items() if number < len(item['before'])] if same else []
+            for path in parts:
+                (home / 'parts').mkdir(exist_ok=True)
+                shutil.copyfile(path, home / 'parts' / path.name)
+            if not (home / 'last.png').is_file() or same and not parts:  # A backup keeps only the whole film. See mend().
+                film = next(there.glob('whole-*.mp4'), there / 'video.mp4')
+                if film.is_file():
+                    shutil.copyfile(film, home / (film.name if film.name.startswith('whole-') else f"whole-{old['size']}.mp4"))
         return item
 
     async def draw(self, item):
-        self.say(item, state='line', error='', note='', step=0, steps=0)
-        async with self.turn:
-            noctq_stop.check()
-            watch = asyncio.create_task(self.watch(item))
-            try:
-                await asyncio.to_thread(self.make, item)
-            finally:
-                watch.cancel()
+        if item['id'] not in self.cut:
+            self.say(item, state='line', error='', note='', step=0, steps=0)
+        self.behind.add(item['id'])
+        try:
+            async with self.turn:
+                self.behind.discard(item['id'])
+                noctq_stop.check()
+                if item['id'] in self.cut:
+                    await self.wait(item)
+                watch = asyncio.create_task(self.watch(item))
+                try:
+                    await self.patiently(item, lambda: asyncio.to_thread(self.make, item))  # It keeps its turn, so the order stays.
+                finally:
+                    watch.cancel()
+        finally:
+            self.behind.discard(item['id'])
         self.say(item, state='done', note='')
 
     def parts(self, item):
         """The parts that are there, by their numbers."""
         return {int(path.stem): path for path in (self.place(item) / 'parts').glob('[0-9]*.mp4')}
+
+    def mend(self, item, parts=False):
+        """In a thread. This version was made from a video that has only its whole film, see copy(). The picture between the parts, and for the drawing the parts before the last one, are cut out of that film."""
+        home, count = self.place(item), len(item.get('before', []))
+        film = next(home.glob('whole-*.mp4'), None)
+        if not film:
+            return
+        try:
+            begins = starts(item)[count]
+            if not (home / 'last.png').is_file():
+                noctq_reel.last(film, home / 'last.png', begins)
+            if parts and film.stem == 'whole-' + item['size'] and not any(n < count for n in self.parts(item)):
+                (home / 'parts').mkdir(exist_ok=True)
+                noctq_reel.before(film, home / 'parts' / f'{count - 1}.mp4', begins, RATE)
+        except Exception as exc:  # Then the parts are drawn again.
+            log.warning('The earlier parts of a video cannot be cut out: %s', exc)
+        if parts:
+            film.unlink(missing_ok=True)
 
     def go_on(self, old, item):
         """The new item gets the video before it: its parts, or the whole when it has none, and its last picture."""
@@ -375,18 +602,22 @@ class Videos:
 
     def make(self, item):
         """In a thread. One part after another, and each goes on from the one before. What is there already is not made again."""
-        every, took = each(item), 0
+        every, took, peak = each(item), 0, 0
         if len(every) == 1:
-            row, took, peak = self.part(item, None)
-            shutil.move(row, self.place(item) / 'video.mp4')
+            row, took, peak = self.collect(item, 0) or self.part(item, None)
+            settle(row, self.place(item) / 'video.mp4')
         else:
             home = self.place(item) / 'parts'
             home.mkdir(parents=True, exist_ok=True)
+            self.mend(item, parts=True)
             begin = max((n for n in self.parts(item) if n < len(every) - 1), default=-1) + 1
             for number, piece in list(enumerate(every))[begin:]:
                 self.say(item, which=f'第 {number + 1} 段，共 {len(every)} 段' if begin < len(every) - 1 else '')
-                row, seconds, peak = self.part(piece, home / f'{number - 1}.mp4' if number else None, item)
-                shutil.move(row, home / f'{number}.mp4')
+                if item['id'] in self.cut and newer(home / f'{number}.mp4', item):
+                    self.cut.discard(item['id'])  # Only the join was missing.
+                    continue
+                row, seconds, peak = self.collect(item, number) or self.part(piece, home / f'{number - 1}.mp4' if number else None, item, number)
+                settle(row, home / f'{number}.mp4')
                 took += seconds
             there = self.parts(item)
             count = noctq_reel.join([there[n] for n in sorted(there)], self.place(item) / 'video.new.mp4', RATE)
@@ -395,8 +626,67 @@ class Videos:
         noctq_louder.louder(self.place(item) / 'video.mp4')
         self.say(item, took=round(took), peak=peak)
 
-    def part(self, item, before, owner=None):
-        """The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first. Returns (file, seconds, peak). owner: the video on the page when this is one part of it."""
+    def collect(self, item, number):
+        """In a thread, after a restart: the part that ComfyUI still draws or has finished, as part() returns it. None when it has to be drawn."""
+        if item['id'] not in self.cut:
+            return None
+        later = False
+        try:
+            if item.get('part') != number:  # That one was finished, and nothing was sent since.
+                return None
+            with LEASE.hold('recover', wait=IMAGE_WAIT, check=noctq_stop.check, uses=USES):
+                try:
+                    found = self.left(item)
+                except noctq_stop.Detached:
+                    raise
+                except BaseException:
+                    release_memory(noctq_comfy.api)
+                    raise
+                release_memory(noctq_comfy.api, wait_seconds=RELEASE_WAIT if found else 0)
+        except Away:
+            later = True  # It is asked again, see patiently().
+            raise
+        finally:
+            if not later and not noctq_stop.closing.is_set():
+                self.cut.discard(item['id'])
+                noctq_comfy.clear_staged(item['id'])
+        if not found:
+            if item['asked'].get('tried'):
+                raise ValueError(CUT)
+            item['asked']['tried'] = True
+        return found
+
+    def left(self, item):
+        """(file, seconds, peak) of the graph that was sent before the restart. None when ComfyUI was started again too and no whole film is there."""
+        pid, peak = item.get('pid'), 0
+        try:
+            queue = noctq_comfy.api('/queue')
+            if not pid:  # The workbench ended before it could note the number.
+                pid = next((row[1] for key in ('queue_running', 'queue_pending') for row in queue.get(key, []) if len(row) > 3 and row[3].get('client_id') == item['id']), '')
+        except (OSError, ValueError, noctq_comfy.ComfyUnavailable) as exc:
+            if isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError):
+                pid = ''  # Nothing listens there, so nothing is drawn any more.
+            elif not pid:
+                raise Away(str(exc)) from None
+        path = None
+        if pid:
+            try:
+                record, peak = noctq_comfy.wait_for(pid, limit=LIMIT)
+                status = record.get('status') or {}
+                if not status.get('completed'):
+                    noctq_stop.check(noctq_comfy.api, pid)
+                    raise noctq_comfy.explain_status(status)
+                path = next((where(row) for row in files(record.get('outputs') or {})), None)
+            except noctq_comfy.JobLost:
+                pass
+            except noctq_comfy.Unreachable as exc:
+                raise Away(str(exc)) from None
+        if not path or not path.is_file():
+            path = max((film for film in CONFIG.comfy_output.glob(f"noctq-video-{item['id']}_*.mp4") if newer(film, item) and noctq_reel.whole(film)), key=lambda film: film.stat().st_mtime, default=None)
+        return (path, max(0, path.stat().st_mtime - item['began']), peak) if path else None
+
+    def part(self, item, before, owner=None, number=0):
+        """The models of pictures and of videos have no room beside each other, so whatever else is loaded goes first. Returns (file, seconds, peak). owner: the video on the page when this is one part of it, with this number."""
         owner = owner or item
         kept = keep_warm.set(lambda: KEEP)
         try:
@@ -410,7 +700,7 @@ class Videos:
                 if not held.warm or self.after != (noctq_comfy._drawn,):
                     release_memory(noctq_comfy.api)
                 self.after = None
-                self.say(owner, state='drawing', began=time.time())
+                self.say(owner, state='drawing', note='', began=time.time(), part=number, pid='')
                 images, past, ends, sizes = [], [], [], ([half(item['drawn'])] if in_two(item) else []) + [item['drawn']]
                 if control:
                     control = noctq_comfy.upload(control.read_bytes(), item['id'], 9, 'mp4')
@@ -426,13 +716,13 @@ class Videos:
                 if item.get('ending'):
                     with Image.open(io.BytesIO(base64.b64decode(item['ending']))) as last:
                         ends = [noctq_comfy.upload(fitted(last, size), item['id'], number + 12) for number, size in enumerate(sizes)]
-                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images, control, past, ends), files, limit=LIMIT)
+                record, seconds, peak, _ = noctq_comfy.finished(graph(item, images, control, past, ends), files, limit=LIMIT, sent=lambda pid: self.say(owner, pid=pid))
                 self.after = (noctq_comfy._drawn,)
-            row = files(record['outputs'])[0]
-            return CONFIG.comfy_output / row.get('subfolder', '') / row['filename'], seconds, peak
+            return where(files(record['outputs'])[0]), seconds, peak
         finally:
             keep_warm.reset(kept)
-            noctq_comfy.clear_staged(item['id'])
+            if not noctq_stop.closing.is_set():  # Else ComfyUI may still have to read them, see collect().
+                noctq_comfy.clear_staged(item['id'])
 
     async def watch(self, item):
         """How far it is. The video never depends on this."""
@@ -456,12 +746,9 @@ class Videos:
             self.say(item, note=note.get(data['node'], '正在載入模型、讀圖片和描述'))
 
     def shown(self, item):
-        every = each(item)
-        starts = [0]
-        for n, piece in enumerate(every[:-1]):  # Where every part begins in the whole.
-            starts.append(starts[-1] + counted(piece) - (noctq_reel.OVER if n else 0))
-        return {**{k: v for k, v in item.items() if k not in ('peak', 'back', 'before')}, 'ending': bool(item.get('ending')), 'sent': sent(item) if item['text'] else '',
-                'before': [{'words': piece['words'], 'at': round(start / RATE, 2)} for piece, start in zip(every, starts)][:-1], 'begins': round(starts[-1] / RATE, 2),
+        every, begins = each(item), starts(item)[:-1]
+        return {**{k: v for k, v in item.items() if k not in OWN}, 'ending': bool(item.get('ending')), 'sent': sent(item) if item['text'] else '',
+                'before': [{'words': piece['words'], 'at': round(start / RATE, 2)} for piece, start in zip(every, begins)][:-1], 'begins': round(begins[-1] / RATE, 2),
                 'waits': bool(item.get('plan') and noctq_story.waiting(item['plan'])),
                 'now': max(0, round(time.time() - item['began'])) if item['state'] in ('writing', 'drawing') else 0}
 
@@ -483,6 +770,9 @@ def asked(data):
         raw = base64.b64decode(picture, validate=True) if picture else None
     except (ValueError, TypeError):
         raise ValueError('這張圖片讀不出來，請換一張。') from None
+    camera = data.get('camera') or ''
+    if camera and camera not in noctq_story.CAMERAS:
+        raise ValueError('影片的設定不完整，請重新整理頁面再試。')
     many, last = data.get('many', 1), data.get('last')
     if type(many) is not int or not 0 < many <= MANY:
         raise ValueError('影片的設定不完整，請重新整理頁面再試。')
@@ -494,8 +784,11 @@ def asked(data):
     noctq_helper.chosen(helper)
     motion = noctq_dummy.poses(data.get('poses'), seconds)
     name = uuid.uuid4().hex
-    return {'id': name, 'family': name, 'many': many, **({'ending': ending} if ending else {}), 'at': time.time(), 'words': words.strip(), 'text': words.strip() if way == 'lively' else '', 'way': way, 'size': size, 'seconds': seconds, 'reader': reads, **({'poses': motion} if motion else {}),
-            'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}, raw
+    item = {'id': name, 'family': name, 'many': many, **({'ending': ending} if ending else {}), 'at': time.time(), 'words': words.strip(), 'text': '', 'way': way, **({'camera': camera} if camera else {}), 'size': size, 'seconds': seconds, 'reader': reads, **({'poses': motion} if motion else {}),
+            'seed': random.randrange(2 ** 32) if seed is None else seed, 'helper': helper, 'picture': bool(raw), 'state': 'new', 'error': '', 'note': '', 'began': 0, 'step': 0, 'steps': 0}
+    if way == 'lively':
+        item['text'] = alone(item)
+    return item, raw
 
 
 def opened(raw):
@@ -578,7 +871,8 @@ def render():
 def mount_video(app, board):
     if not CONFIG.video_models:
         return
-    videos = board.videos = Videos(board)
+    videos, covers = Videos(board), OrderedDict()  # {(video, picture, width): (when it was changed, WebP)}
+    board.videos = videos
 
     def one(req):
         item = videos.items.get(req.match_info['id'])
@@ -593,7 +887,9 @@ def mount_video(app, board):
         return web.FileResponse(WEB / req.match_info['name'], headers={'Cache-Control': 'no-cache'})
 
     async def listing(req):
-        return board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
+        said = board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
+        said.headers['ETag'] = tag = f'"{hashlib.sha256(said.body).hexdigest()[:32]}"'
+        return web.Response(status=304, headers={'ETag': tag}) if req.headers.get('If-None-Match') == tag else said
 
     async def add(req):
         old = None
@@ -620,7 +916,7 @@ def mount_video(app, board):
             item['drawn'], item['shown'] = map(list, measures(item['size'], size))
             item['full'] = list(measures('large', size)[0])
         videos.items[item['id']] = item
-        videos.start(item, videos.film if item['way'] == 'lively' else videos.write)
+        videos.start(item, 'film' if item['way'] == 'lively' else 'write')
         await asyncio.sleep(0)
         return board.reply(videos.shown(item))
 
@@ -642,7 +938,7 @@ def mount_video(app, board):
             return board.error(400 if isinstance(exc, ValueError) else 503, str(exc) if isinstance(exc, ValueError) else board.plain_error(exc))
 
     async def change(req):
-        """what: keep (the lines or the English as the person changed them), revise (what say asks for), write (again), make, plain (with the own sentence),
+        """what: keep (the lines, the camera or the English as the person changed them), revise (what say asks for), write (again), make, plain (with the own sentence),
         again (another seed), larger (a draft in full size). A finished video stays, and whatever changes gets a place of its own."""
         item = one(req)
         try:
@@ -654,18 +950,34 @@ def mount_video(app, board):
         what, words, text, say = (data.get(name) for name in ('what', 'words', 'text', 'say'))
         if what not in ('keep', 'revise', 'write', 'make', 'plain', 'again', 'larger') or any(v is not None and not isinstance(v, str) for v in (words, text, say)):
             return board.error(400, '內容不完整。')
-        news = {'words': words.strip()} if words and words.strip() else {}
+        news, camera, plan = {'words': words.strip()} if words and words.strip() else {}, data.get('camera'), item.get('plan')
+        if camera and (not isinstance(camera, str) or camera not in noctq_story.CAMERAS):
+            return board.error(400, '內容不完整。')
+        if what == 'keep' and camera is not None and not plan:  # The person changed the English, so there is no line to put it in. The page tells that.
+            if not text and not news:
+                return board.reply(videos.shown(item))
+            camera = None
         try:
-            if data.get('rows') and item.get('plan'):
-                news['plan'] = noctq_story.edited(item['plan'], data['rows'], item['seconds'])
-                if not noctq_story.waiting(news['plan']):
-                    news['text'] = noctq_story.told(news['plan'])
+            if data.get('rows') and plan:
+                news['plan'] = noctq_story.edited(plan, data['rows'], item['seconds'])
+                if news['plan']['camera'] != plan['camera']:
+                    news['camera'] = ''  # Now the line has the person's own words.
         except ValueError as exc:
             return board.error(409, str(exc))
+        if camera is not None:  # '' is the line of the helper.
+            news['camera'] = camera
+            if plan:
+                news['plan'] = noctq_story.aimed(news.get('plan', plan), camera, bool(item.get('ending')))
+                if what == 'keep' and news['plan'] == plan and camera == item.get('camera', '') and not text:
+                    return board.reply(videos.shown(item))  # It was like that already, so a finished video needs no other version.
+        if news.get('plan') and not noctq_story.waiting(news['plan']):
+            news['text'] = noctq_story.told(news['plan'])
         if what in ('keep', 'make') and text and text.strip() and text.strip() != item['text']:
             news.update(text=text.strip(), plan=None)
+            if not noctq_story.says(text, news.get('camera', item.get('camera'))):
+                news['camera'] = ''  # The person took that movement out.
         if what == 'plain':
-            news.update(text=news.get('words', item['words']), plan=None)
+            news.update(text=alone({**item, **news}), plan=None)
         if what == 'revise' and not (say and say.strip() and news.get('plan', item.get('plan'))):
             return board.error(400, '請先說要改哪裡。')
         if what in ('again', 'larger') or item['state'] == 'done':
@@ -676,12 +988,13 @@ def mount_video(app, board):
             item = await asyncio.to_thread(videos.copy, item, **news)
             videos.items[item['id']] = item
         item.update(news)
-        if not item.get('plan'):
-            item.pop('plan', None)
+        for name in ('plan', 'camera'):
+            if not item.get(name):
+                item.pop(name, None)
         if what == 'keep':
-            videos.say(item, state='written', error='', miss='', fresh=[])
+            videos.say(item, state='written', error='', miss='', fresh=['camera'] if camera is not None and item.get('plan') else [])
             return board.reply(videos.shown(item))
-        videos.start(item, videos.write if what == 'write' else (lambda item: videos.revise(item, say.strip())) if what == 'revise' else videos.film)
+        videos.start(item, what if what in ('write', 'revise') else 'film', say.strip() if what == 'revise' else '')
         await asyncio.sleep(0)
         return board.reply(videos.shown(item))
 
@@ -689,7 +1002,7 @@ def mount_video(app, board):
         item = one(req)
         if handle := videos.handles.get(item['id']):
             handle.request()
-            if item['state'] != 'drawing':  # Nothing of it is in ComfyUI yet.
+            if item['state'] != 'drawing' or handle in standing_by:  # Nothing of it is in ComfyUI yet, or nobody can be asked about it.
                 videos.tasks[item['id']].cancel()
         return board.reply(videos.shown(item))
 
@@ -697,9 +1010,22 @@ def mount_video(app, board):
         item = one(req)
         if item['state'] in BUSY:
             return board.error(409, '這支影片正在做，請先停止。')
-        await asyncio.to_thread(shutil.rmtree, videos.place(item), True)
-        videos.items.pop(item['id'], None)
-        return board.reply({'ok': True})
+        gone = await videos.delete(item)
+        for key in [key for key in covers if key[0] == item['id']]:
+            del covers[key]
+        return board.reply({'ok': True, 'gone': gone})
+
+    async def small(item, place, width):
+        """A copy for the tiles and the poster, in memory only. The picture itself can have many megabytes."""
+        key, changed = (item['id'], place.name, width), place.stat().st_mtime_ns
+        kept = covers.get(key)
+        if not kept or kept[0] != changed:
+            kept = covers[key] = changed, await asyncio.to_thread(board.make_thumb, place, width)
+            while sum(len(data) for _, data in covers.values()) > board.THUMBS_MOST and len(covers) > 1:
+                covers.popitem(last=False)
+        if key in covers:
+            covers.move_to_end(key)
+        return web.Response(body=kept[1], content_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
     async def file(req):
         item, name = one(req), req.match_info['file']
@@ -708,6 +1034,8 @@ def mount_video(app, board):
             await asyncio.to_thread(noctq_reel.last, videos.place(item) / 'video.mp4', place)
         if not place.is_file():
             raise web.HTTPNotFound()
+        if name.endswith('.png') and req.query.get('w', '').isdecimal():
+            return await small(item, place, min(2048, max(96, int(req.query['w']))))
         head = {'Content-Disposition': f"attachment; filename=\"noctq-{item['id'][:8]}.mp4\""} if req.query.get('save') == '1' else {}
         return web.FileResponse(place, headers={'Cache-Control': 'private, max-age=3600', **head})
 
@@ -717,10 +1045,15 @@ def mount_video(app, board):
             raise web.HTTPNotFound()
         return web.Response(body=base64.b64decode(item['ending']), content_type='image/jpeg', headers={'Cache-Control': 'private, max-age=3600'})
 
+    async def begin(app):
+        videos.resume()
+
     async def end(app):
-        for task in videos.tasks.values():
+        videos.over = True
+        for task in [*videos.tasks.values(), *videos.clearing]:
             task.cancel()
 
+    app.on_startup.insert(0, begin)  # Before the pictures that wait: ComfyUI may still draw a video, and that one holds the card.
     app.on_shutdown.append(end)
     app.add_routes([web.get('/video', page), web.get('/video/{name:video(?:_pose|_dummy)?\\.(?:css|js)}', part), web.get('/api/videos', listing), web.post('/api/videos', add), web.post('/api/dummy', pose),
                     web.post('/api/videos/{id}', change), web.post('/api/videos/{id}/stop', stop), web.post('/api/videos/{id}/delete', delete),
