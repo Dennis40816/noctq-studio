@@ -8,13 +8,13 @@
 const noctqMenu=(()=>{
  const EDGE=8,HOLD=450,MOVED=10,DOTS='M5.500 12h.01M12 12h.01M18.500 12h.01';
  const things=new WeakMap(),seekers=[];
- let menu=null,from=null,place=null,by='',lifts=false,opened=0; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down.
+ let menu=null,from=null,place=null,thing=null,by='',lifts=false,opened=0; // by: 'mouse', 'pen' or 'touch' for the last press, '' for a key. lifts: the finger that opened it is still down.
  const byHand=()=>by==='touch';
 
  const signed=d=>{
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d',d);
-  for(const [name,is] of Object.entries({fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))path.setAttribute(name,is);
+  for(const [name,is] of Object.entries({fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(name,is);
   svg.append(path);return svg;
  };
  // What stands under a press, or null. The nearest thing counts.
@@ -47,13 +47,14 @@ const noctqMenu=(()=>{
    if(node.children.length)node.append(document.createElement('hr'));
    for(const [name,path,run,can=true,words=''] of list){
     const b=document.createElement('button'),says=document.createElement('span');b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can;says.textContent=name;b.append(signed(path),says);
-    b.onclick=()=>{if(words&&!b.classList.contains('sure')){b.classList.add('sure');says.textContent=words;lay();return;}close(true);run();};
+    let asked=0; // The second half of a quick double press is no answer to what the first one asked.
+    b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');says.textContent=words;lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
     node.append(b);
    }
   }
   if(!node.children.length)return;
   node.addEventListener('pointerdown',e=>e.stopPropagation()); // What stands behind it does not take the press for one beside itself, and stays open.
-  menu=node;from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at};opened=performance.now();
+  menu=node;thing=at;from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at};opened=performance.now();
   // A window makes everything outside it deaf, so the menu goes into the one on top.
   ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(node);
   lay();node.querySelector('.menu-row:not(:disabled)')?.focus({preventScroll:true});
@@ -66,7 +67,7 @@ const noctqMenu=(()=>{
   by=e.pointerType;forget();swallow=lifts=false;
   if(menu&&!menu.contains(e.target)){close();if(byHand()){swallow=true;e.stopImmediatePropagation();return;}} // The first tap beside it only closes it, and the menu behind it stays.
   if(!byHand()||!e.isPrimary||menu)return;
-  const t=e.target;start={x:e.clientX,y:e.clientY};
+  const t=e.target;start={x:e.clientX,y:e.clientY,t};
   timer=setTimeout(()=>{
    start=null;const what=t.isConnected&&about(t);if(!what)return;
    swallow=lifts=true;navigator.vibrate?.(12);show(null,what);
@@ -86,7 +87,9 @@ const noctqMenu=(()=>{
   const what=about(e.target);if(!what)return;
   e.preventDefault();show(by===''?null:e,what);
  });
- for(const kind of ['wheel','scroll'])document.addEventListener(kind,e=>{forget();if(menu&&!lifts&&!menu.contains(e.target))close();},{capture:true,passive:true});
+ document.addEventListener('wheel',e=>{forget();if(menu&&!lifts&&!menu.contains(e.target))close();},{capture:true,passive:true});
+ // Only when the thing itself moved away under the menu. A text box that loses the focus also scrolls, and so does an answer that is being written.
+ document.addEventListener('scroll',e=>{const moves=n=>n&&e.target.contains(n);if(moves(start?.t))forget();if(!lifts&&moves(thing))close();},{capture:true,passive:true});
  for(const kind of ['blur','popstate'])addEventListener(kind,()=>close());
  // The keyboard of a phone goes when the menu comes, and the page grows. The menu stays and takes its new place.
  addEventListener('resize',()=>{if(menu)if(byHand()||performance.now()-opened<HOLD)lay();else close();});

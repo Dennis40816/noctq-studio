@@ -267,6 +267,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #artLora:hover{background-color:var(--press)}
 #artLora::picker-icon{display:block}
 #artMore{margin-left:auto}
+#artMore svg{stroke-width:3} /* Round ends give the three dots their size. */
 #artFields label{display:grid;gap:var(--s2);font-size:13px;color:var(--dim)}
 .chip{height:30px;margin-left:var(--s2);padding:0 var(--in);border:0;border-radius:999px;background:#ffffff14;color:var(--text);font-size:13px;white-space:nowrap}
 .chip:hover{background:#ffffff24}
