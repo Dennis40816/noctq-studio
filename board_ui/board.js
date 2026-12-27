@@ -1670,7 +1670,7 @@ function updateRow(t,j,group={}){
  image.hidden=!picture||!!cut;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
- const family=q('.job-family');groupNumber(family,size);family.onclick=e=>window.noctqGroup.open(j.id,family,e.detail===0);
+ const family=q('.job-family');groupNumber(family,size);family.onclick=e=>managing?trigger.click():window.noctqGroup.open(j.id,family,e.detail===0);
  t.node.classList.toggle('starred',!!j.starred);
  trigger.onclick=()=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}openImagePreview(j,trigger,()=>visibleJobs);};
  trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
@@ -1899,15 +1899,16 @@ function renderShelf(){
  const row=el('folderRow'),list=data.folders??[],all=reelStands(),lost=all?failures.unread():[],key=JSON.stringify([all,lost.map(j=>j.id),list.map(f=>[f.id,f.name])]);if(key===shelfKey)return;shelfKey=key;
  const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');b.append(nameEnds(name,word));return b;};
  const bad=lost.length?[shelf('沒畫成 '+lost.length,lost.length>1?'看這 '+lost.length+' 筆沒畫成的':'看為什麼沒畫成','M12 8v5M12 16.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0',()=>lost.length>1?el('wayFailed').click():openImagePreview(lost[0],document.activeElement,()=>lost))]:[];bad[0]?.classList.add('lost');
- row.hidden=!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))));
+ const signs=all?document.createElement('span'):null;if(signs){signs.className='shelf-signs';signs.append(...noctqChoose.signs());}
+ row.hidden=!all&&!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))),...signs?[signs]:[]);
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
 function renderReel(){
  if(studio?.home()){el('desktop').classList.remove('few');return noctqHome.draw();} // The wall stays as it is for the way back.
  renderShelf();
- const page=el('desktop'),onWall=reelStands(),now=data.jobs.find(j=>j.id===data.active),seen=data.jobs.find(j=>j.id===studio?.current()&&!j.folder),shown=seen&&familyOf(seen),first=now&&familyOf(now);
+ const page=el('desktop'),onWall=reelStands(),now=data.jobs.find(j=>j.id===data.active),seen=data.jobs.find(j=>j.id===studio?.current()&&!j.folder),shown=seen&&noctqChoose.keyOf(seen),first=now&&noctqChoose.keyOf(now);
  // While there are only a few, one that did not come out stands among them. On the wall failures say it.
- const drawn=f=>!!f.shown.result||f.id===first,all=families(data.jobs.filter(j=>j===now||(j.result||j.status==='failed'&&!onWall)&&!j.missing&&!j.archived_at&&!j.folder),data.families??{}).filter((f,i)=>drawn(f)||i<16),many=all.filter(drawn).length;
+ const drawn=f=>!!f.shown.result||f.id===first,all=noctqChoose.tilesOf(data.jobs.filter(j=>j===now||(j.result||j.status==='failed'&&!onWall)&&!j.missing&&!j.archived_at&&!j.folder),data.families??{}).filter((f,i)=>drawn(f)||i<16),many=all.filter(drawn).length;
  page.classList.toggle('few',!onWall&&many<WALL_LEAST);
  if(!onWall&&many>=WALL_LEAST){reel.hidden=true;el('reelMore').hidden=true;return;} // Nobody sees them now. They stay as they are for the way back.
  const list=onWall?all.filter(f=>f.id!==shown):[...all.filter(f=>f.id===first),...all.filter(f=>f.id!==first)];
@@ -1922,7 +1923,7 @@ function renderReel(){
    tile=document.createElement('button');tile.type='button';tile.onclick=()=>{const k=data.jobs.find(x=>x.id===tile.dataset.job);if(!k)return;studio.open(k,tile);};tiles.set(f.id,tile);
    const slot=document.createElement('div');slot.className='tile-slot';slot.dataset.family=f.id;
    const count=btn('',e=>window.noctqGroup.open(tile.dataset.job,count,e.detail===0),'tile-count');
-   const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);void trashFamily(f.id,drop,()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];});},'tile-drop');
+   const drop=btn('',e=>{if(samePress(e))return;const place=[...reel.children].indexOf(slot);const next=()=>{const left=[...reel.querySelectorAll('.tile')];return left[Math.min(place,left.length-1)];};void (noctqChoose.apart()?archiveNow([tile.dataset.job],true,next):trashFamily(f.id,drop,next));},'tile-drop');
    setIcon(drop,'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');drop.tabIndex=-1;slot.append(tile,count,drop);
   }
   const slot=tile.parentElement,[,count,drop]=slot.children,many=f.size>1,parts=many?coverFor(f):[];if(reel.children[i]!==slot)reel.insertBefore(slot,reel.children[i]??null);
@@ -1947,6 +1948,7 @@ function renderReel(){
  el('reelMore').hidden=!onWall||!older;el('reelMore').disabled=olderBusy;el('reelMore').textContent=olderBusy?'載入中…':olderRest?'再載入一次':'較早的圖';
  if(onWall)noctqWall.lay(slotsNow,list.map(f=>f.shown),seen,older);else noctqWall.forget(slotsNow);
  if(held?.isConnected&&held.offsetTop!==was)page.scrollTop+=held.offsetTop-was; // What is looked at stays where it is when a new picture comes in above it.
+ noctqChoose.sync();
 }
 // Older pictures come by themselves before the end of the wall is reached.
 const wallGoesOn=()=>data.has_more===true&&!(past.jobs.query===''&&past.jobs.left===false);
@@ -2137,11 +2139,11 @@ function draw(){
  const s=el('search').value,f=el('filter').value;
  const source=showTrash?(data.trash??[]):noctqFolders.rows(s,f); // What lies in another folder is only there for a search.
  let jobs=source.filter(j=>matches([j.prompt,asked(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['waiting','queued','running'].includes(j.status))));
- // A group takes one place. A search, a filter or picking several shows every picture that fits, and its number still tells of the group.
+ // A group takes one place, unless the switch says otherwise, see choose.js. A search or a filter shows every picture that fits, and its number still tells of the group.
  const groups=new Map();
- if(!showTrash&&!managing){
-  if(!s&&f==='all'){const all=families(jobs,noctqFolders.sizes());jobs=all.map(f=>f.shown);for(const f of all)groups.set(f.shown.id,{...f,whole:true});}
-  else for(const j of jobs)groups.set(j.id,{size:groupAt(familyOf(j),placeOf(j))});
+ if(!showTrash){
+  if(noctqChoose.piled()&&!s&&f==='all'){const all=families(jobs,noctqFolders.sizes());jobs=all.map(f=>f.shown);for(const f of all)groups.set(f.shown.id,{...f,whole:true});}
+  else if(!managing)for(const j of jobs)groups.set(j.id,{size:groupAt(familyOf(j),placeOf(j))});
  }
  const visible=jobs.slice(0,maxRows),target=el('jobs');visibleJobs=visible;bulkUI();visionControls();
  let prev=null;
@@ -2149,8 +2151,8 @@ function draw(){
   let t=rows.get(j.id);if(!t){t=makeRow(j);rows.set(j.id,t);}
   updateRow(t,j,groups.get(j.id));const box=t.q('.select-job');
   t.q('.select-hit').hidden=!eligible(j);
-  box.checked=selected.has(j.id);t.node.classList.toggle('selected',box.checked);
-  box.onchange=()=>{if(box.checked){selected.add(j.id);managing=true;}else selected.delete(j.id);t.node.classList.toggle('selected',box.checked);bulkUI();};
+  const pile=!!groups.get(j.id)?.whole&&groups.get(j.id).size>1,has=noctqChoose.state(j,pile);box.checked=has==='true';box.indeterminate=has==='mixed';t.node.classList.toggle('selected',box.checked);
+  box.onchange=()=>{const take=box.checked;if(take)managing=true;void noctqChoose.put([j],pile,take);};
   const next=prev?prev.nextElementSibling:target.firstElementChild;
   if(next!==t.node)target.insertBefore(t.node,next);prev=t.node;
  }
@@ -2852,6 +2854,8 @@ el('form').onsubmit=async e=>{
 };
 let managing=false,showTrash=false,selected=new Set(),visibleJobs=[],archiving=false,reading=false,styleText='',reportSlot=0,pendingArchive=null,lastArchive=null,visionStart=0,visionTimer,readingSlot=0;
 const eligible=j=>['done','failed'].includes(j.status);
+// A card of the library stands for its group while the groups are together. A search shows single ones.
+const rowPiled=()=>noctqChoose.piled()&&!el('search').value&&el('filter').value==='all',chosenRow=j=>noctqChoose.state(j,rowPiled())==='true';
 function bulkUI(){
  el('history').classList.toggle('is-managing',managing);el('historyTip').hidden=managing;
  el('trash').setAttribute('aria-pressed',String(showTrash));el('gallery').setAttribute('aria-pressed',String(!showTrash&&!noctqFolders.open()));noctqFolders.bulk();
@@ -2869,7 +2873,7 @@ function bulkUI(){
  el('bulkbar').hidden=!managing;el('selectedCount').textContent='已選 '+selected.size+' 筆';
  el('bulkAction').textContent=showTrash?'還原所選':'移到垃圾桶';el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
- el('selectVisible').textContent=list.length&&list.every(j=>selected.has(j.id))?'取消本頁選取':'選取本頁';
+ el('selectVisible').textContent=list.length&&list.every(chosenRow)?'取消本頁選取':'選取本頁';
  el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
 }
 function switchHistory(trash){
@@ -2879,7 +2883,7 @@ function switchHistory(trash){
 el('gallery').onclick=()=>switchHistory(false);
 el('trash').onclick=()=>switchHistory(true);
 el('manage').onclick=()=>{managing=!managing;selected.clear();draw();if(managing&&!el('selectVisible').disabled)el('selectVisible').focus();};
-el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);const had=list.every(j=>selected.has(j.id));for(const j of list){if(had)selected.delete(j.id);else selected.add(j.id);}draw();};
+el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);void noctqChoose.put(list,rowPiled(),!list.every(chosenRow));};
 function confirmArchive(ids,archive){
  if(!ids.length||archiving&&!atWork)return;
  const dlg=el('archiveDialog');if(dlg.open)return;
@@ -3349,7 +3353,7 @@ document.addEventListener('keydown',e=>{
  const offered=undoAction&&el('undoLabel').textContent==='復原';
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='z'&&(atWork||!archiving&&(offered||lastArchive?.expires>Date.now()))){e.preventDefault();if(offered)el('undoArchive').click();else undoArchive();return;}
  if(document.querySelector('dialog[open]')||!el('history').contains(t)&&t!==el('undoArchive'))return;
- if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&managing&&!el('selectVisible').disabled){e.preventDefault();for(const job of visibleJobs.filter(eligible))selected.add(job.id);draw();}
+ if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&managing&&!el('selectVisible').disabled){e.preventDefault();void noctqChoose.put(visibleJobs.filter(eligible),rowPiled(),true);}
  else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected],true);}
  else if(!ctrl&&!e.altKey&&key==='escape'&&managing){e.preventDefault();managing=false;selected.clear();draw();el('manage').focus();}
  else if(!ctrl&&!e.altKey&&e.key==='?'){e.preventDefault();el('keys').click();}
@@ -3692,7 +3696,7 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
  el('moreOpen').addEventListener('keydown',e=>{const first=e.key==='Tab'&&!e.shiftKey&&[...el('moreBox').querySelectorAll('button:not([disabled]),a[href],summary')].find(x=>x.checkVisibility());if(first){e.preventDefault();first.focus();}});
  // Whatever is chosen in the drawer takes its place.
  el('moreBox').addEventListener('click',e=>{const way=e.target.closest('.way');if(way&&way.localName!=='summary')openMore(false);});
- el('wayPick').onclick=()=>{studio.browse();if(!managing)el('manage').click();};
+ el('wayPick').onclick=()=>{if(reelStands()&&el('history').hidden)return noctqChoose.start();studio.browse();if(!managing)el('manage').click();};
  el('wayLine').onclick=()=>el('lineOpen').click();
  el('wayFolders').onclick=()=>noctqFolders.browse();
  el('wayStars').onclick=()=>{studio.library(true);switchHistory(false);el('filter').value='starred';el('filter').dispatchEvent(new Event('change'));};
@@ -4309,7 +4313,7 @@ function createStudio(){
  }
  // wall: the person is among all pictures, and the newest one is the current one. mark: where the wall stood when a picture was opened. followed: the picture that was drawn meanwhile, so a failure can be read.
  let wall=true,mark=0,watched='';
- const finished=()=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&!j.folder)),hasWall=()=>finished().length>=WALL_LEAST;
+ const finished=()=>noctqChoose.tilesOf(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&!j.folder)),hasWall=()=>finished().length>=WALL_LEAST;
  const newest=()=>data.jobs.find(j=>j.id===data.active&&j.id!==data.redrawing)??finished()[0]?.shown??null;
  const onWall=()=>desktop.classList.contains('wall'),staysOnWall=()=>wall&&!making&&!!job&&hasWall();
  // Where the picture lies on the screen, without the empty room beside it.
@@ -4319,7 +4323,7 @@ function createStudio(){
  narrow.addEventListener('change',sheetNow);
  function arrange(){
   const was=onWall(),now=staysOnWall();
-  if(was&&!now)mark=desktop.scrollTop;
+  if(was&&!now)mark=desktop.scrollTop;if(!now)noctqChoose.end();
   desktop.classList.toggle('wall',now);desktop.classList.toggle('making',making);sheetNow();
   // A wide window gives the words, what can be done, and the box a column beside the picture. So nothing lies on it, however much is written. Else there may be room at its right for the others of its group.
   const s=Number(desktop.style.getPropertyValue('--shape'))||1.5,high=el('canvasSurface').clientHeight,column=!now&&!narrow.matches&&desktop.dataset.view==='stage'&&desktop.offsetWidth>=1000&&innerHeight>500;desktop.classList.toggle('column',column);
@@ -4797,7 +4801,7 @@ document.addEventListener('visibilitychange',tellOutdated);
  const rest=()=>{from=null;far=0;sign.hidden=true;sign.classList.remove('due');};
  document.addEventListener('touchstart',e=>{
   if(busy)return;rest();
-  if(e.touches.length!==1||managing||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),[data-pulls],#isle'+(studio.home()?'':',#form'))||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
+  if(e.touches.length!==1||managing||noctqChoose.on()||document.querySelector('dialog[open]')||e.target.closest('input[type=range],textarea:not(:placeholder-shown),[data-pulls],#isle'+(studio.home()?'':',#form'))||!atTop(e.target)||e.target.closest('#canvasFrame')&&el('canvasZoom').value!=='fit')return;
   from={x:e.touches[0].clientX,y:e.touches[0].clientY,on:false};
  },{passive:true});
  document.addEventListener('touchmove',e=>{

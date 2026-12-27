@@ -964,6 +964,6 @@ function createTalk(){
  // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
  {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {going,tick,bring,bulk,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
+ return {going,tick,bring,bulk,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }
 if(LARGE.length)talk=createTalk();
