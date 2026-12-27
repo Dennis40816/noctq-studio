@@ -80,6 +80,21 @@ const isle = {
   press: async (deed, id = '') => { const key = `#isleSheet [data-act=${deed}]${id && `[data-id="${id}"]`}`; await p.until(`!!document.querySelector('${key}')`, deed + ' is there'); await p.click(key); },
   says: text('#isleSay'), told: text('#isleTell'), rest: `document.querySelector('#isle').hasAttribute('data-rest')` // Nothing goes on: only the sign of the card is left.
 };
+// The menu under the right button, with a real mouse. at: how far across and down the picture the pointer is.
+const rightMenu = {
+  rows: `[...document.querySelectorAll('#pictureMenu .menu-row')].map(b=>b.textContent)`,
+  open: async (target, at = [.5, .5]) => {
+    const [x, y] = await p.run(`(e=>{e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width*${at[0]},r.y+r.height*${at[1]}];})(${/^[#.]/.test(target) ? `document.querySelector('${target}')` : target})`);
+    await sleep(60); await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
+    for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', {type, x, y, button: 'right', clickCount: 1});
+    await p.until(shown('#pictureMenu'), 'the menu of the picture'); return p.run(rightMenu.rows);
+  },
+  press: async name => {
+    const spot = await p.run(`(b=>{if(!b)return null;b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];})([...document.querySelectorAll('#pictureMenu .menu-row')].find(b=>b.textContent===${JSON.stringify(name)}))`);
+    assert.ok(spot, name + ' is in the menu: ' + await p.run(rightMenu.rows)); await p.press(...spot); await p.until(`!document.querySelector('#pictureMenu')`, 'the menu goes');
+  },
+  on: async (target, name, at) => { await rightMenu.open(target, at); await rightMenu.press(name); }
+};
 // The size that the island says while a picture is drawn is the one that comes. guess() notes it from now on, after a reload too, and guessed() compares.
 const guess = async () => {
   const source = `setInterval(()=>{if(typeof island==='undefined'||!island)return;const j=data.jobs.find(j=>j.id===data.active),s=j&&island.shape(j);if(s?.exact)sessionStorage.setItem('said.'+j.id,s.w+'x'+s.h);},20)`;
@@ -864,6 +879,11 @@ const flows = {
     await p.phone(412, 836); await sleep(200); await p.run('studio.browse()'); const card = `document.querySelector('#jobs .job.stacked .preview')??document.querySelector('#jobs .job .preview')`, rows = `document.querySelectorAll('#jobs .job').length`, was = await p.run(rows); await sleep(300);
     await hold(card); assert.deepEqual(await p.run('[managing,imagePreview.open]'), [true, false]); const size = await p.run('selected.size'); assert.ok(size === (await p.run(`!!document.querySelector('#jobs .job.stacked')`) ? 3 : 1)); assert.equal(await p.run(rows), was, 'the groups stay together'); await calm('the library'); await look('library');
     await p.click('.filters .stack-switch'); await p.until(`${rows}>=${was}`); assert.equal(await p.run('selected.size'), size); await p.click('.filters .stack-switch'); await p.click('#manage'); assert.equal(await p.run('selected.size'), 0);
+    // With a mouse: what is done to the chosen ones from the menu leaves them chosen, and the library where it was.
+    await p.touch(false); await p.size(1366, 768); await sleep(200); await p.click('#manage'); await p.click('#selectVisible'); await p.until('selected.size===9'); const chosen = `[${shown('#history')},managing,selected.size,document.querySelector('#history').scrollTop]`; await p.run(`document.querySelector('#history').scrollTop=40`); await rightMenu.open(card); const before = await p.run(chosen); assert.deepEqual(before.slice(0, 3), [true, true, 9]);
+    await rightMenu.press('收藏這 9 張'); await p.until(`data.jobs.every(j=>j.starred)`); await p.run('hideToast()'); assert.deepEqual(await p.run(chosen), before, 'they are still chosen'); await look('menu-after');
+    await rightMenu.on(card, '移到資料夾'); await p.until(shown('#folderDialog')); await p.type('#folderName', '一起'); await p.click('#folderNew button'); await p.until(`data.folders?.[0]?.count===9`, 'and go into a folder together'); assert.equal(await p.run(shown('#history')), true);
+    await p.press(300, 740); await p.until(`!${shown('#history')}`, 'a press on the empty page closes the library');
   },
   async combos() {
     // Changing a picture, with everything that can be on that page at once: an area, a second picture, a style, unusual settings, and few or many words. No combination pushes something away.
@@ -3402,6 +3422,14 @@ const flows = {
     assert.equal(await p.run(shown('#history')), true, 'the library stays under the picture');
     await p.key('Escape', 27); await p.until('!imagePreview.open');
     assert.deepEqual(await p.run(`[${shown('#history')},document.querySelector('#search').value,document.querySelectorAll('#jobs .job').length]`), [true, 'lighthouse', 1], 'closing keeps the search and its result');
+    // What the menu of the right button does leaves the library as it is: open, and at the same place.
+    await p.run(`{const s=document.querySelector('#search');s.value='';s.dispatchEvent(new Event('input'));}`); await p.until(`document.querySelectorAll('#jobs .job').length===3`); await p.size(1366, 420); await sleep(200);
+    const there = `[${shown('#history')},document.querySelector('#history').scrollTop,document.querySelectorAll('#jobs .job').length]`; await p.run(`document.querySelector('#history').scrollTop=60`); await rightMenu.open('#jobs .job:nth-child(2) .preview'); const stays = await p.run(there); assert.ok(stays[1] > 0, 'it is scrolled'); await p.key('Escape', 27);
+    for (const [name, after] of [['收藏', async () => { await p.until(`data.jobs.filter(j=>j.starred).length===1`); await p.run('hideToast()'); }], ['取消收藏', async () => { await p.until(`!data.jobs.some(j=>j.starred)`); await p.run('hideToast()'); }], ['複製提示詞', async () => p.run('hideToast()')],
+      ['移到資料夾', async () => { await p.until(shown('#folderDialog')); await p.key('Escape', 27); await p.until(`!${shown('#folderDialog')}`); }], ['打開大圖', async () => { await p.until('imagePreview.open'); await p.key('Escape', 27); await p.until('!imagePreview.open'); }]]) {
+      await rightMenu.on('#jobs .job:nth-child(2) .preview', name); await after(); await sleep(100); assert.deepEqual(await p.run(there), stays, name + ' from the menu keeps the library');
+    }
+    await p.size(1366, 768); await p.type('#search', 'lighthouse'); await p.until(`document.querySelectorAll('#jobs .job').length===1`);
     await p.type('#search', ''); await p.key('Delete', 46);
     await p.run(`document.querySelector('#search').value='';document.querySelector('#search').dispatchEvent(new Event('input'))`);
     await p.click('#manage');
@@ -3443,6 +3471,10 @@ const flows = {
     assert.equal(await p.run(`(async()=>{const real=window.fetch;let short=false;window.fetch=async(a,o)=>{const r=await real(a,o);if(a==='/api/jobs'&&r.status===200)short=!('trash' in await r.clone().json());return r;};listingTag=null;listingBody=null;await poll();window.fetch=real;return short;})()`), true, 'they are not sent again');
     assert.equal(await p.run(`${all}===rowsOf`), true, 'and nothing of them is lost');
     assert.equal(await p.run(`[...document.querySelectorAll('#jobs .job')].every((n,i)=>n.id==='job-'+(230-i).toString(16).padStart(32,'0'))`), true, 'in order');
+    // A picture that is opened from the menu of the right button closes to the same place of the trash.
+    const kept = `[${shown('#history')},showTrash,document.querySelector('#history').scrollTop]`, far = `document.querySelector('#job-${'9b'.padStart(32, '0')} .preview')`; await rightMenu.open(far); const place = await p.run(kept); assert.ok(place[2] > 1000);
+    await rightMenu.press('打開'); await p.until('imagePreview.open'); await p.key('Escape', 27); await p.until('!imagePreview.open'); await sleep(100); assert.deepEqual(await p.run(kept), place, 'back in the trash');
+    await rightMenu.on(far, '複製提示詞'); await p.run('hideToast()'); assert.deepEqual(await p.run(kept), place, 'and after its words were copied');
     await p.run(`document.querySelector('#history').scrollTop=0`); await tidy('all of the trash');
     // A row restored from the last page leaves the trash, and the rest stays loaded.
     await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],false)`);
