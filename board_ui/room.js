@@ -73,7 +73,7 @@ const talkRoom=(()=>{
   pictures:(await Promise.all(all.map(t=>t.shots?t.shots.map(s=>shotTokens(s,id)):Promise.all(t.pictures.map(b=>blobTokens(b,id)))))).flat()})));
  // What a question takes along. turns ends with it. tight: the model has said that it was too much.
  async function plan(turns,id,level,{whole=false,tight=false}={}){
-  const rows=asksOf(turns),was=rows.flat().slice(0,-1).findLast(t=>t.fit)?.fit,all=await measured(rows,id,was),room=free(id,level)-100; // The words of the workbench.
+  const rows=asksOf(turns),was=rows.flat().slice(0,-1).findLast(t=>t.fit)?.fit,all=await measured(rows,id,was),room=free(id,level)-800; // The words of the workbench, RULES in noctq_talk.py. ui-logic.test.cjs checks that they fit.
   const {left,share,total}=fitTalk(all,whole?Infinity:room*(tight?.75:1),was?.share),ids=what=>rows.filter((_,i)=>left[i][what]).flat().map(t=>t.id);
   const fit={bare:ids('bare'),out:ids('out'),share,pictures:sum(rows.filter((_,i)=>left[i].bare&&!left[i].out).flat(),t=>t.pictures.length),questions:ids('out').length,middle:rows[0].some(t=>t.cast)};
   return {rows,left,share,total,used:total/room,fit:fitWords(fit)?fit:null};

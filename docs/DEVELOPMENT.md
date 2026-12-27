@@ -324,6 +324,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 - 上限（context）是 32768 個 token。Ollama 用模型檔的 `num_ctx`，沒有寫就用 `noctq_talk.CONTEXT`。Basalt 用這個模型自己的 `max-context`，沒有寫就用 `basalt_options` 的，見 `noctq_basalt.context()`。
 - 一張圖算 `round(寬 / 32) × round(高 / 32) + 2`。Ollama 會把大圖縮到約 2116 以內。
+- 指示（`noctq_talk.RULES`）留 800，見 `room.js` 的 `plan()`。改長了，`ui-logic.test.cjs` 會說。
+- 對話送給 Basalt 的溫度等三項在 `noctq_basalt.TALKING`。`noctq.local.json` 的 `basalt_options` 或那個模型自己的設定有寫時，以設定檔為準。
 - 文字的數量是估計。每次回答的最後一行帶著真正讀了多少（`read`）和上限（`context`），`talkRoom.learn()` 用它校正。結果存在瀏覽器的 `noctq.talkRoom`。
 - 另外留 2048 給回答。會思考的模型再留 8192。
 - `fitTalk()` 的順序：較早的圖改成只附提示詞，其他的圖縮小，最後才不附最早的幾題。最新的一題和診斷永遠都在。一次降到八成，才不會每一題都讓引擎從頭重讀。

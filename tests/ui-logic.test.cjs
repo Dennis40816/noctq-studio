@@ -846,6 +846,9 @@ test('a long conversation makes room for itself, the oldest pictures first', () 
   assert.deepEqual([{pictures: 5}, {questions: 3, middle: true}, {pictures: 2, share: .5, questions: 1}, {}].map(ui.fitWords), ['較早的 5 張圖只附文字', '不附中間的 3 題', '較早的 2 張圖只附文字，圖縮小一些，不附最早的 1 題', '']);
   assert.equal(ui.toldOf(2, ['一隻狐狸', '']), '（這一題附過 2 張圖，現在放不下，所以沒有附上。第 1 張的提示詞：一隻狐狸）');
   assert.deepEqual([ui.wordTokens('畫風'.repeat(50)), ui.wordTokens('a'.repeat(100)), ui.wordTokens(null), ui.pictureTokens(2048, 1152), ui.pictureTokens(2048, 2048, 2116), ui.pictureTokens(8, 8)], [80, 32, 0, 2306, 2116, 3]);
+  // What the workbench adds to every question has its room.
+  const rules = fs.readFileSync(path.join(__dirname, '../app/noctq_talk.py'), 'utf8').match(/^RULES = '''([\s\S]*?)'''/m)[1], kept = +fs.readFileSync(path.join(__dirname, '../board_ui/room.js'), 'utf8').match(/free\(id,level\)-(\d+)/)[1];
+  assert.ok(rules.length > 100 && ui.wordTokens(rules) + 20 <= kept, `${ui.wordTokens(rules)} of ${kept}`);
 });
 
 // The steps of a task, see steps.js. The rows are those that the server sends, with the name of the model.

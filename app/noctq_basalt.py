@@ -43,6 +43,7 @@ TAKEN = f'連接埠 {CONFIG.basalt_port} 上已經有別的 Basalt。請關掉�
 TOO_LONG = '這段對話太長，模型一次讀不下。'
 THOUGHT = '</think>'
 CLOSING = 32  # Tokens for a thought that is stopped at once, and for the marks around it. They count as a part of the answer.
+TALKING = {'temperature': .7, 'top_p': .8, 'top_k': 20}  # For the chat. Without them the engine takes 1 for the temperature, and small files then mix in foreign words, or never end.
 REFUSED = {401: TAKEN, 404: 'Basalt 裡沒有這個模型。請到設定改選別的模型。',
            503: 'Basalt 沒有載入模型。可能是顯存或記憶體不夠，請關掉不用的程式再試一次。'}
 log = logging.getLogger('noctq-board.basalt')
@@ -327,7 +328,7 @@ async def write(session, model, asked, *, take, think=None):
 
     The caller has called ensure(). Without max_tokens an answer may be as long as the context. How long the loading took is not said,
     so it is the time until the first word, without the reading."""
-    request = {'model': model, 'stream': True, **how_much(think, model), 'messages': [{'role': m['role'], 'content': [
+    request = {'model': model, 'stream': True, **how_much(think, model), **{k: v for k, v in TALKING.items() if option(model, k.replace('_', '-')) is None}, 'messages': [{'role': m['role'], 'content': [
         *({'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + data}} for data in m['images']),
         *([{'type': 'text', 'text': m['content']}] if m['content'] else [])] if m.get('images') else m['content']} for m in asked]}
     data = (await asyncio.to_thread(json.dumps, request)).encode()  # Pictures make it large.
