@@ -219,7 +219,7 @@ def warning(now, moment):
     """{'id', 'text'}: a word for the page when something is wrong with the backups, or None. It is said once for every id."""
     done, failed = now['done'] or {}, now['failed'] or {}
     if now['folder'] and lost(now):
-        return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以加密的內容沒有備份。請到設定再輸入一次。'}
+        return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以現在沒有備份。請到設定再輸入一次。'}
     if now['folder'] and (bare := done.get('exposed')):  # An older version kept the names.
         return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個檔案沒有加密。"}
     if not now['folder']:
@@ -248,6 +248,8 @@ def settle(out, items):
     news = {'wanted': now['wanted'] if out.get('asked', now['asked']) != now['asked'] else None, 'failed': None, 'again': moment + AGAIN if out.get('busy') and now['daily'] else None}  # The training that is running comes along later.
     if out.get('stopped'):
         return remember(tried=moment, **news)
+    if lost(now):  # Nothing was stored, so the last one that was done stays the last one. What is wanted begins when the password is there again.
+        return remember(tried=moment, again=moment + AGAIN, wanted=now['wanted'])
     if not small:
         bare = out['exposed'] or []  # There may be thousands of them, and this file is read all the time.
         news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')}, **{k: out[k] for k in daily.NOTHING if k in out},
@@ -421,7 +423,8 @@ def keep_password(password):
     half = path.with_suffix('.tmp')
     half.write_bytes(secret.protect(password))
     os.replace(half, path)
-    remember(lock=uuid.uuid4().hex, **(ask_for(now) if now['owners'] else {}))  # What was locked with another password is stored once more.
+    # What was locked with another password is stored once more. What waited for the password, or for another try, begins now.
+    remember(lock=uuid.uuid4().hex, again=now['again'] and time.time(), **(ask_for(now) if now['owners'] else {}))
 
 
 def mount_autobackup(app, board):
@@ -683,7 +686,7 @@ def mount_autobackup(app, board):
             anew = {'wanted': chosen_items(now) or None, 'asked': uuid.uuid4().hex, 'again': None} if 'all' in b and 'confirm' in b and b.get('again') is True else {}
             try:
                 plan = daily.removal(folder, b, secret.revealed(PLACE / daily.PASSWORD))
-            except OSError:  # The disk went away in the middle of it. What is gone comes back with the next backup.
+            except daily.Halfway:  # Such as a disk that went away. What is gone comes back with the next backup.
                 if anew:
                     remember(**anew)
                 raise

@@ -107,6 +107,10 @@ class Trouble(Exception):
     """The backup or the restore cannot go on. The text is for the person."""
 
 
+class Halfway(Trouble):
+    """A deletion ended after some files were gone already."""
+
+
 class WrongPassword(Trouble):
     """Nothing was restored."""
 
@@ -742,11 +746,16 @@ def removal(folder, request, password=''):
         changed = Trouble('備份有變動，請重新確認要刪除的檔案。')
         if request['confirm'] != plan['confirm']:
             raise changed
-        for at in order:
-            path = regular(folder, at)
-            if not path or identity(path.lstat()) != identity(there[at]):
-                raise changed
-            path.unlink()
+        for n, at in enumerate(order):
+            try:
+                path = regular(folder, at)
+                if not path or identity(path.lstat()) != identity(there[at]):
+                    raise changed
+                path.unlink()
+            except (Trouble, OSError) as exc:
+                if not n:
+                    raise
+                raise Halfway(f'刪掉 {n:,} 個檔案之後停下來了。{reason(exc)}') from None
     return plan
 
 
@@ -992,7 +1001,7 @@ class Shelf:
         self.sure(piece)
         if piece.kind == VIDEOS and piece.path:
             return self.store_video(piece)
-        if piece.kind in TWIN and (twin := self.kept(piece, f'{TWIN[piece.kind]}/{piece.name}')) and twin['stamp'] == piece.stamp:
+        if piece.kind in TWIN and (twin := self.kept(piece, f'{TWIN[piece.kind]}/{piece.name}')) and twin.get('stamp') == piece.stamp:
             return {**twin, 'kind': piece.kind}  # It lies there already.
         entry = {'kind': piece.kind, 'name': piece.name, 'stamp': piece.stamp}
         copy, file = piece.path, piece.name
@@ -1031,8 +1040,10 @@ class Shelf:
         return {}
 
     def go_on(self, last, marks, others, files, index):
-        """Take over what the last list says about these kinds. Returns whether there was something."""
-        before, names, used = len(files), self.index_of(last), {part['at'].lower() for e in files for part in archives(e)}
+        """Take over what the last list says about these kinds. Returns how many of them are missing in the new one."""
+        before, names, used, lost = len(files), self.index_of(last), {part['at'].lower() for e in files for part in archives(e)}, 0
+        if 'index' in last and not names:  # Such as after a new password. The older list still brings them back, and this one says that it lacks them.
+            lost = sum(e.get('files') or 1 for e in last['files'] if e.get('private') and e.get('kind') in others)
         for e in last.get('files', ()):
             with contextlib.suppress(KeyError, IndexError, TypeError):
                 about = names[e['at']] if e.get('private') else None
@@ -1041,7 +1052,7 @@ class Shelf:
                     files.append(e)
                     if about:
                         index[e['at']] = {**{k: v for k, v in about.items() if k != 'open'}, **({} if kind in LOCKED or marked(marks, kind, name) else {'open': True})}
-        return len(files) > before
+        return lost + (last['missing'] if len(files) > before else 0)
 
     def close(self, pieces, left, others=()):
         """The list of this backup, when it is not the same as the last one. What is locked has no name in it. The index has the names.
@@ -1074,8 +1085,8 @@ class Shelf:
         if found:
             with contextlib.suppress(Trouble):
                 last = list_of(self.name, max(found)[len(LISTS) + 1:-4])
-        if others and last and self.go_on(last, marks, others, files, index):
-            left = max(left, last['missing'])
+        if others and last:
+            left = max(left, self.go_on(last, marks, others, files, index))
         if not files:
             return None
 
@@ -1332,9 +1343,11 @@ class Broom:
 
         same: only the lists that lost a file are looked at. The others still bring back their day as it was.
         A history goes only when every picture that its list names is in the history of today, or in a newer one that stays. A picture that was
-        deleted would come back without its words otherwise. The same rule keeps the history of a computer that broke, when an empty one makes the next backup."""
+        deleted would come back without its words otherwise. The same rule keeps the history of a computer that broke, when an empty one makes the next backup.
+        Without a picture in the list, such as when the pictures are not backed up, a history that is larger than the newer ones stays."""
         self.old_lists, self.old_indexes = set(), set()
-        held = {(place, *thing) for place, thing, *_ in (*told_openly(self.new['files']), *told_in(self.new['index']))}
+        newest = [*told_openly(self.new['files']), *told_in(self.new['index'])]
+        held, most = {(place, *thing) for place, thing, *_ in newest}, max((size for _, thing, _, size in newest if thing[0] == HISTORY), default=0)
         jobs = drawn() if self.older else set()
         for date, told in self.lists.items():
             place = f'{LISTS}/{date}.zip'.lower()
@@ -1347,9 +1360,11 @@ class Broom:
             lines = [*told_openly(told['files']), *told_in(index or {})]
             named = {part['at'].lower() for e in told['files'] for part in archives(e)}
             histories, pictures = {spot for spot, thing, *_ in lines if thing[0] == HISTORY}, {m[0] for _, thing, *_ in lines if thing[0] == PICTURES and (m := re.search('[0-9a-f]{32}', thing[1]))}
-            if (rescued := histories & self.older & self.gone) and (jobs is None or pictures - jobs):
+            rescued = histories & self.older & self.gone
+            size = max((self.files[spot][1].st_size for spot in rescued), default=0)
+            if rescued and (jobs is None or pictures - jobs or not pictures and size > most):
                 self.gone -= rescued
-                jobs = None if jobs is None else jobs | pictures
+                jobs, most = None if jobs is None else jobs | pictures, max(size, most)
             own = {(spot, *thing) for spot, thing, *_ in lines if spot in self.files and spot not in self.gone and not (thing[0] == VIDEOS and self.newer(thing))}
             hidden = {part['at'].lower() for e in told['files'] if e.get('private') for part in archives(e)} & self.files.keys() if index is None else set()
             if index is None and at not in self.files and at in self.swept:  # This very list was on its way out when something ended it.
@@ -1409,6 +1424,7 @@ class Broom:
         places = {place for place in self.swept | going if place not in self.files and (place in named or None in self.lists.values())}
         self.remember(places, seen=self.seen(), unknown=self.out['unknown'])
 
+
 def backup(job, say=lambda told: None, stop=None):
     """job: {'folder', 'kinds', 'password', 'lock', 'id', 'others'}. What is private stands in the settings. Returns what the page shows about it.
 
@@ -1463,7 +1479,8 @@ def backup(job, say=lambda told: None, stop=None):
         problem = why(exc)
     try:
         shelf.save()
-        new = shelf.close(pieces, left, job.get('others', ()))
+        if shelf.password or not shelf.choices.everything:  # Otherwise nothing could be looked at, and a list would only tell less than the last one.
+            new = shelf.close(pieces, left, job.get('others', ()))
     except Stopped:  # The list of a backup with other choices is written by the next one.
         halted = changed = True
     except (OSError, Trouble) as exc:

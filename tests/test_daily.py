@@ -1665,6 +1665,44 @@ class Clearing(Bench):
             self.back_up()
         self.assertEqual(len(self.held('歷史紀錄')), 2)
 
+    def test_another_computer_uses_a_lora_that_was_not_in_use(self):
+        """What this one knows comes from the list alone, without the times of its own files."""
+        (self.loras / 'blue.safetensors').write_bytes(b'weights')
+        self.back_up(**self.OPEN)
+        self.move_to('two')
+        self.style('水彩', 'blue.safetensors')
+        (self.loras / 'blue.safetensors').write_bytes(b'weights')
+        out = self.back_up(**self.OPEN)
+        self.assertEqual((out['problem'], out['missed']), ('', []))
+        self.back_up(**self.OPEN, old='newest')
+        self.move_to('three')
+        self.assertFalse(self.restore(password='')['failed'])
+        self.assertEqual(tree(self.loras), {'blue.safetensors': b'weights'})
+
+    def test_an_empty_history_when_no_picture_tells(self):
+        """The same for a person who does not back up the pictures."""
+        self.filled()
+        for n in range(2, 40):
+            self.job(n, f'{n} ' + os.urandom(300).hex())
+        kinds = [kind for kind in KINDS if kind != daily.PICTURES]
+        for words in ('two', 'three'):
+            self.lesson(words)
+            self.back_up(kinds=kinds, old='all')
+        self.job(40, '40')
+        self.back_up(kinds=kinds, old='newest')
+        want = self.jobs()
+        self.assertEqual(len(self.held('歷史紀錄')), 1, 'the same history with one more is enough')
+        self.move_to('two')
+        self.job(99, '新電腦的第一張')
+        for words in (1, 2):
+            self.job(99 + words, str(words))
+            self.back_up(kinds=kinds, old='newest')
+        self.assertEqual(len(self.held('歷史紀錄')), 2, 'the full one, and the newest of the new computer')
+        self.assertFalse(self.restore([daily.HISTORY], daily.dates(self.there)[-1])['failed'])
+        self.assertLessEqual({*want}, {*self.jobs()})
+        self.back_up(kinds=kinds)
+        self.assertEqual(len(self.held('歷史紀錄')), 1, 'now they are all in one')
+
     def test_the_words_of_a_video_are_replaced_and_its_movie_is_not(self):
         folder = self.base / 'videos' / 'a'
         folder.mkdir(parents=True)
@@ -1942,6 +1980,40 @@ class Clearing(Bench):
         self.assertFalse(self.restore()['failed'])
         self.assertEqual((tree(self.home), tree(self.loras), len(tree(self.out)), auto.state()['private']), (*want[:2], 2, ['家人']))
 
+    def test_a_small_backup_after_a_new_password_says_what_it_lacks(self):
+        self.filled()
+        self.back_up()
+        kinds, others = [daily.LOOKS, daily.WEIGHTS], [kind for kind in KINDS if kind not in (daily.LOOKS, daily.WEIGHTS)]
+        old = daily.dates(self.there)[0]
+        self.assertEqual(self.back_up(password='the second one', lock='b', kinds=kinds, others=others, old='newest')['cleared'], 0)
+        new = daily.dates(self.there)[0]
+        self.assertEqual([daily.inside(self.there, date)['missing'] for date in (old, new)], [0, 5], 'the settings, the list to install, the history and two pictures are only in the older one')
+        self.back_up(password='the second one', lock='b')
+        self.assertEqual(daily.inside(self.there, daily.dates(self.there)[0])['missing'], 0)
+
+    def test_a_small_backup_without_the_password_makes_no_list(self):
+        self.filled()
+        self.back_up(**self.OPEN)
+        before = tree(self.there)
+        kinds, others = [daily.LOOKS, daily.WEIGHTS], [kind for kind in KINDS if kind not in (daily.LOOKS, daily.WEIGHTS)]
+        self.assertEqual(self.back_up(password=None, lock='a', kinds=kinds, others=others, old='newest')['files'], 0)
+        self.assertEqual(tree(self.there), before, 'the newest list still names the styles')
+
+    def test_what_waited_for_the_password_begins_with_it(self):
+        done = {'problem': '', 'folder': str(self.there), 'exposed': [], **dict.fromkeys(('files', 'bytes', 'used', 'waits', 'missed', 'busy'), 0), **daily.NOTHING}
+        auto.keep_password(WORD)
+        auto.remember(folder=str(self.there), daily=True, done={'time': 'then', 'moment': 5}, wanted=['styles', 'loras'])
+        kept = daily.PLACE / daily.PASSWORD
+        kept.write_bytes(b'kept by another account')
+        auto.settle(done, ['styles', 'loras'])
+        auto.settle(done, list(daily.ITEMS))
+        now = auto.state()
+        self.assertEqual((now['done']['time'], now['wanted'], auto.due(now, time.time())), ('then', ['styles', 'loras'], None), 'nothing was backed up, and it is not tried all the time')
+        auto.keep_password(WORD)
+        self.assertEqual(auto.due(auto.state(), time.time() + 1), ['styles', 'loras'])
+        auto.remember(wanted=None)
+        self.assertIn('history', auto.due(auto.state(), time.time() + 1), 'the daily one too')
+
     def test_a_small_backup_is_no_daily_one(self):
         done = {'problem': '', 'folder': '', 'exposed': [], **dict.fromkeys(('files', 'bytes', 'used', 'waits', 'missed', 'busy'), 0), 'cleared': 3, 'freed': 9, 'unknown': 1}
         auto.remember(folder=str(self.there), daily=True, wanted=['styles', 'loras'], asked='x', tried=5)
@@ -2036,6 +2108,22 @@ class Clearing(Bench):
         self.stay_at(here)
         with self.assertRaises(daily.Trouble):
             daily.removal(self.there, {'all': True, 'confirm': 'no'}, WORD)
+        # Another program holds one of the files. What is left can still be restored, and the caller knows that some are gone.
+        whole, real, turns = self.root / 'whole', Path.unlink, []
+        shutil.copytree(self.there, whole)
+
+        def unlink(path, missing_ok=False):
+            turns.append(path)
+            if len(turns) == fails:
+                raise PermissionError(13, 'in use')
+            return real(path, missing_ok=missing_ok)
+        for fails, kind in ((1, PermissionError), (4, daily.Halfway)):
+            with mock.patch.object(Path, 'unlink', unlink), self.assertRaises(kind) as told:
+                daily.removal(self.there, {'all': True, 'confirm': plan['confirm']}, WORD)
+            self.assertEqual((len(tree(whole)) - len(tree(self.there)), len(daily.dates(self.there))), (fails - 1, len(plan['dates'])))
+            turns.clear()
+        self.assertIn('刪掉 3 個檔案之後停下來了', daily.reason(told.exception))
+        plan = daily.removal(self.there, {'all': True}, WORD)
         daily.removal(self.there, {'all': True, 'confirm': plan['confirm']}, WORD)
         self.assertEqual(tree(self.there), {**extra, daily.README: before[daily.README]})
         out = self.back_up()
