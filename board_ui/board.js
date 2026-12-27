@@ -2953,7 +2953,7 @@ function goBeside(seen,ids){
 }
 function backInView({page,view,left}){
  const back=id=>id&&data.jobs.find(j=>j.id===id&&j.result&&!j.missing),one=back(page),large=back(view),away=studio.home()||studio.onWall();
- if(one&&!away)studio.advance(studio.current(),one);else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
+ if(one&&!away){studio.advance(studio.current(),one);if(previewFrom)previewFrom=one.id;}else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
  if(large&&imagePreview.open)fillPreview(large);
 }
 async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,kept=0){
@@ -2962,7 +2962,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
  if(archive&&imagePreview.open&&ids.includes(previewJob?.id))afterDrop(ids);
  const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
  const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page)goBeside(seen,ids);if(archive&&!unread)toast(done(ids.length),true);
+ for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(previewFrom===seen.page)previewFrom=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
  let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
@@ -3289,6 +3289,7 @@ el('previewBack').onclick=()=>{const {id}=previewJob;imagePreview.close();confir
 el('previewRetry').onclick=()=>{const j=previewJob;noctqLarge.leave();redo(j);};
 el('previewCancel').onclick=()=>{const {id}=previewJob;imagePreview.close();void leaveLine([id]);};
 function previewDelete(on){
+ if(!on&&el('previewDelete').contains(document.activeElement))imagePreview.querySelector('.image-preview-close').focus({preventScroll:true}); // Else no key would reach the large view any more.
  el('previewDelete').hidden=!on;el('previewDrop').setAttribute('aria-expanded',String(on));
 }
 // Move only when the deletion starts. Cancelling a confirmation keeps the same picture.

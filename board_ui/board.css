@@ -663,6 +663,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
  .history.for-talk #bulkTalk>span{position:static;width:auto;height:auto;clip-path:none}
  .history.is-managing #manage{visibility:hidden} /* The cross of the bar does it. */
  .history #purgeAll:not([hidden]){order:8}
+ .history:has(#purgeAll:not([hidden]))>.bulk{margin-top:0} /* The sign above it takes all the free room, so both stand together at the bottom. */
  .history.is-managing #purgeAll:not([hidden]){bottom:calc(var(--s2) + 56px + var(--s4) - var(--side))}
 }
 @media(max-width:359px){.bulk:not([hidden]){padding:0 var(--s1)}#selectedCount>:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
@@ -1425,7 +1426,11 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 /* Two to four on a wide screen, see lay(). The number and its buttons lie on the lower edge of the picture, as on a card of the library. */
 .batch-dialog.fitted .batch-grid{justify-content:center}
 .batch-dialog.fitted :is(.batch-thumb,.batch-name){grid-area:1/1}
-.batch-dialog.fitted .batch-name{align-self:end;z-index:1;margin:var(--s1);padding-left:var(--s2);border-radius:var(--card-radius);background:linear-gradient(transparent,#000b);pointer-events:none}
+.batch-dialog.fitted .batch-name{align-self:end;z-index:1;margin:var(--s1);padding-left:var(--s2);pointer-events:none}
+.batch-dialog.fitted .batch-name :is(button,h3){color:var(--text)}
+.batch-dialog.fitted .batch-name .star[aria-pressed=true]{color:var(--warn)}
+.batch-dialog.fitted .batch-thumb::before{content:"";position:absolute;z-index:1;inset:auto 0 0;height:calc(2*var(--hit));background:linear-gradient(transparent,#000b 60%);pointer-events:none} /* Dark enough below the words, also on a white picture. */
+.batch-dialog.fitted .batch-thumb::after{z-index:1}
 .batch-dialog.fitted .batch-name :is(button,h3,.quiet){pointer-events:auto}
 .batch-dialog.fitted .batch-name .quiet{flex:0 1 auto;margin-right:auto;color:var(--text)}
 .batch-dialog.fitted .batch-thumb .job-flag{bottom:calc(var(--hit) + var(--s2))}

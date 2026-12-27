@@ -41,6 +41,11 @@ window.noctqDesk=(()=>{
  // ---- the menu under the right button
  let menu=null,from=null;
  const jobOf=id=>data.jobs.find(j=>j.id===id)??everyJob().find(j=>j.id===id);
+ // While the page shows what it was before the change, the menu is about that one. Nobody throws away a picture that he does not see.
+ function onStage(){
+  const now=jobOf(studio.current()),before=!by('viewResult').hidden,old=before&&now?.options?.previous&&jobOf(now.options.previous);
+  return {j:old||now,at:null,stage:true,sure:!before||!!old};
+ }
  // Which picture is there. at: what the menu of choosing works on. many: the tile stands for its whole group, of so many pictures.
  // sure: whether j is the one under the pointer. An older one that is not known yet is asked for, and the next press finds it.
  function pictureAt(t){
@@ -56,7 +61,7 @@ window.noctqDesk=(()=>{
   const square=t.closest('#homeRow .sq[data-job]');if(square)return standing(jobOf(square.dataset.job),square,true);
   if(t.closest('#imagePreview .image-preview-frame'))return {j:previewJob?.id?jobOf(previewJob.id)??previewJob:null,large:true};
   const cell=t.closest('#canvasSet [data-id]');if(cell)return {j:jobOf(cell.dataset.id)};
-  if(t.closest('#canvasSurface')&&!studio.home())return studio.onWall()?standing(jobOf(studio.current()),by('bigOpen'),!noctqChoose.apart()):{j:jobOf(studio.current()),at:null,stage:true};
+  if(t.closest('#canvasSurface')&&!studio.home())return studio.onWall()?standing(jobOf(studio.current()),by('bigOpen'),!noctqChoose.apart()):onStage();
   return {};
  }
  const png=async j=>{
@@ -78,13 +83,16 @@ window.noctqDesk=(()=>{
  addEventListener('pointerdown',()=>{pressedAt=menu&&dotted.menu===menu?dotted.button:null;},true);
  function dots(button,id){
   const again=pressedAt===button;pressedAt=null;const j=jobOf(id??studio.current()),r=button.getBoundingClientRect();if(again||!j)return;
-  show({clientX:r.right,clientY:r.top,target:button},id?{j}:{j,at:null,stage:true});dotted={menu,button};
+  show({clientX:r.right,clientY:r.top,target:button},id?{j}:onStage());dotted={menu,button};
+  // Beside the button and not on it, or the second of two quick presses would do what lies there.
+  const left=r.left-8-menu.getBoundingClientRect().width;if(left>=8)menu.style.left=left+'px';
  }
  // [[name, sign, what it does, may it be pressed]], in groups. null: this one is not offered here.
  function entries(about){
   const {j,at,large,stage,many:tile=1,sure=true}=about;
   const chosen=at&&noctqChoose.chosen(at),busy=sending||restoring||pollingError;
   if(chosen?.length>1&&chosen.includes(j.id)){
+   if(j.archived_at)return [[['還原這 '+chosen.length+' 筆',PATHS.back,()=>confirmArchive(chosen,false)]]];
    const all=chosen.map(jobOf).filter(Boolean),drawn=all.filter(x=>x.result).map(x=>x.id),starred=drawn.length>0&&drawn.every(id=>jobOf(id)?.starred);
    return [[
     [starred?'取消收藏這 '+drawn.length+' 張':'收藏這 '+drawn.length+' 張',PATHS.star,()=>void starAsked(drawn,!starred),drawn.length],
