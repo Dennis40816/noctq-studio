@@ -523,6 +523,10 @@ def shows(command, path, asked):
         if any(re.fullmatch(r'-\w*n\w*', w) for w in words) and scripts:
             return any(overlaps(int(a), long if b == '$' else int(b or a)) for s in scripts for a, b in re.findall(r'(\d+)(?:,(\d+|\$))?p', s))
         return True
+    if name == 'perl' and any(re.match(r'-[\daclnpstwW]*i', w) for w in words):  # In place, as in -pi.bak.
+        return False
+    if name == 'diff' and any(re.fullmatch(r'--brief|-[a-zB]*q[a-z]*', w) for w in words):
+        return False
     if name in ('head', 'tail'):
         joined = ' '.join(words)
         m = re.search(r'(?:^|\s)-n?\s*(\+?)(\d+)', joined) or re.search(r'--lines=(\+?)(\d+)', joined)
@@ -628,6 +632,10 @@ def by_list(commands, powershell):
     return listed and not any(map(NARROW.search, patterns))
 
 
+ONE_PROGRAM = re.compile(r'(?i)\b(?:get-process|gps|ps)\s+(?:-e\w+\s+\w+\s+)?-(?:id|p)\b')  # Asked for by its number.
+PROGRAM_LIST = re.compile(r'(?i)\b(?:get-process|gps|ps|get-ciminstance|gcim|get-wmiobject|gwmi|win32_process|getprocesses|wmic|tasklist|pgrep|pidof)\b')
+
+
 def kills(commands, n, powershell):
     """A program is ended by its number. What finds the number must not look for a name, or for a port of the daily workbench."""
     command, words = commands[n], [w.lower() for w in commands[n].words[1:]]
@@ -639,21 +647,28 @@ def kills(commands, n, powershell):
     first, last = statement(commands, n)
     of = lambda some: ' '.join(' '.join([*c.words, *(v for v in c.sets.values() if v not in c.words)]) for c in some)  # noqa: E731
     linked = [*commands[first:n], *commands[n + 1:last + 1]]
-    line, known = of(linked) + (' ' + own if '$(' in own or '`' in own or method else ''), True
-    for variable in dict.fromkeys(re.findall(r'\$\{?([A-Za-z]\w*)', own + ' ' + line)):  # Where its value comes from.
+    line, known, seen = of(linked) + (' ' + own if '$(' in own or '`' in own or method else ''), True, set()
+    named = lambda some, end: [(v, end) for v in dict.fromkeys(re.findall(r'\$\{?([A-Za-z]\w*)', some))]  # noqa: E731
+    asked = named(own + ' ' + line, n)
+    for variable, end in asked:  # Where its value comes from, and where that one came from.
         if powershell and variable.lower() == 'pid':
             continue  # The shell itself.
-        at = next((i for i in range(n - 1, -1, -1) if variable in commands[i].sets or commands[i].words[:1] == ['read'] and variable in commands[i].words), None)
-        known = known and at is not None
-        if at is not None:
+        at = next((i for i in range(end - 1, -1, -1) if variable in commands[i].sets or commands[i].words[:1] == ['read'] and variable in commands[i].words), None)
+        known = known and (at is not None or end < n)
+        if at is not None and at not in seen:
+            seen.add(at)
             start, stop = statement(commands, at)
             linked += commands[start:stop + 1]
-            line += ' ' + of(commands[start:stop + 1])
+            more = of(commands[start:stop + 1])
+            line += ' ' + more
+            if not re.search(r'(?i)\b(?:start-process|saps)\b', more):  # A program that was started here is its own.
+                asked += named(more, at)
     if not known:
         line += ' ' + of(c for c in commands[:n] if c.name not in NAMES or c.leads in ('|', '(', ')'))
     if PORT.search(line):
         raise Stop('這個指令會結束正式版的程式。正式版不能動。只結束你自己啟動、而且記下 PID 的程式。')
-    if known and re.search(r'(?i)\b(?:get-process|gps' + ('|ps' if powershell else '') + r')\s+(?:-name\s+)?[\w*]|\bpidof\s|\bpgrep\s(?!.*-P)|\b(?:process)?name\s*(?:=|like|-[ci]?(?:eq|like|match|in)\b)', line):
+    line = ONE_PROGRAM.sub(' ', line)
+    if known and PROGRAM_LIST.search(line) and re.search(r'(?i)\b(?:get-process|gps' + ('|ps' if powershell else '') + r')\s+(?:-name\s+)?[\w*]|\bpidof\s|\bpgrep\s(?!.*-P)|\b(?:process)?name\s*(?:=|like|-[ci]?(?:eq|like|match|in)\b)', line):
         by_name = by_name or not re.search(r'(?i)(?:where|\?|-filter|pgrep|\$\w+\.).*(?:path|commandline|starttime|parent|title|\b(?:process)?id\s*(?:=|-(?:eq|in|notin|gt|lt|ge|le|like|match)\b)|contains\s+\$_\.(?:process)?id\b|\bwt-)', line)
     by_name = by_name or by_list([*linked, command], powershell)
     if by_name:
@@ -948,7 +963,8 @@ def readers(command, before, cwd):
 def rewrites(commands, words):
     """Whether one of these files is also written here. Then the command is an edit, and shows nothing."""
     names = lambda some: set(re.findall(r'\$_|[\w*-]+\.\w+', ' '.join(some).lower()))  # noqa: E731
-    return any(names(words) & names(c.words) for c in commands if c.name in WRITES or '::writeall' in ' '.join(c.words).lower())
+    return any(names(words) & names(c.words) for c in commands if c.name in WRITES) or any(
+        names(words) & names(w for one in commands[n:statement(commands, n)[1] + 1] for w in one.words) for n, c in enumerate(commands) if '::writeall' in ' '.join(c.words).lower())  # WriteAllText((Resolve-Path x), $t)
 
 
 def unseen(commands, n, powershell):

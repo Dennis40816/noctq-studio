@@ -180,6 +180,21 @@ class Guard(unittest.TestCase):
         self.runs('foreach ($p in Get-Process python) { $p.Path }', 'foreach ($p in Get-Process python) { if ($p.Path -like "*wt-work*") { Stop-Process -Id $p.Id } }', 'foreach ($p in Get-Process python) { if ($p.Path -notlike "*wt-work*") { continue }; $p.Kill() }', 'foreach ($id in 1234, 5678) { Stop-Process -Id $id }',
                   'foreach ($c in Get-NetTCPConnection -LocalPort 18213) { Stop-Process -Id $c.OwningProcess }', '$ids = Get-Process | ? { $_.Path -like "*wt-work*" } | % Id; Stop-Process -Id $ids', '$ids = Get-Content mine.txt | % { [int]$_ }; Stop-Process -Id $ids', '$p = Get-Process -Id 1234 | Select-Object Id; Stop-Process -Id $p.Id', '$old = (Get-Process python).Id; $p = Get-Process python | ? { $_.Id -notin $old }; $p | Stop-Process', tool='PowerShell')
 
+    def test_a_name_that_is_only_checked(self):
+        """The number is known. The name is looked at before the program is ended."""
+        ends = "if ($p.ProcessName -eq 'python') { Stop-Process -Id $p.Id }"
+        self.runs("$p = Get-Process -Id 4321; if ($p.ProcessName -eq 'python') { Stop-Process -Id 4321 }", "if ((Get-Process -Id 4321).ProcessName -eq 'python') { Stop-Process -Id 4321 }", 'Get-Process -Id 4321 | ? ProcessName -eq python | Stop-Process',
+                  "$srv = Start-Process python -PassThru; $p = Get-Process -Id $srv.Id; if ($p.Name -eq 'python') { Stop-Process -Id $p.Id }", "$srv = Start-Process python -PassThru; if ($srv.Name -eq 'python') { $srv.Kill() }", '$p = Get-Process -ErrorAction SilentlyContinue -Id 4321; ' + ends,
+                  '$c = Get-NetTCPConnection -LocalPort 18213; $p = Get-Process -Id $c.OwningProcess; ' + ends, '$p = Get-Process -Id (Get-NetTCPConnection -LocalPort 18213).OwningProcess; ' + ends, 'Get-NetTCPConnection -LocalPort 18213 | % { $p = Get-Process -Id $_.OwningProcess; ' + ends + ' }',
+                  '$id = Get-Content mine.pid; $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p -and $p.Name -like "python*") { Stop-Process -Id $id -Force }', '$n = (Get-Process python).Count; $p = Start-Process python -ArgumentList $n -PassThru; Stop-Process -Id $p.Id',
+                  '$all = Get-Process python; $mine = $all | ? Path -like "*wt-work*"; $mine | Stop-Process', tool='PowerShell')
+        self.stops('用名稱結束', '$p = Get-Process python; Get-Process -Id $p.Id | Stop-Process', '$q = Get-Process python; $p = Get-Process -Id $q.Id; ' + ends, 'Get-Process -Id (Get-Process python).Id | Stop-Process', '$all = Get-Process; $p = $all | ? Name -eq python; $p | Stop-Process',
+                   '$p = Get-Process -ErrorAction Ignore; $p = $p | ? Name -eq python; $p | Stop-Process', 'Get-Process -Id 4321; Get-Process | ? Name -eq python | Stop-Process', '$p = Get-Process -Id 4321; if ($p.Name -eq "python") { Stop-Process -Name python }', 'foreach ($i in (Get-Process python).Id) { $p = Get-Process -Id $i; ' + ends + ' }',
+                   "Invoke-CimMethod -Query \"select * from Win32_Process where name='python.exe'\" -MethodName Terminate", tool='PowerShell')
+        self.stops('正式版的程式', '$c = Get-NetTCPConnection -LocalPort 18189; $p = Get-Process -Id $c.OwningProcess; ' + ends, 'Get-NetTCPConnection -LocalPort 18189 | % { $p = Get-Process -Id $_.OwningProcess; ' + ends + ' }', tool='PowerShell')
+        self.runs('ps -p 4321 -o comm= | grep -q python && kill 4321', 'tasklist //FI "PID eq 4321" | grep python && taskkill //PID 4321', 'name=$(ps -p 4321 -o comm=); if [ "$name" = python ]; then kill 4321; fi')
+        self.stops('用名稱結束', 'ps -e | while read pid tty time name; do [ "$name" = python ] && kill $pid; done', "A=$(ps -ef | grep python); P=$(echo \"$A\" | awk '{print $2}'); kill $P")
+
     # Git
 
     def test_the_shared_stash(self):
@@ -331,6 +346,21 @@ class Guard(unittest.TestCase):
         self.stops('OWNER-LOCK', f'cat {x} | tee /dev/stderr | wc -l', f'{{ cat {x}; }} | sort')
         self.runs(f'cat {x} | sort | uniq -c | wc -l', f'{{ cat {x}; }} | wc -l')
         self.stops('不能讀', '$c = (Get-Content app/other.py); $c.Count', tool='PowerShell', cwd=self.main)
+
+    def test_a_whole_path_for_dotnet(self):
+        """.NET does not follow the folder of PowerShell, so an edit names the whole path in brackets."""
+        x = 'app/noctq_expand.py'
+        read = f"$t = Get-Content {x} -Raw; $t = $t.Replace('line 3', 'x'); "
+        paths = '(Resolve-Path {0})', '(Resolve-Path {0}).Path', "(Join-Path $PWD '{0}')", "(Join-Path (Get-Location) '{0}')", '"$PWD/{0}"'
+        self.runs(*(f'{read}[IO.File]::WriteAllText({p.format(x)}, $t)' for p in paths), *(f'{read}[System.IO.File]::WriteAllText({p.format(x)}, $t, [Text.UTF8Encoding]::new($false))' for p in paths), tool='PowerShell')
+        self.stops('OWNER-LOCK', *(f'{read}[IO.File]::WriteAllText({p.format("app/other.py")}, "one"); $t' for p in paths), f'{read}$t', f'{read}Resolve-Path {x}; $t', tool='PowerShell')
+
+    def test_edits_in_place_and_files_that_differ(self):
+        x = 'app/noctq_expand.py'
+        self.runs(*(f"perl {flags} 's/open line 3$/x/' {x}" for flags in ('-pi -e', '-i -pe', '-pi.bak -e', '-i.bak -pe', '-0pi -e', '-0777 -pi -e', '-lpi -e', '-Mutf8 -pi -e')), f"sed -i 's/open line 3$/x/' {x}", "perl -ne 'print' app/other.py")
+        self.stops('OWNER-LOCK', f"perl -ne 'print if /def/' {x}", f"perl -pe 's/a/b/' {x}", f'perl -neprint {x}', f"perl -Mstrict -ne 'print' {x}", f"perl -0777 -ne 'print' {x}")
+        self.runs(f'diff -q app/other.py {x}', f'diff --brief app/other.py {x}', f'diff -wq app/other.py {x} && echo same', f'cmp -s app/other.py {x}', 'diff app/other.py app/more.py')
+        self.stops('OWNER-LOCK', f'diff app/other.py {x}', f'diff -u app/other.py {x}', f'diff --unified=0 app/other.py {x}')
 
     def test_a_program_that_prints_a_locked_file_is_told(self):
         self.assertIn('open_lines.py', self.told('''python -c "print(open('app/noctq_expand.py').read())"'''))
