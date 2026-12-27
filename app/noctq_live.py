@@ -113,13 +113,13 @@ class Live:
             self._changed()
 
     def shown(self):
-        """{number: text} as a page shows it at this moment."""
+        """{number: (text, how much of it is settled)} as a page shows it at this moment."""
         with self._lock:
-            return {n: joined(*text) for n, text in self.texts.items()}
+            return {n: (joined(*text), len(text[0].rstrip()) if text[1] else len(text[0])) for n, text in self.texts.items()}
 
     # ---------- whoever listens ----------
     async def listen(self, write, gone):
-        """write() gets {'state'} and more, {'n', 'whole'} for all of a text, {'n', 'add'} for what goes behind it, and at last the end."""
+        """write() gets {'state'} and more, {'n', 'whole'} for all of a text, {'n', 'add'} for what goes behind it, and at last the end. sure: so many letters of it are settled."""
         loop, news = asyncio.get_running_loop(), asyncio.Event()
         news = self._news.setdefault(loop, news)
         turn, state, seen, spoke = -1, None, {}, time.monotonic()
@@ -129,11 +129,12 @@ class Live:
                 turn = self.turn
             parts = [now] if fresh and now != state else []
             state = now
-            for n, text in texts.items():
-                had = seen.get(n)
-                if text != had:
-                    parts.append({'n': n, 'add': text[len(had):]} if had and text.startswith(had) else {'n': n, 'whole': text})
-                    seen[n] = text
+            for n, (text, sure) in texts.items():
+                had, was = seen.get(n, (None, 0))
+                if (text, sure) != (had, was):
+                    part = {} if text == had else {'add': text[len(had):]} if had and text.startswith(had) else {'whole': text}
+                    parts.append({'n': n, **part, **({'sure': sure} if sure != was else {})})
+                    seen[n] = text, sure
             for part in parts:
                 await write(part)
                 spoke = time.monotonic()

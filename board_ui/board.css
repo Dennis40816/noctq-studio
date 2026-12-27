@@ -28,7 +28,7 @@ html,body{height:100%;overscroll-behavior-x:none}
 /* Two fingers never enlarge the page: its lower edge would be out of sight then. Pictures have their own way to grow. A browser that is told to enlarge every page still can, and then two fingers make it small again. */
 html:not(.page-large){touch-action:pan-x pan-y}
 /* Every box that scrolls down needs it by itself. A row that scrolls sideways is a box of its own, so it still does. */
-body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#addsMore,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
+body,#desktop,.history,.side,dialog,.sheet,textarea,.side-body,.unfolds,.told,.said,#isleScroll,#notice,#promptZh,#promptEn,#moreBox,#adoptedStyle,#setBox,#samples,#infoPrompt,#talkLog,#talkForm,#styleAnswer,.parts-list,#previewMoreList,#previewChecks,.pic-panel,.style-editor,.train-side,#trainLive,#trainResults,#importList,.layer-list,.layer,#paperText,#paperHand,#paperList,#sentBody,.read-body,#diagnosePictures,#diagnoseWords,.pick-body,.batch-grid,.folder-grid,.train-foot{touch-action:pan-y pinch-zoom}
 html{scrollbar-color:#ffffff30 transparent}
 body{margin:0;background:var(--night);color:var(--text);overflow:hidden}
 h1,h2,h3,p,dl,dd,figure,fieldset{margin:0;padding:0;border:0}

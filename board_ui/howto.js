@@ -12,7 +12,7 @@ const noctqHow=(()=>{
   return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'改這張'],d.style&&['style',d.style],(d.news||d.count!=='1')&&['count',d.count+' 張']].filter(Boolean);
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
- const oddParts=d=>[d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed],d.negative!==null&&['negative',d.negative?'不要出現：'+d.negative:'不排除東西']].filter(Boolean);
+ const oddParts=d=>[d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed]].filter(Boolean);
  // Old names and new ones lead to the same place.
  const finds=(list,text)=>{const words=text.trim().toLowerCase().split(/\s+/).filter(Boolean);return words.length?list.filter(x=>words.every(w=>(x.name+' '+x.also).toLowerCase().includes(w))):[];};
  // END PURE
@@ -20,8 +20,8 @@ const noctqHow=(()=>{
  // ---- the line
  let drawn='';
  function draw(){
-  const news=usesText(),own=news&&ownNow(),style=artNow(),quality=wantedPreset==='quality'?'':preset.selectedOptions[0]?.textContent??'',negative=ownWords();
-  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value,negative},key=JSON.stringify(now);
+  const news=usesText(),own=news&&ownNow(),style=artNow(),quality=wantedPreset==='quality'?'':preset.selectedOptions[0]?.textContent??'';
+  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
    by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
@@ -30,7 +30,8 @@ const noctqHow=(()=>{
   picks();
  }
  // ---- the room of the page where somebody writes. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
- const over=()=>{const box=by('form').getBoundingClientRect(),first=[by('panelHead'),prompt].find(e=>e.checkVisibility());if(by('desktop').dataset.view==='home')return !!first&&first.getBoundingClientRect().top<box.top-1;
+ const over=()=>{const card=by('paper');if(!card.hidden&&card.dataset.size!=='all'&&card.getBoundingClientRect().bottom>by('setOpen').getBoundingClientRect().top-12)return true; // The card would come too close to the row below it.
+  const box=by('form').getBoundingClientRect(),first=[by('panelHead'),prompt].find(e=>e.checkVisibility()&&(card.hidden||e===prompt||!by('desktop').classList.contains('typing')));if(by('desktop').dataset.view==='home')return !!first&&first.getBoundingClientRect().top<box.top-1;
   // In the panel the words give way first, down to three lines of them, and the button that starts has to stay in sight.
   const style=getComputedStyle(prompt),room=prompt.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),line=parseFloat(style.lineHeight);return by('submit').getBoundingClientRect().bottom>box.bottom-1||prompt.scrollHeight>prompt.clientHeight+1&&room<3*line-1;};
  function fitBox(){
@@ -39,18 +40,17 @@ const noctqHow=(()=>{
   delete page.dataset.low;delete page.dataset.tight;delete page.dataset.oddMore;const row=by('oddRow');if(row.scrollWidth>row.clientWidth+1)page.dataset.oddMore=''; // Some of them are out of sight at the side.
   const home=page.dataset.view==='home';if(!home&&!page.classList.contains('making')||page.classList.contains('wide'))return;
   if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
-  for(let n=1;n<=(home?4:2)&&over();n++)page.dataset.low=n;
+  for(let n=1;n<=(by('paper').hidden?home?4:2:5)&&over();n++)page.dataset.low=n;
  }
  let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
  function watchBox(){
-  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
   new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
   addEventListener('resize',fitSoon);fitSoon();
  }
  document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
   way(){noctqWays.reset();},
@@ -107,10 +107,10 @@ const noctqHow=(()=>{
  const sheet=(id,open)=>()=>{by('exampleMenu').open=false;openSet(true);if(open)by(open).open=true;by(id).scrollIntoView({block:'nearest'});};
  const away=go=>()=>{by('exampleMenu').open=false;openSet(false);go();};
  const PLACES=[
-  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['畫法','取樣器 排程 sampler scheduler euler er_sde beta karras 雜訊',page('samplingBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',page('negativeBox'),'這一頁'],
+  ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['畫法','取樣器 排程 sampler scheduler euler er_sde beta karras 雜訊',page('samplingBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',Object.assign(away(()=>noctqPaper.avoid(true)),{gone:()=>!!by('negativeBox').dataset.off}),'句子下面'],
   ['種子','seed 固定 隨機 42 用多久',page('seedBox'),'這一頁'],['背景','透明 去背 無縫圖樣 平鋪 PNG 用多久',page('backdropBox'),'這一頁'],['範例','寫實範例 帶入 試試看',page('exampleBox'),'這一頁'],
   ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 每張補寫不同內容 幾張',sheet('countMenu'),'怎麼畫'],
-  ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 先看補寫 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],
+  ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],
   ['前後','遮住 遮擋 擋住 重疊 誰在前面 後面 裡面 順序',sheet('placesRow'),'怎麼畫'],
   ['訓練畫風','LoRA 訓練 試畫',away(()=>by('wayTrain').click()),'選單'],['對話','問模型 聊天',away(()=>by('talkOpen').click()),'選單'],['圖庫','歷史 記錄 搜尋 收藏 資料夾 垃圾桶',away(()=>by('historyToggle').click()),'選單'],['多選','長按 勾選 一次刪除 一起移動 好幾張',away(()=>by('wayPick').click()),'選單'],['同一組放在一起','疊起來 分開 每張一格 group',away(()=>by('historyToggle').click()),'圖庫，搜尋旁邊'],['排隊清單','佇列 等待 取消',away(()=>by('lineOpen').click()),'選單'],
   ['看圖核對','畫完就檢查 有沒有照做 核對',away(()=>openSettings('drawBox')),'設定，自動做的事'],['沒畫到就再畫一張','自動補畫 幾次 重畫',away(()=>openSettings('drawBox')),'設定，自動做的事'],['壞掉的圖馬上重畫','全黑 雜訊 單色',away(()=>openSettings('drawBox')),'設定，自動做的事'],

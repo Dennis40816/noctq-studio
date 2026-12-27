@@ -18,6 +18,7 @@ const noctqApart=(()=>{
  function take(key){const d=kept.get(key)??null;if(d){kept.delete(key);save();}return d;}
  const forget=d=>{if(kept.delete(keyOf(d)))save();};
  const last=()=>[...kept].at(-1)??null; // [its key, the sentence]
+ const marks=()=>[...kept.values()].map(d=>d.written);
  const holds=slot=>[...kept.values()].some(d=>d.slots.includes(slot));
  const photos=()=>[...kept.keys()].filter(key=>typeof key==='object');
  // A photo that a new load of the page would lose.
@@ -29,5 +30,5 @@ const noctqApart=(()=>{
   const [key,d]=one,say=told(d),photo=typeof key==='object';if(by('apartSays').textContent!==say)by('apartSays').textContent=say;
   by('apartHere').hidden=!d.text.trim();by('apartBack').hidden=!photo&&!data.jobs.some(j=>j.id===key&&j.result&&!j.archived_at);by('apartBack').textContent=photo?'回到我的照片':'回到那張';
  }
- return Object.freeze({open,rowOf,gone,says,unsafe,put,at,take,forget,last,photos,holds,draw});
+ return Object.freeze({marks,open,rowOf,gone,says,unsafe,put,at,take,forget,last,photos,holds,draw});
 })();

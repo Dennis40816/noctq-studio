@@ -49,7 +49,7 @@ const usualCount=()=>quantity.defaultValue,countOf=s=>!s?.count||s.count===(s.us
 // An edit is sent as it was typed. Of several pictures only the first one is: each of the others gets the same change in other words.
 const VARY_TIP=el('varyRow').querySelector('.tip').getAttribute('aria-label');
 const rewords=()=>!usesText()&&intent==='edit'&&writeKind()==='edit'&&!extendTo()&&!backdropNow()&&canWrite();
-const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails()||writtenFirst()||rewords();
+const varyWords=el('varyWords'),varies=()=>usesText()&&(writesDetails()||writesNow()&&!!noctqPaper.version())||writtenFirst()||rewords();
 // The box holds words that were written and not changed since, and what they were written from is known.
 const writtenFirst=()=>usesText()&&writesNow()&&!!written?.from&&written.text===prompt.value;
 varyWords.onchange=()=>{touchDrawing();save();setButton();planAhead();};
@@ -68,7 +68,7 @@ function candidateNotice(){
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.nextSibling;if(name.data!==' '+said){name.data=' '+said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):noctqPaper.version()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();planAhead();};
@@ -266,7 +266,7 @@ const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
 const extendTo=()=>plainEdit()?size.value:'';
 // What an edit is to leave out. No way of editing reads it, so the writer turns it into what is seen there instead.
 const avoidInEdit=()=>!usesText()&&writeKind()==='edit'&&!backdropNow()&&canWrite()?wantedAvoid.trim():'';
-const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words);},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
+const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words)&&!(noctqPaper.version()&&noctqPaper.version().v.avoid===words);},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
 const ownNegative=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&!!wantedNegative.trim();
 // A change has a choice of its own (editSteps). Measured on two people: 25 steps left them standing in 6 of 6 large movements and missed plain changes too, eight steps moved them.
 const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&!PAGE.turboLora?'all':kind;};
@@ -641,9 +641,9 @@ function setButton(){
  candidateNotice();
  noctqChain.drawAfter();
  const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
- const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
+ const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=(noctqPaper.longest()??finalText().length)+artLength()>limits.prompt,offline=pollingError;
  submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
- submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
+ submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':noctqPaper.picked()?.run?'寫完就畫。Ctrl+Enter 送出':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
  const busy=assisting||reading||restoring||sending,why=!busy&&!offline&&(unfilled||needStyle||over);let does=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改'):'開始畫';
  if(!submit.disabled&&countNow()>1)does+=' · '+countNow()+' 張';
@@ -653,8 +653,8 @@ function setButton(){
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
  for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.dataset.hint||b.getAttribute('aria-label')||b.textContent;}
- writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
- renderPromptHelp(isBusy()||sending||restoring);showPace();noctqPlan.adds();
+ writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;
+ renderPromptHelp(isBusy()||sending||restoring);showPace();noctqPaper.draw();
 }
 function controls(keepSize=false){
  const hasReference=!!slots[0],edit=hasReference&&intent==='edit',pair=edit&&!!slots[1];
@@ -669,7 +669,7 @@ function controls(keepSize=false){
  showPace();
  {const s=el('regionPanel').querySelector('summary');s.lastChild.textContent=regionFile?matchMedia(PHONE).matches?'局部 ✓':'局部 · 已選':'局部';s.classList.toggle('on',!!regionFile);}
  window.noctqSizeChanged?.();
- el('negativeBox').hidden=edit?!!backdropNow():!negativePrompt;renderNegative();noctqPlaces.draw();renderBackdrop();renderArt();prompt.required=!wordless();
+ el('negativeBox').toggleAttribute('data-off',edit?!!backdropNow():!negativePrompt);renderNegative();noctqPlaces.draw();renderBackdrop();renderArt();prompt.required=!wordless();
  renderIntent();count();studio?.maskState();studio?.renderNext();setButton();visionControls();
 }
 function setIntent(value){
@@ -783,7 +783,7 @@ writeFew.onkeydown=writeMost.onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)ret
 function showWriting(short,own,writing){
  const now=lengthNow(),span=spanOf(now),told=!short?'先寫幾個字':own?'已補寫':!writing?'不補寫':span?span.join('–'):now==='usual'?'自動補寫':'補寫'+{brief:'精簡',rich:'詳細'}[now];
  if(el('writeLabel').textContent!==told)el('writeLabel').textContent=told;
- noctqHow.picks();noctqPlan.adds();el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
+ noctqHow.picks();el('writeMenu').classList.toggle('on',short&&(own||writing));el('writeNone').hidden=short;
 }
 function showLength(){
  const now=lengthNow(),span=spanOf(now),listed=[...writeLength.options].some(o=>o.value===now),own=!!span&&(typedSpan||!listed);
@@ -805,7 +805,7 @@ function canWrite(){
  if(!usesText()&&!finalText().trim()&&artAlone())return !extendTo()&&!backdropNow();
  return ownWeight()>0;
 }
-const wantsDetails=()=>canWrite()&&!reviewed();
+const wantsDetails=()=>canWrite()&&!reviewed()&&!noctqPaper.settled();
 // A new picture and a new look get more words. An edit is sent as it was typed: the model knows the picture, and every sentence more can say something wrong about it.
 // Each of the three keeps its own choice. An earlier job that is brought back has its own choice too, as long as its picture stays.
 let writes={new:true,look:true,edit:false,avoid:true}, // avoid: the writer also deals with what an edit is to leave out.
@@ -816,23 +816,23 @@ const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(
 const writesDetails=()=>avoidsByWriting()||writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
 const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
-el('writeDetails').onchange=()=>{const on=el('writeDetails').checked;if(avoidWaits()){writes.avoid=on;if(!on)writes.edit=false;}else writes[writeKind()]=on;wroteAs=null;touchComposer();renderNegative();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
+el('writeDetails').onchange=()=>{const on=el('writeDetails').checked;if(avoidWaits()){writes.avoid=on;if(!on)writes.edit=false;}else writes[writeKind()]=on;if(!on)noctqPaper.alone();wroteAs=null;touchComposer();renderNegative();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();noctqPaper.draw();};
 // Words of one's own that have the chosen length already are drawn as they are.
 const longWords=()=>ownWeight()>limits.short*(slots[1]&&!usesText()?2:1),longEnough=()=>!!spanOf(lengthNow())&&longWords()&&finalText().trim().length>=spanOf(lengthNow())[0];
 function refreshEdit(){
- const short=canWrite(),own=reviewed(),long=longWords();
+ const short=canWrite(),own=reviewed()||noctqPaper.settled(),long=longWords();
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
- el('writeDetails').closest('label').hidden=own&&!avoidWaits();el('writePreview').textContent=own?'再補一輪':'先看補寫';
+ el('writeDetails').closest('label').hidden=own&&!avoidWaits();
  const writing=avoidsByWriting()||writesNow();el('writeDetails').checked=own&&avoidWaits()?writes.avoid:writing; // What an edit is to leave out has nobody else who reads it.
  el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
- el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&aheadWrites()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
+ el('shortTextNote').textContent=noctqPaper.settled()?'已經有寫好的字，在句子下面。':own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&aheadWrites()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
 // The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
-const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,count:0,text:'',going:false,other:false};
+const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,count:0,text:'',texts:[],live:'',going:false}; // live: what is there of it while it is written
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
 // A large model writes the words of all the pictures while it is there. Otherwise it would have to come back for the second one. The other one that ComfyUI has does not write ahead.
@@ -844,20 +844,19 @@ const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
 // It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
  const plan=dropAhead();
- if(!aheadCheck.checked||!usesText()||!aheadWrites()||!writesDetails()||artNow()?.gaps){ahead.going=false;return;}
- const other=!!ahead.other;ahead.other=false;
+ if(!aheadCheck.checked||!usesText()||!aheadWrites()||!writesDetails()||artNow()?.gaps){ahead.going=false;ahead.live='';return;}
  ahead.timer=setTimeout(async()=>{
   const revision=composerRevision;let ready=false;
-  if(document.hidden||sending||assisting||isBusy()){ahead.other=other;planAhead(4000,tries);return;}
+  if(document.hidden||sending||assisting||isBusy()||data.writing){planAhead(4000,tries);return;}
   try{
    const words=effectiveEdit(),count=aheadCount(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true,...(count>1?{count,vary:true}:{})})),Number(keepWarm.value)));
-   if(sent===ahead.sent&&aheadReady()&&!other)return;
-   ahead.going=true;noctqPlan.adds();
-   const r=await fetch('/api/write-ahead',{method:'POST',signal:patience(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:other?JSON.stringify({...JSON.parse(sent),other:true}):sent});
-   const told=r.ok?await r.json():{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.count=count;ahead.anew=!!told.text&&!told.text.startsWith(words);ahead.text=!told.text?'':ahead.anew?told.text:told.text.slice(words.length);}
-  }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;noctqPlan.adds();}} // It only saves time. The picture writes its own words then.
+   if(sent===ahead.sent&&aheadReady())return;
+   ahead.going=true;ahead.live='';noctqPaper.draw();
+   const r=await fetch('/api/write-ahead',{method:'POST',signal:patience(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({...JSON.parse(sent),live:true})});
+   const told=r.ok?await noctqPaper.ahead(r,()=>plan===ahead.plan):{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.count=count;ahead.text=told.text??'';ahead.texts=told.texts??[];}
+  }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;ahead.live='';noctqPaper.draw();}} // It only saves time. The picture writes its own words then.
   if(revision!==composerRevision||plan!==ahead.plan)return;
-  if(ready){ahead.ready=revision;refreshEdit();}else if(tries)planAhead(4000,tries-1);
+  if(ready){ahead.ready=revision;refreshEdit();noctqPaper.draw();}else if(tries)planAhead(4000,tries-1);
  },wait);
 }
 function count(){
@@ -1481,8 +1480,9 @@ async function restore(j,images=0){
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
   if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
-  else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look,...(a&&wantedAvoid?{avoid:wantedAvoid}:{})};
+  else if(prompt.value.trim())written={...(look?null:noctqPaper.markOf(j)),text:prompt.value.trim(),look:!!look,...(a&&wantedAvoid?{avoid:wantedAvoid}:{})};
   else if(wantsDetails())bringWrites(false);
+  if(!written&&!look)written=noctqPaper.markOf(j); // Its words come along, with every other version of them.
   if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
   controls(true);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
@@ -2502,7 +2502,7 @@ function giveBack(id,batch,known){
  const box=job&&studio.box(sent?.kind??purpose(job)),here=box?.kind===studio.kind();
  if(!job||box.text.trim()||!sent&&(o.refine||o.redraw_of||o.extend_only||o.cutout_only||o.style_only))return false;
  // Nobody asked for a failure, so settings that were changed since then stay.
- const failed=job.status==='failed'&&!wasStopped(job),text=sent?sent.text:asked(job),same=!failed||sent?.revision===box.revision,mark=sent?sent.written:o.expanded||o.expand?null:{text};
+ const failed=job.status==='failed'&&!wasStopped(job),text=sent?sent.text:asked(job),same=!failed||sent?.revision===box.revision,mark=sent?sent.written:o.expanded||o.expand?noctqPaper.markOf(job):{...noctqPaper.markOf(job),text};
  if(!same&&!text.trim())return false;
  if(here){
   touchComposer();if(!slots[0]&&o.previous){const j=data.jobs.find(x=>x.id===o.previous&&x.result);if(j)draftBox.base(j);}
@@ -2520,7 +2520,7 @@ function sayAgain(j){
  if(!j)return;
  const sent=sentWords.get(j.id),text=sent?.text||asked(j),o=j.options??{};
  if(!text||prompt.value===text)return;
- replacePrompt(text,'已放回輸入框。',sent?sent.written:o.expanded||o.expand?null:{text});if(caret())prompt.setSelectionRange(text.length,text.length);
+ replacePrompt(text,'已放回輸入框。',sent?sent.written:o.expanded||o.expand?noctqPaper.markOf(j):{...noctqPaper.markOf(j),text});if(caret())prompt.setSelectionRange(text.length,text.length);
 }
 const lastWords=()=>data.jobs.find(j=>asked(j)&&!j.options?.redraw_of&&!j.options?.refine);
 function renderStop(){
@@ -2598,7 +2598,7 @@ function showRuntime(wallDone=false){
  showStep(stale?null:current,centered);
  if(!wallDone)renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
- const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
+ const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||'等待讀圖服務回報';
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
  const sampleTime=Date.parse(hardware?.sampled_at);
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
@@ -2608,7 +2608,7 @@ function showRuntime(wallDone=false){
  document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
  put('runtimeTime',stale&&lastBoardRead?'最後回報 '+time(lastBoardRead):sample?'更新於 '+time(sampleTime):lastBoardRead?'工作台回報 '+time(lastBoardRead):'尚未連線');
  if(!stale)samplingEstimate(current,Date.now()); // It keeps the countdown, which the island shows.
- if(centered)put('canvasAsked',current?asked(current):'');
+ {const own=noctqPaper.watch(current);if(centered){const e=el('canvasAsked');e.classList.toggle('writes',!!own);put('canvasAsked',own||(current?asked(current):''));}}
  const namesInUse=q?.models||[];
  const mine=!!data.active||!!data.analyzing||reading||assisting||sending;
  // The card reading trails the job list by a few seconds.
@@ -2827,15 +2827,19 @@ el('form').onsubmit=async e=>{
   const way=noctqWays.add({}),steps=turboNow()?'turbo':fineNow()?'fine':'all';
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?baseSize():null;
   // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from.
-  const each=total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=again&&!writesDetails(),details=!!each||again||writesDetails();
-  let body=await draftBody(each?each.from:text);
+  // paper: the words that stand in the card, or the writing that is on its way there. The job waits for that one.
+  const paper=noctqPaper.take(total),given=!!(paper?.texts||paper?.writing);
+  const each=!given&&total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=!given&&again&&!writesDetails()&&!paper?.plain,details=given&&!paper.look||!paper?.plain&&(!!each||again||writesDetails());
+  let body=await draftBody(paper?.look?paper.texts[0]:each?each.from:text);if(paper?.look)body.look=true;
   if(details)body=withLength(withHelper({...body,expand:true}));
+  if(given&&!paper.look){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;}
+  if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}
   if(each)body.first=prompt.value.trim();
   else if(asTyped)body.first=body.prompt;
   else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
   if(!each&&typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
   if(after)body.after=after;
-  if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked)body.vary=true;}
+  if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked&&(!given||writesNow()||paper.writing||paper.texts?.length>1))body.vary=true;}
   body=noctqRepair.ask({...withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),steps),...way});
   await box.named();const ends=box.box.leave();left=true;if(ends)body.draft=ends; // The job itself ends this sentence on the workbench.
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
@@ -2853,7 +2857,7 @@ el('form').onsubmit=async e=>{
    if(!text){size.value='';backdrop='';} // a second click must not repeat a job that needs no words
    // The style stays: the next edit keeps it, and so does the next new picture.
    artPicked=false;if(art.anew){const {anew,...rest}=art;art=rest;}restyled=used.slots[0]&&!text?{slot:used.slots[0],art}:null;
-   el('wideDone').click();prompt.value='';if(kind==='new')noctqPlaces.put([]);noctqHow.spent();box.rests();controls(true);save();if(!waits)studio?.show(j,true,hold,total>1); // The whole screen for the words has nothing more to show.
+   el('wideDone').click();prompt.value='';written=null;noctqPaper.sent();if(kind==='new')noctqPlaces.put([]);noctqHow.spent();box.rests();controls(true);save();if(!waits)studio?.show(j,true,hold,total>1); // The whole screen for the words has nothing more to show.
   }
   left=false;box.box.left(true,newerDraft);
   el('search').value='';el('filter').value='all';draw();
@@ -3543,20 +3547,21 @@ async function takeNext(text,{name='',id='',of='',family=''}={},set=[]){
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
-async function draftBody(text,drawn=true){
+// encode: what becomes of a picture. Whoever only asks for the words sends a mark in its place.
+async function draftBody(text,drawn=true,encode=bytes){
  await looksReady;
  const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
  if(usesText()&&isOwn(aspectNow())&&!ownNow())throw Error(ownRange());
- const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},bytes);
+ const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},encode);
  if(again)body.reference_from=again;
- else if(mask&&mode==='edit'){body.region_mask=await bytes(mask);if(mask.pose)body.pose=await bytes(mask.pose);}
+ else if(mask&&mode==='edit'){body.region_mask=await encode(mask);if(mask.pose)body.pose=await encode(mask.pose);}
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.gaps)body.style_gaps=true;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
  // The picture is in this style already. With another file of the style and no words, the file is the change.
  if(look?.text&&wearsArt()&&(text||sameFile()))body.kept=true;
  if(!look&&slots[0]?.look)body.plain=true; // the person took the style off
- if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
+ if(examples.length)body.style_pictures=await Promise.all(examples.map(x=>encode(x)));
  if(ready)body.look=true;
  if((mode==='style'||!slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim(); // The writer hears of it too.
  if(mode==='edit'&&slots[0]&&avoidInEdit()&&(writesDetails()||!avoidWaits()))body.negative=avoidInEdit();
@@ -3590,49 +3595,6 @@ el('poseFile').onchange=async()=>{
  }catch(e){err(e.name==='TimeoutError'?'讀取姿勢逾時，草稿沒有變更。':reason(e,'沒有讀到姿勢，草稿沒有變更。'));}
  finally{assisting=false;if(!done)el('regionStatus').textContent=note;controls(true);visionControls();void poll();}
 };
-let writingWords=false; // The model writes for the box now.
-el('writePreview').onclick=async()=>{
- if(el('writePreview').disabled)return;
- el('writeMenu').open=false;
- if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
- const source=prompt.value,revision=composerRevision,text=effectiveEdit();
- assisting=writingWords=true;setButton();err();el('shortTextNote').textContent='正在補寫，不會送出生圖…';void poll();
- try{
-  const more=reviewed(),sent=withLength(withHelper({...await draftBody(text,false),more}));
-  const r=await fetch('/api/write-preview',{method:'POST',signal:patience(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
-  const result=await r.json();if(!r.ok)throw Error(result.error??'補寫沒有完成。');
-  if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用補寫。');return;}
-  // The page adds its own sentences again when the job is sent, so only the new part goes behind the user's words.
-  const full=source.trim()&&sent.prompt&&result.text.startsWith(sent.prompt)?source.trim()+result.text.slice(sent.prompt.length):result.text;
-  if(full.length>limits.prompt)throw Error('補寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
-  replacePrompt(full,'補寫好了，共 '+full.length.toLocaleString()+' 字，還沒生圖。',{text:full,look:!text||!!sent.look,own:full.startsWith(source.trim())?source.trim().length:0,from:reviewed()?written.from:source.trim(),...(sent.negative&&!usesText()?{avoid:sent.negative}:{})});caret();
- }catch(e){err(e.name==='TimeoutError'?'補寫逾時，你的提示詞沒有變更。':reason(e,'補寫沒有完成，你的提示詞沒有變更。'));}
- finally{
-  assisting=writingWords=false;
-  if(data.vision?.stage==='prompt'){data={...data,analyzing:false,vision:null};listingTag=null;listingBody=null;}
-  setButton();count();visionControls();void poll();
- }
-};
-// The description once more, with what the person wants different. It is put into the box, and 復原 brings the old one back.
-async function rewriteWith(text,hint){
- if(assisting||isBusy()||sending)return;
- if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
- const source=prompt.value,revision=composerRevision;
- assisting=writingWords=true;setButton();err();toast('正在重寫，不會送出生圖…');void poll();
- try{
-  const sent=withHelper({...await draftBody(text,false),hint});
-  const r=await fetch('/api/write-preview',{method:'POST',signal:patience(160000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(sent)});
-  const result=await r.json();if(!r.ok)throw Error(result.error??'重寫沒有完成。');
-  if(prompt.value!==source||revision!==composerRevision){toast('草稿已變更，沒有套用重寫。');return;}
-  if(result.text.length>limits.prompt)throw Error('重寫後會超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。');
-  el('addsHint').value='';replacePrompt(result.text,'重寫好了，共 '+result.text.length.toLocaleString()+' 字，還沒生圖。',{text:result.text,look:false,own:0,from:written?.from??source.trim(),...(sent.negative&&!usesText()?{avoid:sent.negative}:{})});
- }catch(e){err(e.name==='TimeoutError'?'重寫逾時，你的提示詞沒有變更。':reason(e,'重寫沒有完成，你的提示詞沒有變更。'));}
- finally{
-  assisting=writingWords=false;
-  if(data.vision?.stage==='prompt'){data={...data,analyzing:false,vision:null};listingTag=null;listingBody=null;}
-  setButton();count();visionControls();void poll();
- }
-}
 function renderPromptHelp(busy=false){
  const canUndo=originalPrompt&&prompt.value===originalPrompt.applied;
  el('promptHelp').hidden=!promptEnabled&&!canUndo;
@@ -4753,7 +4715,7 @@ function createStudio(){
   leaveHome();if(previous?.id!==from.id){epoch++;pin=null;intent='edit';setBase(from,true);controls(true);}job=from;wall=false;abreast='';paint(true);make(true);
  }
  function reuse_(j){if(!j)return;toBox(j);sayAgain(j);caret();}
- noctqChain.wire();noctqRepair.wire();noctqHow.wire();noctqPlan.wire();noctqTake.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
+ noctqChain.wire();noctqRepair.wire();noctqHow.wire();noctqPaper.wire();noctqTake.wire();el('basePin').onclick=()=>{pin=pin!==true;if(resultView)followBase(job);renderNext();save();};
  el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
@@ -4834,7 +4796,7 @@ document.addEventListener('visibilitychange',tellOutdated);
  document.addEventListener('touchcancel',rest);
 }
 const saved=noctqShared.begin(load());art=savedArt(saved.art);artPicked=saved.artPicked===true;artBefore=saved.artBefore?{art:savedArt(saved.artBefore.art)}:null;pin=saved.pin??null;
-const startDraft={images:noctqShared.older()&&Number(saved.images)||0};varyWords.checked=saved.vary!==false;{const kept=saved.writes??{new:saved.writeDetails,look:saved.writeDetails};for(const kind in writes)if(typeof kept[kind]==='boolean')writes[kind]=kept[kind];}for(const kind in lengths){const kept=saved.lengths?.[kind]??saved.writeLength;if(knownLength(kept)&&(saved.defaults===DEFAULTS||kept!=='usual'))lengths[kind]=kept;}if(typeof saved.written?.text==='string')written={text:saved.written.text,look:saved.written.look===true,...(Number.isInteger(saved.written.own)?{own:saved.written.own}:{}),...(typeof saved.written.from==='string'?{from:saved.written.from}:{}),...(typeof saved.written.avoid==='string'?{avoid:saved.written.avoid}:{})};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(typeof saved.avoid==='string')wantedAvoid=saved.avoid;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.defaults!==DEFAULTS||saved.allSteps!==false;fineSteps=saved.fineSteps===true;if(STEP_KINDS.includes(saved.editSteps))editSteps=saved.editSteps;noctqWays.put(saved.sampling);
+const startDraft={images:noctqShared.older()&&Number(saved.images)||0};varyWords.checked=saved.vary!==false;{const kept=saved.writes??{new:saved.writeDetails,look:saved.writeDetails};for(const kind in writes)if(typeof kept[kind]==='boolean')writes[kind]=kept[kind];}for(const kind in lengths){const kept=saved.lengths?.[kind]??saved.writeLength;if(knownLength(kept)&&(saved.defaults===DEFAULTS||kept!=='usual'))lengths[kind]=kept;}if(typeof saved.written?.text==='string'||typeof saved.written?.sheet==='string')written=typeof saved.written.text!=='string'?{...saved.written}:{...saved.written,text:saved.written.text,look:saved.written.look===true,...(Number.isInteger(saved.written.own)?{own:saved.written.own}:{}),...(typeof saved.written.from==='string'?{from:saved.written.from}:{}),...(typeof saved.written.avoid==='string'?{avoid:saved.written.avoid}:{})};promptEnabled=saved.promptEnabled===true;el('promptToggle').checked=promptEnabled;if(saved.intent==='style'&&typeof saved.adoptedStyle==='string'&&saved.adoptedStyle.trim()){intent='style';adoptedStyle=saved.adoptedStyle.slice(0,4000);}if(typeof saved.prompt==='string')prompt.value=saved.prompt;if(typeof saved.preset==='string')wantedPreset=saved.preset;if(typeof saved.negative==='string')wantedNegative=saved.negative;if(typeof saved.avoid==='string')wantedAvoid=saved.avoid;if(Object.hasOwn(ASPECT_NAMES,saved.aspect??'')||isOwn(saved.aspect))wantedAspect=saved.aspect;renderChoices();if([...size.options].some(o=>o.value===saved.size))size.value=saved.size;if(Object.hasOwn(BACKDROPS,saved.backdrop??''))backdrop=saved.backdrop;allSteps=saved.defaults!==DEFAULTS||saved.allSteps!==false;fineSteps=saved.fineSteps===true;if(STEP_KINDS.includes(saved.editSteps))editSteps=saved.editSteps;noctqWays.put(saved.sampling);
 noctqPlaces.wire();noctqPlaces.put(saved.places);studio.wake(saved);noctqHome.wire();
 controls(true);count();studio.rest();poll();
 

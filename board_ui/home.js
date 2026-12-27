@@ -41,6 +41,7 @@ const noctqHome=(()=>{
   try{history.pushState(step.push,'');}catch{put(step.push);}
  }
  function stepped(){
+  if(noctqPaper.stepped())return; // The text that was read over the whole screen is small again.
   const mine=walking;clearTimeout(walking);walking=0;
   if(mine)settle();else studio.goTo(state()); // The page shows already where its own step leads.
  }

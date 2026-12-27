@@ -109,7 +109,7 @@ def of_jobs(c, ids):
 
 def erase(c, sheets):
     """Delete the versions of these sheets that no picture and no open sentence names any more."""
-    open_ones = {(json.loads(row[0]).get('settings') or {}).get('sheet') for row in c.execute('SELECT body FROM shared WHERE kind=? AND body IS NOT NULL', (shared.DRAFT,))} if sheets else ()
+    open_ones = {((json.loads(row[0]).get('settings') or {}).get('written') or {}).get('sheet') for row in c.execute('SELECT body FROM shared WHERE kind=? AND body IS NOT NULL', (shared.DRAFT,))} if sheets else ()
     gone = [s for s in sheets if s not in open_ones and not c.execute("SELECT 1 FROM jobs WHERE json_valid(options) AND json_extract(options,'$.sheet')=? LIMIT 1", (s,)).fetchone()]
     c.executemany('DELETE FROM shared WHERE kind=? AND key=?', [(WORDS, s) for s in gone])
     return gone
@@ -425,10 +425,18 @@ async def ahead_live(req, ahead, key, write):
 # ---------- the words of a job ----------
 async def arrived(id, tell):
     """The texts of the writing that a job was sent with, when it is done. None when nothing came of it. The caller does not hold the card."""
-    while (w := writings.get(id)) and w.task and not w.task.done():
-        noctq_stop.check()
-        tell()
-        await asyncio.wait({w.task}, timeout=.3)
+    own, seen = hears.get(), None
+    try:
+        while (w := writings.get(id)) and w.task and not w.task.done():
+            noctq_stop.check()
+            tell()
+            if own and not seen:
+                seen = w.live
+                seen.joins(own)  # Whoever looks at the empty picture sees the words come.
+            await asyncio.wait({w.task}, timeout=.3)
+    finally:
+        if seen:
+            seen.leaves(own)
     return w and w.result and w.result['texts']
 
 

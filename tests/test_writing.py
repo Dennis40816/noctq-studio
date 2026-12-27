@@ -1,4 +1,5 @@
 """The words that a model writes for a sentence, while they come, and every version of them."""
+import hashlib
 import json
 import sqlite3
 import sys
@@ -71,7 +72,7 @@ class Writing(unittest.TestCase):
         text = ''
         for _, part in heard:
             if part.get('n') == n:
-                text = part['whole'] if 'whole' in part else text + part['add']
+                text = part['whole'] if 'whole' in part else text + part.get('add', '')
         return text
 
     def words(self, sheet):
@@ -181,10 +182,48 @@ class Writing(unittest.TestCase):
         self.assertEqual(self.env.call('/api/writing/' + name())[0], 404)
         self.assertEqual(self.env.call('/api/writing', {'id': name(), 'sheet': name(), 'prompt': 'x', 'hint': '改成夜景'})[0], 400)
 
+    def test_the_model_is_asked_the_same_whether_somebody_listens_or_not(self):
+        def asked():
+            said = self.engine()['asked']
+            said.pop('seed', None)
+            return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()  # Never the text of it.
+        self.env.call('/api/write-preview', {'prompt': '湖邊的小木船', 'expand': True, 'helper': FAST})
+        before = asked()
+        id, _ = self.begin()
+        self.hear(id)
+        self.assertEqual(asked(), before)
+
+    def test_a_stop_in_the_line_leaves_it(self):
+        self.env.control(steps_delay=.3)
+        jid = self.env.submit(prompt='a blue door', expand=False)
+        self.env.wait(jid, states=('running',))
+        time.sleep(.6)
+        id, sheet = self.begin()
+        self.hear(id, until=lambda part: part.get('state') == 'wait')
+        self.env.call(f'/api/writing/{id}/stop', {})
+        self.assertIsNone(self.hear(id, 5)[-1][1]['done'])
+        self.assertEqual((self.words(sheet), self.env.wait(jid)['status']), ([], 'done'))
+
+    def test_somebody_who_listens_and_fails_costs_no_words(self):
+        class Bad:
+            def __getattr__(self, _):
+                raise RuntimeError('一個秘密')
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
+        from noctq_live import Live
+        live = Live()
+        live._also.append(Bad())
+        with self.assertLogs('noctq-board.live', 'WARNING') as log:
+            live.asks(False)
+            live.heard('湖面')
+            live.settled('湖面。')
+        self.assertEqual(live.shown()[0][0], '湖面。')
+        self.assertNotIn('秘密', ''.join(log.output))
+
     def test_it_comes_between_two_pictures_and_never_gives_up_its_place(self):
         self.env.control(steps_delay=.25)
         first = self.env.submit(prompt='a red door', expand=False, count=3)
         self.env.wait(first, states=('running',))
+        time.sleep(.6)  # It is marked as running a moment before it takes its place.
         id, _ = self.begin()
         listing = self.env.call('/api/jobs')[1]
         self.assertEqual((listing['writing']['id'], listing['writing']['state'], listing['analyzing']), (id, 'wait', False))
@@ -205,6 +244,8 @@ class Writing(unittest.TestCase):
         id, sheet = self.begin()
         jid = self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, writing=id, sheet=sheet)
         chats = self.engine()['chats']
+        self.env.wait(jid, states=('running',))
+        self.assertEqual(self.joined(self.hear('job:' + jid, until=lambda part: 'add' in part))[:6], LONG[:6], 'they are seen at the empty picture')
         job = self.env.wait(jid)
         done = self.words(sheet)
         self.assertEqual((job['status'], job['prompt'], job['options']['typed'], job['options']['version']), ('done', done[0]['texts'][0], '湖邊的小木船', id), job)
@@ -305,7 +346,7 @@ class Writing(unittest.TestCase):
             self.assertNotIn(secret.encode(), file.read_bytes(), file.name)
         # A sentence that was wiped has no picture. Nobody names its versions, and the page says when they go.
         self.env.call('/api/words/' + sheet, {'id': name(), 'texts': [secret], 'how': 'hand', 'sentence': 'x'})
-        draft = {'writer': 'w' * 12, 'device': 'x', 'rows': [{'kind': 'draft', 'id': 'd' * 20, 'n': 1, 'key': 'new', 'body': {'prompt': 'x', 'settings': {'sheet': sheet}}}]}
+        draft = {'writer': 'w' * 12, 'device': 'x', 'rows': [{'kind': 'draft', 'id': 'd' * 20, 'n': 1, 'key': 'new', 'body': {'prompt': 'x', 'settings': {'written': {'sheet': sheet}}}}]}
         self.assertEqual(self.env.call('/api/shared', draft)[0], 200)
         self.assertEqual(self.env.call('/api/words/' + sheet, {'gone': True})[1], {'gone': False}, 'an open sentence keeps them')
         draft['rows'][0].update(n=2, body=None, how='cleared')
