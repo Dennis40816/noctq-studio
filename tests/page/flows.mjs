@@ -813,6 +813,9 @@ const flows = {
     const said = await p.run(text('#toastText')); assert.match(said, /設定改了：步數 完整、種子 42、補寫 關、不要出現：杯子、文字。沒有改到：畫風強度 0\.8。/); await calm('all of it is in the box'); await look('taken');
     assert.equal(await p.run(`draftBody(prompt.value).then(b=>[!!b.expand,b.negative,!!b.turbo,b.seed].join())`), 'false,杯子、文字,false,42', 'the words are drawn as they are');
     await p.click('#undoArchive'); await p.until(`prompt.value===${JSON.stringify(before[0])}`); assert.deepEqual(await p.run(now), before, 'one press gives everything back');
+    // What was typed since comes back with one more press.
+    const more = '把檯燈打開，再加一隻貓坐在燈下看書'; await ask('底圖：版本 1\n設定：種子 42\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈打開'`); await p.type('#prompt', more);
+    await p.click('#undoArchive'); await p.until(`prompt.value===${JSON.stringify(before[0])}&&testSeed.value===''`, 'the settings are the old ones again'); assert.match(await p.run(text('#toastText')), /按「重做」就會回來/); await p.click('#canvasEdit'); await p.click('#promptBack'); await p.until(`prompt.value===${JSON.stringify(more)}`, 'the words that were typed since are not lost');
     // The words that are to be left out change as a whole, or go away.
     await p.run(`asPrevious(data.jobs.at(-1));wantedAvoid='貓';renderNegative()`); await ask('底圖：版本 1\n不要出現：杯子\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`wantedAvoid==='杯子'`);
     await ask('底圖：版本 1\n設定：補寫 開\n不要出現：無\n把檯燈關掉'); assert.deepEqual(await p.run(chips), ['補寫 開', '不要出現：清空']); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈關掉'`); assert.deepEqual(await p.run(`[wantedAvoid,writesDetails()]`), ['', true]);

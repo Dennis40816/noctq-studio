@@ -3523,10 +3523,13 @@ async function takeNext(text,{name='',id='',of='',family=''}={},set=[]){
  toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(done.length?'設定改了：'+done.join('、')+'。':'')+(missed.length?'沒有改到：'+missed.join('、')+'。':''),back);
  el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
  // The draft of before, and the screen of before: all pictures, the one that was looked at, or the box.
+ // Words that were typed since then stay one press away, in the box that they were typed in.
  function back(){
-  putDraft(mine);studio.lay(other);
+  const typed=studio.box(mine.kind),aside=studio.box(other.kind),later=(d,now)=>({text:d.text,mark:d.written,now,undone:true}),more=typed.text.trim()&&typed.text!==text;
+  putDraft(mine);if(more)wordsBack=later(typed,mine.text);
+  studio.lay(aside.text!==other.text?{...other,back:later(aside,other.text)}:other);
   if(before.kind==='new')studio.goFor('new');else{const j=data.jobs.find(j=>j.id===was);if(wall)studio.toWall();else if(j)studio.show(j);if(writing)studio.make(true);}
-  toast('已復原原本的草稿。');
+  fitWriting();toast('已復原原本的草稿。'+(more?'剛才多寫的字，在輸入框按「重做」就會回來。':''));
  }
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
