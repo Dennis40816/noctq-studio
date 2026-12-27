@@ -1,6 +1,8 @@
 'use strict';
 /* How it is drawn: one line that says what was decided, a sheet with the five things that matter, and everything else on its page 進階.
    The controls themselves are the ones of board.js. This file arranges them, and names them. Read before board.js, used by it later. */
+// What was added to the words that are left out anyhow, or all of it when they were changed. It stands here because board.js draws the signs beside the box while it starts, before diagnose.js is read.
+const addedOut=(now,usual)=>now===null?'':(usual&&now.trim().startsWith(usual)?now.trim().slice(usual.length).replace(/^[\s,，、;；]+/,'').replaceAll('，','、'):now.trim());
 const noctqHow=(()=>{
  const by=id=>document.getElementById(id),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
  const kept=(key,usual)=>{try{return localStorage.getItem(key)??usual;}catch{return usual;}},keep=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
@@ -50,7 +52,7 @@ const noctqHow=(()=>{
  }
  document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?wantedNegative.trim().replace(/\s+/g,' '):null;
+ const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?addedOut(wantedNegative,negativePrompt.trim()).replace(/\s+/g,' ')||(wantedNegative.trim()?null:''):null; // The usual ones stand there every time, so the sign names what came to them.
  const RESET={
   same(){ownWordsEach();},
   quality(){preset.value='quality';preset.onchange();},

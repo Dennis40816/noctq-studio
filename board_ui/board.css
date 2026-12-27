@@ -522,6 +522,14 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .code-head span{margin-right:auto;color:var(--faint)}
 :is(.code-head,.talk-deeds)>.text-action{min-height:var(--control)}
 .code pre{margin:0;white-space:pre-wrap;font:400 14px/1.7 "Cascadia Mono",Consolas,"Noto Sans TC",sans-serif}
+/* What must not be seen stands apart from the words, and the buttons that take both stand below. */
+.code-out{margin-top:var(--s4);padding-top:var(--s2);border-top:1px solid var(--hair);font-size:14px;line-height:1.6}
+.code-head+.code-out{margin-top:0;padding-top:0;border-top:0}
+.code-out>b{font-weight:600;color:var(--dim)}
+.code-out>p{overflow-wrap:anywhere}
+.code-go{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s4)}
+.code-go>details{display:contents}
+.code-go summary{list-style:none;cursor:pointer}
 .talk-wait{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-height:28px;font-size:15px;font-variant-numeric:tabular-nums}
 .talk-wait strong{font-weight:600}
 .talk-wait span{color:var(--dim);font-size:14px}
@@ -561,6 +569,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 /* A turned phone shows little of the conversation. The new words and their buttons stand side by side there, so both are in view. */
 @media(max-height:500px) and (min-width:560px){.next-step{grid-template-columns:minmax(0,1fr) 160px;font-size:15px}.next-step>.row{grid-area:1/2/span 3/3;align-self:center}.next-step>.row>.button{padding:0 var(--s2)}.next-head>img{display:none}}
 .talk-deeds{display:flex;flex-wrap:wrap;gap:var(--s2);min-height:28px;font-size:14px;align-items:center}
+.talk-deeds>p{flex:1 0 100%;order:-1;min-width:0;overflow-wrap:anywhere} /* the prompt that these buttons take */
 @media(hover:hover){
  .turn:not(:last-child)>.talk-deeds{opacity:0;transition:opacity .15s}
  .turn:is(:hover,:focus-within)>.talk-deeds{opacity:1}

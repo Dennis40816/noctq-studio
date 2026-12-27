@@ -598,7 +598,7 @@ test('an answer that is still written looks like the finished one', () => {
   // Code without its end is code, and it has no buttons before it is whole.
   const buttons = (text, open) => tree(text, open).at(-1)[1][0][1].filter(x => x[0] === 'button').map(x => x[1][0]);
   assert.deepEqual(plain(ui.blocksOf('```\na fox', true)).map(b => [b.kind, b.text, b.closed]), [['code', 'a fox', false]]);
-  assert.deepEqual([buttons('```\na fox', true), buttons('```\na fox\n```', true), buttons('```\na fox', false)], [[], ['複製', '放進提示詞'], ['複製', '放進提示詞']]);
+  assert.deepEqual([buttons('```\na fox', true), buttons('```\na fox\n```', true), buttons('```\na fox', false)], [[], ['複製'], ['複製']]);
   // Letter by letter, what stands above the last part never changes again.
   const text = '# 一\n段落\n接著\n\n- a\n- b\n\n  c\n\n1. x\n2. y\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a\n\n# b\n```\n尾';
   let before = [];
