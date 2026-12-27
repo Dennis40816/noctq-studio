@@ -4843,7 +4843,7 @@ controls(true);count();studio.rest();poll();
   const grow=(low,high,goal,limit)=>{goal=Math.min(limit,Math.max(high-low,goal));low=Math.min(Math.max(0,low-Math.floor((goal-(high-low))/2)),limit-goal);return [low,low+goal];};
   [l,r]=grow(l,r,Math.max(128,Math.ceil(Math.max(b-t,128)*2/5)),w);[t,b]=grow(t,b,Math.max(128,Math.ceil((r-l)*2/5)),h);return [l,t,r,b];
  }
- let referenceRGB=null,dirty=false,badShape=false,kept=null; // referenceRGB: the pixels of the picture itself. Until they are there nothing can be applied.
+ let referenceRGB=null,dirty=false,badShape=false; // referenceRGB: the pixels of the picture itself. Until they are there nothing can be applied.
  const draws=on=>{ready=on;dialog.toggleAttribute('data-draws',on);};
  function historyButtons(){
   el('maskUndo').disabled=!back.length||encoding;
@@ -5116,6 +5116,8 @@ controls(true);count();studio.rest();poll();
   else if(e.key===' '||e.key==='Enter'){e.preventDefault();keyCursor();if(mode==='color')pickColor(keypoint);else{if(mode!=='erase')setMode('paint');remember();mark(keypoint,keypoint);showBounds()}}
  };
  let address=''; // the one of the base picture while the window is open
+ // What was drawn and not applied, for each base picture by itself. It goes away with its picture.
+ const unapplied=new WeakMap(),layBy=()=>unapplied.set(source,{alpha:snapshot(),w:paint.width,h:paint.height});
  el('drawOpen').onclick=async()=>{
   if(slots[0]?.shut)draftBox.openBase();if(!slots[0]||slots[0].waits||intent!=='edit'||dialog.open)return;
   touchComposer();const token=++serial;source=slots[0];draws(false);encoding=false;dirty=false;badShape=false;chosen=null;showMore(false);setMode(liked??(narrow.matches?'loop':'paint'));cursor.hidden=true;base.removeAttribute('src');el('drawApply').disabled=true;say('正在載入底圖…');dialog.showModal();
@@ -5129,7 +5131,7 @@ controls(true);count();studio.rest();poll();
     if(maskFile!==regionFile)throw Error('遮罩已變更，請重新開啟畫布。');pc.putImageData(v,0,0);
    }
    keypoint={x:w/2,y:h/2};
-   again=kept?.source===source&&kept.data.width===w&&kept.data.height===h;if(again){pc.putImageData(kept.data,0,0);dirty=true;}kept=null;
+   const left=unapplied.get(source);again=left?.w===w&&left.h===h;if(again){const v=pc.createImageData(w,h);for(let i=0;i<left.alpha.length;i++)v.data[i*4+3]=left.alpha[i];pc.putImageData(v,0,0);dirty=true;}unapplied.delete(source);
    redraw();draws(true);el('maskOpacity').oninput();enlarge(1);
    if(finger.matches&&!sized){el('drawSize').value=Math.round(30*w/view.getBoundingClientRect().width);el('drawSize').oninput();} // as wide as a finger, however small the picture is on the screen
    showBounds();view.focus();
@@ -5162,14 +5164,16 @@ controls(true);count();studio.rest();poll();
    if(!ready||paint.width!==w||paint.height!==h){draws(false);lay(w,h);await begin();if(!here())return;}
    showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');
   }catch(e){if(token===serial&&dialog.open){
-   const keeps=ready&&dirty&&!came;if(keeps)kept={source,data:pc.getImageData(0,0,paint.width,paint.height)}; // The line was gone. What was drawn is there again the next time.
+   const keeps=ready&&dirty&&!came;if(keeps)layBy(); // The line was gone. What was drawn is there again the next time.
    draws(false);drawing=false;path=null;el('drawApply').disabled=true;say((e.message||'無法讀取底圖。')+(keeps?'畫好的選區留著，再開一次畫布就會帶回。':''));
   }}
  };
- window.noctqUnapplied=()=>dialog.open||!!kept&&kept.source===slots[0];
- dialog.addEventListener('close',()=>{if(dialog.open)return;if(ready&&dirty){kept={source,data:pc.getImageData(0,0,paint.width,paint.height)};toast('選區沒有套用。再開一次畫布就會帶回。');}el('restoreCancelNotice')?.remove();serial++;draws(false);encoding=false;drawing=false;source=null;base.removeAttribute('src');if(address)URL.revokeObjectURL(address);address='';cursor.hidden=true;});
+ window.noctqUnapplied=()=>dialog.open||unapplied.has(slots[0]);
+ dialog.addEventListener('close',()=>{if(dialog.open)return;if(ready&&dirty){layBy();toast('選區沒有套用。再開一次畫布就會帶回。');}el('restoreCancelNotice')?.remove();serial++;draws(false);encoding=false;drawing=false;source=null;base.removeAttribute('src');if(address)URL.revokeObjectURL(address);address='';cursor.hidden=true;});
  el('drawApply').onclick=async()=>{
-  if(!ready||!referenceRGB||encoding||badShape||source!==slots[0])return;const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
+  if(!ready||!referenceRGB||encoding||badShape||source!==slots[0])return;
+  if(!chosen&&regionFile){clearRegion();dirty=false;dialog.close();controls(true);toast('已拿掉選區，會改整張圖。');return;} // Cleared, so that the whole picture is changed again.
+  const token=serial;encoding=true;el('drawApply').disabled=true;say('正在建立遮罩…');
   try{const blob=await maskPng();if(token!==serial||!dialog.open||source!==slots[0])return;if(blob.size>4*1024*1024)throw Error('遮罩超過 4 MiB，請縮小畫選範圍或改用灰階 PNG。');
    const figure=regionFile?.pose;touchComposer();regionFile=new File([blob],'drawn-selection.png',{type:'image/png'});if(figure)regionFile.pose=figure;el('regionFile').value='';el('regionClear').hidden=false;el('regionStatus').textContent='已套用選區。';err();dirty=false;dialog.close();controls(true);
   }catch(e){if(token===serial&&dialog.open)say(e.message||'無法建立遮罩，請重試。');}

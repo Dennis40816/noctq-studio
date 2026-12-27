@@ -2329,8 +2329,15 @@ const flows = {
     await clear();
     // Painted, but not taken over yet.
     await paint('#drawClose'); assert.equal(await p.run('regionFile'), null); await tile(0); await differs(1, '有選區，先不換');
-    await p.click('#canvasEdit'); await same(0, 'another picture is begun without it'); await tile(1); await p.click('#canvasEdit'); await same(1);
-    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there'); await p.click('#drawClose'); await p.until(`!document.querySelector('#drawDialog').open`, 'the window of the area closes'); await p.run(`document.querySelector('#regionPanel').open=false`);
+    await p.click('#canvasEdit'); await same(0, 'another picture is begun without it');
+    const canvas = `document.querySelector('#drawDialog').open&&document.querySelector('#drawCanvas').width>0&&!document.querySelector('#drawApply').disabled`, shutCanvas = async () => { await p.click('#drawClose'); await p.until(`!document.querySelector('#drawDialog').open`); await p.run(`document.querySelector('#regionPanel').open=false`); };
+    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(canvas); assert.equal(await p.run(text('#maskStats')), '尚未選取', 'the canvas of another picture is empty'); await shutCanvas(); await tile(1); await p.click('#canvasEdit'); await same(1);
+    await p.run(`document.querySelector('#regionPanel').open=true`); await p.click('#drawOpen'); await p.until(`/已帶回上次沒有套用的選區/.test(${text('#drawMessage')})`, 'it is still there, also after the canvas was open on another picture'); await p.until(canvas);
+    // An area that is in force goes away when the canvas is cleared and applied.
+    await p.click('#drawApply'); await p.until('!!regionFile'); await p.click('#drawOpen'); await p.until(canvas); await p.click('#drawClear'); await p.click('#drawApply'); await p.until(`!document.querySelector('#drawDialog').open`, 'the canvas closes', 5000); assert.deepEqual(await p.run(`[regionFile,${text('#toastText')},document.querySelector('#regionClear').hidden]`), [null, '已拿掉選區，會改整張圖。', true]);
+    // Without one an empty canvas still asks for it.
+    await p.click('#drawOpen'); await p.until(canvas); await p.click('#drawApply'); await p.until(`/^請選取部分區域/.test(${text('#drawMessage')})`); assert.equal(await p.run(`document.querySelector('#drawDialog').open`), true);
+    await p.click('#drawClose'); await p.until(`!document.querySelector('#drawDialog').open`, 'the window of the area closes'); await p.run(`document.querySelector('#regionPanel').open=false`);
     await tile(0); await previewAction('#previewUse'); await same(0);
     // So does a wider format, until it is sent. Then the new picture is the base, and is not made wider again.
     await p.pick('#size', '1:1'); await tile(1); await differs(0, '要延伸，先不換'); assert.equal(await p.run('size.value'), '1:1');
