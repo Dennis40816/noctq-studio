@@ -49,6 +49,7 @@ LIMIT = 3600  # seconds for one video
 RATE = 24  # pictures a second, as the model was trained
 USES = {'model': 'MiniMax H3 · ComfyUI', 'use': '做影片'}
 BUSY = ('writing', 'line', 'drawing')
+GONE = 'deleted'  # An empty file in the folder of a video that was deleted while somebody still had its film open.
 CUT = '工作台中途重新啟動，這支沒有做完。請再做一次。'
 OWN = ('peak', 'back', 'before', 'asked', 'part', 'pid')  # What the page has no use for.
 # The sides have to be divisible by 32. pixels: about so many, in the shape of the picture. show: what is left after the cut.
@@ -234,6 +235,20 @@ def newer(film, item):
         return False
 
 
+def clear(folder):
+    """Delete a video that is off the list. True when nothing is left. Without the mark no folder is touched: a film that lost its note may be the only one there is."""
+    if not (folder / GONE).is_file():
+        return True
+    for path in sorted(folder.rglob('*'), key=lambda path: -len(path.parts)):
+        if path != folder / GONE:
+            with contextlib.suppress(OSError):  # Somebody plays it.
+                path.rmdir() if path.is_dir() else path.unlink()
+    if any(path.name != GONE for path in folder.iterdir()):
+        return False
+    shutil.rmtree(folder, ignore_errors=True)
+    return True
+
+
 def settle(film, target):
     """Move a finished film. It may come from another disk, so it gets its name when it is there."""
     fresh = target.with_name('new.mp4')
@@ -251,7 +266,7 @@ def reader(name):
 class Videos:
     def __init__(self, board):
         self.board, self.folder = board, CONFIG.data_dir / 'videos'
-        self.items, self.tasks, self.handles = {}, {}, {}
+        self.items, self.tasks, self.handles, self.clearing = {}, {}, {}, set()
         self.after = None  # The last picture that ComfyUI drew when a video left its models there.
         self.turn = asyncio.Lock()  # One after another, in the order in which they were asked for.
         self.pen = threading.Lock()  # The page and the thread that draws both write notes.
@@ -260,6 +275,8 @@ class Videos:
 
     def load(self, restored=False):
         for about in self.folder.glob('*/about.json'):
+            if (about.parent / GONE).is_file():
+                continue
             if restored and about.parent.name in self.items:
                 continue  # A live task still owns this video.
             try:
@@ -303,6 +320,28 @@ class Videos:
         rows, self.waiting = sorted(self.waiting, key=lambda item: (item['id'] not in self.cut, item['asked']['at'])), []
         for item in rows:
             self.start(item)
+        for mark in self.folder.glob('*/' + GONE):
+            self.clear_later(mark.parent)
+
+    async def delete(self, item):
+        """Off the list at once. Windows keeps a film that somebody plays, so its folder gets a mark and goes as soon as it can. Returns whether it is gone."""
+        place = self.place(item)
+        with contextlib.suppress(FileNotFoundError):
+            await asyncio.to_thread((place / GONE).touch)
+        with self.pen:  # No note is written after this one.
+            self.items.pop(item['id'], None)
+        gone = await asyncio.to_thread(clear, place)
+        if not gone:
+            self.clear_later(place)
+        return gone
+
+    def clear_later(self, folder):
+        async def run():
+            while not await asyncio.to_thread(clear, folder):
+                await asyncio.sleep(5)
+        task = asyncio.create_task(run())
+        self.clearing.add(task)
+        task.add_done_callback(self.clearing.discard)
 
     def busy(self):
         return any(not task.done() for task in self.tasks.values())
@@ -321,8 +360,10 @@ class Videos:
                     raise
                 threading.Thread(target=self.write_later, args=(item,), daemon=True, name='NoctQ note of a video').start()
 
-    def write_down(self, item):
+    def write_down(self, item, later=False):
         with self.pen:
+            if later and self.items.get(item['id']) is not item:
+                return  # It was deleted.
             place = self.place(item)
             place.mkdir(parents=True, exist_ok=True)
             fresh = place / f'about.{uuid.uuid4().hex[:8]}.new'
@@ -337,10 +378,10 @@ class Videos:
     def write_later(self, item):
         """A virus scanner or the backup reads the note at this moment, and Windows does not let it be replaced. What is written then is the newest."""
         wait = .05
-        while self.items.get(item['id']) is item:
+        while True:
             time.sleep(wait)
             try:
-                return self.write_down(item)
+                return self.write_down(item, True)
             except OSError:
                 wait = min(2, wait * 1.5)
 
@@ -853,9 +894,7 @@ def mount_video(app, board):
         item = one(req)
         if item['state'] in BUSY:
             return board.error(409, '這支影片正在做，請先停止。')
-        await asyncio.to_thread(shutil.rmtree, videos.place(item), True)
-        videos.items.pop(item['id'], None)
-        return board.reply({'ok': True})
+        return board.reply({'ok': True, 'gone': await videos.delete(item)})
 
     async def file(req):
         item, name = one(req), req.match_info['file']
@@ -878,7 +917,7 @@ def mount_video(app, board):
 
     async def end(app):
         videos.over = True
-        for task in videos.tasks.values():
+        for task in [*videos.tasks.values(), *videos.clearing]:
             task.cancel()
 
     app.on_startup.insert(0, begin)  # Before the pictures that wait: ComfyUI may still draw a video, and that one holds the card.

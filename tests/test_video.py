@@ -556,6 +556,29 @@ class Page(unittest.TestCase):
         found = self.until(self.ask(way='lively', picture=None), 'done', 'failed')
         self.assertEqual((found['state'], found['sent'], found['picture']), ('done', '蒸氣上升', False), found)
 
+    def test_a_video_that_somebody_plays_is_deleted_as_soon_as_that_ends(self):
+        def wait(folder):
+            for _ in range(300):
+                if not folder.exists():
+                    return True
+                time.sleep(.03)
+        home, one, two, lost = self.lab.folder / 'data/videos', *(self.ask(way='lively') for _ in range(3))
+        for jid in (one, two, lost):
+            self.until(jid, 'done')
+        with (home / one / 'video.mp4').open('rb'):
+            self.assertEqual(self.lab.call(f'/api/videos/{one}/delete', {}), (200, {'ok': True, 'gone': False}))
+            self.assertEqual(self.lab.call(f'/api/videos/{one}/video.mp4', raw=True)[0], 404, 'it is off the list at once')
+            self.assertEqual({p.name for p in (home / one).iterdir()}, {'video.mp4', video.GONE})
+        self.assertTrue(wait(home / one), 'the film goes later')
+        with (home / two / 'video.mp4').open('rb'), (home / two / 'about.json').open('rb'):
+            self.lab.call(f'/api/videos/{two}/delete', {})
+            self.lab.board.kill()
+        (home / lost / 'about.json').unlink()
+        self.lab.board.start()
+        self.assertNotIn(two, [v['id'] for v in self.lab.call('/api/videos')[1]['videos']])
+        self.assertTrue(wait(home / two), 'the next start does it too')
+        self.assertTrue((home / lost / 'video.mp4').is_file(), 'a film that only lost its note stays')
+
     def test_half_an_emoji_does_not_take_the_page_away(self):
         jid = self.ask(way='lively', picture=None, words='貓 \ud83d')
         found = self.until(jid, 'done', 'failed')
