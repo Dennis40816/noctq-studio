@@ -2607,6 +2607,57 @@ class CutOff(unittest.TestCase):
         jobs = self.drawn(3)
         self.assertEqual([(j['status'], j['prompt']) for j in jobs], [('done', p) for p in (jobs[0]['prompt'], *words)], [j['error'] for j in jobs])
 
+    def test_every_picture_gets_its_own_words_also_after_it(self):
+        """The first one has the words that the person read, and the others count on from there."""
+        writer = {'writer': '版本<number>：一碗蕎麥麵放在木桌上，熱氣慢慢往上，窗邊的光線從左側照來，碗的邊緣有細小的裂紋，桌面有一道刻痕。'}
+        asked = dict(prompt='一碗蕎麥麵', expand=True, count=4, vary=True, first='我讀過的這一句，桌上有一碗麵。')
+        whole = [asked['first'], '版本2', '版本3', '版本4']
+
+        def words(jid):
+            return [(j['status'], j['prompt'] if j['prompt'] == asked['first'] else j['prompt'][:3]) for j in self.drawn(1) if j.get('batch') == jid]
+        self.lab.control(**writer)
+        jid = self.lab.submit(**asked)
+        for nth in (0, 1, 2):  # With several, two, and one still to come.
+            until = time.monotonic() + 40
+            while (now := next((j for j in self.now()['jobs'] if j.get('nth') == nth and j['step'] >= 1 and j['status'] == 'running'), None)) is None and time.monotonic() < until:
+                time.sleep(.05)
+            self.assertTrue(now, nth)
+            self.all_ends()
+            self.lab.control(**writer)
+        self.assertEqual(words(jid), [('done', w) for w in whole])
+        # Lost twice. By hand it goes on with all of them, and each has words of its own.
+        jid = self.lab.submit(**asked)
+        for _ in range(2):
+            self.begun(jid)
+            self.all_ends(comfy=True)
+            self.lab.control(**writer)
+        self.lab.wait(jid, ('failed',), where=lambda j: '沒有留下' in j['error'])
+        self.assertEqual(self.lab.call('/api/again', {'id': jid, 'instead': True})[0], 202)
+        self.assertEqual(words(jid), [('done', w) for w in whole])
+
+    def test_a_model_that_fills_a_gap_counts_as_sent(self):
+        """It is loaded for that. When it ends the computer, it must not do so at every start."""
+        slow = {'writer': '{"slot_0":"冬天"}', 'steps_delay': .6}
+        self.lab.control(**slow)
+        jid = self.lab.submit(prompt='一隻貓', style={'name': '卡片', 'text': '一張[季節]主題的卡片。', 'soft': True}, style_gaps=True)
+        for tries in (0, 1):
+            self.lab.wait(jid, ('running',), where=lambda j: '空格' in j['stage'] and self.lab.control()['asked'])
+            self.assertEqual([row[2:] for row in self.noted()], [(1, tries)])
+            self.all_ends(comfy=True)
+            self.lab.control(**slow)
+        self.lab.wait(jid, ('failed',), where=lambda j: '沒有留下' in j['error'])
+        # The same for the words about what the first picture missed.
+        said = self.lab.run('''import noctq_board as b
+seen = []
+b.keep_note = lambda jid, sent=None: seen.append(sent)
+def ask(text, points, *_):
+    seen.append(points)
+    raise b.Unchanged('no words')
+b.point_out = ask
+b.write_missed('a' * 32, {'missed': ['a hat'], 'expanded': True, 'seed': 1}, 'a cat')
+print(seen)''')
+        self.assertEqual(said, "[True, ['a hat'], False]")
+
     def test_what_waited_for_the_card_was_never_sent(self):
         other = Lease(self.lab.folder / 'lease', 'other')
         with other.hold('train'):

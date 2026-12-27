@@ -566,18 +566,23 @@ def put_details(opts, prompt, pictures=(), number=0):
     return text, text
 
 
+def number_of(row, opts):
+    """Which picture of its sentence this is, when each one gets words of its own. Its place among the brothers says it, also when a crash has cut the batch in two."""
+    return (row['nth'] or 0) if opts.get('vary') else 0
+
+
 def write_details(jid, opts, prompt, pictures=(), clock=None):
     """Store the longer text with the job before the picture starts. A batch writes it once and keeps it, or writes another one for every picture."""
     run = batch if batch and batch['current'] == jid else None
     vary = run and opts.get('vary')
-    number = len(run['ids']) - 1 if vary else 0
+    number = number_of(get(jid), opts)
     if clock and is_large(opts.get('helper')) and not ahead.has(key_for(prompt, opts), [opts['seed']]):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
         progress(jid, stage='補寫畫面細節', step=0, total=0)
     keep_note(jid, sent=True)
     with one_text():
         if vary:
-            progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
+            progress(jid, stage=f"補寫第 {len(run['ids'])} 份，共 {run['total']} 份")
         text, name = put_details(opts, prompt, pictures, number)
         changed = {'prompt': name} if name else {}
         update(jid, options=opts, **changed)
@@ -622,8 +627,8 @@ class Further:
 
 
 def write_further(jid, run, number, pictures=()):
-    """The words for the next pictures of this batch, as long as the large model is there."""
-    ready = run.setdefault('words', [])
+    """The words for the next pictures of this batch, as long as the large model is there. number: of the first of them, see number_of()."""
+    ready, begun = run.setdefault('words', []), len(run['ids'])
 
     def wanted():
         return batch is run and run['left'] > len(ready)
@@ -631,8 +636,8 @@ def write_further(jid, run, number, pictures=()):
     try:
         while wanted() and len(ready) < WRITTEN_AT_ONCE - 1:
             opts = json.loads(run['options'])
-            opts['seed'] = (opts['seed'] + number + len(ready)) % 2**32
-            progress(jid, stage=f"補寫第 {number + len(ready) + 1} 份，共 {run['total']} 份")
+            opts['seed'] = (opts['seed'] + begun + len(ready)) % 2**32
+            progress(jid, stage=f"補寫第 {begun + len(ready) + 1} 份，共 {run['total']} 份")
             with noctq_steps.for_others():
                 _, name = put_details(opts, run['prompt'], pictures, number + len(ready))
             if not name:  # Something is wrong with the model. The picture tries it again when it is its turn.
@@ -691,7 +696,7 @@ def write_waiting(jid, opts, clock=None):
                         noctq_steps.told.get()('made', made=wrote + written)
                         progress(jid, stage=f'補寫第 {along + 2} 件（排隊中）' + (f'，第 {len(ready) + 1} 份' if count > 1 else ''))
                         with noctq_steps.for_others():
-                            _, name = put_details(theirs, row['prompt'], pictures, len(ready))
+                            _, name = put_details(theirs, row['prompt'], pictures, number_of(row, asked) + len(ready))
                         if 'write_note' in theirs or not name and (ready or not pictures):  # Something is wrong with the model. The job tries it again when it is its turn.
                             break
                         first = first or theirs  # Of an edit it may be drawn from the words as they were typed, and has no other name then.
@@ -718,15 +723,17 @@ def write_waiting(jid, opts, clock=None):
         clock.way.enter('write', opts['helper'], times=clock.texts, **noctq_steps.with_others(written))
 
 
-def write_missed(opts, text, pictures=()):
+def write_missed(jid, opts, text, pictures=()):
     """The text for one more picture, with where and how the missed things show. Only when the helper wrote for the first one too."""
     points = opts.get('missed') or []
     if points and text and opts.get('expanded') and not opts.get('style_only'):
+        keep_note(jid, sent=True)
         try:
             with one_text(), thinking(opts.get('think')):
                 text = point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or '')
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
+        keep_note(jid, sent=False)
     return redraw.stressed(text, points, bool(pictures))
 
 
@@ -858,8 +865,10 @@ async def process(jid, opts, reference, prompt):
             await comfy_back(jid)
         if opts.pop('gaps', None):
             progress(jid, stage='補上畫風的空格')
+            await asyncio.to_thread(keep_note, jid, True)
             opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
+            await asyncio.to_thread(keep_note, jid, False)
         helpers = beside.of(opts)
         sizes.fine.set(bool(opts.get('fine')))  # The threads that draw get a copy of it.
         sizes.chosen.set((opts.get('sampler'), opts.get('schedule')))
@@ -872,7 +881,7 @@ async def process(jid, opts, reference, prompt):
 
             def better(text, *a):
                 with one_text():  # A large model is loaded once for the words and for the missed points.
-                    return write_missed(opts, write(text, *a), *a)
+                    return write_missed(jid, opts, write(text, *a), *a)
             rewrite = better if opts.get('missed') or opts.get('expand') else None
             if opts.get('refine'):
                 res = await asyncio.to_thread(refine, reference, prompt, seed, bool(opts.get('turbo')), style=await asyncio.to_thread(still_worn, opts))
@@ -1127,6 +1136,8 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
     try:
         prompt, opts = redraw.instead(row) if instead else redraw.again(row, points)
         opts.update(by_itself or {})
+        if not instead:
+            opts.pop('vary', None)  # It is one picture. When it needs words, they are those of the first one.
         plan = opts.pop('line', None) or {}
         count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
         if not fixed:
@@ -1135,7 +1146,7 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         made = await asyncio.to_thread(clone_references, row['id'], token, opts, row['reference'])
         share(opts, token, reference, count)
         if waits and plan:
-            opts['line'] = {k: plan[k] for k in ('count', 'fixed') if k in plan}
+            opts['line'] = plan
         await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
         if instead:
             need_instead({row['id']: token})
@@ -1149,7 +1160,7 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
     if waits:
         join_line(token, prompt, opts)
     else:
-        begin(token, prompt, reference, opts, count, fixed, get(token)['batch'])
+        begin(token, prompt, reference, opts, count, fixed, get(token)['batch'], plan=plan)
         serve()
 
 
@@ -1563,10 +1574,11 @@ def following(batch):
     if batch.get('words'):  # Written while the large model was there.
         ready = batch['words'].pop(0)
         prompt = ready.pop('prompt')
-        for key in ('expand', 'vary', 'first'):
+        for key in ('expand', 'vary'):
             opts.pop(key, None)
         opts.update(ready)
-    opts.pop('asked_seed', None)
+    for key in ('asked_seed', 'first'):  # They belong to the first one.
+        opts.pop(key, None)
     opts['series'] = batch['id']
     opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
     return token, opts, prompt
@@ -1715,7 +1727,7 @@ async def recover(rows):
             if batch:
                 batch.update(failed=batch['failed'] + 1, reason=reason)
                 if lost and batch['left']:  # This picture may bring the computer down, and the others like it. Drawn anew by hand, it brings them along, see redraw.instead().
-                    more['options'] = {**opts, 'line': {'count': 1 + batch['left'], 'fixed': bool(batch['step'])}}
+                    more['options'] = {**opts, 'line': plan_of(batch, opts, 1 + batch['left'])}
                     end_batch()
             await settle(jid, status='failed', stage='未完成', error=reason, **more)
             if batch and (job := await asyncio.to_thread(go_on, batch, jid)):
