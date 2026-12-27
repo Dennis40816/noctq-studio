@@ -524,11 +524,11 @@ def _details_for(opts, prompt, pictures, number):
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail, own = opts.get('detail'), bool(opts.get('own_words'))
     if opts.get('hint'):  # The text in the box, with what the person wants different.
-        return revise(prompt, opts['hint'], seed, helper, pictures, noctq_graph.to_avoid(opts.get('negative')))
+        return revise(prompt, opts['hint'], seed, helper, pictures, noctq_graph.to_avoid(opts.get('negative'), bool(pictures)))
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle(style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number)
+        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number, noctq_graph.to_avoid(opts.get('negative'), True))
     return ahead.take(noctq_ahead.key_of(prompt, opts), seed) or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
 
 
@@ -2670,11 +2670,12 @@ def check_request(b):
     else:
         writes = not (refining or extend_only or (backdrop and has_first))
     # The eight step model has no second pass that could avoid something. Own words to avoid still reach whoever writes the details.
+    # No way of editing has that pass, so there only the writer reads them.
     turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora)
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
-        'previous': b.get('previous') if has_first else None, 'negative': None if has_first else negative, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
+        'previous': b.get('previous') if has_first else None, 'negative': negative if not has_first else (negative or '').strip() or None if writes and not style_only else None, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}

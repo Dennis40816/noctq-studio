@@ -566,6 +566,23 @@ class BoardFlow(unittest.TestCase):
             anew = self.main.wait(self.main.submit(expand=True, **body))
             self.assertEqual((anew['status'], anew['prompt'], anew['options']['typed']), ('done', f'{long}. {more}', long), anew)  # Writing it anew would make it shorter.
 
+    def test_what_an_edit_is_to_leave_out_reaches_the_writer_and_nobody_else(self):
+        words = '桌面乾淨，木紋清楚，只有一盞檯燈亮著，暖黃色的光落在桌角，其他東西的位置和取景都維持不變。'
+        self.main.control(writer=words)
+        asked = lambda: json.dumps(self.main.control()['last_writer'], ensure_ascii=False)
+        edit = {'prompt': '把檯燈打開', 'upload': png(picture()), 'negative': ' 杯子、text '}
+        job = self.main.wait(self.main.submit(expand=True, **edit))
+        self.assertEqual((job['status'], job['prompt'], job['options']['negative']), ('done', words, '杯子、text'), job)
+        self.assertIn('see this in the finished picture: 杯子、text', asked())  # Also a word that is usual for a new picture.
+        status, seen = self.main.call('/api/write-preview', edit)
+        self.assertEqual((status, seen['text']), (200, words), seen)
+        self.assertIn('finished picture: 杯子', asked())
+        status, _ = self.main.call('/api/write-preview', {**edit, 'negative': ''})
+        self.assertEqual(status, 200)
+        self.assertNotIn('finished picture', asked())
+        plain = self.main.wait(self.main.submit(**{**edit, 'negative': '  '}))
+        self.assertIsNone(plain['options'].get('negative'), plain)
+
     def test_details_can_be_read_before_anything_is_drawn(self):
         before = len(self.main.call('/api/jobs')[1]['jobs'])
         status, first = self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft'})

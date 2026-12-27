@@ -133,6 +133,9 @@ NOTES = {
 # The look itself is added to the answer afterwards, so the writer only has to stay out of its way.
 AVOIDED = ('The user does not want to see this in the picture: {}\nAdd none of it. Do not mention it either, not even to say that it is missing. '
            'What the request itself asks for stays.')
+# The picture of an edit may show it already. No way of editing reads excluded words, so only this text can take it away.
+EDIT_AVOIDED = ('The user does not want to see this in the finished picture: {}\nLook whether it is in the picture to edit. If it is, also take it away: name its place and '
+                'say what is seen there now. If it is not there, add none of it and do not mention it at all. What the request itself asks for stays.')
 STYLED = ('Art style, chosen by the user: {}\nIt is added to your answer word for word, so never repeat or reword it. It already says how a face, eyebrows, '
           'eyes, a nose, a mouth, strands of hair, skin, highlights and shadows are drawn. For every person, write what the style does not know, one short '
           'sentence for each point, in this order:\n1. Who it is, with visible signs of the age that the text says, such as white hair and wrinkles for an '
@@ -516,7 +519,7 @@ Rules:
 
 def revise(text, hint, seed, helper=BUILT_IN, pictures=(), avoid=''):
     """Call it while holding the graphics card. The description again, with what the person wants different, or Unchanged."""
-    system = REVISE_SYSTEM + ('\n' + AVOIDED.format(avoid) if avoid else '')
+    system = REVISE_SYSTEM + ('\n' + (EDIT_AVOIDED if pictures else AVOIDED).format(avoid) if avoid else '')
     answer = _write(hint, system, f'Description:\n{text}\nChange:\n{hint}', seed, helper, pictures=pictures, temperature=.4)
     return traditional(answer, text + hint)
 
@@ -549,13 +552,16 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False, number=0):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False, number=0, avoid=''):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
 
     number: which picture of a batch this text is for. From the second one on, the same change is said in another way.
 
+    avoid: what the person does not want to see, in the picture now or added by the change.
+
     style: another one than the picture has. In its own style the writer sees everything that there is to know."""
-    note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '')
+    unwanted = '\n' + EDIT_AVOIDED.format(avoid) if avoid else ''
+    note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '') + unwanted
 
     def further(done, place=None):
         return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
@@ -565,7 +571,7 @@ def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, deta
         added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
-    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + wording(number) + reminder, seed, helper, pictures=pictures, temperature=.4)
+    answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + unwanted + wording(number) + reminder, seed, helper, pictures=pictures, temperature=.4)
     answer = _no_trace(text, _one_pose(text, traditional(answer, text)))
     return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 

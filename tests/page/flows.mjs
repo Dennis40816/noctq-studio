@@ -776,6 +776,24 @@ const flows = {
     assert.equal(await p.run('studio.making()'), true, 'and the page of the change stays'); const before = await p.run('data.jobs.length');
     await p.click('#setOpen'); await p.until(open); await p.click('#setGo'); await p.until(`data.jobs.length===${before + 1}&&!!data.jobs[0].reference_url`, 'the change begins');
   },
+  async leaveout() {
+    // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
+    const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
+    const calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where);
+    await p.phone(412, 836); await p.go(HOME); await make('桌上的檯燈'); await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until('!!slots[0]&&!usesText()');
+    await p.type('#prompt', '把檯燈打開'); assert.deepEqual(await p.run(`[writesNow(),writesDetails(),document.querySelector('#writeDetails').disabled]`), [false, false, false]);
+    await p.click('#setOpen'); await p.click('#exampleMenu>summary'); await p.until(see('#negativeText')); assert.equal(await p.run(`document.querySelector('#negativeText').value`), '', 'the words for a new picture stay there');
+    await p.type('#negativeText', '杯子、文字'); assert.deepEqual(await p.run(`[document.querySelector('#negativeState').textContent,writesDetails(),wantedNegative]`), [' · 由補寫避開', true, null]); await p.run(`document.querySelector('#negativeBox').scrollIntoView({block:'center'})`); await calm('the field'); await look('field');
+    await p.key('Escape', 27); await p.key('Escape', 27); await p.until(`${chips}.includes('不要出現：杯子、文字 ×')`); await calm('its sign'); await look('sign');
+    assert.deepEqual(await p.run(`[document.querySelector('#writeDetails').checked,document.querySelector('#writeDetails').disabled]`), [true, true]);
+    await p.run(`quantity.value='2';quantity.oninput()`); const before = await p.run('data.jobs.length'); await p.click('#submit'); await p.until(`data.jobs.length===${before + 2}&&data.jobs.slice(0,2).every(j=>j.status==='done')`, 'both are drawn');
+    assert.deepEqual(await p.run(`data.jobs.slice(0,2).map(j=>[j.options.negative,j.options.expanded,j.options.typed])`), Array(2).fill(['杯子、文字', true, '把檯燈打開']), 'the first one as well');
+    // It is kept through a new load, says nothing to a new picture, and goes with one press.
+    await p.go(HOME); await p.until('studio&&data.jobs.length>0'); assert.deepEqual(await p.run(`[wantedAvoid,ownNegative()]`), ['杯子、文字', false]);
+    await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`!!slots[0]&&${chips}.includes('不要出現：杯子、文字 ×')`); await p.click('#oddThings [data-odd=negative]'); await p.until(`!wantedAvoid&&!${chips}.length`, "one press takes them away");
+    // The settings of that job bring it back.
+    await p.run(`restore(data.jobs[0])`); await p.until(`wantedAvoid==='杯子、文字'`); assert.equal(await p.run('writesDetails()'), true);
+  },
   async combos() {
     // Changing a picture, with everything that can be on that page at once: an area, a second picture, a style, unusual settings, and few or many words. No combination pushes something away.
     const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [], shots = process.env.NOCTQ_PAGE_SHOTS;
@@ -1898,6 +1916,99 @@ const flows = {
     await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // One line, one sheet with five rows, and the rest on one page. Whatever the program could do before is still there: each control is reached with real presses, and its old name leads to it.
+  async dummy() {
+    const get = expression => p.run(expression), poses = () => get('videoDummy.get()');
+    const shot = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `dummy-${name}.png`)); } };
+    const joint = j => get(`(()=>{const c=document.querySelector('#dummyCanvas'),r=c.getBoundingClientRect(),p=VideoPose.between(videoDummy.get(),Number(document.querySelector('#dummySeek').value))[${j}];return [r.left+p[0]*r.width,r.top+p[1]*r.height]})()`);
+    const drag = async (j, dx, dy) => { const a = await joint(j); await p.drag(a, [a[0]+dx,a[1]+dy]); };
+    await p.phone(412, 836); await p.click('#homeWays [data-way=video]');
+    await p.until(`location.pathname==='/video'&&!!document.querySelector('#setOpen').textContent`);
+    assert.equal(await get(`document.querySelector('#dummyOpen').hidden`), false);
+    await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.click('#dummyOpen'); await p.until(`document.querySelector('#dummy').open`);
+    assert.equal(await get('document.activeElement.id'), 'dummyClose', 'opening never calls the keyboard');
+    await p.pick('#dummyPreset','wave');assert.equal((await poses()).length,7);await p.pick('#dummyPreset','stand');
+    const first = await poses(); await drag(4, -24, -32); const moved = await poses();
+    assert.notDeepEqual(moved[0].joints[4], first[0].joints[4], 'the hand was dragged');
+    const [handX,handY]=await joint(4);await p.send('Input.dispatchMouseEvent',{type:'mousePressed',x:handX,y:handY,button:'left',clickCount:1});await shot('grab');await p.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:handX,y:handY,button:'left',clickCount:1});
+    // A sentence is posed by the helper, played at once, and changed by the next one. A press while it works takes it back.
+    const calm=await poses(),pose=(t,hand)=>({t,view:'front',x:.5,body:'stand',right_hand:hand,left_hand:'down'}),error=text('#dummyError');
+    await p.click('#dummyPut');await p.until(`!document.querySelector('#dummyError').hidden`);assert.match(await get(error),/先寫想要的動作/);
+    await p.type('#dummyWish','揮手');await p.click('#dummyPut');await p.until(`/動作沒有擺出來/.test(${error})`);assert.deepEqual(await poses(),calm);assert.equal(await get(`document.querySelector('#dummyWish').value`),'揮手','the sentence stays for another try');
+    p.problems.splice(0,p.problems.length,...p.problems.filter(x=>!/status of 400/.test(x))); // The helper that would not pose.
+    await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'beside head')]})});
+    await p.click('#dummyPut');await p.until(`videoDummy.get().length===3`);assert.equal(await get(`document.querySelector('#dummyPlay').title`),'停止','it plays at once');
+    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/要改哪裡/);
+    const posed=await poses();await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'up')]})});
+    await p.type('#dummyWish','最後手舉直');await p.click('#dummyPut');await p.until(`videoDummy.get()[2].said.right_hand==='up'`);const changed=await poses();assert.deepEqual(changed.slice(0,2),posed.slice(0,2));assert.notDeepEqual(changed[2].joints,posed[2].joints);await shot('posed');
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),posed);
+    const [px,py]=await get(`(()=>{const r=document.querySelector('#dummyCanvas').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`),touch=(type,...at)=>p.send('Input.dispatchTouchEvent',{type,touchPoints:at.map((x,id)=>({x,y:py,id}))});
+    await touch('touchStart',px-30,px+30);await touch('touchMove',px-15,px+15);await touch('touchEnd');
+    const smaller=await poses(),tall=row=>row.joints[8][1]-row.joints[1][1];smaller.forEach((row,i)=>assert.ok(Math.abs(tall(row)/tall(posed[i])-.5)<.01,'two fingers place every pose'));
+    await p.click('#dummyUndo');await p.click('#dummyUndo');assert.deepEqual(await poses(),calm);
+    const beforePinch=await poses(),[cx,cy]=await get(`(()=>{const r=document.querySelector('#dummyCanvas').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx-30,y:cy,id:0},{x:cx+30,y:cy,id:1}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:cx-45,y:cy,id:0},{x:cx+45,y:cy,id:1}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    const scaled=await poses();assert.ok(Math.abs((scaled[0].joints[8][1]-scaled[0].joints[1][1])/(beforePinch[0].joints[8][1]-beforePinch[0].joints[1][1])-1.5)<.01);
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),beforePinch);
+    await p.click('#dummyAdd'); assert.equal((await poses()).length, 2); await drag(4, 32, -24);
+    await p.type('#dummyTime', '3'); await p.key('Tab', 9); assert.equal((await poses())[1].time, 3);
+    const saved = await poses();
+    await p.type('#dummyTime','5');await p.key('Tab',9);await p.click('#dummyAdd');assert.equal((await poses())[2].time,5);
+    await p.click('#dummyUndo');await p.click('#dummyUndo');assert.deepEqual(await poses(),saved,'a pose at the end still allows another pose');
+    await p.click('#dummyDelete'); assert.equal((await poses()).length, 1);
+    await p.click('#dummyUndo'); assert.deepEqual(await poses(), saved);
+    const still = await get(`document.querySelector('#dummyCanvas').toDataURL()`);
+    await p.click('#dummyPlay'); await sleep(300);
+    assert.ok(parseFloat(await get(`document.querySelector('#dummyClock').textContent`)) > .1);
+    assert.notEqual(await get(`document.querySelector('#dummyCanvas').toDataURL()`), still);
+    await p.click('#dummyPlay');
+    await get(`document.querySelector('#dummySeek').value=1;document.querySelector('#dummySeek').dispatchEvent(new Event('input'))`);
+    await drag(4,-8,-8);assert.equal((await poses()).length,3);assert.equal((await poses())[1].time,1);
+    await p.click('#dummyUndo');assert.deepEqual(await poses(),saved,'editing a preview moment can be undone');
+    for (const [w,h] of [[412,836],[360,640],[844,390],[1440,900]]) for (const large of [false,true]) {
+      if(w>1000){await p.touch(false);await p.size(w,h);}else await p.phone(w,h);
+      await get(`document.documentElement.style.setProperty('text-size-adjust','${large?'130%':'100%'}');document.documentElement.style.fontSize='${large&&w>1000?'19.5px':''}';document.querySelector('#dummyTools').scrollTop=0`); await sleep(120);
+      assert.deepEqual(await get(OVERLAPS), [], `${w}x${h} text ${large?130:100}`);
+      assert.deepEqual(await get(SMALL), [], `${w}x${h} has reachable controls`);
+      const layout = await get(`(()=>{const box=q=>document.querySelector(q).getBoundingClientRect(),d=box('#dummy'),c=box('#dummyCanvas'),f=box('#dummy footer');return [document.documentElement.scrollWidth<=innerWidth,d.left>=0&&d.right<=innerWidth,d.top>=0&&d.bottom<=innerHeight,c.height>80&&c.width>40,c.bottom<=f.top-8,f.bottom<=d.bottom-15]})()`);
+      assert.ok(layout.every(Boolean), `${w}x${h} layout: ${layout}`);
+      await shot(`${w}x${h}${large?'-130':''}`);
+    }
+    await p.phone(412,836); await get(`document.documentElement.style.removeProperty('text-size-adjust');document.documentElement.style.removeProperty('font-size')`);
+    await p.click('#dummyDone'); await p.until(`!document.querySelector('#dummy').open`);
+    assert.equal(await get(`document.querySelector('#dummyMini').hidden`), false); assert.deepEqual(await get(OVERLAPS), []); await shot('form');
+    assert.equal(await get(`document.querySelector('#dummyNote').textContent`), '句子要和動作一樣。');
+    await get('location.reload()'); await p.until(`document.readyState==='complete'&&typeof videoDummy==='object'&&!!document.querySelector('#setOpen').textContent`);
+    assert.deepEqual(await poses(), saved, 'the browser kept the draft');
+    await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
+    await p.click('#dummyOpen'); await p.key('Escape',27); await p.until(`!document.querySelector('#dummy').open`);
+    await p.click('#dummyOpen'); await p.press(1,200); await p.until(`!document.querySelector('#dummy').open`, 'a tap outside closes');
+    await p.click('#dummyOpen');
+    const [x,y]=await get(`(()=>{const r=document.querySelector('#dummyTitle').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+    await p.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+40,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+140,id:0}]});
+    await p.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await p.until(`!document.querySelector('#dummy').open`, 'pulling down closes');
+    await control({film:'integrated_multimodal_description: [Shot 1] A person raises a hand from 0 to 3 seconds.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A'});
+    await p.type('#words','她慢慢抬手。'); await p.click('#go'); await p.until(`!document.querySelector('#plan').hidden&&!document.querySelector('#make').hidden`); assert.equal(await get(`document.querySelector('#planMore').open`),true,'words without steps are there to be changed');
+    let videos = await get(`fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`);
+    assert.deepEqual(videos[0].poses,saved,'the server received the numbered joints and times');
+    const writer = await (await control({})).json(); assert.match(writer.last_writer['29'].inputs.value,/movement of the person in time order/);
+    await p.click('#make'); await p.until(`!!document.querySelector('#snap video')`);
+    const state = await (await control({})).json(); assert.equal(state.last_film.held.inputs.strength,1); assert.deepEqual(state.last_film.guide.inputs.model,['held',0]);
+    await p.click('text=做大'); await p.until(`document.querySelectorAll('#snap video').length===2`);
+    videos = await get(`fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`);assert.deepEqual(videos[0].poses,saved);
+    const grown=await (await control({})).json();assert.deepEqual(grown.last_film.guide2.inputs.model,['lora',0]);
+    await p.click('#watch [data-back]'); await p.until(`!document.querySelector('#works').hidden`); await p.click('#dummyOpen'); await p.click('#dummyOff'); assert.deepEqual(await poses(),[]); assert.equal(await get(`document.querySelector('#dummy').open`),false);
+    await p.click('.work'); await p.until(`!document.querySelector('#watch').hidden`); await p.click('#reuse'); await p.until(`!document.querySelector('#dummyMini').hidden`);
+    await p.click('#setOpen'); await p.click('#long [data-is="10"]'); assert.deepEqual((await poses()).map(row=>row.time),saved.map(row=>row.time*2),'a longer video has the same movement, slower'); await p.click('#long [data-is="5"]'); await p.click('#setClose');
+    assert.deepEqual(await poses(),saved,'the card restores the movement');
+    await p.click('#first'); await p.click('#pickOff'); await p.until(`document.querySelector('#firstShown').hidden`); await p.click('#dummyOpen'); await shot('floor'); await p.key('Escape',27);
+    await p.click('#dummyOpen');await p.click('#dummyDelete');await p.click('#dummyDelete');assert.deepEqual(await poses(),[]);assert.equal(await get(`document.querySelector('#dummy').open`),false);
+  },
   async allofthem() {
     // 230 pictures, 20 of them in a folder. Each list goes on to the oldest one, also when an answer gets lost on the way.
     const id = n => n.toString(16).padStart(32, '0'), post = async (what, body) => { const r = await fetch(HERE + 'api/' + what, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-NoctQ-Board': '1', Origin: HERE.slice(0, -1)}, body: JSON.stringify(body)}); assert.equal(r.status, 200); return r.json(); };
@@ -1917,47 +2028,66 @@ const flows = {
     for (let n = 0; n < 60 && await p.run('wallGoesOn()'); n++) { await p.run(lower); await sleep(300); offered ||= await p.run(`lost>0&&!document.querySelector('#reelMore').hidden&&document.querySelector('#reelMore').textContent==='再載入一次'`); }
     assert.deepEqual([await p.run(`data.jobs.filter(j=>!j.folder).length`), await p.run('lost'), offered], [210, 2, true], 'the wall reaches the oldest picture, and offers to go on after a loss');
     // The page of the videos shows those in the folder as well.
-    await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!document.querySelector('#mine').hidden`);
-    await p.run(lose); await p.click('#mine'); const picks = `document.querySelectorAll('#pickGrid button').length`; await p.until(`${picks}>=60`); await look('pick');
+    await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen').textContent`);
+    await p.run(lose); await p.click('#first'); const picks = `document.querySelectorAll('#pickGrid button').length`; await p.until(`${picks}>=60`); await look('pick');
     let again = 0; for (let n = 0; n < 80 && !(await p.run(`document.querySelector('#pickMore').hidden`)); n++) { await p.run(`(e=>{e.scrollTop=e.scrollHeight;})(document.querySelector('#pick'))`); await sleep(200); if (await p.run(`!!document.querySelector('#pickMore').dataset.lost`)) { again++; await look('pick-lost'); await p.click('#pickMore'); } }
     assert.deepEqual([await p.run(picks), again > 0], [230, true], 'every picture can be chosen'); assert.equal(await p.run(`new Set([...document.querySelectorAll('#pickGrid img')].map(e=>e.src)).size`), 230, 'each of them once');
   },
   async film() {
-    // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
+    // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed line by line before anything is made.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };
-    const tidy = where => p.run(`(()=>{const w=innerWidth,page=document.querySelector('dialog[open]')||document,bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>e.tagName+'#'+e.id+'.'+e.className));
-      const all=[...page.querySelectorAll('button,a,summary,textarea')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect();
-      all.forEach((a,i)=>{const r=box(a);if(w<1000&&r.height<43.5&&!a.closest('.switch'))bad.push('small '+(a.id||a.textContent));all.slice(i+1).forEach(b=>{const s=box(b);if(a.contains(b)||b.contains(a)||a.parentElement===b.parentElement&&a.closest('.switch'))return;const x=Math.max(s.left-r.right,r.left-s.right),y=Math.max(s.top-r.bottom,r.top-s.bottom);if(Math.max(x,y)<7.5)bad.push('close '+(a.id||a.textContent)+' / '+(b.id||b.textContent));});if(a.scrollWidth>a.clientWidth+1&&a.tagName!=='TEXTAREA')bad.push('cut '+(a.id||a.textContent));});
+    const tidy = where => p.run(`(()=>{const w=innerWidth,page=document.querySelector('dialog[open]')||document,slides=e=>e.closest('#quick,#segments,#snap'),bad=document.documentElement.scrollWidth>w?['wide']:[]; bad.push(...[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&!e.closest('svg')&&!slides(e)).filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<-1||r.right>w+1);}).map(e=>'out '+e.tagName+'#'+e.id+'.'+e.className));
+      const all=[...page.querySelectorAll('button,a,summary,textarea,input:not([type=file])')].filter(e=>e.checkVisibility()),box=e=>e.getBoundingClientRect(),foot=e=>!!e.closest('#planFoot');
+      all.forEach((a,i)=>{const r=box(a);if(w<1000&&r.height<43.5&&!a.closest('.switch'))bad.push('small '+(a.id||a.textContent));all.slice(i+1).forEach(b=>{const s=box(b);if(a.contains(b)||b.contains(a)||foot(a)!==foot(b)||a.parentElement===b.parentElement&&a.closest('.switch'))return;const x=Math.max(s.left-r.right,r.left-s.right),y=Math.max(s.top-r.bottom,r.top-s.bottom);if(Math.max(x,y)<7.5)bad.push('close '+(a.id||a.textContent)+' / '+(b.id||b.textContent));});if(a.scrollWidth>a.clientWidth+1&&a.localName!=='textarea'&&!a.matches('#setOpen,#segments *'))bad.push('cut '+(a.id||a.textContent));});
       for(const card of document.querySelectorAll('.card')){const c=box(card),in16=e=>{const r=box(e);return r.width&&(r.left<c.left+15.5||r.right>c.right-15.5);};bad.push(...[...card.querySelectorAll('*')].filter(e=>e.checkVisibility()&&!e.closest('svg')&&in16(e)).map(e=>'edge '+e.tagName+'#'+e.id+'.'+e.className));}
       return bad;})()`).then(bad => assert.deepEqual(bad, [], where));
     const sizes = [[390, 844], [412, 836, '130%'], [360, 640], [320, 568], [844, 390], [1366, 768]];
-    await p.phone(390, 844); await p.until(`!!document.querySelector('#homeWays [data-way=video]')`); assert.deepEqual(await p.run(OVERLAPS), []); await look('way');
-    await p.click('#homeWays [data-way=video]'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#wayNote').textContent`);
-    assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA', 'no keyboard by itself');
     const every = async (name, first) => { for (const [w, h, letters] of sizes) { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');${first ?? 'scrollTo(0,0)'}`); await sleep(120); await tidy(name + ' at ' + w + (letters ? ' large' : '')); await look(`${name}-${w}`); } await p.phone(390, 844); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); };
+    const view = name => p.until(`!document.querySelector('#${name}').hidden`), error = `[...document.querySelectorAll('[data-problem]')].find(e=>e.checkVisibility())?.textContent||''`, quiet = async () => assert.equal(await p.run(`document.activeElement.matches('textarea,input')`), false, 'no keyboard by itself');
+    const picture = async (which, file) => { await p.click('#' + which); await p.until(`document.querySelector('#pick').open`); await p.file('#file', [path.join(folder, file)]); await p.until(`!document.querySelector('#${which}Shown').hidden&&!document.querySelector('#pick').open`); };
+    const written = {look: 'Watercolor style, a girl on a hill.', steps: [{from: 0, to: 2, zh: '她抬起頭，看向左上方，嘴巴微微張開。', en: 'She lifts her head.'}, {from: 2, to: 5, zh: '她笑起來，頭髮被風吹到右邊，肩膀放鬆。', en: 'She smiles.'}], camera: {zh: '鏡頭慢慢推近她的臉。', en: 'The camera pushes in.'}, sound: {zh: '風聲和遠處的煙火聲。', en: 'Wind.'}, speech: {zh: '', en: ''}, music: {zh: '', en: ''}};
+    await p.phone(390, 844); await p.until(`!!document.querySelector('#homeWays [data-way=video]')`); assert.deepEqual(await p.run(OVERLAPS), []); await look('way');
+    await p.click('#homeWays [data-way=video]'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen').textContent`); await quiet();
     await every('empty');
     // Without a word nothing begins, and the page says why.
-    await p.click('#go'); await p.until(`!document.querySelector('#problem').hidden`); assert.match(await p.run(text('#problem')), /請先寫一句話/);
-    await p.file('#file', [path.join(folder, 'base.png')]); await p.until(`!document.querySelector('#firstShown').hidden`);
-    await p.type('#words', '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('ready');
-    for (const [w, h, letters] of [[390, 844], [412, 836, '130%'], [360, 740]]) { await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');scrollTo(0,0)`); await sleep(120); assert.ok(await p.run(`document.querySelector('#go').getBoundingClientRect().bottom<=innerHeight`), `everything of the form is on one screen at ${w}`); } await p.phone(390, 844);
+    await p.click('#go'); await p.until(`/請先寫一句話/.test(${error})`);
+    await picture('first', 'base.png'); await picture('last', 'photo.png'); await p.type('#words', '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('ready');
+    for (const [w, h, letters] of [[390, 844], [412, 836, '130%'], [360, 740], [320, 568]]) { await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}');scrollTo(0,0)`); await sleep(120); assert.ok(await p.run(`document.querySelector('#go').getBoundingClientRect().bottom<=innerHeight`), `everything of the form is on one screen at ${w}`); } await p.phone(390, 844); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`);
+    await p.click('#last'); await p.until(`document.querySelector('#pick').open`); await every('pick'); await p.click('#pickOff'); await p.until(`document.querySelector('#lastShown').hidden`); await picture('last', 'photo.png');
+    // All choices are on one page, and one line tells them.
+    const line = text('#setOpen'); assert.equal(await p.run(line), '照描述 · 5 秒 · 試看'); await p.click('#setOpen'); await p.until(`document.querySelector('#set').open`); await quiet(); await every('set');
+    await p.click('#long [data-is="10"]'); await p.click('#many [data-is="2"]'); await p.click('#size [data-is=large]'); await p.click('#setClose'); assert.equal(await p.run(line), '照描述 · 10 秒 · 大 · 2 支'); await tidy('a long line of choices'); await p.phone(320, 568); await tidy('a long line on a small phone'); await p.phone(390, 844);
+    await p.click('#setOpen'); await p.click('#long [data-is="5"]'); await p.click('#many [data-is="1"]'); await p.click('#size [data-is=draft]'); await p.click('#setClose');
     // The model answers with something else: it is shown, and there are two ways on.
-    await p.click('#go'); await p.until(`!!document.querySelector('.state.odd')`); assert.match(await p.run(text('.card .sent')), /I cannot help/); await every('odd', `document.querySelector('#list').scrollIntoView()`);
-    await p.click('text=直接用我的句子'); await p.until(`!!document.querySelector('.state.done')`); assert.equal(await p.run(`document.querySelector('#list .sent').textContent`), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。');
-    await every('done', `document.querySelector('#list').scrollIntoView()`);
-    await p.click('text=做成大的'); await p.until(`document.querySelectorAll('.state.done').length===2`);
-    // The words are written as they should be. What the person changes is what is sent.
-    await control({film: 'integrated_multimodal_description: [Shot 1] Watercolor style, a girl looks up.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A'});
-    await p.click('#go'); await p.until(`!!document.querySelector('#list textarea')`); await every('written', `document.querySelector('#list').scrollIntoView()`);
-    await p.run(`(()=>{const f=document.querySelector('#list textarea');f.value=f.value.replace('Wind','A soft wind');})()`); await p.click('#list .primary'); await p.until(`document.querySelectorAll('.state.done').length===3`);
-    assert.match(await p.run(`document.querySelector('#list .sent').textContent`), /A soft wind/);
-    // Its sentence and its picture go back into the form, and no keyboard comes.
-    await p.type('#words', ''); await p.click('#firstOff'); await p.click('#list [aria-label="把句子和圖放回上面，改了再做"]'); await p.until(`document.querySelector('#words').value.startsWith('她抬頭')&&!document.querySelector('#firstShown').hidden`); assert.notEqual(await p.run('document.activeElement.tagName'), 'TEXTAREA'); await sleep(900);
-    // Two presses throw one away.
-    await p.click('#list [aria-label="刪除這支影片"]'); await sleep(300); assert.equal(await p.run(`document.querySelectorAll('#list .card').length`), 3); await p.click('#list [aria-label="刪除這支影片"]'); await p.until(`document.querySelectorAll('#list .card').length===2`);
-    // The choices are there the next time.
-    await p.click('#way [data-is=lively]'); assert.equal(await p.run(text('#go')), '做影片'); await p.run('location.reload()'); await p.until(`document.readyState==='complete'&&document.querySelector('#way [data-is=lively]').getAttribute('aria-pressed')==='true'`);
-    await p.click('#mine'); await p.until(`document.querySelector('#pick').open`); await tidy('the pictures'); await look('pick'); await p.click('#pickClose');
+    await p.click('#go'); await view('plan'); await p.until(`/I cannot help/.test(${text('#beats')})`); await quiet(); await every('odd');
+    await p.click('text=直接用我的句子'); await view('watch'); await p.until(`!!document.querySelector('#snap video')`); assert.equal(await p.run(text('#watchWish')), '她抬頭看煙火，慢慢笑起來，風吹動頭髮。'); await every('done');
+    // The button of the phone goes back to the works. There a wish is one picture, whatever number of versions it has.
+    await p.click('text=做大'); await p.until(`${text('#which')}==='2 / 2'&&document.querySelectorAll('#snap video').length===2`); await p.run('history.back()'); await view('works'); await p.until(`${text('.front .top')}==='2 版'`); assert.deepEqual(await p.run(`(()=>{const f=document.querySelector('.front').getBoundingClientRect(),w=document.querySelector('.work').getBoundingClientRect();return [Math.abs(f.height/f.width-4/3)<.02,Math.abs(f.width-w.width)<2]})()`),[true,true],'the picture of a video fills its place'); await every('works');
+    // What the model wrote is one line for every step, and a press on a line changes it.
+    await control({film: JSON.stringify(written), plan: JSON.stringify({steps: [{n: 2, zh: '她大笑起來，雙手舉高過頭。', en: 'She laughs and raises both hands.'}]})});
+    await p.click('#go'); await view('plan'); await p.until(`document.querySelectorAll('#beats .beat').length===6&&!document.querySelector('#make').hidden`); await quiet(); await every('written');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('#beats .when')].map(e=>e.textContent)`), ['0–2 秒', '2–5 秒', '鏡頭', '聲音', '說話', '配樂']); assert.match(await p.run(text('#make')), /^做影片（約 .+）$/);
+    await p.click('text=動作大一點'); await p.until(`${text('#beats .new')}?.includes('雙手舉高')`); await every('changed');
+    await p.click('#beats [data-name=s0]'); await p.until(`document.activeElement.matches('.beat-edit')`); await tidy('a line is changed'); await look('line'); await p.type('.beat-edit', '她先閉上眼睛，再抬頭。'); await p.key('Enter', 13); await p.until(`/先閉上眼睛/.test(${text('#beats [data-name=s0]')})&&/補英文/.test(${text('#planState')})`);
+    await p.click('text=加台詞'); await p.until(`document.activeElement.matches('.beat-edit')`); await p.type('.beat-edit', '她說：「好美。」'); await p.key('Escape', 27); await p.until(`/沒有。/.test(${text('#beats [data-name=speech]')})`);
+    // An answer that is no plan changes nothing, and it is shown.
+    await control({plan: 'I cannot help with that.'}); await p.type('#say', '手再高一點'); await p.click('#fix button'); await p.until(`/沒有改成.*I cannot help/.test(${text('#planState')})`); assert.match(await p.run(text('#beats [data-name=s0]')), /先閉上眼睛/); await tidy('nothing changed');
+    await p.click('#make'); await view('watch'); await p.until(`!!document.querySelector('#snap video')`); await p.click('#watchMore summary'); await tidy('the words of a finished one'); await look('words'); assert.match(await p.run(text('#watchSent')), /先閉上眼睛/);
+    // Another version is beside it: the finger goes right for the older one. The words of a finished one can change, and it stays.
+    await p.click('text=再一支'); await p.until(`${text('#which')}==='2 / 2'&&document.querySelectorAll('#snap video').length===2`);
+    await p.run(`document.querySelector('#snap').scrollBy({left:-document.querySelector('#snap').clientWidth})`); await p.until(`${text('#which')}==='1 / 2'`); await sleep(300);
+    await control({plan: JSON.stringify({camera: {zh: '鏡頭不動。', en: 'The camera holds a static shot.'}})}); await p.click('text=改描述'); await view('plan'); await p.click('text=鏡頭不動'); await p.until(`/鏡頭不動/.test(${text('#beats .new')}||'')`); await p.click('#make'); await view('watch'); await p.until(`${text('#which')}==='3 / 3'&&document.querySelectorAll('#snap video').length===3`);
+    // A video goes on: its last picture is in the form, the size stays, and what comes back is one longer video.
+    await control({real_film: true}); await p.click('[data-back]:not([hidden])').catch(() => {}); await p.run(`history.replaceState(null,'','/video');dispatchEvent(new PopStateEvent('popstate'))`); await view('works'); await p.click('#setOpen'); await p.click('#way [data-is=lively]'); await p.click('#setClose'); await picture('last', 'photo.png'); await p.click('#last'); await p.click('#pickOff'); await p.type('#words', '她往前走'); await p.click('#go'); await view('watch'); await p.until(`!!document.querySelector('#segments .more')`);
+    await p.click('text=接著做'); await view('works'); assert.equal(await p.run(`document.querySelector('#words').value`), ''); assert.equal(await p.run(`document.querySelector('#onward').hidden`), false); assert.equal(await p.run(`document.querySelector('#size').firstChild.disabled`), true); await quiet();
+    await every('onward'); await p.type('#words', '她停下來大笑'); await p.click('#go'); await view('watch'); await p.until(`/^10 秒/.test(${text('#watchState')})`); assert.equal(await p.run(`document.querySelectorAll('#segments button').length`), 3); await every('parts');
+    await p.click('text=接著做'); await view('works'); await p.until(`!document.querySelector('#onward').hidden`); await p.click('#onwardOff'); await p.until(`document.querySelector('#onward').hidden`); assert.equal(await p.run(`document.querySelector('#size').firstChild.disabled`), false);
+    // Two presses throw a version away, and the one beside it comes.
+    await p.click('.work'); await view('watch'); assert.equal(await p.run(text('#which')), '2 / 2'); await p.click('#bin'); await p.until(`/再按一次/.test(${text('#watchState')})`); await p.click('#bin'); await p.until(`${text('#which')}==='影片'`);
+    // Its sentence goes back into the form, and no keyboard comes.
+    await p.click('#reuse'); await view('works'); await p.until(`document.querySelector('#words').value==='她往前走'`); await quiet();
+    // The choices and the place are there the next time.
+    await control({real_film: false}); await p.click('.work'); await view('watch'); const place = await p.run('location.hash'); await p.run('location.reload()'); await p.until(`document.readyState==='complete'&&!document.querySelector('#watch').hidden&&!!document.querySelector('#snap video')`); assert.equal(await p.run('location.hash'), place); assert.equal(await p.run(`document.querySelector('#way [data-is=lively]').getAttribute('aria-pressed')`), 'true');
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/status of 400/.test(x))); // The press without a word.
   },
   async homes() {
@@ -1998,7 +2128,7 @@ const flows = {
     await p.type('#findSetting', 'zzz'); await p.until(`/換一個說法/.test(${text('#findSaid')})`); await p.run(`document.querySelector('#exampleMenu').open=false`);
     // Each old control, and where it is now. The way there is found by real presses.
     const HOMES = {new: ['#prompt', '#setOpen', '#submit', '#shapes', '#ownRow input', '#countMenu [data-count="4"]', '#candidateCount', '#varyWords', '#artLooks', '#artOwn', '#styleOpen', '#artImport', '#trainOpen', '#writeDetails', '#writeLength', '#writePreview', '#preset', '#negativeText', '#testSeed', '#seed42', '#seedClear', '#backdropTile', '#example', '#realExample', '#setUsual', '#sizenote'],
-      edit: ['#prompt', '#modeEdit', '#modeNew', '#circleOpen', '#pick2', '#regionPanel>summary', '#insight>summary', '#intentStyle', '#basePin', '#shapes', '#artMenu>summary', '#writeMenu>summary', '#countMenu', '#exampleMenu>summary', '#preset', '#testSeed', '#backdropBox'],
+      edit: ['#prompt', '#modeEdit', '#modeNew', '#circleOpen', '#pick2', '#regionPanel>summary', '#insight>summary', '#intentStyle', '#basePin', '#shapes', '#artMenu>summary', '#writeMenu>summary', '#countMenu', '#exampleMenu>summary', '#preset', '#negativeText', '#testSeed', '#backdropBox'],
       picture: ['#previewStar', '#previewRefine', '#previewRedo', '#previewEdit', '#previewSave', '#previewFolder', '#previewDrop', '#imageCompare'],
       more: ['#previewInfo', '#previewSame', '#previewCut', '#previewExtend', '#previewRoot', '#previewGroup'],
       menu: ['#historyToggle', '#wayTrain', '#settingsOpen', '#wayPick', '#wayLine']};

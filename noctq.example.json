@@ -65,7 +65,7 @@
     "vae": "qwen_image_2.1_vae_bf16.safetensors"
   },
 
-  "_video_models": "The files of MiniMax H3, for the page /video: unet, clip, vae and sound, and if you have them lora (8 steps), grow (makes a large video from a small one) and clip_free (another reader of the words). Empty means that there is no such page.",
+  "_video_models": "The files of MiniMax H3, for /video: unet, clip, vae and sound. Optional: lora (8 steps), grow (large from small), clip_free (another reader), control (minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors in model_patches). The movement editor appears only when that control file is in the video model folder. Empty means no video page.",
   "video_models": {},
   "_video_dir": "A folder with these files when they are not in the models folder of ComfyUI. Setup-NoctQ.ps1 --video-models <folder> fills in both.",
   "video_dir": "",

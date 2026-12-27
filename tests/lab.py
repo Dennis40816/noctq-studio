@@ -25,7 +25,8 @@ os.environ.update({'NOCTQ_DRIVES': '', 'OneDrive': '', 'OneDriveConsumer': '', '
 
 claims = []
 # Browsers refuse to open these ports (ERR_UNSAFE_PORT).
-REFUSED = {1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, *range(6665, 6670), 6679, 6697, 10080}
+REFUSED = {1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, *range(6665, 6670), 6679, 6697, 10080,
+           18188, 18189, 18190, 18191, 18886, 18222, 18223, 18225}  # Keep stand-ins away from the workbench and GPU service ports.
 
 
 def free_port():
