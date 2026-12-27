@@ -3956,6 +3956,44 @@ const flows = {
     await sleep(250); await p.click(put('#readTextRow')); if (await p.run(`!!document.querySelector('${menu}')`)) await chooses(1); await p.until(`!document.querySelector('dialog[open]')&&!studio.home()&&${shown('#backToLook')}`, 'both windows are gone, and the words of a change are at its picture');
   },
   // How a picture came about: what the workbench kept, in the reader and in a diagnosis. The rules of the writer are never read here: a sentence of our own stands in for them.
+  // What the person learns from the record: the words that several pictures share, what is missing and where it went, and what a diagnosis says of it.
+  async came2() {
+    const RULE = '這是測試用的指示，不是真的那一份。', WROTE = '一隻藍色的狐狸坐在樹下看書，旁邊的草地上有一顆紅色的蘋果，背景是一片安靜的松樹林，早晨的陽光從左邊照進來。';
+    const see = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(300); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `came2-${name}.png`)); } };
+    await p.run(`(()=>{const real=window.fetch;window.asked=0;window.broken=false;window.fetch=async(u,...r)=>{const at=String(u);if(at.includes('/record/text/'))return new Response(JSON.stringify({text:${JSON.stringify(RULE)}}),{headers:{'Content-Type':'application/json'}});
+      if(at==='/api/records'){window.asked++;if(window.broken)return new Response('{"error":"x"}',{status:503});}const a=await real(u,...r);if(at!=='/api/records')return a;const b=await a.json();for(const x of b.rules??[])x.text=${JSON.stringify(RULE)};return new Response(JSON.stringify(b),{headers:{'Content-Type':'application/json'}});};navigator.clipboard.writeText=async t=>{window.copied=t};})()`);
+    await control({writer: WROTE, seen: JSON.stringify({needs: [], points: [{want: '紅色的狐狸', seen: '藍色的狐狸', verdict: 'no'}, {want: '書', seen: '書', verdict: 'yes'}]})});
+    const sent = await p.run(`fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({prompt:'紅色的狐狸在樹下看書',preset:'draft',expand:true,count:3,follow:'builtin'})}).then(r=>r.status)`); assert.ok(sent < 300, 'taken: ' + sent);
+    await p.until(`data.jobs.filter(j=>j.result?.followed).length>=3&&!data.active`, 'three pictures that were looked at', 60000);
+    const row = name => `[...document.querySelectorAll('#readWay .way-row')].find(r=>r.querySelector('b').textContent==='${name}')`;
+    await p.phone(412, 915); await p.run('noctqRead.from(data.jobs[0])'); await p.until(`readDialog.open&&!!${row('看圖核對')}`, 'the record');
+    assert.match(await p.run(text('#readWritten')), /和另外 2 張共用$/, 'three pictures have these words');
+    // What is missing stands right below what was asked for. A press leads to the row of the check.
+    assert.equal(await p.run(text('#readMissed')), '沒畫出來：紅色的狐狸'); assert.equal(await p.run(`document.querySelector('#readMissed').disabled`), false); await see('missed'); await tidy('what is missing'); await phones('what is missing');
+    assert.match(await p.run(`${row('看圖核對')}.querySelector('.way-says').textContent`), /1 項有，1 項沒有：紅色的狐狸/); await p.click('#readMissed'); await p.until(`${row('看圖核對')}.open&&${row('看圖核對')}.querySelectorAll('.way-part').length>0`);
+    assert.match(await p.run(`${row('看圖核對')}.textContent`), /紅色的狐狸：沒有，看到的是藍色的狐狸。送出的字裡沒有找到同樣的字/, 'a red apple is no red fox'); await sleep(200);
+    assert.ok(await p.run(`(r=>r.top>0&&r.bottom<=document.querySelector("#readDialog .read-foot").getBoundingClientRect().top)(${row("看圖核對")}.querySelector(".way-part").getBoundingClientRect())`), "what the check says is in sight"); await see('check'); await tidy('the row of the check');
+    // The answer that was used is told in a few words, and a copy of it takes the answer.
+    await p.run(`${row('補寫')}.querySelector('summary').click()`); await p.until(`${row('補寫')}.querySelectorAll('.way-part').length>=3`); assert.match(await p.run(`${row('補寫')}.textContent`), /就是上面補寫後的字。/);
+    await p.run(`[...${row('補寫')}.querySelectorAll('.way-part')].find(s=>s.querySelector('h4')?.textContent==='它的回答').querySelector('button').click()`); await p.until('!!window.copied'); assert.equal(await p.run('window.copied'), WROTE);
+    // The button stays on a narrow phone with large letters.
+    for (const by of [1, 1.3, 1.5]) {
+      await p.phone(320, 568); await p.run(`(()=>{const all=[...document.querySelectorAll('#readDialog *')].map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,s] of all)e.style.fontSize=s*${by}+'px';})()`); await sleep(150);
+      const at = await p.run(`(r=>[r.left,r.right])(document.querySelector('#readAgain').getBoundingClientRect())`); assert.ok(at[0] >= 0 && at[1] <= 320 - 7, `the button at ${by}: ${at}`); if (by === 1.5) await see('foot-320-large'); await p.run(`document.querySelectorAll('#readDialog *').forEach(e=>e.style.fontSize='')`);
+    }
+    // One failure is not kept: the window says it, a press reads again, and so does the next time it opens.
+    await p.phone(412, 915); await p.run(`readDialog.close();window.broken=true;noctqDiagnose.open(data.jobs[0])`); await p.until(`/過程紀錄沒有讀到/.test(${text('#diagnoseSize')})`, 'the window says that the record is missing'); await see('diagnose-lost'); await tidy('a diagnosis without the record'); await phones('a diagnosis without the record');
+    const before = await p.run('window.asked'); await p.run(`document.querySelector('#diagnoseDialog').close();noctqDiagnose.open(data.jobs[1])`); await p.until(`window.asked>${before}&&/過程紀錄沒有讀到/.test(${text('#diagnoseSize')})`, 'the next time it asks again');
+    await p.run('window.broken=false'); await p.click('#diagnoseSize button:last-child'); await p.until(`${shown('#diagnoseRulesRow')}&&!/過程紀錄/.test(${text('#diagnoseSize')})`, 'a press reads it');
+    // On a low screen the pictures keep their height, and the switch stands with the text.
+    for (const [w, h] of [[740, 330], [844, 390]]) {
+      await p.phone(w, h); await sleep(200); const high = `document.querySelector('#diagnosePictures').clientHeight`, now = await p.run(high); await p.run(`document.querySelector('#diagnoseRulesRow').hidden=true`); await sleep(100); const without = await p.run(high); await p.run(`document.querySelector('#diagnoseRulesRow').hidden=false`);
+      assert.equal(now, without, `the pictures at ${w}x${h}`); await see(`diagnose-${w}x${h}`); await p.click('#diagnoseShow'); await p.until(shown('#diagnoseWords')); assert.ok(await p.run(shown('#diagnoseRulesRow')), 'the switch stands with the text'); await see(`diagnose-${w}x${h}-text`); await tidy(`the text at ${w}x${h}`); await phones(`the text at ${w}x${h}`); await p.click('#diagnoseShow');
+    }
+    // What was only compared by its letters is told apart from what the workbench knows.
+    await p.phone(412, 915); await p.click('#diagnoseShow'); await p.until(shown('#diagnoseText')); const words = await p.run(text('#diagnoseText'));
+    assert.match(words, /【漏掉的東西有沒有寫到】[\s\S]*所以這一段不是事實[\s\S]*紅色的狐狸，沒有找到同樣的字/); assert.ok(!/這是工作台記下的事實[^【]*紅色的狐狸，/.test(words)); await see('diagnose-text');
+  },
   async came() {
     const RULE = '這是測試用的指示，不是真的那一份。', see = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `came-${name}.png`)); } };
     await p.run(`(()=>{const real=window.fetch;window.asked=[];window.brief=null;window.broken=false;window.fetch=async(u,...r)=>{const at=String(u);if(at.includes('/record')){window.asked.push(at);if(window.broken)throw Error('no way there');}
@@ -3966,7 +4004,7 @@ const flows = {
     const rows = `[...document.querySelectorAll('#readWay .way-row')]`, names = `${rows}.map(r=>r.querySelector('b').textContent)`, row = name => `${rows}.find(r=>r.querySelector('b').textContent==='${name}')`;
     await p.click('#aboutMore'); await p.until(`readDialog.open&&/畫好了/.test(${text('#readWay')})`, 'the record is there');
     const all = await p.run(names); assert.equal(all[0], '補寫'); for (const name of ['步數', '畫法', '結果']) assert.ok(all.includes(name), name + ' in ' + all);
-    assert.ok(all.indexOf('補寫') < all.indexOf('步數') && all.indexOf('步數') < all.indexOf('結果'), 'in the order of time'); assert.match(await p.run(text('#readDrawn')), /^\d+ 步，euler · simple，1920 × 1088，種子 \d+/);
+    assert.ok(all.indexOf('補寫') < all.indexOf('步數') && all.indexOf('步數') < all.indexOf('結果'), 'in the order of time'); assert.match(await p.run(text('#readDrawn')), /^\d+ 步，euler · simple，[^，]*1920 × 1088[^種]*，種子 \d+/);
     assert.ok(await p.run(text('#readWritten')), 'who wrote them'); assert.equal(await p.run(text('#readBeside')), '和上面的字一樣。');
     // One question: what it was given, what it answered, and its rules only when somebody asks.
     assert.equal(await p.run(`window.asked.some(u=>u.includes('/text/'))`), false); await p.run(`${row('補寫')}.querySelector('summary').click()`); await p.until(`${row('補寫')}.querySelectorAll('.way-part').length>=3`);

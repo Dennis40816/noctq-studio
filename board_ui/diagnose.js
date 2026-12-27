@@ -215,7 +215,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // out: taken out. put: pictures that go along although there is little room. marks: liked here. ours: those whose star was set here. off: a star that does not count this time.
  // busy: how many stars are on their way, by picture. picked: the ones that were ticked in the window of the group. only: those of them that go along, or null for the whole group.
  const kept=new Map(),fresh=()=>({note:'',out:new Set(),put:new Set(),marks:new Set(),ours:new Set(),off:new Set(),busy:new Map(),every:null,whole:false,line:false,picked:null,only:null,rules:null}); // rules: whether those of the writer go along, or null for as long as there is room.
- let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve(),story={key:'',found:null};
+ let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve(),story={key:'',found:null,lost:false};
  const jobs=()=>data.jobs.filter(j=>familyOf(j)===family&&!j.archived_at),lined=()=>{const j=jobs().find(j=>j.id===now);return j?stepsTo(j).filter(x=>familyOf(x)===family&&!x.archived_at).map(x=>x.id):[];};
  // The server knows how many there are. So many older ones are not loaded yet.
  const older=()=>{const all=jobs();return loading||lost?Math.max(0,groupAll(family,all.map(placeOf).find(Boolean))-all.length):0;},groupSize=()=>jobs().length+older();
@@ -227,10 +227,10 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  const belongs=(item,to)=>to.has(item.key)||!isVersion(item)&&cast.some(i=>isVersion(i)&&to.has(i.key)&&(i.base===item.tag||'R'+i.tag===item.tag));
  const chosen=item=>mine.only?mine.only.has(item.key)||!mine.out.has(item.key)&&belongs(item,mine.only)&&!isVersion(item):!mine.out.has(item.key);
  const starred=item=>!!item.job?.starred&&!mine.every&&!mine.off.has(item.key)&&!mine.busy.has(item.key),likes=item=>isVersion(item)&&!item.none&&(mine.marks.has(item.key)||starred(item));
- // How the pictures came about. The window does not wait for it: the question brings it along by itself when it goes out.
+ // How the pictures came about. The window does not wait for it: the question brings it along by itself when it goes out. It is read anew whenever the window opens.
  function bringStory(){
   const ids=cast.filter(isVersion).map(i=>i.id),key=JSON.stringify(ids);if(loading||!ids.length||story.key===key)return;
-  story={key,found:null};const mine=story;void noctqRecord.fetched(ids,true).then(found=>{if(story!==mine)return;mine.found=found??{};draw();});
+  story={key,found:null,lost:false};const mine=story;void noctqRecord.fetched(ids,true).then(found=>{if(story!==mine)return;mine.found=found;mine.lost=!found;draw();});
  }
  // Counts what would be sent. The model reads the words first, and the pictures get the room that is left.
  function plan(){
@@ -308,7 +308,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   [...way.children].forEach((b,i)=>{put(b,!i?'整組 '+total+' 張':mine.picked?'勾選的 '+(mine.only?count:part)+' 張':'這張的來歷 '+part+' 張');b.setAttribute('aria-pressed',String(some===!!i));});
   put(hint,reading?p.shots.length?'另外附上 '+p.shots.length+' 張圖'+(p.each?'，每張約 '+p.each:'')+'。':'沒有附圖。':[loading?due?'較早的圖載入後，就會自己送出。':'正在載入較早的圖…':lost&&away>0?'較早的 '+away+' 張沒有載入。現在送出，就只看這裡的。':'',!cast.some(i=>isVersion(i)&&!i.none)?'這組沒有成品，只會送出文字。':total<2?'看這張圖和你寫過的字，再寫一句新提示詞。':mine.every&&!p.liked.length?'這組全部都收藏過，所以沒有先標。點圖標出比較喜歡的。':'點圖標出比較喜歡的，會存成收藏。不標也可以。',places>1?'這組放在 '+places+' 個地方，這裡的編號是整組一起算的。':''].filter(Boolean).join('\n'));
   const said=!p.sent.length?'沒有選任何一張，只會送出你寫的那一行。':missing?'圖太多，一次看不完。先附 '+p.tags.length+' 張圖，另外 '+missing+' 張只附文字。點 ＋ 就能放回。':p.area<400?'附 '+p.tags.length+' 張，每張縮到約 '+p.each+'，小地方可能看不清楚。':p.area<1200&&p.tags.length?'圖比較多，每張會縮到約 '+p.each+'。':'';
-  put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.hidden=!size.children[0].textContent;
+  put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':'',story.lost?'過程紀錄沒有讀到。送出時會再讀一次。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.children[3].hidden=!story.lost;size.hidden=!size.children[0].textContent;
   const wish=total<2?'想改善哪裡？':'哪裡一直改不好？';if(!note.placeholder.startsWith(wish)){note.placeholder=wish+'可以不寫';note.setAttribute('aria-label',wish);}
   put(go,due?'等圖載入…':'開始診斷');
   rulesRow.hidden=!p.ruled;rulesBox.checked=p.rules;
@@ -317,7 +317,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // job: the picture that is looked at. ids: only these, the others are shown as taken out.
  function open(job,trigger=null,ids=null){
   if(dialog.open||!job)return;
-  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;nodes=new Map();grid.replaceChildren();
+  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;story={key:'',found:null,lost:false};nodes=new Map();grid.replaceChildren();
   note.value=mine.note;dialog.showModal();draw();
   const near=()=>{if(!mine.picked)cast.find(i=>i.now)?.node?.scrollIntoView({block:'nearest'});},mark=family;near();
   void wholeFamily(family).then(()=>false,()=>true).then(missing=>{
@@ -348,7 +348,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  note.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send();}};
  [...way.children].forEach((b,i)=>{b.onclick=()=>{if(mine.picked)mine.only=i?new Set(mine.picked):null;else mine.line=!!i;draw();grid.scrollTop=0;};});
  el('diagnoseShow').onclick=()=>{reading=!reading;draw();words.scrollTop=0;};el('diagnoseCopy').onclick=()=>void copy(plan().text,'已複製。');
- size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};
+ size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};size.children[3].onclick=()=>{story={key:'',found:null,lost:false};draw();};
  rulesBox.onchange=()=>{mine.rules=rulesBox.checked;draw();};
  go.onclick=e=>{if(!(e.detail>1))send();};
  // They go on at the canvas or in the conversation, so this window makes way first.

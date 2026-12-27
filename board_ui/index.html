@@ -754,6 +754,7 @@
    <figure id="readNow" hidden><button type="button" title="放大圖片" aria-label="放大圖片"><img id="readPicture" alt=""></button><figcaption></figcaption></figure>
   </div>
   <section id="readAskedRow" class="read-part" hidden><div class="words-head"><h3>你寫的</h3></div><p id="readAsked"></p></section>
+  <button type="button" id="readMissed" class="text-action" hidden></button>
   <section id="readTextRow" class="read-part"><div class="words-head"><h3 id="readKind"></h3></div><p id="readWritten" class="quiet" hidden></p><p id="readText"></p></section>
   <section id="readAvoidRow" class="read-part" hidden><div class="words-head"><h3>不要出現</h3></div><p id="readAvoid" class="words-text"></p><p id="readFate" class="quiet" hidden></p></section>
   <section id="readStyleRow" class="read-part" hidden><div class="words-head"><h3>畫風</h3></div><details class="more"><summary id="readStyleName"></summary><p id="readStyle" class="words-text"></p></details></section>
@@ -781,7 +782,7 @@
  <div id="diagnosePictures"></div>
  <div id="diagnoseWords" hidden><p id="diagnoseText" tabindex="0"></p></div>
  <div class="diagnose-foot">
-  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button></p>
+  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button><button type="button" class="text-action" hidden>再讀一次</button></p>
   <label id="diagnoseRulesRow" class="check" hidden><input type="checkbox" id="diagnoseRules"><span>連補寫的規則一起看</span></label>
   <textarea id="diagnoseNote" rows="1" aria-label="哪裡一直改不好？" placeholder="哪裡一直改不好？可以不寫"></textarea>
   <div class="row"><button type="button" id="diagnoseShow" class="text-action">會送出的內容</button><button type="button" id="diagnoseCopy" class="icon" hidden>複製</button><button type="button" id="diagnoseGo" class="primary">開始診斷</button></div>

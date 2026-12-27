@@ -18,6 +18,7 @@ window.noctqRead=(()=>{
   head.querySelectorAll('button').forEach(b=>b.remove());if(part)head.append(...noctqWords.deeds(part));
  }
  const fold=(id,name,text)=>{const box=el(id);box.hidden=!text;if(name)put(box.querySelector('summary'),name);put(box.querySelector('p'),text||'');};
+ const looked=()=>[...document.querySelectorAll('#readWay [data-looked]')].at(-1);
  // What the job knows by itself stands at once, also for a picture from the time before there was a record. The record only adds to it.
  function drawWay(j,said,main,later){
   const o=j?.options??{},r=j?.result,{steps,state}=noctqRecord.of(j,()=>{if(dialog.open)draw();}),sent=lastOf(steps,'sent'),kept=state==='here';
@@ -25,21 +26,23 @@ window.noctqRead=(()=>{
   el('readAvoidRow').hidden=!avoid;put(el('readAvoid'),avoid);put(el('readFate'),fate?[fate.is,fate.why].filter(Boolean).join('，')+'。':'');el('readFate').hidden=!fate;
   const style=o.style;el('readStyleRow').hidden=!style?.name;
   if(style?.name){put(el('readStyleName'),style.name+(style.lora&&Number.isFinite(style.strength)?'，強度 '+style.strength:'')+(o.kept?'，只沿用':''));put(el('readStyle'),style.text||'這個畫風沒有文字，只用 LoRA。');}
-  const written=o.expanded||lastOf(steps,'words')?.lost?saysWritten(steps):'';put(el('readWritten'),written);el('readWritten').hidden=!written;
+  const written=saysWritten(steps);put(el('readWritten'),written);el('readWritten').hidden=!written;
   const text=sent?.text??(r||o.sent?sentText(j):''),beside=text?sentBeside(text,said,main):[],same=text.trim()===main.trim();
   el('readSentRow').hidden=!text;
   put(el('readBeside'),!text?'':same?'和上面的字一樣。':beside.length?'工作台多加了：'+beside.join('，'):'和上面的字有一點不同。');
-  put(el('readDrawn'),saysDrawn(sent??(r?{steps:r.steps,sampler:o.sampler,schedule:o.schedule,size:r.size,seed:r.seed??o.seed,loras:style?.lora?[{file:style.lora,strength:style.strength??1}]:[]}:null),!!(r?.turbo??o.turbo)));
+  put(el('readDrawn'),saysDrawn(sent??(r?{steps:r.steps,sampler:o.sampler,schedule:o.schedule,size:r.size,seed:r.seed??o.seed,loras:style?.lora?[{file:style.lora,strength:style.strength??1}]:[]}:null),!!(r?.turbo??o.turbo),r?.size,!j?.reference_url));
   el('readSentAll').hidden=!text||same;put(el('readSent'),text);
   fold('readLead',sent?.lead?'前 '+sent.lead.steps+' 步只看這段字':'',sent?.lead?.text);
   fold('readNegative','',(sent?sent.negative??'':typeof r?.negative==='string'?r.negative:'').trim());
   // The decisions say most of this already when there is a record.
-  const notes=[...(o.notes??[]),...kept?[]:[o.missed?.length?'這張是補畫的。第一張沒有照做：'+o.missed.join('、')+'。':o.round===0?'第一張是壞的，所以換種子重畫了這張。':'',o.write_note,seedNote(o)],r?.extended?.kept?'只補了外圍，中間是原圖的像素。':''].filter(Boolean).join('\n');
+  const notes=[...(o.notes??[]),...kept?[]:[o.missed?.length?'這張是補畫的。第一張沒有照做：'+o.missed.join('、')+'。':o.round===0?(o.broken==='unchanged'?'第一張看不出有改動':'第一張是壞的')+'，所以換種子重畫了這張。':'',o.write_note,seedNote(o)],r?.extended?.kept?'只補了外圍，中間是原圖的像素。':''].filter(Boolean).join('\n');
   put(el('readNotes'),notes);el('readNotes').hidden=!notes;
   noctqRecord.draw(el('readWay'),j?.id??'',wayRows(steps,later?'':main));
   el('readWayRow').hidden=!j||j.status==='waiting'&&!steps.length&&!notes;
   put(el('readWayNone'),state==='failed'?'過程沒有讀到。':state==='none'&&(r||j.status==='failed')?'這張沒有留下過程紀錄。':'');el('readWayNone').hidden=!el('readWayNone').textContent;
   el('readWayAgain').hidden=state!=='failed';
+  // What the check did not see stands at the top, right below what was asked for. A press leads to what the check says about it.
+  const gone=missedPoints(j),line=el('readMissed');line.hidden=!gone.length;put(line,'沒畫出來：'+gone.join('、'));line.disabled=!looked();
  }
  function draw(){
   // A slot can acquire its own job while the reader stays open.
@@ -164,6 +167,10 @@ window.noctqRead=(()=>{
  el('readAgain').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();redo(j);};
  el('readDiagnose').onclick=e=>noctqDiagnose.open(current(),e.currentTarget,null);
  el('readWayAgain').onclick=()=>{noctqRecord.reset();draw();};
+ el('readMissed').onclick=()=>{const row=looked();if(!row)return;
+  const go=()=>{row.scrollIntoView({block:'start'});row.querySelector('summary')?.focus({preventScroll:true});}; // A row gets its text only when it opens, and there is no room to scroll before that.
+  if(row.open)go();else{row.addEventListener('toggle',go,{once:true});row.open=true;}
+ };
  el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,()=>ids.map(jobOf).filter(Boolean));
  el('readAll').onclick=()=>{
   const all=[...noctqWords.parts.map(p=>[p.name,p.text]),['不要出現',el('readAvoidRow').hidden?'':el('readAvoid').textContent],['實際送出',el('readSentAll').hidden?'':el('readSent').textContent]].filter(p=>p[1]);

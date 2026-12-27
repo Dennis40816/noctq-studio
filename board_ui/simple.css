@@ -197,6 +197,9 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #readBody{padding-inline:var(--side);overflow-wrap:anywhere}
 #readBody h3,.words-head h3{margin:0;font-size:14px;font-weight:600;color:var(--dim)}
 #readKind.error{color:var(--error)}
+#readMissed{display:block;min-height:var(--control);margin:0 0 var(--s4);padding:var(--s2) 0;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:16px;line-height:1.5;color:var(--warn)}
+#readMissed[hidden]{display:none}
+#readMissed:disabled{opacity:1;text-decoration:none}
 .read-part{margin-bottom:var(--s5)}
 .read-part>.words-head,.way-part>.words-head{min-height:var(--control)}
 #readBody .words-head>:is(h3,h4){flex:1 1 0;min-width:min-content}
@@ -226,7 +229,8 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 .read-pictures img{display:block;width:100%;min-height:var(--control);max-height:clamp(80px,16dvh,148px);object-fit:contain;border-radius:var(--s2)}
 .read-pictures figcaption{margin:var(--s1) 0 0;font-size:13px;color:var(--dim)}
 #readDialog .read-foot{padding:var(--s4) var(--side) calc(var(--s4) + env(safe-area-inset-bottom));border-color:var(--hair)}
-#readDialog .read-foot>.row{flex-wrap:nowrap;gap:var(--s4)}
+#readDialog .read-foot>.row{gap:var(--s2) var(--s4)} /* One line. Only with large letters on a narrow phone the button goes below the signs. */
+@media(max-width:360px){#readDialog .read-foot>.row{gap:var(--s2)}}
 #readDialog .ghost{min-width:var(--control);min-height:var(--control);padding:0}
 #readDialog .ghost svg{width:var(--icon-size);height:var(--icon-size)}
 #readMore path{stroke-width:4} /* Round ends give the three dots their size. */
