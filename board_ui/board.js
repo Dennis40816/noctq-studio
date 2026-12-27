@@ -3172,15 +3172,22 @@ function openImagePreview(job,trigger,list=()=>[],here=trigger?.querySelector?.(
  }
  if(imagePreview.open)return;
  if(finger.matches&&isField(document.activeElement))document.activeElement.blur();
- previewTrigger=trigger;previewList=list;backdropDown=false;
+ previewTrigger=trigger;previewList=list;backdropDown=false;previewFrom=onOnePicture()&&!trigger?.closest?.('dialog,.side,.history,#isle')?studio.current():null;
  imagePreview.classList.remove('bare');
  fillPreview(job,()=>imagePreview.showModal(),here?.naturalWidth&&!trigger?.querySelector?.('.mosaic')?here.currentSrc:'');
+}
+// Whoever turned on in the large view finds the last picture on the page, and changes that one. Everywhere else the place stays.
+let previewFrom=null; // The picture of the page from which the large view was opened.
+const onOnePicture=()=>!studio.home()&&!studio.onWall()&&!studio.making()&&el('history').hidden&&!document.querySelector('dialog[open]')&&!el('isleSheet')?.checkVisibility();
+function stayWith(id){
+ const from=previewFrom;previewFrom=null;if(!from||!id||id===from||data.active||sending||studio.current()!==from||!onOnePicture())return;
+ const j=studio.pictures().find(x=>x.id===id);if(j)studio.advance(from,j);
 }
 const previewAt=all=>all.findIndex(j=>previewJob?.id?j.id===previewJob.id:!!previewJob&&j.result?.url===previewJob.result?.url);
 function previewPlace(){
  const all=previewList(),at=previewAt(all),size=previewJob.result?.size;
  const turn=previewJob.id&&!previewJob.archived_at?window.noctqBatchView?.position(previewJob.id)??turnOf(previewJob):null;
- el('imagePreviewSize').textContent=[size?.join(' × '),turn?'這組 '+turn.join(' / '):at>=0&&all.length>1?(at+1)+' / '+all.length:'',narrow.matches?'':noctqFolders.says(previewJob)].filter(Boolean).join(' · ');
+ el('imagePreviewSize').textContent=[size?.join(' × '),turn?'這組 '+turn.join(' / '):at>=0&&all.length>1?(previewList.fromNewest?all.length-at:at+1)+' / '+all.length:'',narrow.matches?'':noctqFolders.says(previewJob)].filter(Boolean).join(' · ');
  el('previewTurn').hidden=!turn;el('previewTurn').textContent=turn?turn.join(' / '):'';el('previewTurn').ariaLabel='看整組';
 }
 readFrom(el('previewWords'),el('previewMore'),()=>previewJob);
@@ -3321,7 +3328,7 @@ imagePreview.addEventListener('close',()=>{
  renderReel();endOffer();detailsSheet.close();bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;el('imagePreviewOriginal').removeAttribute('href');
  const trigger=previewTrigger;previewTrigger=null;
  if(returnToDetails){const back=returnToDetails;returnToDetails=null;back();return;}
- el('imageCompare').onclick=null;
+ el('imageCompare').onclick=null;stayWith(previewJob?.id);
  // The close event is queued. The user may already be typing on home.
  if(studio.making()||studio.home()&&document.activeElement===prompt||el('compareDialog').open||el('readDialog').open&&!el('readDialog').contains(trigger))return;
  (trigger?.isConnected&&trigger.checkVisibility()?trigger:cameBack(trigger)??restingPlace()).focus({preventScroll:true});
@@ -7084,7 +7091,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const countHere=live()?series.total:ids.length;
   dialog.classList.toggle('wide-pair',shape>1.35);
   dialog.dataset.size=countHere<=4?String(countHere):countHere<=10?'some':'many';
-  dialog.style.setProperty('--thumb',String(Math.max(.75,Math.min(1.8,shape))));
+  shapeHere=shape;
   const keep=new Map(),nodes=ids.map(id=>{
    const j=find(id),own=JSON.stringify([j.status,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.starred]);
    const old=cards.get(id),entry=old?.own===own?old:{own,node:card(j)};keep.set(id,entry);
@@ -7107,12 +7114,26 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   }
   cards=keep;nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});
   while(grid.children.length>nodes.length)grid.lastElementChild.remove();
-  renderTools(ids);
+  renderTools(ids);lay();
   if(focus&&document.activeElement!==active){
    const filled=focus.startsWith('slot-')&&grid.children[Number(focus.slice(5))]?.querySelector('.batch-open');
    (cameBack(active)||filled||close).focus({preventScroll:true});
   }
  }
+ let shapeHere=4/3;
+ // Two to four of them on a wide screen: as large as they can be with all of them in sight. The numbers lie on the pictures then.
+ function lay(){
+  const n=Number(dialog.dataset.size),fits=dialog.open&&n>1&&n<5&&innerWidth>820&&innerHeight>500,shape=fits?Math.max(.4,Math.min(2.5,shapeHere)):Math.max(.75,Math.min(1.8,shapeHere));
+  dialog.style.setProperty('--thumb',String(shape));
+  dialog.classList.toggle('fitted',fits);dialog.style.width='';grid.style.gridTemplateColumns='';if(!fits)return;
+  const own=getComputedStyle(dialog),side=parseFloat(own.paddingLeft)+parseFloat(own.paddingRight),gap=parseFloat(getComputedStyle(grid).columnGap),edge=2*parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s2'));
+  const foot=Math.max(0,...[...grid.children].map(c=>c.offsetHeight-c.querySelector('.batch-thumb').offsetHeight));
+  const best=fourFit(n,shape,innerWidth-edge-side,innerHeight-edge-(dialog.offsetHeight-grid.offsetHeight),gap,0,foot);
+  dialog.style.width=Math.max(best.width+side,Math.min(560,innerWidth-edge))+'px';grid.style.gridTemplateColumns='repeat('+best.cols+','+best.w+'px)';
+  const sharp=Math.min(2048,Math.ceil(best.w*devicePixelRatio/200)*200); // The small copy is made for small cards.
+  for(const img of grid.querySelectorAll('.batch-thumb img')){const at=new URL(img.src,location.href);if(at.pathname.startsWith('/api/thumb/')&&Number(at.searchParams.get('w')??320)<sharp){at.searchParams.set('w',sharp);img.src=at.pathname+at.search;}}
+ }
+ addEventListener('resize',lay);
  function sync(){
   const here=studio?.current(),latest=data.last_batch;
   batch=latest?.total>1&&latest.id!==dismissed?latest:null;

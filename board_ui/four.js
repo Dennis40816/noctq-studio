@@ -6,10 +6,11 @@
 // Up to four stand there all. Of more, the first three keep their cells to the end, and the fourth cell follows the work. So only one cell ever changes, and the order stays.
 const fourOf=(total,at=0)=>total<5?Array.from({length:total},(_,i)=>i):[0,1,2,Math.max(3,Math.min(total-1,at))];
 // The largest cells of this shape (width through height) that find room, all of one size and none cut. was: the columns of the last time. They stay until others are clearly better, or the cells would jump with every line of the page.
-function fourFit(n,shape,width,height,gap,was=0){
+// foot: the room that every cell needs below its picture.
+function fourFit(n,shape,width,height,gap,was=0,foot=0){
  let best=null;
  for(const cols of n===4?[2,1,4]:n===3?[3,1,2]:n===2?[2,1]:[1]){
-  const rows=Math.ceil(n/cols),w=Math.min((width-gap*(cols-1))/cols,(height-gap*(rows-1))/rows*shape),worth=w*(cols===was?1.25:!was&&n===4&&cols===2?1.12:1); // Two by two reads best, so the others have to be worth it.
+  const rows=Math.ceil(n/cols),w=Math.min((width-gap*(cols-1))/cols,((height-gap*(rows-1))/rows-foot)*shape),worth=w*(cols===was?1.25:!was&&n===4&&cols===2?1.12:1); // Two by two reads best, so the others have to be worth it.
   if(!best||worth>best.worth)best={cols,rows,w,worth};
  }
  const {cols,rows}=best,w=Math.max(1,Math.floor(best.w)),h=Math.max(1,Math.floor(best.w/shape)),line=k=>k*w+(k-1)*gap;

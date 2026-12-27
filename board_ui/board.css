@@ -1422,6 +1422,14 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-thumb .job-flag{left:auto;right:var(--s2);top:auto;bottom:var(--s2);pointer-events:none}
 .batch-reason{white-space:pre-wrap}
 .batch-words{color:var(--dim);min-height:var(--hit)}
+/* Two to four on a wide screen, see lay(). The number and its buttons lie on the lower edge of the picture, as on a card of the library. */
+.batch-dialog.fitted .batch-grid{justify-content:center}
+.batch-dialog.fitted :is(.batch-thumb,.batch-name){grid-area:1/1}
+.batch-dialog.fitted .batch-name{align-self:end;z-index:1;margin:var(--s1);padding-left:var(--s2);border-radius:var(--card-radius);background:linear-gradient(transparent,#000b);pointer-events:none}
+.batch-dialog.fitted .batch-name :is(button,h3){pointer-events:auto}
+.batch-dialog.fitted .batch-name .quiet{color:var(--text)}
+.batch-dialog.fitted .batch-thumb .job-flag{bottom:calc(var(--hit) + var(--s2))}
+.batch-dialog.fitted .batch-words:not(.open){min-height:0;-webkit-line-clamp:1}
 .batch-line,.batch-actions{display:flex;align-items:center;justify-content:center;flex:none;gap:var(--s2)}
 .batch-line{flex-direction:column}
 .batch-line p{font-size:var(--caption-size);text-align:center}
