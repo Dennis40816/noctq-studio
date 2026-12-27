@@ -200,3 +200,67 @@ test('the order of what goes first', () => {
   // Everything that is not first is a row.
   assert.deepEqual(view(drawn({talk, backup: {do: 'restore', done: 3, total: 9}, training: {run, far}})).after.map(r => r.open), ['train', 'talk', 'backup']);
 });
+
+// ---- the last tasks ----
+const old = (id, at, more = {}, options = {}) => job({id, status: 'done', stage: '', created: new Date(NOW - at * 1000).toISOString(), result: {url: '/image/' + id, thumb_url: '/thumb/' + id, seed: 7, seconds: 20, size: [1248, 1664]}, ...more}, options);
+const broken = (id, at, error, more = {}, options = {}) => old(id, at, {status: 'failed', result: null, error, ...more}, options);
+const about = (more = {}) => world({warns: j => !!j.result?.look, usual: '模糊', unet: '', slow: () => false, ...more}), list = (jobs, going) => plain(ui.tasksOf(jobs, new Set(going ?? []))), only = (...jobs) => ui.tasksOf(jobs)[0];
+
+test('one press is one task, and the newest stands first', () => {
+  const jobs = [old('c', 10), old('b3', 100, {}, {series: 'b1'}), old('b2', 100, {nth: 2}, {series: 'b1'}), old('b1', 101), old('r1', 200, {}, {redraw_of: 'r0', round: 1}), old('r0', 210), old('m1', 300, {}, {redraw_of: 'm0'}), old('m0', 310)];
+  assert.deepEqual(list(jobs).map(t => [t.id, t.jobs.map(j => j.id)]), [['c', ['c']], ['b1', ['b1', 'b3', 'b2']], ['r0', ['r0', 'r1']], ['m1', ['m1']], ['m0', ['m0']]], 'what was drawn again without being asked for belongs to the first one');
+  assert.deepEqual(list([old('b2', 100, {}, {series: 'gone'}), old('b3', 90, {}, {series: 'gone'})]).map(t => [t.id, t.jobs.length]), [['gone', 2]], 'a set whose first picture is deleted stays one');
+  assert.deepEqual(list([old('x', 5, {}, {series: 'y'}), old('y', 6, {}, {series: 'x'})]).length > 0, true, 'a circle does not stop the page');
+  assert.deepEqual(list([job({id: 'n'}), old('b2', 3, {}, {series: 'b1'}), old('b1', 4), old('a', 5)], ['b1']).map(t => t.id), ['a'], 'work that goes on is not among them, nor the pictures of it that are ready');
+});
+
+test('trainings and videos, as far as anybody kept them', () => {
+  const at = NOW / 1000, learnt = {styles: [{name: '水墨', pictures: 24, made: at - 50}, {name: '油畫', pictures: 9, made: null}, {name: '厚塗', pictures: 5, made: at - 900}], last: {name: '厚塗', step: 'train', failed: true, stopped: false, at: at - 40, seconds: 4000}};
+  assert.deepEqual(plain(ui.trainingsOf(learnt)).map(t => [t.id, t.train.pictures]), [['train 水墨', 24], ['train 厚塗', 5]]);
+  assert.deepEqual([plain(ui.trainingsOf({})), plain(ui.trainingsOf({styles: [], last: {name: '厚塗', step: 'train'}}))], [[], []], 'without a time it has no place in the list');
+  const films = plain(ui.filmsOf([{id: 'v2', family: 'v1', at: at - 5, state: 'failed'}, {id: 'v1', at: at - 9, state: 'done'}, {id: 'v3', at, state: 'running'}]));
+  assert.deepEqual(films.map(t => [t.id, t.films.map(v => v.id)]), [['film v1', ['v2', 'v1']]]);
+});
+
+test('a line of the list', () => {
+  const line = (t, w = about()) => { const {title, faces, signs, sub} = plain(ui.lineOf(t, w)); return [title, faces, signs, sub]; };
+  assert.deepEqual(line(only(old('a', 60))), ['一隻貓', ['/thumb/a'], [], ['生圖', '13:59', '20 秒']]);
+  assert.deepEqual(line(only(...[1, 2, 3, 4, 5].map(n => old('b' + n, 60 - n, n === 2 ? {result: {url: '/image/b2', seconds: 20, look: 1}} : {}, n > 1 ? {series: 'b1'} : {})))), ['一隻貓', ['/thumb/b1', '/image/b2', '/thumb/b3', '/thumb/b4'], [['1 張請確認', true]], ['生圖 5 張', '13:59', '1 分 40 秒']]);
+  assert.deepEqual(line(only(broken('a', 60, '顯存不足'))), ['一隻貓', [], [['沒畫成', true]], ['生圖', '13:59']]);
+  assert.deepEqual(line(only(broken('a', 60, '已停止', {reference_url: '/image/z', reference_thumb_url: '/thumb/z'})))[1], ['/thumb/z'], 'what it was made from, when there is no result');
+  assert.deepEqual(line(only(old('a', 60, {missing: true})))[2], [['原檔不在', true]]);
+  assert.equal(line(only(old('a', 60, {prompt: ' '})))[0], '生圖', 'without words the kind is the title');
+});
+
+test('the day of a task', () => {
+  const at = (...d) => ui.dayOf(new Date(...d).getTime(), NOW);
+  assert.deepEqual([at(2026, 11, 25, 0, 1), at(2026, 11, 24, 23, 59), at(2026, 11, 23, 12), at(2025, 11, 31, 12)], ['今天', '昨天', '12 月 23 日（三）', '2025 年 12 月 31 日（三）']);
+});
+
+test('one of them has the parts of the work of now', () => {
+  const past = (t, w = about()) => plain(ui.pastOf(t, w)), did = v => v.foot.map(b => b.do), timing = {wait: 2, prepare: 5, sample: 12, decode: 1, total: 20};
+  const one = past(only(old('a', 60, {sent: 'A cat.', result: {url: '/image/a', seed: 7, size: [1248, 1664], timing}}, {negative: '文字'})));
+  assert.deepEqual([one.big, one.sub, did(one), one.what.asked, one.what.sent, one.what.avoid, one.what.usual, one.shape.src, [one.shape.w, one.shape.h]], ['畫好了', ['今天 13:59', '用了 20 秒'], ['show', 'anew', 'refill'], '一隻貓', 'A cat.', '文字', false, '/image/a', [1248, 1664]]);
+  assert.deepEqual([one.what.facts.includes('種子 7'), one.way.find(r => r.key === 'draw').time, one.way.every(r => r.state === 'done'), one.past, one.stop, one.fresh], [true, '12 秒', true, 'a', undefined, undefined]);
+  assert.equal(past(only(old('a', 60, {}, {negative: '模糊'}))).what.usual, true, 'the usual ones are told as such');
+  // A set is seen whole, with its seeds and its texts.
+  const set = past(only(...[1, 2, 3, 4, 5].map(n => old('b' + n, 60 - n, {sent: 'Cat ' + n, result: {url: '/image/b' + n, seed: n, seconds: 20, size: [1248, 1664], timing, look: n === 3}}, n > 1 ? {series: 'b1'} : {}))));
+  assert.deepEqual([did(set), set.series.title, set.series.frames.map(f => f.id + f.state), set.what.sents.length, set.checks, set.way.find(r => r.key === 'draw').time, set.sub[1]], [['group', 'anew', 'refill'], '5 張', [1, 2, 3, 4, 5].map(n => 'b' + n + 'done'), 5, [{n: 3, id: 'b3'}], '1:00', '用了 1 分 40 秒']);
+  assert.ok(set.what.facts.includes('種子 1、2、3、4 等 5 個'), set.what.facts.join());
+  const same = past(only(old('b1', 60, {sent: 'A cat.'}), old('b2', 59, {sent: 'A cat.'}, {series: 'b1'}))); assert.deepEqual([same.what.sent, same.what.sents, same.what.facts.includes('種子 7')], ['A cat.', [], true], 'the same text is said once');
+  // A failed one says why, without the names of the inside, and has no empty frame.
+  const bad = past(only(broken('a', 60, 'ComfyUI 在 KSampler 步驟停止。顯存不足，請先關閉其他程式。')));
+  assert.deepEqual([bad.big, bad.tone, bad.sub, did(bad), bad.foot[0].word, bad.shape], ['沒畫成', 'need', ['今天 13:59', '顯存不足，請先關閉其他程式。'], ['anew', 'refill'], '再試一次', null]);
+  assert.equal(past(only(broken('a', 60, 'ComfyUI 在 KSampler 步驟停止。'))).sub[1], 'ComfyUI 在 KSampler 步驟停止。', 'when nothing else is known, that is said');
+  assert.equal(past(only(broken('a', 60, null))).sub[1], '沒有回報原因');
+  const mixed = past(only(old('b1', 60), broken('b2', 59, '顯存不足', {}, {series: 'b1'}))); assert.deepEqual([mixed.series?.title, mixed.sub.at(-1), did(mixed)], ['畫好 1 張，共 2 張', '顯存不足', ['group', 'anew', 'refill']]);
+  const gone = past(only(old('a', 60, {missing: true}))); assert.deepEqual([gone.big, gone.sub.at(-1)], ['原檔不在', '原檔已移走或刪除。']);
+  // A training and a video lead to their own pages.
+  const train = past({id: 'train 厚塗', at: NOW - 6e4, train: {name: '厚塗', step: 'train', failed: true, stopped: false, seconds: 4000, pictures: 5}}); assert.deepEqual([train.big, did(train), train.what.asked, train.what.facts], ['沒有完成', ['training'], '訓練「厚塗」', ['訓練', '5 張圖']]);
+  const film = past({id: 'film v1', at: NOW - 6e4, films: [{id: 'v2', words: '漂走', sent: 'Drifts.', state: 'done', took: 187, seconds: 5, seed: 3, picture: true, shown: [864, 480]}, {id: 'v1'}]}); assert.deepEqual([film.big, film.sub, did(film), film.shape.src, film.what.sent, film.what.facts], ['做好了', ['今天 13:59', '用了 3 分 07 秒'], ['film'], '/api/videos/v2/first.png', 'Drifts.', ['影片', '5 秒', '2 支', '種子 3']]);
+});
+
+test('the work of now is told above an old one', () => {
+  assert.deepEqual(plain(ui.nowOf(ui.viewOf(world()))), [], 'nothing goes on, so nothing is said');
+  const [row] = plain(ui.nowOf(ui.viewOf(drawn()))); assert.deepEqual([row.title, row.open, row.act.do, /剩 40 秒/.test(row.sub.filter(Boolean).join())], ['一隻貓', 'now', 'stop', true]);
+});

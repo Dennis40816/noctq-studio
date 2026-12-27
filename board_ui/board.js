@@ -5346,7 +5346,7 @@ const openPack=(()=>{
 })();
 
 // ---------- training a style ----------
-let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // The name of the training that runs. Called while the graphics card trains, also when the window of the training is closed.
+let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // The name of the training that runs. Called while the graphics card trains, also when the window of the training is closed.
 // The workbench keeps the pictures and runs the training. This page only shows its state, so it can be closed at any time.
 (()=>{
  fitNames(el('trainChoice'),24);
@@ -6026,7 +6026,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   choice.replaceChildren(...out.styles.map(s=>new Option(s.name,s.name)),new Option('＋ 新的畫風',''));
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
- el('trainOpen').onclick=()=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list().catch(e=>say(reason(e,'請稍後再開一次。'),true));};
+ el('trainOpen').onclick=()=>trainingOpen();
+ trainingOpen=name=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list(name).catch(e=>say(reason(e,'請稍後再開一次。'),true));};
  choice.onchange=()=>choose(choice.value);
  el('trainCut').onchange=()=>void act('settings',{'去背':el('trainCut').checked});
  const split=el('trainSplit'),slide=()=>grid.style.setProperty('--cut',split.value+'%');split.oninput=slide;slide();
