@@ -61,6 +61,10 @@ class Ahead:
         """What is written for this key and not used yet."""
         return self._texts.get(self._seed) if self.seed(key) is not None else None
 
+    def there(self):
+        """The words that are written and not used yet."""
+        return list(self._texts.values())
+
     def has(self, key, seeds):
         """Whether all these words are there, also when the seed belongs to a picture already."""
         return bool(key) and key == self._key and all(seed in self._texts for seed in seeds)

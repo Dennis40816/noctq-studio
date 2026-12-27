@@ -11,7 +11,7 @@ import json
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
 BROKEN = ('black', 'flat', 'noise', 'unchanged')  # What the pixel check calls a picture that came out broken.
-FIRST = ('mend', 'round','sent', 'asked_seed', 'write_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
+FIRST = ('mend', 'round','sent', 'asked_seed', 'write_note', 'same_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain')
 
 
 def missed(followed):
