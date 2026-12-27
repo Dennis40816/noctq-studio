@@ -837,6 +837,8 @@ const flows = {
     await hold(tile(0), 40); assert.equal(await p.run(bar), false); if (await p.run(`!!document.querySelector('dialog[open]')`)) { await p.key('Escape', 27); await sleep(200); }
     await tap(tile(1)); await p.until('imagePreview.open'); await p.run('imagePreview.close()'); await sleep(300);
     await hold(stack); assert.deepEqual(await p.run(`[${bar},${many},!!document.querySelector('dialog[open]')]`), [true, '3 張', false], 'the group is chosen as one'); assert.equal(await pressed(stack), 'true'); await calm('a group is chosen'); await look('group');
+    // One press looks at every picture once or twice, and not again for every tile: with thousands of them the page stood still for a second.
+    const reads = await p.run(`(()=>{let n=0;const all=data.jobs.map(j=>[j,j.family]);for(const [j,family] of all)Object.defineProperty(j,'family',{configurable:true,enumerable:true,get(){n++;return family;}});${tile(3)}.click();${tile(3)}.click();for(const [j,family] of all){delete j.family;j.family=family;}return n;})()`); assert.equal(await p.run(many), '3 張'); assert.ok(reads < 2 * 9 * 9, reads + ' looks at the group of a picture for two presses');
     await tap(tile(0)); await tap('bigOpen'); assert.equal(await p.run(many), '3 張'.replace('3', await p.run(`${tile(0)}===${stack}`) ? '1' : '5')); assert.equal(await p.run('imagePreview.open'), false, 'a press only chooses now');
     await tap(tile(0)); await tap('bigOpen'); await p.click('#chooseAll'); await p.until(`${many}==='9 張'`); await p.click('#chooseAll'); await p.until(`${many}==='0 張'`); assert.equal(await p.run(`document.querySelector('#chooseDrop').disabled`), true);
     // Apart, one of the three goes by itself, and together again the group says that a part of it is chosen.
