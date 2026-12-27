@@ -62,7 +62,7 @@ import noctq_stop
 import noctq_styles as styles
 import noctq_underway as underway
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle, revise
-from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
+from noctq_gpu import LEASE, OUTSIDE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
 from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, still_there, thinking
@@ -2658,9 +2658,6 @@ def times_before():
             noctq_steps.TIMES.learn(json.loads(row['options']), bool(row['reference']), json.loads(row['result']))
         except (ValueError, TypeError, AttributeError, KeyError):
             continue  # One damaged row must not hide the others.
-
-
-OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
 
 
 def comes_between(now):
