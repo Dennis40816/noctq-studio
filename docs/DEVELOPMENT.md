@@ -97,6 +97,7 @@ node --check board_ui/shared.js
 node --check board_ui/draft.js
 node --check board_ui/repair.js
 node --check board_ui/plan.js
+node --check board_ui/paper.js
 node --check board_ui/take.js
 node --check board_ui/howto.js
 node --check board_ui/room.js
@@ -257,7 +258,11 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
 | 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
-| 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `other: true` 就重寫。頁面流程是 `says` |
+| 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `live: true` 就改成一行一個 JSON，邊寫邊送。畫面由 `paper.js` 負責。頁面流程是 `says` |
+| 邊寫邊看的補寫 | `noctq_live.py`、`noctq_writing.py`、`noctq_helper.py`、`noctq_basalt.py`、`noctq_ollama.py` | 一次補寫有一個 `Live`，放在 `hears` 這個 `ContextVar` 裡。寫字的執行緒告訴它狀態和每一小段，所以沒有人在聽時，問模型的方式完全一樣。聽的人出錯只記錯誤的種類，不影響補寫。`POST /api/writing` 立刻回答，工作在背後做，同一個 `id` 再送一次還是同一次補寫。`GET /api/writing/{id}` 是一行一個 JSON：`whole` 是到目前為止的全文，`add` 接在後面，`sure` 是已經確定的字數，最後一行是結果。`job:<工作的 id>` 可以聽正在畫的那張。`POST …/stop` 停止，已經寫完的整句會留下來。補寫和對話一樣在 `LEASE` 排隊，沒有期限，時限從拿到顯示卡才開始算。ComfyUI 裡的模型一次給全文，所以只有狀態，沒有逐字。測試是 `tests/test_writing.py` |
+| 補寫的每一版 | `noctq_writing.py`、`shared` 表的 `words` | `key` 是一張紙（`sheet`），`place` 是第幾版。只新增，不修改，也沒有數量上限。工作台先存好，再告訴網頁。`how` 是 `first`、`other`、`hint`、`more`、`hand`、`half` 或 `auto`。`GET /api/words/{sheet}` 讀全部，`POST` 加一版，帶 `id`，所以送兩次還是一版。沒有圖也沒有草稿提到一張紙時，`{"gone": true}` 或垃圾桶的永久刪除會刪掉它的字。送出的工作帶 `texts`（每張一段，`null` 就輪到時才寫），也能帶 `writing: id` 等那一次寫完 |
+| 真正送出的字 | `noctq_writing.py` 的 `/api/sent`、`noctq_reference.py`、`noctq_wide.py` | 組出全文的函式沒有副作用，畫圖和 `/api/sent` 用同一個，所以兩邊一字不差。新增會加進提示詞的東西時，請加在那裡 |
+| 句子下面的補寫 | `board_ui/paper.js`（`noctqPaper`）、`paper.css` | 「會送出什麼」只由 `picked()` 和 `take()` 決定，不要另外讀 `written`。`written` 有 `sheet` 時，`at` 是看著的版本，0 是只用原句，`hand` 是正在改、還沒變成一版的字。沒有 `sheet` 的 `written` 是放進輸入框的字，照舊。卡片有 `line`、`some`、`all` 三種大小，寫在 `#desktop` 的 `data-paper`。版本存在 `localStorage` 的 `noctq.words.*`，斷線也能翻。測試是 `tests/paper.test.cjs`，頁面流程是 `paperstates`、`paperbeside`、`paperversions`、`papersets`、`paperplace` 和 `paperaway`，內容在 `tests/page/paper.mjs`。名稱以 `paper` 開頭的流程會多開一個逐字寫的 Basalt 替身，速度由 `pace` 決定 |
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
