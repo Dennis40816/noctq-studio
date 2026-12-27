@@ -900,13 +900,15 @@ const flows = {
     const go = async words => { await p.type('#prompt', words); await p.click('#submit'); };
     await p.phone(412, 836); await p.go(HOME); assert.deepEqual(await many(), ['2', 2]); assert.match(await p.run(text('#setWords')), /2 張/); assert.equal(await p.run(`document.querySelector('#countMenu [aria-pressed=true]').dataset.count`), '2');
     await go('一隻紅狐狸'); await rest(2); assert.deepEqual(await many(), ['2', 2], 'the next one is two again');
-    await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="4"]').click()`); await go('一座石橋'); await rest(6); assert.deepEqual(await many(), ['2', 2], 'four were for once');
+    await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="4"]').click()`); await go('一座石橋'); await rest(6); assert.deepEqual(await many(), ['4', 4], 'the next ones are as many as the last');
     await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="1"]').click()`); await go('一盞路燈'); await rest(7); assert.deepEqual(await many(), ['1', 1], 'whoever wants one goes on with one');
     await p.click('#newPicture'); await p.until('studio.home()'); await sleep(400); await p.run('window.before=1'); await p.send('Page.reload'); await p.until(`window.before===undefined&&document.readyState==='complete'&&!!studio&&lastBoardRead>0`); assert.deepEqual(await many(), ['1', 1], 'also when the page is loaded again');
     await p.type('#prompt', '一隻貓'); await p.run(`document.querySelector('#setUsual').click()`); assert.deepEqual(await many(), ['2', 2]);
+    await p.type('#prompt', '給我三張圖，一隻貓'); await p.until('countNow()===3', 'the sentence says three'); await p.click('#submit'); await rest(10); await p.type('#prompt', ''); assert.deepEqual(await p.run(`[quantity.value,countNow(),localStorage.getItem('noctq.count')]`), ['2', 2, '1'], 'a number in the sentence is for that sentence');
+    await go('一座燈塔'); await rest(12); assert.equal(await p.run(`localStorage.getItem('noctq.count')`), '2');
     await p.type('#prompt', '畫一張手機桌布，雪山'); await p.until('countNow()===1', 'the sentence says one');
     assert.deepEqual(await p.run(`[countOf({count:'1'}),countOf({count:'1',usual:'2'}),countOf({count:'4'}),countOf({count:'1',usual:'1'}),countOf({}),countOf()]`), ['2', '1', '4', '2', '2', '2'], 'one that was kept before was no choice');
-    await p.type('#prompt', ''); await p.run(`asPrevious(data.jobs[0])`); await p.until('!!slots[0]'); assert.deepEqual(await many(), ['2', 2], 'a change too'); await go('改成晚上'); await rest(9); assert.equal(await p.run(`data.jobs.filter(j=>j.options.previous).length`), 2);
+    await p.type('#prompt', ''); await p.run(`asPrevious(data.jobs[0])`); await p.until('!!slots[0]'); assert.deepEqual(await many(), ['2', 2], 'a change too'); await go('改成晚上'); await rest(14); assert.equal(await p.run(`data.jobs.filter(j=>j.options.previous).length`), 2);
   },
   async badges() {
     const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [];
@@ -1950,7 +1952,7 @@ const flows = {
     assert.deepEqual(await p.run(`[data.jobs[0].options.previous,data.jobs.length]`), [fox, 9]); assert.ok(snow && night);
     // A series from a photo goes on from its last picture.
     await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.pick('#candidateCount', '2'); await p.run('quantity.oninput()');
-    await send('twice'); await p.until(`${finished(11)}&&!candidates&&${on}===0`, 'the last one is the base');
+    await send('twice'); await p.until(`${finished(11)}&&!candidates&&${on}===0`, 'the last one is the base'); await p.run(`quantity.value='1';quantity.oninput()`); // The number stays as it was last.
     // A pin holds against new versions. A photo gets it with one press.
     await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.click('#basePin'); assert.equal(await p.run(text('#basePinText')), '已固定');
     await make('kept'); assert.deepEqual(await p.run('[previous,slots[0].label]'), [null, 'small.png']); await p.click('#basePin');
@@ -2384,7 +2386,7 @@ const flows = {
       const at = w + (letters ? ' with large letters' : ''), name = String(w); if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); if (letters) await large(letters); await sleep(150);
       await calm('home at ' + at); assert.equal(await p.run(words), '橫式 · 1 張'); await look('line-' + name);
       await p.click('#setOpen'); await p.until(shown('#setBox')); await tidy('the rows at ' + at); assert.deepEqual([...await p.run(OVERLAPS), ...(w > 1000 ? [] : await p.run(SMALL))], [], at); await look('sheet-' + name);
-      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '前後', '張數', '進階']);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '張數', '前後', '進階']);
       await p.click('#exampleMenu>summary'); await p.until(`document.querySelector('#exampleMenu').open`); await tidy('the page of the rest at ' + at); assert.deepEqual(await p.run(OVERLAPS), [], at); assert.notEqual(await p.run('document.activeElement.id'), 'findSetting', 'no keyboard by itself'); await look('rest-' + name);
       await p.key('Escape', 27); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`); if (letters) await large('');
     }

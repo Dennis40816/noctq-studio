@@ -267,12 +267,12 @@
    <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks">
    <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><span id="writeSay"></span><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div><div class="with-tip" id="keepRow"><label class="prompt-option"><input type="checkbox" id="keepWords"> 原話也放進去</label><button type="button" class="tip" aria-label="說明：關著：模型把你的句子整段重寫，只拿重寫的結果去畫。&#10;打開：你的原句一字不改放在最前面，後面接補寫的細節。&#10;重寫偶爾會漏掉動作或數量，漏掉時打開它。"></button></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
-   <h3 class="set-group this-time">只有這次</h3>
-   <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
      <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="{{pictures-at-once}}" autocomplete="off" id="candidateCount" title="一次 1–100 張，依序生成，每張使用不同種子" aria-describedby="candidateState"></label>
      <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
    </section>
+   <h3 class="set-group this-time">只有這次</h3>
+   <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>進階</strong><span id="moreLabel">更多</span></summary>
     <div class="sheet extras">
      <div class="with-tip sheet-head"><strong>進階</strong></div>

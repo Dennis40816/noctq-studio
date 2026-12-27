@@ -43,8 +43,11 @@ const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送
 const PAGE_ROWS=24;
 let data={active:null,jobs:[]}, previous=null, sending=false, restoring=false, maxRows=PAGE_ROWS, timer, toastTimer, epoch=0, busyAfter=0;
 const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...countMenu.querySelectorAll('[data-count]')];
-// The usual number is a setting of the workbench, see pictures_at_once. What was kept says which one it was then: it was no choice if it is the same, so the usual one of today takes its place.
-const usualCount=()=>quantity.defaultValue,countOf=s=>!s?.count||s.count===(s.usual??'1')?usualCount():s.count;
+// The usual number is the one of the last pictures that were sent from this browser. Before the first ones it is a setting of the workbench, see pictures_at_once.
+// What was kept says which one it was then: it was no choice if it is the same, so the usual one of today takes its place.
+let lastCount='';try{const v=localStorage.getItem('noctq.count');if(/^\d+$/.test(v)&&+v>=+quantity.min&&+v<=+quantity.max)lastCount=quantity.value=v;}catch{}
+const keepCount=n=>{lastCount=String(n);try{localStorage.setItem('noctq.count',lastCount)}catch{}};
+const usualCount=()=>lastCount||quantity.defaultValue,countOf=s=>!s?.count||s.count===(s.usual??'1')?usualCount():s.count;
 // Words of its own for every picture. An edit has none: all of its pictures show the same change.
 // An edit is sent as it was typed. Of several pictures only the first one is: each of the others gets the same change in other words.
 const VARY_TIP=el('varyRow').querySelector('.tip').getAttribute('aria-label');
@@ -2843,7 +2846,7 @@ el('form').onsubmit=async e=>{
   sentWords.set(j.id,{kind,text:raw,written,places:noctqPlaces.now(),art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision,seed:noctqChain.lentNow()?testSeed.value:'',base});noctqChain.spent();
   const waits=j.status==='waiting';
   if(total>1&&!waits)candidates=data.batch={id:j.id,ids:[j.id],total,done:0,left:total-1,current:j.id};
-  if(total>Number(usualCount()))quantity.value=usualCount(); // Many are for once. Whoever wants fewer than usual goes on with them.
+  if(noctqPlan.now('count')===undefined)keepCount(total); // The next ones are as many. A number in the sentence is for that sentence.
   // Whoever went to another place meanwhile stays there. What was sent leaves its box all the same.
   const here=kind===studio.kind(),newerDraft=revision!==(here?composerRevision:studio.box(kind).revision)||restoreAtSubmit!==restoreRequest;
   if(!newerDraft&&!here){studio.lay({text:'',written:null,...(text?{}:{size:'',backdrop:''}),...noctqHow.left(used.slots[0])});artPicked=false;box.rests(false);controls(true);save();if(waits)linedUp();}
