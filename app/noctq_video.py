@@ -300,8 +300,11 @@ class Videos:
         if ending:
             png = await asyncio.to_thread(beside, png, base64.b64decode(ending))
         began = time.monotonic()
-        said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses'))), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1)
-        plan = noctq_story.read(said, item['seconds'], item['words']) if whole else None
+        for more in ({}, {'seed': noctq_helper.SEED + 1}):
+            said, whole = await noctq_helper.ask(noctq_story.system(item['seconds'], bool(picture), onward, bool(ending), bool(item.get('poses'))), wish, helper=reader(item['helper']), png=png, tokens=3000, keep=1, **more)
+            plan = noctq_story.read(said, item['seconds'], item['words']) if whole else None
+            if plan or not noctq_story.spoiled(said):
+                break
         got = None if plan or not whole else parts(said)
         item.pop('plan', None)
         self.say(item, state='written' if plan or got else 'odd', **({'plan': plan} if plan else {}), text=noctq_story.told(plan) if plan else joined(got) if got else said, wrote=round(time.monotonic() - began))

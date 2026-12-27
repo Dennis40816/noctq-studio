@@ -85,6 +85,11 @@ def _json(text):
     return None
 
 
+def spoiled(text):
+    """It was meant as a plan, but a bracket is missing or the end. The same question with another seed mostly gives a whole one."""
+    return '"steps"' in text
+
+
 def _text(value):
     return ' '.join(value.split()) if isinstance(value, str) else ''
 
