@@ -802,6 +802,8 @@ dialog label:has(>select) select{width:auto}
 #backupDate{min-width:0;width:100%}
 #backupGone{max-height:25dvh;overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
 #backupBare{justify-self:start}
+/* Room for a finger on a phone too, where the other folded groups are lower. */
+#backupBox .fold>summary{min-height:48px}
 #backupTools,.backup-head,.backup-entry,.backup-entry button,.backup-entry label{display:flex;align-items:center;gap:var(--s2);min-width:0}
 #backupTools{flex-wrap:wrap;justify-content:space-between}
 .backup-head{flex:1 1 auto;overflow-wrap:anywhere}

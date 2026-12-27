@@ -275,9 +275,9 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 一起啟動的指令 | `noctq_start_with.py`、`Start-NoctQ.ps1` | `start_with` 的每一句都由 PowerShell 執行。`Start-NoctQ.ps1` 只負責叫起這個程式，不等它。輸出先經過管線才寫進記錄，因為指令啟動的服務會一直握著拿到的檔案。`-With` 和 `-Without` 由 `noctq_setup.with_key()` 只改 JSON 裡的那一段文字 |
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
-| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。自動備份只新增檔案，不佔住 `Maintenance` |
-| 查看和刪除備份 | `backup.js`、`noctq_autobackup.py`、`noctq_daily.py` | 展開時才向 `GET /api/backup/files` 要各資料夾的大小和檔數，捲動時分批讀取。`POST /api/backup/delete` 先對照每次備份的清單、加密目錄的位置和本機紀錄。使用者確認後重算一次，相符才刪除。刪日期只移除該次清單和其他日期用不到的檔案。刪檔案不改舊清單，還原會指出並跳過少掉的檔案。刪除與備份、還原共用同一把鎖。 |
-| 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。歷史紀錄、參考圖和畫好的圖不看標記，一律加密，沒有密碼就不放過去。圖片合成約 64 MB 一包，每次只包新的。每次備份另有一份加密的目錄 `index.json`，寫著哪一包有哪些檔名，還原和換電腦時都靠它。`noctq_secret.py` 保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
+| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。備份不佔住 `Maintenance`。做完後照設定的 `old` 清掉舊檔案：`same` 只清重複的，`newest` 只留最新的，`all` 不清。只剩備份裡有的，每一種都留著 |
+| 查看和刪除備份 | `backup.js`、`noctq_autobackup.py`、`noctq_daily.py` | 展開時才向 `GET /api/backup/files` 要各資料夾的大小和檔數，捲動時分批讀取。`POST /api/backup/delete` 先對照每次備份的清單、加密目錄的位置和本機紀錄。使用者確認後重算一次，相符才刪除。刪日期只移除該次清單和其他日期用不到的檔案。刪檔案不改舊清單，還原會指出並跳過少掉的檔案。送 `all` 是刪掉全部認得的檔案，再加 `again` 就由工作台接著重新備份。刪除與備份、還原共用同一把鎖。 |
+| 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。有密碼時，每一種都加密，標記只決定沒有密碼時什麼不放過去。歷史紀錄、參考圖和畫好的圖不看標記，沒有密碼就不放過去。圖片合成約 64 MB 一包，每次只包新的。每次備份另有一份加密的目錄 `index.json`，寫著哪一包有哪些檔名，還原和換電腦時都靠它。`noctq_secret.py` 保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
 | 游標與手機鍵盤 | `board_ui/board.js` 的 `caret()` | 網頁要把游標放進文字欄位時都用它，不直接呼叫 `focus()`。手機上它不會叫出鍵盤，除非有人正在打字。頁面流程 `keyboard` 檢查每個入口 |
 | 從手機連線 | `noctq_phone.py`、`board_ui/phone.js` | 工作台只聽 `127.0.0.1`，由 `tailscale serve` 把一個 HTTPS 網址轉過來。`phone.origin(req)` 是唯一決定哪個 Host 和 Origin 算數的地方，`guard()`、遮罩和回放封裝都問它。`settle()` 讓 Tailscale 符合開關的狀態，每次都重看一次，所以在別的地方登入或同意之後會自己接著做。只用沒人占用的埠，關掉時只拿掉自己加的那條。測試用 `tests/fake_tailscale.py`，不會執行真的程式。它的輸出照著 Tailscale 1.106 的原始碼寫，新版改了格式就要跟著改 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定。`Together` 讓同一個程序對同一個模型的幾題共用一次租約：有人在排隊、有一題出錯，或要換模型時，就不再讓新的一題加入，等手上的都答完才放手 |

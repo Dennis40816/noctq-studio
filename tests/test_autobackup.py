@@ -122,6 +122,29 @@ class AutoBackup(unittest.TestCase):
             self.use()
         self.assertEqual((self.names(), auto.view()['waiting']), ([], 1))
 
+    def test_what_to_do_with_old_files(self):
+        self.assertEqual(auto.view()['old'], 'same', 'also for whoever has a backup already')
+        for choice in ('newest', 'all', 'same'):
+            auto.remember(**auto.new_settings({'old': choice}))
+            self.assertEqual((auto.view()['old'], auto.state()['wanted']), (choice, None), 'the next backup does it, and none begins because of that')
+        for wrong in ('', 'none', None, 1, ['all']):
+            with self.assertRaises(ValueError):
+                auto.new_settings({'old': wrong})
+        self.assertNotIn('old', auto.new_settings({'at': '05:00'}))
+
+    def test_with_a_password_the_waiting_copy_is_dropped(self):
+        auto.remember(folder=str(self.there))
+        with mock.patch.multiple(auto.daily, STYLES=self.root / 'styles', HOME=auto.HOME):
+            for how in ({'lock': 'a'}, {'lock': None}):  # A password that Windows cannot read any more, and one from before there were locks.
+                auto.remember(wanted=None, **how)
+                with mock.patch.object(auto.secret, 'revealed', return_value='' if how['lock'] else 'kept'):
+                    self.use()
+                    self.assertEqual((self.names(), auto.waiting(), auto.state()['wanted'], auto.view()['last']), ([], [], ['styles', 'loras'], None))
+            auto.remember(wanted=['pictures'], daily=True, skip=['loras', 'videos'])
+            with mock.patch.object(auto.secret, 'revealed', return_value='kept'):
+                self.use()
+            self.assertEqual(auto.state()['wanted'], ['styles', 'training', 'history', 'pictures', 'settings', 'results'])
+
     def test_without_a_folder_nothing_is_copied(self):
         self.assertEqual((auto.view()['folder'], auto.view()['waiting']), ('', 0))
         auto.deliver()

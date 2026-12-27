@@ -4,7 +4,9 @@ Besides that, every style that was trained and taken into use is copied there at
 That copy is made here first and then moved over in one piece, because the folder may belong to a cloud drive or to a disk that is
 not there right now. What could not be copied waits for the next time. Pictures and descriptions of the training are not in it.
 
-The workbench removes files only when the person confirms a deletion.
+With a password nothing goes there unlocked. Such a style waits for no copy of its own then: a backup of it begins at once.
+
+What the workbench deletes there by itself is what lies there once more, as the person chose. See Broom in noctq_daily.py. All other files go only when the person confirms it.
 """
 import asyncio
 import contextlib
@@ -41,12 +43,16 @@ MARK = PLACE / daily.WORK / 'restoring'  # Beside the note of the same name. An 
 PRIVATE = ('圖片', '考題', '試畫的 ComfyUI 工作流')  # Parts of a recipe that hold words or file names of the person.
 AGAIN = 3600  # Seconds until a backup that failed is tried once more.
 OFTEN, DAYS = 3, 3  # So many failures in a row, or days without a backup, are worth a word on the page.
+SMALL = ('styles', 'loras')  # What a backup looks at that begins because a style was taken into use, when there is none every day.
 DEFAULTS = {
-    'last': None, 'problem': '',  # Of the styles that were taken into use.
+    'last': None, 'problem': '',  # Of the styles that were taken into use. left: the items without a tick, so they were not stored.
+    'held': None,  # The style that a locked backup was asked for. It becomes the last one when that has ended.
     'daily': False,  # Off until the person chooses a folder on the page: an older version promised that nothing but the styles in use goes there.
     'at': '04:00', 'skip': [],  # The items that stay here.
     'private': [], 'open': [], 'owners': {}, 'made': {},  # Which names only go there with a password, and what ties others to them. See noctq_private.py.
+    'old': daily.OLD[0],  # What to do with older files, see OLD in noctq_daily.py.
     'wanted': None,  # Items that were asked for and are not there yet, also after a restart.
+    'asked': None,  # Another one whenever a style asks for a backup, so one that is running does not take it for done.
     'restoring': None,  # The restore that runs, until it has ended: {folder, date, wanted, typed}. typed: with a password that this computer does not keep, and it is not in here. by_hand: it was tried again and did not work, so it does not go on by itself.
     'since': 0, 'tried': 0, 'again': None, 'done': None, 'failed': None, 'lock': None, 'id': None}
 log = logging.getLogger('noctq-board.backup')
@@ -122,6 +128,17 @@ def lost(now):
     return bool(now['lock']) and not secret.revealed(PLACE / daily.PASSWORD)
 
 
+def locked(now):
+    """Whether a password was set. Then nothing leaves this computer without it, also while Windows cannot read it any more."""
+    return bool(now['lock'] or secret.revealed(PLACE / daily.PASSWORD))
+
+
+def ask_for(now):
+    """What to remember, so that a style that was just taken into use is backed up: with all the others when there is a backup every day, or alone."""
+    more = {*(now['wanted'] or ()), *(chosen_items(now) if now['daily'] else SMALL)}
+    return {'wanted': [item for item in daily.ITEMS if item in more], 'asked': uuid.uuid4().hex}
+
+
 def has_videos():
     return bool(CONFIG.video_models or daily.video_folder().is_dir())
 
@@ -147,10 +164,17 @@ def first():
 def view():
     now, moment = state(), time.time()
     videos, bare = has_videos(), unlocked(now)
-    return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
+    return {**{k: now[k] for k in ('folder', 'last', 'problem', 'daily', 'at', 'old', 'done', 'failed')}, 'waiting': len(waiting()) if now['folder'] else 0,
             'where': places.kind_of(now['folder']) if now['folder'] else None, 'password': bool(secret.revealed(PLACE / daily.PASSWORD)), 'lost': lost(now), 'cannot': secret.available(), 'bare': bare,
             'videos': videos, 'bareVideos': bare and videos and 'videos' not in now['skip'],
             'warning': None if due(now, moment, trained()) else warning(now, moment)}
+
+
+def away(folder):
+    try:
+        return not os.path.isdir(daily.far(folder))
+    except OSError:
+        return True
 
 
 def whole():
@@ -168,7 +192,7 @@ def whole():
     return {'places': places.places(CONFIG.data_dir, CONFIG.comfy_output), 'items': [*items.values()],
             'names': [{'name': name, 'called': daily.LOOKS in what and (said(name) or {}).get('name') or name, 'what': what, 'private': found.holds(name)} for name, what in sorted(own.items())],
             'waits': 0 if secret.revealed(PLACE / daily.PASSWORD) else sum(piece.private and piece.kind not in daily.LOCKED for piece in pieces),
-            'exposed': daily.exposed(now['folder'], found) if now['folder'] else []}
+            'away': bool(now['folder']) and away(now['folder']), 'exposed': daily.exposed(now['folder'], found, locked(now)) if now['folder'] else []}
 
 
 # ---------- when ----------
@@ -203,9 +227,9 @@ def warning(now, moment):
     """{'id', 'text'}: a word for the page when something is wrong with the backups, or None. It is said once for every id."""
     done, failed = now['done'] or {}, now['failed'] or {}
     if now['folder'] and lost(now):
-        return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以加密的內容沒有備份。請到設定再輸入一次。'}
+        return {'id': f"password {now['lock']}", 'text': '這台電腦存的備份密碼讀不出來了，所以現在沒有備份。請到設定再輸入一次。'}
     if now['folder'] and (bare := done.get('exposed')):  # An older version kept the names.
-        return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個私人的檔案沒有加密。"}
+        return {'id': f"exposed {done.get('which')}", 'text': f"備份的資料夾裡有 {len(bare) if isinstance(bare, list) else bare:,} 個檔案沒有加密。"}
     if not now['folder']:
         return {'id': 'none', 'text': '畫好的圖和畫風都還沒有備份。選一個位置，之後每天會自動存。'} if (began := first()) and moment - began > DAYS * 86400 else None
     if not now['daily']:
@@ -228,13 +252,20 @@ def settle(out, items):
         return remember(wanted=now['wanted'] or items if now['folder'] == out['folder'] else None)
     if out.get('problem'):
         return remember(tried=moment, again=moment + AGAIN, failed={'text': out['problem'], 'count': (now['failed'] or {}).get('count', 0) + 1, 'time': time.strftime('%Y-%m-%d %H:%M')})
-    news = {'wanted': None, 'failed': None, 'again': moment + AGAIN if out.get('busy') and now['daily'] else None}  # The training that is running comes along later.
+    small = {*items} <= {*SMALL} and items != chosen_items(now)  # The next one comes at its time all the same.
+    news = {'wanted': now['wanted'] if out.get('asked', now['asked']) != now['asked'] else None, 'failed': None, 'again': moment + AGAIN if out.get('busy') and now['daily'] else None}  # The training that is running comes along later.
     if out.get('stopped'):
         return remember(tried=moment, **news)
-    if items != ['loras']:
+    if lost(now):  # Nothing was stored, so the last one that was done stays the last one. What is wanted begins when the password is there again.
+        return remember(tried=moment, again=moment + AGAIN, wanted=now['wanted'])
+    if not small:
         bare = out['exposed'] or []  # There may be thousands of them, and this file is read all the time.
-        news |= {'tried': moment, 'done': {'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')},
+        news |= {'tried': moment, 'done': {'named': out.get('named'), 'bared': out.get('bare', 0), 'time': time.strftime('%Y-%m-%d %H:%M'), 'moment': moment, **{k: out[k] for k in ('files', 'bytes', 'used', 'waits', 'missed', 'busy')}, **{k: out[k] for k in daily.NOTHING if k in out},
                                            'exposed': len(bare), 'which': daily.digest(bare)}}
+    if now['held'] and news['wanted'] is None and not out.get('missed'):
+        news |= {'last': {**now['held'], 'time': time.strftime('%Y-%m-%d %H:%M')}, 'held': None}
+    elif (last := now['last']) and out.get('cleared') and last['file'].endswith('.zip') and not (Path(now['folder']) / last['file']).exists():
+        news['last'] = {**last, 'file': last['file'][:-4]}  # That copy was cleared away. The style lies there locked, under no name.
     remember(**news)
 
 
@@ -302,12 +333,19 @@ def prepare(wanted):
 
 
 def hold_back(copy):
-    """Whether this copy is private. Then it does not go out like this: its LoRA is remembered, and the daily backup locks it with the password."""
-    if not (private := secret_in(copy)):
+    """Whether this copy is private, as all of them are when there is a password. Then it does not go out like this, and a backup that locks the style and its LoRA is asked for."""
+    private, everything = secret_in(copy), locked(state())
+    if not private and not everything:
         return False
     with _writing:
-        keep_private(*private)
-        remember(wanted=state()['wanted'] or ['loras'])
+        if private:
+            keep_private(*private)
+        now = state()
+        if everything:  # The ticks say what goes there. The page says so when that leaves the style out.
+            held = {'file': copy.stem, 'left': [item for item in SMALL if item in now['skip']]}
+            remember(**({'last': {**held, 'time': time.strftime('%Y-%m-%d %H:%M')}, 'held': None} if len(held['left']) == len(SMALL) else {**ask_for(now), 'last': None, 'held': held}))
+        else:
+            remember(wanted=now['wanted'] or ['loras'])
     copy.unlink()
     return True
 
@@ -315,7 +353,9 @@ def hold_back(copy):
 def deliver():
     """Move over what waits. It stops at the first problem and keeps the rest."""
     with _one:
-        if not (copies := waiting()) or not (folder := state()['folder']):
+        if folder := state()['folder']:
+            daily.drop_halves(folder)
+        if not (copies := waiting()) or not folder:
             return
         folder = Path(folder)
         for copy in copies:
@@ -325,7 +365,7 @@ def deliver():
                 folder.mkdir(parents=True, exist_ok=True)
                 name = name_in(folder, copy.stem, copy)
                 if not (goal := folder / f'{name}.zip').exists():
-                    half = folder / f'.{name}.{uuid.uuid4().hex}.part'
+                    half = folder / f".{state()['id'] or 'NoctQ'}-style.part"  # Always the same name, and it tells nothing. What a power cut leaves is found again by it.
                     try:
                         shutil.copyfile(copy, half)
                         with half.open('r+b') as file:
@@ -366,6 +406,10 @@ def new_settings(b):
         if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(b['at'])):
             raise ValueError('請填時間，例如 04:00。')
         new['at'] = b['at']
+    if 'old' in b:
+        if b['old'] not in daily.OLD:
+            raise ValueError('請選舊的備份要怎麼處理。')
+        new['old'] = b['old']  # It counts from the next backup on. Nothing is deleted now.
     if 'skip' in b:
         if not isinstance(b['skip'], list) or not all(isinstance(name, str) for name in b['skip']):
             raise ValueError('內容不完整。')
@@ -397,7 +441,8 @@ def keep_password(password):
     half = path.with_suffix('.tmp')
     half.write_bytes(secret.protect(password))
     os.replace(half, path)
-    remember(lock=uuid.uuid4().hex, **({'wanted': now['wanted'] or ['loras']} if now['owners'] else {}))  # What was locked with another password is stored once more.
+    # What was locked with another password is stored once more. What waited for the password, or for another try, begins now.
+    remember(lock=uuid.uuid4().hex, again=now['again'] and time.time(), **(ask_for(now) if now['owners'] else {}))
 
 
 def mount_autobackup(app, board):
@@ -504,6 +549,8 @@ def mount_autobackup(app, board):
             if left and not own and {**left, **job} == left:
                 left = {**left, 'typed': left['typed'] or bool(out.get('wrong')), 'by_hand': True}  # The next try would end like this one.
             note_restore(left)
+            if typed and not out.get('problem') and not locked(now := state()) and now['daily']:
+                out['text'] += '\n這台電腦沒有存下密碼，所以之後自動備份時，畫風、訓練、LoRA 和設定會直接放過去，沒有加密。要加密的話，到「密碼與私人的內容」存下密碼。'
             if out.get('videos'):
                 if getattr(board, 'videos', None):
                     board.videos.load(restored=True)
@@ -530,7 +577,8 @@ def mount_autobackup(app, board):
         if going or not (items := due(now, time.time(), ended)):
             return
         kinds = [kind for item, kinds in daily.ITEMS.items() if item in items for kind in kinds]
-        begin('backup', {'items': items, 'kinds': kinds, **{k: now[k] for k in ('folder', 'lock', 'id')}}, lambda out: settle({**out, 'folder': now['folder']}, items))
+        others = [kind for item in chosen_items(now) if item not in items for kind in daily.ITEMS[item]]
+        begin('backup', {'items': items, 'kinds': kinds, 'others': others, **{k: now[k] for k in ('folder', 'lock', 'id')}}, lambda out: settle({**out, 'folder': now['folder'], 'asked': now['asked']}, items))
 
     async def show(req):
         if waiting():
@@ -588,6 +636,7 @@ def mount_autobackup(app, board):
         async def act(b):
             await asyncio.to_thread(keep_password, b.get('password'))
             await halt()  # It may still lock with the other password.
+            await asyncio.to_thread(deliver)  # What waited without a lock does not go out any more, and a half that did goes away.
             await look()
         return await answer(req, act)
 
@@ -598,7 +647,7 @@ def mount_autobackup(app, board):
             if not date:
                 return board.reply({'dates': await asyncio.to_thread(daily.dates, folder) if folder else []})
             if daily.DATE.fullmatch(date):
-                return board.reply(await asyncio.to_thread(daily.inside, folder, date))
+                return board.reply(await asyncio.to_thread(lambda: daily.inside(folder, date, secret.revealed(PLACE / daily.PASSWORD))))
         except OSError as exc:
             return board.error(503, f'連不上備份的資料夾。{exc.strerror or exc}')
         except daily.Trouble as exc:
@@ -609,7 +658,7 @@ def mount_autobackup(app, board):
         found = daily.inventory(folder)
         groups = {g['kind']: g for g in found['folders']}
         if folder:
-            bare = set(daily.exposed(folder, Marks(state())))
+            bare = set(daily.exposed(folder, Marks(now := state()), locked(now)))
             rows = [r for g in groups.values() for r in g['rows'] if r['at'] in bare]
             if rows:
                 groups['bare'] = {'kind': 'bare', 'files': len(rows), 'bytes': sum(r['bytes'] for r in rows),
@@ -655,13 +704,22 @@ def mount_autobackup(app, board):
             now = state()
             if not folder or folder != now['folder'] or b.get('folder', folder) != folder:
                 raise ValueError('請重新選備份的位置。')
-            plan = daily.removal(folder, b)
+            anew = {'wanted': chosen_items(now) or None, 'asked': uuid.uuid4().hex, 'again': None} if 'all' in b and 'confirm' in b and b.get('again') is True else {}
+            try:
+                plan = daily.removal(folder, b, secret.revealed(PLACE / daily.PASSWORD))
+            except daily.Halfway:  # Such as a disk that went away. What is gone comes back with the next backup.
+                if anew:
+                    remember(**anew)
+                raise
             if 'confirm' in b:
-                news = {}
+                news = {**anew}
                 if now['done']:
-                    bare = daily.exposed(folder, Marks(now))
-                    news['done'] = {**now['done'], 'used': sum(daily.listed(daily.far(folder)).values()), 'exposed': len(bare), 'which': daily.digest(bare)}
-                if now['last'] and now['last']['file'] in b.get('files', ()):
+                    bare = daily.exposed(folder, Marks(now), locked(now))
+                    named = daily.open_lists(folder, now['lock'], secret.revealed(PLACE / daily.PASSWORD)) if locked(now) else None
+                    news['done'] = {**now['done'], 'used': sum(daily.listed(daily.far(folder)).values()), 'exposed': len(bare), 'named': named, 'which': daily.digest(bare)}
+                if 'all' in b:  # The last backup is gone, so nothing is told about it any more.
+                    news |= {'done': None, 'since': time.time()}
+                if now['last'] and ('all' in b or now['last']['file'] in b.get('files', ())):
                     news['last'] = None
                 if news:
                     remember(**news)
@@ -680,10 +738,21 @@ def mount_autobackup(app, board):
                 skip = set(b.get('except', ()))
                 b['files'] = [r['at'] for r in group['rows'] if r['at'] not in skip]
             going['deleting'] = True
-            task = asyncio.create_task(asyncio.to_thread(remove, folder, b))
+
+            async def act():
+                try:
+                    plan = await asyncio.to_thread(remove, folder, b)
+                finally:
+                    going.pop('deleting', None)
+                if 'all' in b and 'confirm' in b and b.get('again') is True:
+                    try:
+                        await look()
+                    except Exception as exc:  # It is noted, so the next look begins it.
+                        log.warning('The new backup did not begin at once: %r', exc)
+                    plan['begun'] = 'told' in going and not lost(state())  # Without the password it runs too, and stores nothing.
+                return plan
             # A phone can disconnect while a slow disk is still deleting files.
-            task.add_done_callback(lambda _: going.pop('deleting', None))
-            return board.reply(await asyncio.shield(task))
+            return board.reply(await asyncio.shield(board.launch(act())))
         except (ValueError, TypeError) as exc:
             return board.error(400, str(exc) or '請選備份檔案。')
         except (daily.Trouble, OSError) as exc:
