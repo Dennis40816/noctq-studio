@@ -35,7 +35,6 @@ import noctq_dummy
 import noctq_helper
 import noctq_louder
 import noctq_reel
-import noctq_shared
 import noctq_stop
 import noctq_story
 from noctq_comfy import node
@@ -370,7 +369,7 @@ class Videos:
             place.mkdir(parents=True, exist_ok=True)
             fresh = place / f'about.{uuid.uuid4().hex[:8]}.new'
             try:
-                fresh.write_text(noctq_shared.written(item), 'utf-8')
+                fresh.write_text(re.sub('[\ud800-\udfff]', '\ufffd', json.dumps(item, ensure_ascii=False, separators=(',', ':'))), 'utf-8')  # An older version cannot send half an emoji.
                 os.replace(fresh, place / 'about.json')
             except OSError:
                 with contextlib.suppress(OSError):
@@ -422,6 +421,7 @@ class Videos:
     async def write(self, item):
         self.say(item, state='writing', error='', note='', miss='', fresh=[], began=time.time())
         onward, ending = bool(item.get('before')), item.get('ending')
+        await asyncio.to_thread(self.mend, item)
         picture = self.place(item) / ('last.png' if onward else 'first.png') if onward or item['picture'] else None
         png = await asyncio.to_thread(noctq_helper.smaller, picture, 1) if picture else None
         wish = f"The wish: {item['words']}\nThe video lasts {item['seconds']:g} seconds."
@@ -470,17 +470,20 @@ class Videos:
         item = {**old, 'id': uuid.uuid4().hex, 'at': time.time(), 'state': 'line', 'error': '', 'note': '', 'miss': '', 'fresh': [], 'step': 0, 'steps': 0, **news}
         for name in ('took', 'peak', 'lasts', 'back', 'which', 'asked', 'part', 'pid'):
             item.pop(name, None)
-        home, there = self.place(item), self.place(old)
-        self.mend(old)
+        home, there, same = self.place(item), self.place(old), item['size'] == old['size']
         home.mkdir(parents=True, exist_ok=True)
         for name in (['first.png'] if item['picture'] else []) + (['last.png'] if item.get('before') else []):
             if (there / name).is_file():
                 shutil.copyfile(there / name, home / name)
-        if item.get('before') and item['size'] == old['size']:
-            (home / 'parts').mkdir(exist_ok=True)
-            for number, path in self.parts(old).items():
-                if number < len(item['before']):
-                    shutil.copyfile(path, home / 'parts' / path.name)
+        if item.get('before'):
+            parts = [path for number, path in self.parts(old).items() if number < len(item['before'])] if same else []
+            for path in parts:
+                (home / 'parts').mkdir(exist_ok=True)
+                shutil.copyfile(path, home / 'parts' / path.name)
+            if not (home / 'last.png').is_file() or same and not parts:  # A backup keeps only the whole film. See mend().
+                film = next(there.glob('whole-*.mp4'), there / 'video.mp4')
+                if film.is_file():
+                    shutil.copyfile(film, home / (film.name if film.name.startswith('whole-') else f"whole-{old['size']}.mp4"))
         return item
 
     async def draw(self, item):
@@ -499,20 +502,23 @@ class Videos:
         """The parts that are there, by their numbers."""
         return {int(path.stem): path for path in (self.place(item) / 'parts').glob('[0-9]*.mp4')}
 
-    def mend(self, item):
-        """A backup keeps only the whole film of a video that goes on. What another version needs of the parts before the last one is cut out of it."""
+    def mend(self, item, parts=False):
+        """In a thread. This version was made from a video that has only its whole film, see copy(). The picture between the parts, and for the drawing the parts before the last one, are cut out of that film."""
         home, count = self.place(item), len(item.get('before', []))
-        if not count or not (home / 'video.mp4').is_file():
+        film = next(home.glob('whole-*.mp4'), None)
+        if not film:
             return
         try:
             begins = starts(item)[count]
             if not (home / 'last.png').is_file():
-                noctq_reel.last(home / 'video.mp4', home / 'last.png', begins)
-            if not any(n < count for n in self.parts(item)):
+                noctq_reel.last(film, home / 'last.png', begins)
+            if parts and film.stem == 'whole-' + item['size'] and not any(n < count for n in self.parts(item)):
                 (home / 'parts').mkdir(exist_ok=True)
-                noctq_reel.before(home / 'video.mp4', home / 'parts' / f'{count - 1}.mp4', begins, RATE)
+                noctq_reel.before(film, home / 'parts' / f'{count - 1}.mp4', begins, RATE)
         except Exception as exc:  # Then the parts are drawn again.
             log.warning('The earlier parts of a video cannot be cut out: %s', exc)
+        if parts:
+            film.unlink(missing_ok=True)
 
     def go_on(self, old, item):
         """The new item gets the video before it: its parts, or the whole when it has none, and its last picture."""
@@ -533,6 +539,7 @@ class Videos:
         else:
             home = self.place(item) / 'parts'
             home.mkdir(parents=True, exist_ok=True)
+            self.mend(item, parts=True)
             begin = max((n for n in self.parts(item) if n < len(every) - 1), default=-1) + 1
             for number, piece in list(enumerate(every))[begin:]:
                 self.say(item, which=f'第 {number + 1} 段，共 {len(every)} 段' if begin < len(every) - 1 else '')

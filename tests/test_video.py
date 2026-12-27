@@ -616,7 +616,7 @@ class Page(unittest.TestCase):
         jid = self.ask(way='lively', picture=None, words='貓 \ud83d')
         found = self.until(jid, 'done', 'failed')
         self.assertEqual((found['state'], found['words']), ('done', '貓 \ud83d'), found)
-        self.assertEqual(self.kept(jid)['words'], '貓 \ud83d')
+        self.assertEqual(self.kept(jid)['words'], '貓 \ufffd', 'an older version can send what lies on the disk')
 
     def test_stop(self):
         self.engine(steps_delay=.3)
@@ -725,27 +725,32 @@ class Page(unittest.TestCase):
             shutil.rmtree(home / 'parts', ignore_errors=True)
 
         def change(what):
+            restored()
             before = self.lab.control()['prompt']
             code, said = self.lab.call('/api/videos/' + two['id'], {'what': what})
             self.assertEqual(code, 200, said)
             found = self.until(said['id'], 'written', 'done', 'odd', 'failed')
             return found, self.lab.control()['prompt'] - before
-        restored()
         written, _ = change('write')
         self.assertEqual((written['state'], written['error']), ('written', ''))
-        self.assertEqual((home / 'last.png').read_bytes(), between, 'the very picture')
-        restored()
+        self.assertEqual((home.with_name(written['id']) / 'last.png').read_bytes(), between, 'the very picture')
+        self.lab.call('/api/videos/' + written['id'], {'what': 'make'})
+        self.assertEqual(self.until(written['id'], 'done', 'failed')['state'], 'done')
+        self.assertEqual({p.name for p in home.iterdir()}, {'about.json', 'video.mp4', 'first.png'}, 'nothing is cut while the page waits')
         again, films = change('again')
         self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 1), 'only the last part is drawn')
         self.assertEqual(self.lab.control()['last_film']['start']['inputs']['prompt'], '蒸氣變大')
         after = self.pictures(again['id'])
         self.assertEqual(len(after), len(whole))
         self.assertLessEqual(max(abs(a - b) for a, b in zip(after, whole)), 2)
+        larger, films = change('larger')
+        self.assertEqual((larger['state'], larger['lasts'], films), ('done', two['lasts'], 2), 'in another size both parts are drawn')
+        for made in (written, again, larger):
+            self.assertEqual(list(home.with_name(made['id']).glob('whole-*')), [])
         restored()
         three = self.until(self.ask(after=two['id'], picture=None, way='lively', words='蒸氣散去'), 'done', 'failed')
         self.assertEqual((three['state'], len(three['before']), len(self.pictures(three['id']))), ('done', 2, len(whole) + video.length(5) + 17 - reel.OVER))
         # When the film itself cannot be read, the parts are drawn again.
-        restored()
         (home / 'video.mp4').write_bytes(b'no film')
         again, films = change('again')
         self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 2))
