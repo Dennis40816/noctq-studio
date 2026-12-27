@@ -428,6 +428,7 @@ class Videos:
         for name in ('took', 'peak', 'lasts', 'back', 'which', 'asked', 'part', 'pid'):
             item.pop(name, None)
         home, there = self.place(item), self.place(old)
+        self.mend(old)
         home.mkdir(parents=True, exist_ok=True)
         for name in (['first.png'] if item['picture'] else []) + (['last.png'] if item.get('before') else []):
             if (there / name).is_file():
@@ -454,6 +455,21 @@ class Videos:
     def parts(self, item):
         """The parts that are there, by their numbers."""
         return {int(path.stem): path for path in (self.place(item) / 'parts').glob('[0-9]*.mp4')}
+
+    def mend(self, item):
+        """A backup keeps only the whole film of a video that goes on. What another version needs of the parts before the last one is cut out of it."""
+        home, count = self.place(item), len(item.get('before', []))
+        if not count or not (home / 'video.mp4').is_file():
+            return
+        try:
+            begins = starts(item)[count]
+            if not (home / 'last.png').is_file():
+                noctq_reel.last(home / 'video.mp4', home / 'last.png', begins)
+            if not any(n < count for n in self.parts(item)):
+                (home / 'parts').mkdir(exist_ok=True)
+                noctq_reel.before(home / 'video.mp4', home / 'parts' / f'{count - 1}.mp4', begins, RATE)
+        except Exception as exc:  # Then the parts are drawn again.
+            log.warning('The earlier parts of a video cannot be cut out: %s', exc)
 
     def go_on(self, old, item):
         """The new item gets the video before it: its parts, or the whole when it has none, and its last picture."""

@@ -3,7 +3,9 @@
 A video that goes on begins with the last pictures and the last sound of the one before it: H3 gets them as they were and draws on from there.
 So both parts have the same second twice. The join drops it from the later part, and hears from it how loud that part has to be.
 """
+import uuid
 from fractions import Fraction
+from itertools import islice
 
 import numpy as np
 from PIL import Image
@@ -12,13 +14,21 @@ OVER = 22  # Pictures that both parts have. H3 takes clips of 5, 22, 39... pictu
 FADE = .08  # seconds in which one sound gives way to the other
 
 
-def last(path, file):
-    """The last picture of a video, for the page and for the helper that writes."""
-    import av
-    with av.open(str(path)) as film:
-        for frame in film.decode(video=0):
-            pass
-    frame.to_image().save(file, compress_level=1)
+def last(path, file, count=None):
+    """The last picture of a video, or of its first count pictures, for the page and for the helper that writes."""
+    for frame in islice(_pictures(path), count):
+        pass
+    fresh = file.with_name(f'new-{uuid.uuid4().hex}{file.suffix}')  # Somebody may ask for it at this moment.
+    frame.to_image().save(fresh, compress_level=1)
+    fresh.replace(file)
+
+
+def before(path, file, count, rate):
+    """The first count pictures of a video with their sound: what was there before its last part."""
+    sound, own = _sound(path, count, rate)
+    fresh = file.with_name(f'new-{uuid.uuid4().hex}{file.suffix}')
+    _write(fresh, islice(_pictures(path), count), sound, own, rate, 14, _colours(path))
+    fresh.replace(file)
 
 
 def whole(path):
@@ -89,12 +99,16 @@ def end(path, file, size, whole, rate):
     _write(file, ready, sound[:, -round(OVER / rate * own):], own, rate, 6)
 
 
+def _colours(path):
+    import av
+    with av.open(str(path)) as film:
+        shown = film.streams.video[0].codec_context
+        return type('Like', (), {name: getattr(shown, name) for name in ('color_range', 'colorspace', 'color_primaries', 'color_trc')})
+
+
 def join(paths, file, rate):
     """All parts one after another. Returns how many pictures there are."""
-    import av
-    with av.open(str(paths[0])) as film:
-        shown = film.streams.video[0].codec_context
-        like = type('Like', (), {name: getattr(shown, name) for name in ('color_range', 'colorspace', 'color_primaries', 'color_trc')})
+    like = _colours(paths[0])
     counts, whole, own = [], None, None
     for path in paths:
         counts.append(sum(1 for _ in _pictures(path)))

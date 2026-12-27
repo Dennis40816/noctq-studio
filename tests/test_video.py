@@ -654,6 +654,46 @@ class Page(unittest.TestCase):
         for wrong in ('x', 3, self.ask()):
             self.assertEqual(self.lab.call('/api/videos', {'words': 'a', 'after': wrong})[0], 400)
 
+    def test_a_long_video_from_a_backup_can_be_changed(self):
+        """A backup has neither the parts nor the picture between them, see VIDEO_FILES in noctq_daily.py."""
+        self.engine(film=TOLD, real_film=True)
+        self.addCleanup(self.engine, real_film=False)
+        one = self.ask(way='lively')
+        self.until(one, 'done', 'failed')
+        two = self.until(self.ask(after=one, picture=None, words='蒸氣變大', way='lively'), 'done', 'failed')
+        home = self.lab.folder / 'data/videos' / two['id']
+        between, whole = (home / 'last.png').read_bytes(), self.pictures(two['id'])
+
+        def restored():
+            (home / 'last.png').unlink(missing_ok=True)
+            shutil.rmtree(home / 'parts', ignore_errors=True)
+
+        def change(what):
+            before = self.lab.control()['prompt']
+            code, said = self.lab.call('/api/videos/' + two['id'], {'what': what})
+            self.assertEqual(code, 200, said)
+            found = self.until(said['id'], 'written', 'done', 'odd', 'failed')
+            return found, self.lab.control()['prompt'] - before
+        restored()
+        written, _ = change('write')
+        self.assertEqual((written['state'], written['error']), ('written', ''))
+        self.assertEqual((home / 'last.png').read_bytes(), between, 'the very picture')
+        restored()
+        again, films = change('again')
+        self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 1), 'only the last part is drawn')
+        self.assertEqual(self.lab.control()['last_film']['start']['inputs']['prompt'], '蒸氣變大')
+        after = self.pictures(again['id'])
+        self.assertEqual(len(after), len(whole))
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(after, whole)), 2)
+        restored()
+        three = self.until(self.ask(after=two['id'], picture=None, way='lively', words='蒸氣散去'), 'done', 'failed')
+        self.assertEqual((three['state'], len(three['before']), len(self.pictures(three['id']))), ('done', 2, len(whole) + video.length(5) + 17 - reel.OVER))
+        # When the film itself cannot be read, the parts are drawn again.
+        restored()
+        (home / 'video.mp4').write_bytes(b'no film')
+        again, films = change('again')
+        self.assertEqual((again['state'], again['lasts'], films), ('done', two['lasts'], 2))
+
     def test_the_helper_poses_the_dummy(self):
         def pose(**more):
             return self.lab.call('/api/dummy', {'words': '揮手', 'seconds': 5, 'ratio': .577, **more})
