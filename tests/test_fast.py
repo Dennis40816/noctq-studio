@@ -23,6 +23,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 import lab
 import noctq_board as board
+import noctq_family as family
+import noctq_folders as folders
 import noctq_history as history
 from lab import Environment, picture, png
 from test_phone import NAME
@@ -247,6 +249,25 @@ class Trash(unittest.TestCase):
             rows = sorted(c.execute("SELECT id, archived_at FROM jobs WHERE archived_at IS NOT NULL AND status='done'"))
             self.assertEqual((len(rows), found.ids), (50, frozenset(row[0] for row in rows)))
             self.assertEqual(found.revision, history.hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest())
+
+
+class Covers(unittest.TestCase):
+    def test_a_group_is_found_without_a_walk_through_the_whole_history(self):
+        with closing(sqlite3.connect(':memory:')) as c:
+            c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, status TEXT, family TEXT, folder TEXT, folder_was TEXT, archived_at TEXT)')
+            folders.prepare(c)
+            c.execute("INSERT INTO folders(id, name) VALUES ('f', 'x')")
+            rows = [(f'{n:032x}', f'{n:06}', 'done' if n % 7 else 'failed', f'g{n % 300}', 'f' if n % 5 == 0 else None, 'x' if n % 11 == 0 else None) for n in range(3000)]
+            c.executemany('INSERT INTO jobs(id, created, status, family, folder, archived_at) VALUES (?,?,?,?,?,?)', rows)
+            asked = []
+            c.set_trace_callback(asked.append)
+            found = family.covers(c, [('g0', None), ('g0', 'f'), ('g1', None), ('none', None)])
+            c.set_trace_callback(None)
+            for one in asked:
+                self.assertIn('jobs_places (family=? AND folder=? AND status=?)', ' '.join(row[3] for row in c.execute('EXPLAIN QUERY PLAN ' + one)))
+            newest = lambda group, place: sorted((row[0] for row in rows if (row[2], row[3], row[4], row[5]) == ('done', group, place, None)), reverse=True)[:4]
+            self.assertEqual({tile: [row[0] for row in shown] for tile, shown in found.items()}, {f'{g}/{f or ""}': ids for g, f in (('g0', None), ('g0', 'f'), ('g1', None)) if len(ids := newest(g, f)) > 1})
+            self.assertEqual(len(found['g1/']), 4)
 
 
 if __name__ == '__main__':
