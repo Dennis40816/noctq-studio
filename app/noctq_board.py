@@ -80,6 +80,7 @@ from noctq_seed import ancestors, clear_of, embedded
 from noctq_autobackup import mount_autobackup
 from noctq_backup import mount_backup
 from noctq_pick import mount_pick
+from noctq_style_form import mount_style_form
 from noctq_training import mount_training
 from noctq_video import mount_video
 from noctq_vision import analyze as analyze_style
@@ -1883,7 +1884,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -3294,6 +3295,7 @@ def create_app():
         web.get('/api/jobs/{jid}/graph', running_graph), *noctq_gateway.routes])
     mount_replay(app, sys.modules[__name__], CONFIG.comfy_input)
     mount_pick(app, sys.modules[__name__])
+    mount_style_form(app, sys.modules[__name__])
     mount_training(app, sys.modules[__name__])
     mount_backup(app, sys.modules[__name__])
     mount_autobackup(app, sys.modules[__name__])

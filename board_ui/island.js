@@ -589,7 +589,7 @@ function createIsland(){
   return is(data.jobs.find(x=>x.id===j.options?.previous)?.result?.size,true)??is(photo.getAttribute('src')===j.reference_url&&photo.complete&&photo.naturalWidth?[photo.naturalWidth,photo.naturalHeight]:null,true)
    ??is(open?sizeOf(j.reference_url):sizes.get(j.reference_url),true)??is(sizeOf(j.reference_thumb_url),false);
  }
- const WORDS={write:'補寫細節',style:'補寫畫風',translate:'翻譯'};
+ const WORDS={write:'補寫細節',style:'補寫畫風',form:'編排畫風',translate:'翻譯'};
  function readingNow(){
   if(!data.analyzing&&!reading&&!assisting)return null;
   const s=data.vision,helps=!reading&&(writingWords||s?.stage==='prompt'),thumb=reading&&el('thumb'+readingSlot),started=reading?visionStart:Date.parse(s?.started??'')||0;

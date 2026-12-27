@@ -2601,7 +2601,7 @@ function showRuntime(wallDone=false){
  showStep(stale?null:current,centered);
  if(!wallDone)renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
- const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
+ const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='form'?'編排畫風':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||(writingWords?'等待補寫服務回報':'等待讀圖服務回報');
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
  const sampleTime=Date.parse(hardware?.sampled_at);
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
@@ -6364,6 +6364,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const empty=source.value.trim()?inputs().find(x=>!x.value.trim()):null;if(!empty)el('recipeEdit').open=true;
   const at=empty??source;at.scrollIntoView({block:'center'});at.focus({preventScroll:true});
  };
+ const form=noctqForm.wire({dialog,source,whose:()=>own()?used:'',used:()=>used,trained:()=>trainedFiles.find(x=>x.file===used)?.text??'',pictures:()=>shots.length>0,values,
+  refill(filled){for(const input of inputs())if(!input.value&&filled[input.dataset.key])input.value=filled[input.dataset.key];refresh();updateFill();},put(text){source.value=text;stow();rebuild(true);}});
  function rebuild(keep){
   revision++;report("");
   const savedValues=keep?values():Object.create(null);
@@ -6374,7 +6376,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    label.append(input);fields.append(label);
   }
   el('recipeClear').hidden=!fields.childElementCount;if(!fields.childElementCount)fields.textContent='沒有要填的欄位，可以直接用。';
-  refresh();updateFill();
+  refresh();updateFill();form.sync();
  }
  fitNames(choice);
  function fillChoices(key){
@@ -6384,7 +6386,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   selected=choice.value=key;choice.dispatchEvent(new Event('filled'));
  }
  function choose(key){
-  selected=choice.value=key;
+  form.end();selected=choice.value=key;
   const entry=chosen();
   dialog.querySelector('[for=styleChoice]').textContent=entry&&!shipped(key)?'要編輯的畫風':'從哪個畫風開始';
   el('recipeEdit').open=key==='new'||!shipped(key)&&(!!entry?.loras||!styleTemplates.fields(entry?.text??'').length);
@@ -6409,13 +6411,15 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const change=editing;editing=false;examples.open=false;before=prompt.value;brief.value=before.length<=500?before:'';
   for(const o of mode.options)o.hidden=o.disabled=o.value==='field'?!artAllowed():o.value==='append'&&!before.trim();
   mode.value=artAllowed()?'field':before.trim()?'append':'replace';
-  entries=[...ownLooks];notify('');
+  entries=[...ownLooks];aside.clear();notify('');
   const mine=change?entries.findIndex(x=>'m:'+x.name===art.key):-1,key=mine>=0?String(mine):shipped(art.key)?art.key:art.key==='m:'+GAME_LOOK.name?'preset':'new';
   fillChoices(key);if(artEntry()&&artKeys().length)memory.set(memoryKey(),{...art.values});choose(key);
   if(mine>=0){el('recipeEdit').open=true;if(art.lora!==undefined)useLora(art.lora);}
   dialog.showModal();dialog.scrollTop=0;void readTrained().then(()=>{if(dialog.open){stow();showLoras();}});
  };
- choice.onchange=()=>choose(choice.value);
+ // While the window is open, each style keeps its versions, as it keeps what was typed into it.
+ const aside=new Map();
+ choice.onchange=()=>{const key=choice.value;aside.set(memoryKey(),form.keep());choose(key);form.bring(aside.get(memoryKey()));};
  source.oninput=()=>{stow();rebuild(true);};fields.oninput=name.oninput=mode.onchange=soft.onchange=refresh;
  // A style from a file is opened here, so the person sees what came.
  async function arrived(out){
@@ -6435,11 +6439,11 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   if(cover&&(!was||coverChanged))item.cover=await bytes(cover);
   const kept=await saveLook(item,was);
   if(was)entries[i]=kept;else entries.push(kept);
-  shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();el('styleExport').hidden=false;
+  shotsChanged=coverChanged=false;fillChoices(String(entries.indexOf(kept)));refresh();form.clear();el('styleExport').hidden=false;
   if(art.key==='m:'+item.name&&art.lora!==undefined)setArt({key:art.key,values:art.values});
   if(dialog.open)notify(SAVED);
  });
- el('recipeClear').onclick=()=>{memory.delete(memoryKey());for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
+ el('recipeClear').onclick=()=>{memory.delete(memoryKey());form.forget();for(const input of inputs())input.value='';fields.dispatchEvent(new Event('input',{bubbles:true}));};
  remove.onclick=()=>{
   const entry=entries[Number(selected)];if(!entry)return;
   if(deleteArmed!==entry.name){deleteArmed=entry.name;notify('再按一次就會刪除「'+deleteArmed+'」。',true);return;}
@@ -6451,21 +6455,21 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  el('styleClose').onclick=()=>dialog.close();
  // Whatever way it closes: what was changed and neither saved nor used comes back the next time the same style is opened.
  // After another tab saved the same one, the window was asked to be opened anew, and then shows what that tab saved.
- const changed=()=>name.value.trim()!==(shipped(selected)?'':chosen()?.name??'')||coverChanged||shotsChanged||!!source.value.trim()&&!asSaved();
- function bringBack({item,filled,files,newFiles,face,newFace}){
+ const changed=()=>name.value.trim()!==(shipped(selected)?'':chosen()?.name??'')||coverChanged||shotsChanged||!!source.value.trim()&&!asSaved()||!!form.keep();
+ function bringBack({item,filled,files,newFiles,face,newFace,form:versions}){
   open(item);name.value=item.name;setShots(files,newFiles);setCover(face,newFace);rebuild(false);for(const input of inputs())input.value=filled[input.dataset.key]??'';
-  refresh();updateFill();el('recipeEdit').open=true;notify('草稿帶回來了。');
+  refresh();updateFill();form.bring(versions);el('recipeEdit').open=true;notify('草稿帶回來了。');
  }
  dialog.onclose=()=>{
-  if(!done&&!outdated&&changed())unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged};
-  el('artDraft').hidden=!unsaved;
+  if(!done&&!outdated&&changed())unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged,form:form.keep()};
+  el('artDraft').hidden=!unsaved;form.end();
   done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){
    const entry=chosen(),same=asSaved();
    setArt(same?{key:shipped(selected)&&selected!=='preset'?selected:'m:'+entry.name,values:values(),...(used!==(entry.lora??'')?{lora:used}:{})}:{key:'once',values:{},once:{name:name.value.trim()||'自訂畫風',...styleTemplates.drawn(look()),text:result,...(shots.length?{pictures:shots.map(x=>x.file)}:{})}});
-   done=true;const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art};
+   done=true;const made={item:look(),was:shipped(selected)?null:entry??null,filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,cover,newCover:coverChanged,worn:art,form:form.keep()};
    dialog.close();scrollCompose();const said='已選畫風「'+artNow().name+'」';
    if(same)toast(said+'，尚未送出。');else toast(said+'。只用這一次，還沒存。',()=>void keepMade(made),'存起來');return;
   }
@@ -6476,11 +6480,11 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   done=true;dialog.close();scrollCompose();toast('已放進提示詞，尚未送出。');
  };
  // A look that was used without being saved. It is saved as the window would have done it, and what is chosen for the next picture is then the saved one.
- async function keepMade({item,was,filled,files,newFiles,cover:face,newCover,worn}){
+ async function keepMade({item,was,filled,files,newFiles,cover:face,newCover,worn,form:versions}){
   const ours=[GAME_LOOK,...looks].some(x=>x.name===item.name),update=!!item.name&&was?.name===item.name;
   if(!item.name||ours||!update&&ownNamed(item.name)){ // It needs a name of its own, so the window opens again with everything in it.
    el('styleOpen').click();choose('new');open(item);name.value=item.name;setShots(files);setCover(face,!!face);rebuild(false);
-   for(const input of inputs())input.value=filled[input.dataset.key]??'';refresh();updateFill();caret(name);
+   for(const input of inputs())input.value=filled[input.dataset.key]??'';refresh();updateFill();form.bring(versions);caret(name);
    return notify(!item.name?'取個名稱，按「另存範本」。':ours?'這是內建畫風的名稱，請換一個。':'已經有同名的畫風，請換一個名稱。');
   }
   try{
@@ -6653,7 +6657,9 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   choice.replaceChildren(make('釘選',top),make('其他',all.filter(o=>!top.includes(o))));choice.value=value;
  }
  el('styleOpen').addEventListener('click',()=>{queueMicrotask(()=>{drafts=new Map();pins=readPins();lastChoice=choice.value;updateFav();});});
- choice.addEventListener('change',()=>{const old=lastChoice,next=choice.value;if(old)drafts.set(old,{name:name.value,source:source.value,values:[...fields.querySelectorAll('input')].map(x=>[x.dataset.key,x.value])});lastChoice=next;queueMicrotask(()=>{const d=drafts.get(next);if(d){name.value=d.name;source.value=d.source;source.dispatchEvent(new Event('input',{bubbles:true}));for(const [k,v] of d.values){const input=[...fields.querySelectorAll('input')].find(x=>x.dataset.key===k);if(input)input.value=v;}fields.dispatchEvent(new Event('input',{bubbles:true}));}updateFav();});},true);
+ // The first one looks before the window shows the other style, the second one after it. For a press of the person a microtask runs between the listeners, which is too early.
+ choice.addEventListener('change',()=>{const old=lastChoice;if(old)drafts.set(old,{name:name.value,source:source.value,values:[...fields.querySelectorAll('input')].map(x=>[x.dataset.key,x.value])});lastChoice=choice.value;},true);
+ choice.addEventListener('change',()=>{const d=drafts.get(choice.value);if(d){name.value=d.name;source.value=d.source;source.dispatchEvent(new Event('input',{bubbles:true}));for(const [k,v] of d.values){const input=[...fields.querySelectorAll('input')].find(x=>x.dataset.key===k);if(input)input.value=v;}fields.dispatchEvent(new Event('input',{bubbles:true}));}updateFav();});
  pin.addEventListener('click',()=>{const n=currentName();if(!n)return;pins=pins.includes(n)?pins.filter(x=>x!==n):[...pins,n].slice(-50);try{localStorage.setItem('noctq-style-pins-v154',JSON.stringify(pins));}catch{missing.textContent='無法儲存常用清單。';return;}updateFav();});
  let listed='';
  choice.addEventListener('filled',()=>{const now=[...choice.options].map(o=>o.value+'\u0000'+o.textContent).join('\u0001');if(now!==listed)drafts.clear();listed=now;lastChoice=choice.value;pins=readPins();updateFav();});

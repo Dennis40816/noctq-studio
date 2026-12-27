@@ -110,6 +110,7 @@ node --check board_ui/island.js
 node --check board_ui/four.js
 node --check board_ui/desk.js
 node --check board_ui/choose.js
+node --check board_ui/form.js
 ```
 
 ```powershell
@@ -261,6 +262,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `other: true` 就重寫。頁面流程是 `says` |
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
+| 畫風的公版 | `noctq_style_form.py`、`board_ui/form.js`（`noctqForm`） | `POST /api/style-form` 收 `text`、`lora`、`trained`（LoRA 訓練時的那一句）和 `pictures`，回答 `text`、`apart`（像是畫面內容的字）、`open`（沒提到的項目）、`missing`、`added`、`lost`（不見的字）、`fresh`（多出來的字）和 `same`。它只排字，不存檔。空格、`pic1`、引號裡的字、否定（`denied()`）和數字（`counts()`）由程式比對，少了就再問一次，還是少就寫在 `missing`。`apart` 裡有使用者沒寫過的字時，那一段不送給頁面。網頁不等了，伺服器就停下來並讓出顯示卡。`form.sync()` 掛在 `rebuild()` 裡。每一份文字（共用的，或某個 LoRA 自己的）各有自己的幾個版本。手改過的新版再編排時留成「上一版」。關視窗時由 `form.keep()` 放進草稿，換畫風或存檔後才清掉。測試是 `tests/test_style_form.py`，頁面流程是 `styleform` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |

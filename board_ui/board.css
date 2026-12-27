@@ -935,6 +935,16 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .recipe{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0}
 #recipeEdit[open]::details-content{gap:var(--s2)}
 #recipeSource{field-sizing:content;resize:none}
+/* What the sparkle wrote. The switch, what it says and what is missing stand between its button and the field: with the keyboard of a phone open, what is below the field is out of sight. */
+#formBox{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);font-size:14px}
+#formMissing{flex:1 0 100%}
+#formChoice{flex-wrap:wrap}
+#formChoice label{position:relative}
+#formNotes{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);justify-items:start;font-size:14px;overflow-wrap:anywhere}
+:is(#formApart,#formLost){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s4)}
+:is(#formApart,#formLost)>p{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+:is(#formBack,#formLostBack){min-height:var(--control)}
+#formGo.works{color:var(--hue)}
 #recipeLora{width:auto;justify-self:start;max-width:100%}
 .lora-row,.pack-row{display:flex;align-items:center;gap:var(--s2);min-height:var(--control)}
 .lora-row label{display:flex;align-items:center;gap:var(--s2);min-width:0;margin-right:auto;cursor:pointer}
@@ -1756,6 +1766,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  html:not(.motion-off) #glowImage{transition:opacity .5s}
  html:not(.motion-off) :is(.curve i,#curveDot.goes){animation:pulse 1.6s ease-in-out infinite}
  html:not(.motion-off) .spin{animation:turn 1.1s linear infinite}
+ html:not(.motion-off) #formGo.works svg{animation:pulse 1.6s ease-in-out infinite}
  html:not(.motion-off) .talk-wait progress::-webkit-progress-value{transition:width 1s linear}
  html:not(.motion-off) .ring.ready svg{animation:turn 2.4s linear infinite}
  html:not(.motion-off) #liveTrials img{animation:appear .6s ease-out}
