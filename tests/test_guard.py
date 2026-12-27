@@ -126,6 +126,14 @@ class Guard(unittest.TestCase):
         self.runs('irm "http://127.0.0.1:18212/history?since=18189"', tool='PowerShell')
         self.stops('正式版的埠', 'curl "http://127.0.0.1:18189/history?since=18212"', 'curl "127.0.0.1:18188/x?seed=1"', 'curl http://127.0.0.1:18212/x?a=1 http://127.0.0.1:18189/x', 'nc 127.0.0.1 18189', 'H=127.0.0.1; curl "http://$H:18189/x?a=1"')
 
+    def test_a_number_that_a_call_sends_is_no_port(self):
+        self.runs("curl http://127.0.0.1:18213/api/x -d '{\"seed\":18189}'", "curl -sX POST -H 'X-Seed: 18189' --json '{\"seed\": 18188}' http://127.0.0.1:18213/x", 'curl -so out-18189.json http://127.0.0.1:18213/x', 'curl http://127.0.0.1:18213/x -F seed=18190 --output 18189.png',
+                  'wget -O out-18189.html http://127.0.0.1:18213/', 'wget --post-data="seed=18189" http://127.0.0.1:18213/')
+        self.runs("irm http://127.0.0.1:18213/x -Method Post -Body '{\"seed\":18189}'", 'iwr http://127.0.0.1:18213/x -OutFile out-18189.png', "$b = '{\"seed\":18189}'; irm http://127.0.0.1:18213/x -Body $b", tool='PowerShell')
+        self.stops('正式版的埠', "curl -d '{\"seed\":18213}' http://127.0.0.1:18189/x", 'curl -o out.json 127.0.0.1:18189', 'curl -O http://127.0.0.1:18189/x', 'curl -s -o a.json http://127.0.0.1:18213/x http://127.0.0.1:18188/y', 'curl -x 127.0.0.1:18189 http://example.com',
+                   'curl -d "$(curl 127.0.0.1:18189/x)" http://127.0.0.1:18213/', 'wget -d http://127.0.0.1:18189/')
+        self.stops('正式版的埠', "irm -Body '{}' http://127.0.0.1:18189/x", 'iwr -OutFile a.png -Uri http://127.0.0.1:18189/x', '$u = "http://[::1]:18189/x"; irm $u', 'irm -Headers @{ a = "b"} http://127.0.0.1:18189/x', tool='PowerShell')
+
     def test_a_workbench_without_its_own_settings(self):
         self.stops('沒有自己的設定', 'python -s -B app/noctq_board.py', f'python "{self.work.as_posix()}/app/noctq_board.py"')
         self.runs('NOCTQ_CONFIG=x.json python app/noctq_board.py', 'export NOCTQ_CONFIG=x.json; python app/noctq_board.py', 'python -m py_compile app/noctq_board.py')
@@ -161,6 +169,16 @@ class Guard(unittest.TestCase):
                   "ps -ef | grep python | awk '{print $2}'", 'ps -ef | grep python; kill 1234', 'ps -p 1234 && kill 1234', 'tasklist | grep python; taskkill //F //PID 1234', "ps -ef | grep python | awk -v p=$$ '$3==p {print $2}' | xargs kill", 'cat mine.pid | xargs kill')
         self.runs('Get-Process | ? Path -like "*wt-work*" | Stop-Process', 'Get-Process | ? ProcessName -eq python | ? Path -like "C:/mine/*" | Stop-Process', 'Get-CimInstance Win32_Process | ? ParentProcessId -eq 4321 | % { Stop-Process -Id $_.ProcessId }', 'Get-Process | ? Id -eq 1234 | Stop-Process',
                   '$old = 1, 2; Get-Process python | ? Id -notin $old | Stop-Process', 'Get-Process | ? ProcessName -eq python', 'Get-Process -Id 1234 | Stop-Process', tool='PowerShell')
+
+    def test_a_name_picked_through_a_variable(self):
+        pick, ends = '$p = Get-Process | Where-Object { $_.ProcessName -eq "python" }; ', ('$p | Stop-Process -Force', 'Stop-Process -Id $p.Id', 'kill $p.Id', 'foreach ($q in $p) { Stop-Process -Id $q.Id }', 'if ($p) { Stop-Process -Id $p.Id -Force }', '$p.Kill()', '$p | % { $_.Kill() }')
+        self.stops('用名稱結束', *(pick + e for e in ends), *('$p = Get-Process | ? Name -eq node; ' + e for e in ends), *('$p = Get-Process | ?{$_.Name -eq "node"}\n' + e for e in ends), *('$p = (Get-Process | ? Name -eq node); ' + e for e in ends), tool='PowerShell')
+        self.stops('用名稱結束', 'foreach ($p in Get-Process python) { Stop-Process -Id $p.Id }', 'foreach ($p in Get-Process python) { Write-Host $p.Id; Stop-Process -Id $p.Id }', 'foreach ($p in (Get-Process python)) { Write-Host $p.Id; $p.Kill() }', 'foreach ($p in Get-Process | ? Name -eq python) { $p.Kill() }',
+                   '$ids = Get-Process | ? { $_.ProcessName -eq "python" } | % Id; Stop-Process -Id $ids', '$ids = Get-Process | ? { $_.ProcessName -eq "python" } | % { $_.Id }; Stop-Process -Id $ids', 'Get-Process python | %{ Stop-Process -Id $_.Id }', tool='PowerShell')
+        self.stops('正式版的程式', 'foreach ($c in Get-NetTCPConnection -LocalPort 18189) { Stop-Process -Id $c.OwningProcess }', tool='PowerShell')
+        self.runs(*('$p = Get-Process | ? Path -like "*wt-work*"; ' + e for e in ends), *('$p = Get-Process | Where-Object { $_.Path -like "*wt-work*" }; ' + e for e in ends), *('$p = Start-Process python -PassThru; ' + e for e in ends), pick + '$p.Count; Stop-Process -Id 1234', pick + '$p | Select-Object Id, Path', tool='PowerShell')
+        self.runs('foreach ($p in Get-Process python) { $p.Path }', 'foreach ($p in Get-Process python) { if ($p.Path -like "*wt-work*") { Stop-Process -Id $p.Id } }', 'foreach ($p in Get-Process python) { if ($p.Path -notlike "*wt-work*") { continue }; $p.Kill() }', 'foreach ($id in 1234, 5678) { Stop-Process -Id $id }',
+                  'foreach ($c in Get-NetTCPConnection -LocalPort 18213) { Stop-Process -Id $c.OwningProcess }', '$ids = Get-Process | ? { $_.Path -like "*wt-work*" } | % Id; Stop-Process -Id $ids', '$ids = Get-Content mine.txt | % { [int]$_ }; Stop-Process -Id $ids', '$p = Get-Process -Id 1234 | Select-Object Id; Stop-Process -Id $p.Id', '$old = (Get-Process python).Id; $p = Get-Process python | ? { $_.Id -notin $old }; $p | Stop-Process', tool='PowerShell')
 
     # Git
 
@@ -299,6 +317,21 @@ class Guard(unittest.TestCase):
         self.stops('OWNER-LOCK', '(cat app/noctq_expand.py); wc -l app/other.py', 'cat "$PWD/app/noctq_expand.py"')
         self.stops('正式版的埠', 'foreach ($p in @(18212, 18189)) { curl.exe "127.0.0.1:$p" }', tool='PowerShell')
 
+    def test_powershell_edits_print_nothing(self):
+        x, y = 'app/noctq_expand.py', "-replace 'line 3', 'x'"
+        read = f"$c = [IO.File]::ReadAllText('{x}'); $c = $c.Replace('line 3', 'x'); "
+        self.runs(f'(Get-Content {x}) | ForEach-Object {{ $_ {y} }} | Set-Content {x}', f'(Get-Content {x}) | %{{ $_ {y} }} | Out-File {x}', f'Get-Content {x} | ForEach-Object {{ if ($_) {{ $_ {y} }} }} | Set-Content {x}', f'Get-ChildItem {x} | % {{ (Get-Content $_) {y} | Set-Content $_ }}',
+                  f'{read}Set-Content {x} $c -NoNewline', f"{read}[IO.File]::WriteAllText('{x}', $c)", f'{read}$c | Out-File {x}', f'$c = (Get-Content {x} -Raw) {y}; Set-Content {x} $c', f'$c = Get-Content {x} -Raw\n$c = $c {y}\nSet-Content -Path "{x}" -Value $c',
+                  f'Set-Content {x} ((Get-Content {x} -Raw) {y})', f'if (Test-Path {x}) {{ $c = (Get-Content {x} -Raw); Set-Content {x} $c }}', f'$c = (Get-Content {x}); $c.Count', f'$c = (Get-Content {x}); "lines: $($c.Count)"', f'$c = [IO.File]::ReadAllText("{x}"); $c.Length',
+                  f'$null = (Get-Content {x})', f'[void](Get-Content {x})', f'foreach ($f in Get-ChildItem app/*.py) {{ $t = Get-Content $f -Raw; $t = $t {y}; Set-Content $f $t }}', f'Get-ChildItem app/*.py | % {{ $t = Get-Content $_ -Raw; $t {y} | Set-Content $_ }}', f'$c = Get-Content {x} -Raw; [IO.File]::WriteAllText("$PWD/{x}", $c.Replace("a", "b"))', f'$c = (git show :{x}); $c.Count', f'Get-Content {x} | ? {{ $_ -match "def" }} | Measure-Object', tool='PowerShell')
+        self.stops('OWNER-LOCK', f'(Get-Content {x}) | ForEach-Object {{ $_ {y} }}', f'(Get-Content {x}) | ForEach-Object {{ $_ {y} }}; Set-Content a.txt b', f'Get-Content {x} | % {{ Write-Host $_; $_ }} | Set-Content {x}', f'Get-Content {x} | % {{ $_; "a" | Set-Content b }}',
+                   f'$c = (Get-Content {x}); $c.Count; $c', f'$c = (Get-Content {x} -Raw) {y}; $c', f'$c = [IO.File]::ReadAllText("{x}"); Write-Output $c', f'$c = [IO.File]::ReadAllText("{x}"); $c = $c.Replace("a", "b"); Set-Content app/other.py "one"; $c', f'($c = Get-Content {x})', f'$c = (Get-Content {x}); "$c"',
+                   f'Get-Content {x}; Set-Content {x} "a"', f'if ($a = 1) {{ Get-Content {x} }}', f'Get-ChildItem {x} | % {{ $n = 1; Get-Content $_ }}', f'$c = 1; Get-Content {x}', f'Set-Content a.txt (Get-Date); Get-Content {x}', tool='PowerShell')
+        self.stops('OWNER-LOCK', f'LC_ALL=C cat {x}', f'c=1 cat {x}; echo $c')
+        self.stops('OWNER-LOCK', f'cat {x} | tee /dev/stderr | wc -l', f'{{ cat {x}; }} | sort')
+        self.runs(f'cat {x} | sort | uniq -c | wc -l', f'{{ cat {x}; }} | wc -l')
+        self.stops('不能讀', '$c = (Get-Content app/other.py); $c.Count', tool='PowerShell', cwd=self.main)
+
     def test_a_program_that_prints_a_locked_file_is_told(self):
         self.assertIn('open_lines.py', self.told('''python -c "print(open('app/noctq_expand.py').read())"'''))
         self.assertEqual(self.told('''python -c "import ast; ast.parse(open('app/noctq_expand.py').read())"'''), '')
@@ -356,6 +389,43 @@ class Guard(unittest.TestCase):
         self.stops('逐 byte', 'git commit -am x', 'git add -A && git commit -m x')
         self.put(path, LOCKED.replace('line 3', 'line three'))
         self.runs('git commit -am x')
+
+    def test_a_mended_merge_is_committed(self):
+        name = 'app/noctq_expand.py'
+        path, commits = self.work / name, ('git add -A && git commit --no-edit', f"git add {name} app/other.py && git commit -q -m 'Merge theirs'", f'git add {name}; git commit --no-edit', 'git commit -am x')
+        start = self.git(self.work, 'rev-parse', 'HEAD')
+        self.addCleanup(self.git, self.work, 'branch', '-D', 'theirs')
+        self.addCleanup(self.git, self.work, 'switch', '-q', 'work')
+        self.addCleanup(self.git, self.work, 'reset', '-q', '--hard', start)
+        self.git(self.work, 'switch', '-q', '-c', 'theirs')
+        self.put(path, LOCKED.replace('line 3\n', 'line of theirs\n').replace('later_9', 'later_theirs'))
+        self.save(self.work, 'Theirs')
+        self.git(self.work, 'switch', '-q', 'work')
+        self.put(path, LOCKED.replace('line 3\n', 'line of ours\n'))
+        self.save(self.work, 'Ours')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git(self.work, 'merge', 'theirs')
+        self.assertIn('<<<<<<<', path.read_text('utf-8'))
+        mended = LOCKED.replace('line 3\n', 'line of both\n').replace('later_9', 'later_theirs')
+        for added in (False, True):
+            self.put(path, mended)
+            self.runs(*commits)
+            self.put(path, mended.replace('MORE = 1', 'MORE = 2'))
+            self.stops('逐 byte', *commits)
+            advice = re.search(r'git checkout -m -- \S+?\.py', self.ask('Bash', {'command': commits[0]}))
+            self.assertNotIn('git checkout HEAD', self.ask('Bash', {'command': commits[0]}))
+            self.git(self.work, *advice[0].split()[1:])
+            self.assertIn('later_theirs', path.read_text('utf-8'), 'what the other side changed is still there')
+            self.assertIn('<<<<<<<', path.read_text('utf-8'))
+            self.put(path, mended)
+            self.git(self.work, 'add', '-A')
+        self.put(path, 'nothing\n')
+        self.stops('逐 byte', 'git commit -am x')
+        self.put(path, mended)
+        self.runs(*commits)
+        self.git(self.work, 'commit', '-qam', 'Merge theirs')
+        self.put(path, 'nothing\n')
+        self.stops('git checkout HEAD', 'git commit -am x')
 
     # Before a commit and a push
 

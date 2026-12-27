@@ -41,7 +41,7 @@ CODE = {'python', 'python3', 'py', 'node', 'pythonw', 'deno', 'bun', 'npx'}
 SEARCH = {'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'ag', 'findstr', 'select-string', 'sls'}
 READ = SEARCH | {'cat', 'bat', 'head', 'tail', 'less', 'more', 'nl', 'tac', 'sed', 'awk', 'gawk', 'mawk', 'perl', 'cut', 'sort', 'uniq', 'strings', 'xxd', 'od', 'hexdump', 'fold', 'paste',
                  'diff', 'comm', 'type', 'get-content', 'gc', 'base64', 'column', 'tr', 'rev', 'iconv', 'format-hex'}
-WRITES = {'set-content', 'sc', 'add-content', 'out-file', 'out-null'}
+WRITES = {'set-content', 'sc', 'add-content', 'out-file', 'out-null', '[void]'}
 NUMBER = re.compile(r'(?i)\.(?:count|length|linenumber|contains\(|indexof\()')  # (Get-Content x).Count
 COUNTS = {'wc', 'sha256sum', 'sha1sum', 'md5sum', 'cksum', 'cmp', 'measure-object', 'get-filehash'}  # These tell nothing about the words.
 DISK = re.compile(r'(?is)\[(?:system\.)?io\.file\]::(?:readall\w+|readlines|opentext)\((.+)')
@@ -72,19 +72,20 @@ def git(cwd, *args, seconds=4, fine=0):
 
 class Command:
     def __init__(self):
-        self.words, self.follows, self.leads, self.body, self.to_file, self.silent, self.sets, self.level = [], '', '', '', False, False, {}, ()
+        self.words, self.follows, self.leads, self.body, self.to_file, self.silent, self.sets, self.level, self.depth = [], '', '', '', False, False, {}, (), 0
 
     @property
     def name(self):
         return re.sub(r'\.(?:exe|cmd|bat)\Z', '', re.split(r'[\\/]', self.words[0])[-1].lower()) if self.words else ''
 
 
+BLOCK = {'%', '?', 'foreach-object', 'where-object', 'where', 'else', 'try', 'finally', 'do'}  # What may stand right before the { of a block.
 HERE_TEXT = re.compile(r'<<(-?)\s*([\'"]?)(\w+)\2')
 
 
 def split(text, powershell=False):
-    """The simple commands of a line or a script, in their order. follows and leads are the signs before and after one, such as | or &&. level: the brackets of Bash around it, because a cd ends with them."""
-    commands, now, word, quoted, waiting, i, level = [], Command(), None, False, [], 0, ()
+    """The simple commands of a line or a script, in their order. follows and leads are the signs before and after one, such as | or &&. level: the brackets of Bash around it, because a cd ends with them. depth: how many braces are around it."""
+    commands, now, word, quoted, waiting, i, level, braces = [], Command(), None, False, [], 0, (), []
     escape = '`' if powershell else '\\'
 
     def end_word():
@@ -102,12 +103,12 @@ def split(text, powershell=False):
         elif commands and sign.strip() and not commands[-1].leads.strip():
             commands[-1].leads = sign
         now = Command()
-        now.follows, now.level = sign, level
+        now.follows, now.level, now.depth = sign, level, len(braces)
 
     def below(more):
         mark = object()
         for one in more:
-            one.level = (*level, mark, *one.level)
+            one.level, one.depth = (*level, mark, *one.level), one.depth + len(braces)
         commands.extend(more)
 
     def inner(start):
@@ -225,14 +226,22 @@ def split(text, powershell=False):
             now.level = before
             end(c)
             i += 1
-        elif c in '{}' and word is None and (powershell or i + 1 == len(text) or text[i + 1] in ' \t\n;'):
-            end(c)
+        elif c in '{}' and (powershell or word is None and (i + 1 == len(text) or text[i + 1] in ' \t\n;')):
+            if c == '{':
+                braces.append(word is None or word.lower() in BLOCK)
+            if (braces[-1] if c == '{' else not braces or braces.pop()):
+                end(c)
+            else:  # ${name} and @{key = 1} belong to the command around them.
+                word = (word or '') + c
             i += 1
         else:
             word = (word or '') + c
             i += 1
     end('')
     return commands
+
+
+PROGRAMS = re.compile(r'(?i)(?:get-process|gps|ps|get-ciminstance|gcim|get-wmiobject|gwmi|get-nettcpconnection)(?!\S)')
 
 
 def plain(commands):
@@ -264,6 +273,8 @@ def plain(commands):
             elif words[0] in ('for', 'foreach') and 'in' in words:
                 values[words[1].strip('$(')] = [w.strip(',)') for w in words[words.index('in') + 1:]]
                 words = []
+            elif words[0].startswith('$') and words[1:2] == ['in'] and PROGRAMS.match(' '.join(words[2:] or [w for c in commands[n + 1:n + 2] for w in c.words])):  # foreach ($p in Get-Process x)
+                command.sets[words[0][1:]], words = '$', words[2:]
             elif words[0].startswith('$') and words[1:2] == ['in']:  # foreach ($f in Get-ChildItem app)
                 values[words[0][1:]], words = [w.strip(',)') for w in words[2:] or [w for c in commands[n + 1:n + 2] for w in c.words]], []
             elif words[0] in ('timeout', 'nice', 'stdbuf'):
@@ -272,8 +283,8 @@ def plain(commands):
                     words = words[1:]
             else:
                 break
-        if not words:
-            values.update({k: [v] for k, v in command.sets.items() if '$' not in v})
+        if not words and command.leads != '|':  # What comes out of a pipe is not what goes in.
+            values.update({k: [v] for k, v in command.sets.items() if '$' not in v and not DISK.search(v)})
         command.words = words
         inner = None
         if command.name in ('bash', 'sh', 'pwsh', 'powershell', 'cmd'):
@@ -285,13 +296,13 @@ def plain(commands):
         if inner:
             more, mark = plain(split(inner, command.name in ('pwsh', 'powershell'))), object()
             for one in more:
-                one.sets, one.level = {**command.sets, **one.sets}, (*command.level, mark, *one.level)
+                one.sets, one.level, one.depth = {**command.sets, **one.sets}, (*command.level, mark, *one.level), command.depth + one.depth
             found += more
         else:
             found.append(command)
             if command.name == 'find' and (at := next((n for n, w in enumerate(words) if w in ('-exec', '-execdir', '-ok')), 0)):
                 each = Command()  # The same as a pipe into xargs.
-                each.words, each.follows, each.leads = ['xargs', *[w for w in words[at + 1:] if w not in ('{}', ';', '+')]], '|', command.leads
+                each.words, each.follows, each.leads, each.depth = ['xargs', *[w for w in words[at + 1:] if w not in ('{}', ';', '+')]], '|', command.leads, command.depth
                 command.words, command.leads = words[:at], '|'
                 found.append(each)
     return found
@@ -531,12 +542,17 @@ def shows(command, path, asked):
 
 # The rules
 
+SENDS = {'curl': r'-\w*[doFHAw]|--(?:data[\w-]*|json|form[\w-]*|output|header|user-agent|write-out)', 'wget': r'-\w*O|--(?:output-document|post-data|body-data|header)'}
+
+
 def ports(command):
     name, words = command.name, command.words
     line = ' '.join([*words, *command.sets.values()])
     if not words or any(re.split(r'[\\/]', w)[-1] == 'training_progress.py' for w in words):
         return  # The one way that is allowed. It gives numbers only.
     if name in NETWORK:
+        sends = SENDS.get(name, '(?i:-body|-outfile|-headers)')
+        line = ' '.join([w for flag, w in zip(['', *words], words) if not re.fullmatch(sends, flag) and not re.match(f'(?:{sends})=', w)] + [*command.sets.values()])
         found = PORT.search(re.sub(r'((?:\w+://|(?<!\S))[\w.$-]+(?::\w+)?)[/?#]\S*', r'\1', line))  # A number behind the host is no port.
     elif name in CODE and (command.body or re.search(r'^(?:(?!\.\w*(?:py|js)\b).)*?\s(?:-\w*[cep]|--eval|--print)\s', ' '.join(words))):
         code = uncommented(line + '\n' + command.body, '#' if name.startswith('py') else '//')
@@ -578,13 +594,18 @@ ENDS = ('', ';', '\n', '&&', '||', '&')
 
 
 def statement(commands, n):
-    """The first and the last command of the pipeline around this one, with its brackets."""
+    """The first and the last command of the pipeline around this one, with its brackets and blocks."""
     inside, first, last = '$_' in ' '.join(commands[n].words), n, n
     while first and (inside or commands[first].follows not in ENDS and commands[first - 1].leads not in ENDS):
         first -= 1
         inside = inside and commands[first].leads != '{'
-    while last + 1 < len(commands) and commands[last].leads in ('(', ')', '|') and commands[last + 1].follows not in ENDS:
-        last += 1
+    while last + 1 < len(commands):
+        then, sign = last + 1, commands[last].leads
+        if sign == '{':  # On behind the block.
+            then = next((i for i in range(then, len(commands)) if commands[i].depth <= commands[last].depth), len(commands))
+        if then == len(commands) or commands[then].follows != '|' and (commands[then].follows in (*ENDS, '}') or sign not in ('(', ')', '|', '{')):
+            return first, then - 1
+        last = then
     return first, last
 
 
@@ -616,7 +637,7 @@ def kills(commands, n, powershell):
         return
     by_name = name in ('pkill', 'killall') or name == 'taskkill' and any(re.fullmatch(r'//?im|-im', w) or 'imagename' in w for w in words) or name in ('stop-process', 'spps', 'kill') and any(re.fullmatch(r'-(?:name|processname|n)', w) for w in words)
     first, last = statement(commands, n)
-    of = lambda some: ' '.join(' '.join([*c.words, *c.sets.values()]) for c in some)  # noqa: E731
+    of = lambda some: ' '.join(' '.join([*c.words, *(v for v in c.sets.values() if v not in c.words)]) for c in some)  # noqa: E731
     linked = [*commands[first:n], *commands[n + 1:last + 1]]
     line, known = of(linked) + (' ' + own if '$(' in own or '`' in own or method else ''), True
     for variable in dict.fromkeys(re.findall(r'\$\{?([A-Za-z]\w*)', own + ' ' + line)):  # Where its value comes from.
@@ -633,7 +654,7 @@ def kills(commands, n, powershell):
     if PORT.search(line):
         raise Stop('這個指令會結束正式版的程式。正式版不能動。只結束你自己啟動、而且記下 PID 的程式。')
     if known and re.search(r'(?i)\b(?:get-process|gps' + ('|ps' if powershell else '') + r')\s+(?:-name\s+)?[\w*]|\bpidof\s|\bpgrep\s(?!.*-P)|\b(?:process)?name\s*(?:=|like|-[ci]?(?:eq|like|match|in)\b)', line):
-        by_name = by_name or not re.search(r'(?i)(?:where|\?|-filter|pgrep).*(?:path|commandline|starttime|parent|title|\b(?:process)?id\s*(?:=|-(?:eq|in|notin|gt|lt|ge|le|like|match)\b)|contains\s+\$_\.(?:process)?id\b|\bwt-)', line)
+        by_name = by_name or not re.search(r'(?i)(?:where|\?|-filter|pgrep|\$\w+\.).*(?:path|commandline|starttime|parent|title|\b(?:process)?id\s*(?:=|-(?:eq|in|notin|gt|lt|ge|le|like|match)\b)|contains\s+\$_\.(?:process)?id\b|\bwt-)', line)
     by_name = by_name or by_list([*linked, command], powershell)
     if by_name:
         raise Stop('用名稱結束程式，會連正式版和其他工作階段的程式一起關掉。\n'
@@ -858,11 +879,14 @@ def lock_kept(cwd):
     names = ['app/' + n for n in open_lines.FILES]
     for name in (git(top, 'diff', '--name-only', 'HEAD', '--', *names) or '').split():
         path = top / name
-        here = [path.read_text('utf-8', 'replace') if path.is_file() else '', git(top, 'show', ':' + name) or '']
-        before = [open_lines.kept(git(top, 'show', f'{rev}:{name}') or '') for rev in ('HEAD', 'MERGE_HEAD')]
-        if any(open_lines.kept(text) not in before for text in here):
-            raise Stop(f'{name} 的 OWNER-LOCK 段落和上一個提交不同。這些段落必須逐 byte 不變。\n'
-                       f'改成：git checkout HEAD -- {name}，再只重做段落以外的修改。如果是 owner 要改這一段，請他自己提交。')
+        here = [path.read_text('utf-8', 'replace') if path.is_file() else '', git(top, 'show', ':' + name)]  # Git has no such copy during a conflict.
+        theirs = git(top, 'show', 'MERGE_HEAD:' + name)
+        before = [open_lines.kept(text) for text in (git(top, 'show', 'HEAD:' + name) or '', theirs) if text is not None]
+        if any(open_lines.kept(text) not in before for text in here if text is not None):
+            raise Stop(f'{name} 的 OWNER-LOCK 段落和上一個提交不同。這些段落必須逐 byte 不變。\n改成：'
+                       + (f'git checkout HEAD -- {name}，再只重做段落以外的修改。' if theirs is None else
+                          f'git checkout -m -- {name}，它會放回合併時的衝突，再只解段落以外的衝突。不要從 HEAD 取回整個檔，那會丟掉另一邊的修改。段落裡面有衝突時，停下來問 owner。')
+                       + '如果是 owner 要改這一段，請他自己提交。')
     changed = [line[3:].strip('"') for line in (git(top, 'status', '--porcelain', '--untracked-files=all') or '').splitlines()]
     page = [n for n in changed if n.startswith('board_ui/')]
     notes = []
@@ -921,14 +945,31 @@ def readers(command, before, cwd):
                 raise Stop(lock_note(file.name))
 
 
-def unseen(commands, n):
-    """Whether what it prints is only counted, or goes into a file."""
-    command = commands[n]
-    if command.to_file or n + 1 == len(commands):
-        return command.to_file
-    then = commands[n + 1]
-    return ('|' in (command.leads, then.follows) and then.name in COUNTS or command.leads == then.follows == ')' and bool(NUMBER.match(' '.join(then.words)))
-            or commands[statement(commands, n)[1]].name in WRITES)
+def rewrites(commands, words):
+    """Whether one of these files is also written here. Then the command is an edit, and shows nothing."""
+    names = lambda some: set(re.findall(r'\$_|[\w*-]+\.\w+', ' '.join(some).lower()))  # noqa: E731
+    return any(names(words) & names(c.words) for c in commands if c.name in WRITES or '::writeall' in ' '.join(c.words).lower())
+
+
+def unseen(commands, n, powershell):
+    """Whether what it prints is only counted, or goes into a file, or into a variable that nobody shows."""
+    command, at = commands[n], n
+    if command.to_file:
+        return True
+    for then in commands[n + 1:statement(commands, n)[1] + 1]:
+        if then.name in ('write-host', 'out-host') or {'/dev/stderr', '/dev/tty'} & set(then.words):
+            return False
+        if then.follows == '|' and then.name in WRITES | COUNTS and then.depth <= command.depth:
+            return True
+    if n + 1 < len(commands) and command.leads == commands[n + 1].follows == ')' and NUMBER.match(' '.join(commands[n + 1].words)):
+        return True
+    writes = lambda c: c.name in WRITES and c.leads == '('  # noqa: E731  # Set-Content x ((Get-Content x) -replace 'a', 'b')
+    while powershell and at and not commands[at].sets and not writes(commands[at]) and commands[at].follows not in ENDS and commands[at - 1].leads not in ENDS:
+        at -= 1
+    if not powershell or not commands[at].sets or commands[at].follows == '(':
+        return powershell and at < n and writes(commands[at])
+    name, later = list(commands[at].sets)[-1], ' '.join(w for c in commands[n + 1:] for w in [*c.words, *c.sets.values()])
+    return name.lower() == 'null' or rewrites(commands, command.words[1:]) or all(NUMBER.match(later, m.end()) for m in re.finditer(r'(?i)\$\{?' + name + r'\b\}?', later))
 
 
 def from_disk(commands, n, cwd, text):
@@ -939,7 +980,7 @@ def from_disk(commands, n, cwd, text):
         if m := DISK.search(line):
             each = Command()
             each.words = ['get-content', *filter(None, [re.split(r'[,)]', m[1])[0], *re.split(r'[(),\s]+', m[1])])]
-            each.silent = command.silent or '::writeall' in text.lower() or bool(re.search(r'\)' + NUMBER.pattern[4:], m[1], re.I))
+            each.silent = command.silent or '::writeall' in text.lower() or rewrites(commands, each.words) or bool(re.search(r'\)' + NUMBER.pattern[4:], m[1], re.I))
             readers(each, [], cwd)
 
 
@@ -1027,7 +1068,7 @@ def shell(text, cwd, powershell):
     for n, command in enumerate(commands):
         level = next(command.level[:k] for k in range(len(command.level), -1, -1) if command.level[:k] in places)
         cwd = places[level]
-        command.silent = unseen(commands, n)
+        command.silent = unseen(commands, n, powershell)
         if command.name == 'xargs':
             command.sets['xargs'] = ''
             command.words = [w for w in command.words[1:] if not re.fullmatch(r'-(?:0|r|-no-run-if-empty|L\d+|d.*|n\d*|P\d*|I.*|\{\})', w) and not (w.isdigit() or w == '{}')]
