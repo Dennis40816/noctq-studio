@@ -832,7 +832,7 @@ function refreshEdit(){
 
 function finalText(){return intent==='style'&&adoptedStyle?composePrompt(prompt.value,intent,adoptedStyle):effectiveEdit();}
 // The details are written while the person still looks at the words, so that drawing starts at once. Nothing is drawn, and nothing changes in the box.
-const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,count:0,text:'',texts:[],live:'',going:false}; // live: what is there of it while it is written
+const aheadCheck=el('aheadCheck');let ahead={timer:0,plan:0,sent:'',ready:-1,count:0,text:'',texts:[],live:'',state:'',going:false}; // live: what is there of it while it is written. state: what the writer does until then
 try{aheadCheck.checked=localStorage.getItem('noctq.ahead')!=='0'}catch{}
 aheadCheck.onchange=()=>{try{localStorage.setItem('noctq.ahead',aheadCheck.checked?'1':'0')}catch{}planAhead();};
 // A large model writes the words of all the pictures while it is there. Otherwise it would have to come back for the second one. The other one that ComfyUI has does not write ahead.
@@ -844,17 +844,17 @@ const dropAhead=()=>{clearTimeout(ahead.timer);return ++ahead.plan;};
 // It waits as long as something else is going on. tries: how often the workbench may say no after that.
 function planAhead(wait=1200,tries=6){
  const plan=dropAhead();
- if(!aheadCheck.checked||!usesText()||!aheadWrites()||!writesDetails()||artNow()?.gaps){ahead.going=false;ahead.live='';return;}
+ if(!aheadCheck.checked||!usesText()||!aheadWrites()||!writesDetails()||artNow()?.gaps){ahead.going=false;ahead.live=ahead.state='';return;}
  ahead.timer=setTimeout(async()=>{
   const revision=composerRevision;let ready=false;
   if(document.hidden||sending||assisting||isBusy()||data.writing){planAhead(4000,tries);return;}
   try{
    const words=effectiveEdit(),count=aheadCount(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true,...(count>1?{count,vary:true}:{})})),Number(keepWarm.value)));
    if(sent===ahead.sent&&aheadReady())return;
-   ahead.going=true;ahead.live='';noctqPaper.draw();
+   ahead.going=true;ahead.live=ahead.state='';noctqPaper.draw();
    const r=await fetch('/api/write-ahead',{method:'POST',signal:patience(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({...JSON.parse(sent),live:true})});
    const told=r.ok?await noctqPaper.ahead(r,()=>plan===ahead.plan):{};ready=!!told.ready;if(ready){ahead.sent=sent;ahead.count=count;ahead.text=told.text??'';ahead.texts=told.texts??[];}
-  }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;ahead.live='';noctqPaper.draw();}} // It only saves time. The picture writes its own words then.
+  }catch{return;}finally{if(plan===ahead.plan){ahead.going=false;ahead.live=ahead.state='';noctqPaper.draw();}} // It only saves time. The picture writes its own words then.
   if(revision!==composerRevision||plan!==ahead.plan)return;
   if(ready){ahead.ready=revision;refreshEdit();noctqPaper.draw();}else if(tries)planAhead(4000,tries-1);
  },wait);
@@ -1799,7 +1799,8 @@ function pointLine(p){
 let saidKey=null;
 function showSaid(j){
  const words=j?.result?asked(j).trim():'',points=followPoints(j?.result?.followed).filter(p=>p.verdict!=='yes');
- const told=!el('canvasChecks').hidden||!el('weakEdit').hidden;
+ const unwritten=j?.options?.write_note??j?.options?.unwritten??'';el('unwritten').hidden=!unwritten;if(el('unwritten').textContent!==unwritten)el('unwritten').textContent=unwritten; // It was not drawn from the words that he expects.
+ const told=!el('canvasChecks').hidden||!el('weakEdit').hidden||!!unwritten;
  const key=JSON.stringify([j?.id,words,points,told]);if(key===saidKey)return;saidKey=key;
  el('said').hidden=!points.length&&!told;el('saidWords').hidden=!words;el('saidWords').textContent=words;
  const rank=p=>['no','unsure','yes'].indexOf(p.verdict);
@@ -1851,7 +1852,7 @@ function fillParts(j,same){
   else b.textContent=value;
   return [a,b];
  }));
- const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
+ const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.unwritten,j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const extra=el('infoExtra');extra.replaceChildren();
  el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
@@ -2818,7 +2819,7 @@ el('form').onsubmit=async e=>{
  if(!testSeed.validity.valid){reveal(testSeed);testSeed.reportValidity();return;}
  if(!countNow()){reveal(quantity);quantity.reportValidity();return;}
  const total=countNow(),spot=regionFile?baseSize():null;
- const revision=composerRevision,restoreAtSubmit=restoreRequest,kind=studio.kind(),box=draftBox.of(kind);
+ const restoreAtSubmit=restoreRequest,kind=studio.kind(),box=draftBox.of(kind);let revision=composerRevision;
  if(finger.matches)prompt.blur(); // The keyboard goes, and the picture is seen.
  sending=true;dropAhead();setButton();err();hideNotice();if(!outdated&&!el('toast').classList.contains('failed'))hideToast(); // What it says was about the words that go now, unless the page is an old one.
  const after=noctqChain.after(),raw=prompt.value.trim(),typed=intent!=='style'&&desktopRoleText?desktopRoleText(raw):raw;let left=false;
@@ -2828,7 +2829,7 @@ el('form').onsubmit=async e=>{
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?baseSize():null;
   // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from.
   // paper: the words that stand in the card, or the writing that is on its way there. The job waits for that one.
-  const paper=noctqPaper.take(total),given=!!(paper?.texts||paper?.writing);
+  const paper=noctqPaper.take(total),given=!!(paper?.texts||paper?.writing);revision=composerRevision; // Words that were changed by hand became a version just now. He typed nothing.
   const each=!given&&total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=!given&&again&&!writesDetails()&&!paper?.plain,details=given&&!paper.look||!paper?.plain&&(!!each||again||writesDetails());
   let body=await draftBody(paper?.look?paper.texts[0]:each?each.from:text);if(paper?.look)body.look=true;
   if(details)body=withLength(withHelper({...body,expand:true}));
@@ -2842,6 +2843,7 @@ el('form').onsubmit=async e=>{
   if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked&&(!given||writesNow()||paper.writing||paper.texts?.length>1))body.vary=true;}
   body=noctqRepair.ask({...withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),steps),...way});
   await box.named();const ends=box.box.leave();left=true;if(ends)body.draft=ends; // The job itself ends this sentence on the workbench.
+  if(paper?.writing)await noctqPaper.begun(paper.writing);
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});
   if(j.reference_url){reuse={id:j.id,...used};noctqChain.sent(used.slots[0],j.id);if(used.region)noctqChain.circled(used.region,el('regionReach').checked,spot);}
   sentWords.set(j.id,{kind,text:raw,written,places:noctqPlaces.now(),art,size:size.value,backdrop,quantity:String(total),slots:[...used.slots],region:used.region,revision,seed:noctqChain.lentNow()?testSeed.value:'',base});noctqChain.spent();

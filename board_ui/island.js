@@ -169,7 +169,7 @@ const isleView=(()=>{
   else if(w.between&&next){drawing(v,w,next);Object.assign(v,{say:'換下一件',big:'換下一件',sub:[],stopping:true,more:line.length-1});}
   else if(w.reading)reading(v,w);
   else if(w.talk){const t=w.talk;Object.assign(v,{kind:'talk',icon:'talk',share:t.part??0,say:t.title,big:t.title,sub:[t.detail],what:{asked:t.question,sent:'',pictures:[],facts:[t.model].filter(Boolean)},foot:[{do:'talk',icon:'go',word:'打開對話',main:true}]});}
-  else if(w.write&&!w.write.seen)Object.assign(v,{kind:'write',icon:'pen',share:0,say:w.write.text,big:w.write.text,sub:[w.write.detail],foot:[{do:'write',icon:'go',word:'回到補寫',main:true}]});
+  else if(w.write){const s=w.write,off=!!s.stopping;Object.assign(v,{kind:'write',icon:'pen',share:0,say:s.seen?'補寫中':s.text,big:s.seen?'補寫中':s.text,sub:[s.detail],foot:[...(s.seen?[]:[{do:'write',icon:'go',word:'回到補寫',main:true}]),{do:'writeStop',icon:'stop',word:off?'正在停':'停止補寫',off}]});}
   else if(bad){about(bad);}
   else if(young)about(young);
   else if(trained&&!run&&(trained.failed||!data.line_note))Object.assign(v,{kind:'trained',icon:'train',tone:trained.failed?'need':'run',fresh:true,small:w.phone&&trained.age>8,share:trained.failed?0:1,say:trained.failed?'沒有完成':TRAINED[trained.step]??'做好了',big:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':trained.step==='train'||trained.step==='try'?'可以挑一份了':'打開訓練視窗接著做'],foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},{do:'trainSeen',word:'知道了'}]});
@@ -207,7 +207,7 @@ const isleView=(()=>{
   }
   if(run?.waits?.length)v.after.push({key:'waits',icon:'list',title:'訓練裡還有 '+run.waits.length+' 張圖在排隊',sub:[],open:'line'});
   if(w.talk&&v.kind!=='talk')v.after.push({key:'talk',icon:'talk',share:w.talk.part??0,title:'對話',sub:[w.talk.title,w.talk.detail],open:'talk'});
-  if(w.write&&!w.write.seen&&v.kind!=='write')v.after.push({key:'write',icon:'pen',title:'補寫',sub:[w.write.detail],open:'write'});
+  if(w.write&&!w.write.seen&&v.kind!=='write')v.after.push({key:'write',icon:'pen',title:'補寫',sub:[w.write.detail],open:'write',...(w.write.stopping?{}:{act:{do:'writeStop',id:'write',icon:'cross',word:'停止補寫'}})});
   if(w.bring&&v.kind!=='bring')v.after.push({key:'bring',icon:'disk',share:w.bring.share,title:w.bring.text,sub:[w.bring.part],open:'bring'});
   if(w.backup&&v.kind!=='backup')v.after.push({key:'backup',icon:'disk',share:w.backup.total?w.backup.done/w.backup.total:0,title:w.backup.do==='restore'?'還原':'備份',sub:[w.backup.total&&w.backup.done+' / '+w.backup.total+' 個檔案'],open:'backup'});
   v.lined=waits.length>0||!!run?.waits?.length;v.sub=v.sub.filter(Boolean);
@@ -490,7 +490,7 @@ function createIsland(){
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},
   box(b,id){const j=jobOf(id);hide();studio.toBox(j&&{...j,reference_url:studio.box('change').text.trim()&&j.reference_url?j.reference_url:''});caret();},library(){for(const n of news)if(n.kind==='done')n.seen=true;hide();studio.library(true);el('historyClose').focus({preventScroll:true});},
-  line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},write(){hide();noctqPaper.show();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
+  line:()=>el('lineOpen').click(),train(){hide();el('trainOpen').click();},talk(){hide();el('talkOpen').click();},write(){hide();noctqPaper.show();},writeStop(){noctqPaper.halt();},backup(){hide();openSettings('backupBox');},bring(){hide();el('importDialog').showModal();},
  };
  sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled&&!(['show','group','cell','set'].includes(b.dataset.act)&&performance.now()<begins)){deeds[b.dataset.act]?.(b,b.dataset.id);if(open)paint();}});
 

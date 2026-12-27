@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/paper.js'), 'utf8').replaceAll('\r\n', '\n');
 const pure = source.slice(source.indexOf('// BEGIN PURE'), source.indexOf('// END PURE'));
-const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, textsFor};')();
+const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, textsFor};')();
 
 test('the head says what goes on, in few words', () => {
   const says = (state, n = 0, quiet = 0) => paper.stateOf(state, n, quiet);
@@ -18,10 +18,18 @@ test('the head says what goes on, in few words', () => {
   assert.equal(says({state: 'think'}), '正在想');
   assert.equal(says({state: 'write'}, 1280), '正在寫 · 1,280 字');
   assert.equal(says({state: 'write'}, 1280, 1000), '整理一下');
+  assert.deepEqual([says({state: 'think', at: 1, many: 3}), says({state: 'write', at: 1, many: 3}, 67)], ['第 2 / 3 份 · 正在想', '第 2 / 3 份 · 67 字']);
+  assert.deepEqual([{}, {round: 2, why: 'more'}, {round: 3, why: 'again'}].map(paper.roundOf), ['', '接著寫第 2 段', '第 3 次，前一次不能用']);
 });
 test('a version says how it came about', () => {
   assert.deepEqual([{how: 'first'}, {how: 'other'}, {how: 'hint', hint: '改成夜景'}, {how: 'hint'}, {how: 'more'}, {how: 'hand'}, {how: 'half'}, {how: 'auto'}, {how: 'new kind'}].map(paper.howOf),
     ['第一次', '換一種', '「改成夜景」', '第一次', '接著寫長', '你改過', '停在一半', '自動寫的', '第一次']);
+});
+test('a version says who wrote it, how long it took and what stayed', () => {
+  assert.equal(paper.madeOf({how: 'first', texts: ['a'], seconds: 38, rounds: 2}, 'Qwen4'), 'Qwen4 · 38 秒 · 寫了 2 輪');
+  assert.equal(paper.madeOf({how: 'first', texts: ['a', 'b'], seconds: 38, rounds: 2}, 'Qwen4'), 'Qwen4 · 38 秒', 'one round for each text');
+  assert.equal(paper.madeOf({how: 'hint', texts: ['a', 'b', 'c'], stayed: [1, 2]}), '第 2、3 張沒改到');
+  assert.equal(paper.madeOf({how: 'hand', texts: ['a'], seconds: 38}, 'Qwen4'), '', 'he did it himself');
 });
 test('what differs is marked, and nothing is lost', () => {
   const old = '一艘綠色的小船，停在湖邊。遠處是山。', now = '一艘藍色的小船，停在湖邊。遠處是山。';

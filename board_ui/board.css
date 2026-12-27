@@ -174,7 +174,7 @@ option{background:var(--raised2);color:var(--text)}
 .blank:has(>#canvasNext:not([hidden]))>#canvasStatus{--first:var(--text);--first-font:600 20px/1.8 var(--display)}
 #canvasStatus::first-line{color:var(--first,inherit);font:var(--first-font,inherit)}
 #canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
-.checks,#weakEdit{font-size:14px;color:var(--warn)}
+.checks,#weakEdit,#unwritten{font-size:14px;color:var(--warn)}
 .checks{display:grid;gap:var(--s1)}
 .checks strong{font-weight:600}
 .checks-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s4)}
