@@ -32,6 +32,7 @@ WRITER = '30'
 NEXT_ROUND = 60  # Seconds that a large model stays after an answer that was only shown, because the next question often follows.
 _there = ContextVar('noctq_large_model_that_is_loaded', default=None)
 _think = ContextVar('noctq_how_much_it_thinks', default=None)
+at_work = ContextVar('noctq_a_model_is_at_work', default=None)  # Called with False when a question may still have to wait, and with True as soon as a model gets it.
 TOGETHER = Together(LEASE)
 SEED = 7  # The same question about the same picture gets the same answer.
 
@@ -234,6 +235,9 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
     uid = uuid.uuid4().hex
     try:
         with image_slot(api, uses=noctq_names.helper(helper, bool(png))):
+            noctq_stop.check()
+            if tell := at_work.get():
+                tell(True)
             return _generate(system, text, seed, helper=helper, pictures=[upload(png, uid)] if png else (), temperature=temperature, tokens=tokens, look=look)
     finally:
         if png:
@@ -248,6 +252,8 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
     seat: who asks, when several ask at the same time. See noctq_basalt.chat() and at_once(). For any other model it changes nothing."""
+    if tell := at_work.get():
+        await asyncio.to_thread(tell, False)
     if is_large(helper):
         model = noctq_ollama.MODELS[helper]
         think = noctq_effort.usable(model, think or _think.get())
@@ -269,6 +275,8 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
                 await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
             late = None
+            if tell:
+                tell(True)  # Without a wait: a cancel in it would leave a model behind that nobody looks after.
             try:
                 answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
                                                            temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
@@ -282,7 +290,7 @@ async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.
         stage('analyze')
         if schema:
             system += ' Answer with one JSON object. Its keys are exactly: ' + ', '.join(schema['required']) + '.'
-        handle = noctq_stop.Generation(uuid.uuid4().hex)
+        handle = noctq_stop.Generation(uuid.uuid4().hex, noctq_stop.current.get())
         token = noctq_stop.current.set(handle)
         try:
             answer, complete = await asyncio.to_thread(_ask_comfy, system, text, png, tokens, look, helper, seed, temperature), True

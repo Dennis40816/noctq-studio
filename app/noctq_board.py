@@ -65,7 +65,7 @@ from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_leng
 from noctq_gpu import LEASE, OUTSIDE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
 import noctq_talk
-from noctq_helper import BUILT_IN, WRITER, chosen, is_large, one_text, shown_text, still_there, thinking
+from noctq_helper import BUILT_IN, WRITER, at_work, chosen, is_large, one_text, shown_text, still_there, stoppable, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
 from noctq_lease import LeaseBusy, notify
@@ -865,8 +865,11 @@ async def process(jid, opts, reference, prompt):
             await comfy_back(jid)
         if opts.pop('gaps', None):
             progress(jid, stage='補上畫風的空格')
-            await asyncio.to_thread(keep_note, jid, True)
-            opts['style'] = await noctq_gaps.fill(opts['style'], prompt, opts.get('helper'))
+            noted = at_work.set(lambda sent: keep_note(jid, sent))
+            try:
+                opts['style'] = await stoppable(noctq_gaps.fill(opts['style'], prompt, opts.get('helper')))
+            finally:
+                at_work.reset(noted)
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
             await asyncio.to_thread(keep_note, jid, False)
         helpers = beside.of(opts)

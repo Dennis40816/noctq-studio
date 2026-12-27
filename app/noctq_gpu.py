@@ -1,7 +1,6 @@
 """Admission control: who may use the card, and is there enough memory right now."""
 import logging
 import subprocess
-import threading
 import time
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
@@ -16,7 +15,7 @@ from noctq_config import CONFIG
 from noctq_lease import Lease, notify
 
 OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
-standing_by = threading.Event()  # Set while the picture of the moment only waits for that. A restart cuts nothing off then: the next start puts it back into the line.
+standing_by = set()  # The stop handles of the pictures and videos that only wait for ComfyUI. A restart cuts nothing off then: the next start puts them back into the line.
 LIMIT_MIB = CONFIG.gpu_admission_mib
 IMAGE_WAIT = 1800
 HELPER_WAIT = 20
@@ -175,7 +174,9 @@ def wait_for_room(full, *, seconds=15, now=time.monotonic, sleep=time.sleep):
 def wait_for_queue(api, *, sleep=time.sleep):
     """The same for a ComfyUI that is at work for somebody else."""
     notify.get()(OUTSIDE)
-    standing_by.set()
+    mine = noctq_stop.current.get()
+    mine = getattr(mine, 'within', None) or mine
+    standing_by.add(mine)
     try:
         while True:
             noctq_stop.check()
@@ -184,7 +185,7 @@ def wait_for_queue(api, *, sleep=time.sleep):
             except Busy:
                 sleep(.5)
     finally:
-        standing_by.clear()
+        standing_by.discard(mine)
 
 
 @contextmanager

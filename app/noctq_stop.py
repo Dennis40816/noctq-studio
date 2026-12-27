@@ -26,8 +26,8 @@ def job_id():
 
 
 class Generation:
-    def __init__(self, jid):
-        self.jid = jid
+    def __init__(self, jid, within=None):
+        self.jid, self.within = jid, within  # within: the handle of the job that this question belongs to.
         self.requested = Event()
         self.dispatched = False
         self.too_late = False  # The stop came when a graph was over. What it made stays, but nothing else begins.
