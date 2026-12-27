@@ -4617,6 +4617,7 @@ const flows = {
     await p.type('#negativeText', 'clouds');
     assert.match(await p.run(text('#stepsHint')), /補寫/);
     assert.deepEqual(await p.run(`(x=>[x.checked,x.disabled])(document.querySelector('[name="steps"][value="turbo"]'))`), [true, false]);
+    assert.doesNotMatch(await p.run(`document.querySelector('#negativeHint').getAttribute('aria-label')`), /完整步數/, 'words to avoid do not change the steps');
     await p.run(`{const x=document.querySelector('#writeDetails');x.checked=!x.checked;x.onchange();}`); const told = await p.run(text('#stepsHint'));
     await p.run(`{const x=document.querySelector('#writeDetails');x.checked=!x.checked;x.onchange();}`); assert.notEqual(await p.run(text('#stepsHint')), told, 'the sentence follows the choice to write'); assert.match(told, /打開補寫|由補寫/);
     await tidy('eight steps with words to avoid');

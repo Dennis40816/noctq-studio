@@ -324,7 +324,7 @@ async function loadOptions(){
 // null keeps the server's own words, an empty text switches them off.
 function renderNegative(){
  const edit=!usesText();
- setTip('negativeHint',...edit?['寫不想看到的東西，例如「杯子、文字」。','補寫會看著底圖，改寫成那裡應該是什麼樣子。']:['請模型避開這些內容。清空就不使用。','改了之後會用完整步數，比較慢。']);
+ setTip('negativeHint',...edit?['寫不想看到的東西，例如「杯子、文字」。','補寫會看著底圖，改寫成那裡應該是什麼樣子。']:['請模型避開這些內容。清空就不使用。']);
  el('negativeReset').textContent=edit?'清空':'恢復預設';el('negativeText').placeholder=edit?'例如：杯子、文字':'';
  if(edit){
   if(document.activeElement!==el('negativeText'))el('negativeText').value=wantedAvoid;
