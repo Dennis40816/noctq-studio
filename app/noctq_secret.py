@@ -172,8 +172,9 @@ class _View(io.RawIOBase):
 @contextlib.contextmanager
 def view(source, password):
     """What is locked, as a file that can be read from anywhere, or None when the password is wrong. The names in a large package are at its end,
-    so nobody has to fetch all of it to see them. Nothing here notices a change that somebody made to the file. unlock() does."""
-    with source.open('rb') as a:
+    so nobody has to fetch all of it to see them. Nothing here notices a change that somebody made to the file. unlock() does.
+    source: its path, or all of its bytes."""
+    with io.BytesIO(source) if isinstance(source, bytes) else source.open('rb') as a:
         if not (found := _begin(a, password)):
             yield None
             return

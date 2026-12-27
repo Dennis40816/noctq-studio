@@ -5871,14 +5871,14 @@ const flows = {
     assert.equal(files().length, 153); assert.match(files()[0], /夜景-002-/, 'the first shared file survived');
     // The page of a workbench with a password. Its answers are made here, so no backup has to run for them.
     await p.run(`(()=>{
-      const real=window.fetch;window.sent=[];window.made={old:'same',password:true,lost:false,bare:false,where:'google',exposed:['LoRA/a.safetensors','LoRA/b.safetensors','水彩.zip'],done:{time:'2026-12-28 04:00',files:3,bytes:5e6,used:4e9,missed:[],busy:null,exposed:3,cleared:1234,freed:5e9,unknown:7}};
-      window.madeInside={missing:0,gone:[],cleared:12,kinds:[{kind:'歷史紀錄',files:1,bytes:2e6,names:[],locked:true},{kind:'LoRA',files:2,bytes:3e8,names:[]},{kind:'圖片',files:40,bytes:6e7,names:[],locked:true}],
+      const real=window.fetch;window.sent=[];window.made={old:'same',password:true,lost:false,bare:false,where:'google',exposed:['LoRA/a.safetensors','LoRA/b.safetensors','水彩.zip'],done:{time:'2026-12-28 04:00',files:3,bytes:5e6,used:4e9,missed:[],busy:null,exposed:3,cleared:1234,bared:0,freed:5e9,unknown:7}};
+      window.madeInside={missing:0,gone:[],cleared:12,later:'2026-12-27 040000',kinds:[{kind:'歷史紀錄',files:1,bytes:2e6,names:[],locked:true},{kind:'LoRA',files:2,bytes:3e8,names:[]},{kind:'圖片',files:40,bytes:6e7,names:[],locked:true}],
         private:[{at:'私人/1.zip',name:'畫風/水彩',bytes:4e4},{at:'私人/2.zip',name:'訓練/一個名字很長的訓練，用來看換行',bytes:9e6},{at:'私人/3.zip',name:'LoRA/水彩-v1-600.safetensors',bytes:3e8},{at:'私人/4.zip',name:'設定/',bytes:2e3},{at:'私人/5.zip',name:'',bytes:3e3}]};
-      window.madePlan={files:1290,bytes:9e9,dates:['2026-12-28 040000','2026-12-27 040000'],gone:['圖片「舊的.png」','畫風「夜景」'],unreadable:[],index:true,lists:false,unknown:5,confirm:'yes'};
+      window.madePlan={begun:true,files:1290,bytes:9e9,dates:['2026-12-28 040000','2026-12-27 040000'],gone:['圖片「舊的.png」','畫風「夜景」'],unreadable:[],index:true,lists:false,unknown:5,confirm:'yes'};
       window.fetch=async(u,o)=>{
         const at=String(u),body=o?.body&&JSON.parse(o.body);
         if(body)sent.push([at,body]);
-        if(at==='/api/backup/delete'&&body.all)return Response.json(madePlan);
+        if(at==='/api/backup/delete'&&body.all){window.madeSaid=document.querySelector('#backupFileNote').textContent;return Response.json(madePlan);}
         if(body?.old)made.old=body.old;
         const r=await real(u,at==='/api/backup'&&body?.old?{cache:'no-store'}:o);
         if(!r.ok||!/^\\/api\\/backup($|\\?all|\\/dates\\/)/.test(at))return r;
@@ -5902,7 +5902,24 @@ const flows = {
     assert.equal(await p.run(`[...document.querySelectorAll('#backupPick .pack-row')].map(x=>x.querySelector('span').textContent+'='+x.querySelector('small').textContent).join('|')`),
       '工作台設定（放在旁邊，不會套用）=加密 · 2 KB|畫風=加密 · 1 個 · 40 KB|水彩=40 KB|訓練資料=加密 · 1 個 · 9 MB|一個名字很長的訓練，用來看換行=9 MB|LoRA=部分加密 · 3 個 · 600 MB|沒有加密的=2 個|水彩-v1-600.safetensors=300 MB|歷史紀錄=加密 · 2 MB|畫好的圖=加密 · 40 個 · 60 MB|畫風、訓練和其他加密的內容=1 份 · 3 KB');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('#backupPick input')].flatMap(b=>JSON.parse(b.dataset.wanted))`), ['私人/4.zip', '私人/1.zip', '私人/2.zip', 'LoRA', '私人/3.zip', '歷史紀錄', '圖片', '私人/5.zip'], 'each thing is asked for once');
-    assert.deepEqual(await p.run(`['#backupCleared','#backupGone'].map(s=>[document.querySelector(s).textContent,document.querySelector(s).hidden])`), [['12 個已經有較新的版本，請從最近一次還原。', false], ['', true]], 'they are not called missing');
+    assert.deepEqual(await p.run(`['#backupCleared','#backupGone'].map(s=>[document.querySelector(s).textContent,document.querySelector(s).hidden])`), [['12 個已經清掉，因為別的日期有同樣的或較新的。請從 2026-12-27 04:00:00 那次還原。', false], ['', true]], 'they are not called missing');
+    // Whether somebody else can read it. The page promises only what the workbench looked at, and names what is left: older lists, the trash of the drive, a folder that is away.
+    const where = text('#backupWhere'), but = async (what, done = {}) => { await p.run(`window.was??={...made};Object.assign(made,was,${JSON.stringify(what)},{done:{...was.done,...${JSON.stringify(done)}}})`); await reopen(); await p.until(`${text('#backupNote')}.includes('1,234')`); };
+    await but({exposed: []}, {exposed: 0, named: 0}); assert.match(await p.run(where), /內容都會加密，Google 讀不到。$/);
+    await but({exposed: []}, {exposed: 0}); assert.match(await p.run(where), /之後放過去的內容都會加密。$/, 'nobody looked at the lists yet');
+    await but({exposed: []}, {exposed: 0, named: 2, bared: 4}); assert.match(await p.run(where), /有 2 份舊清單沒有加密，Google 讀得到裡面的畫風、訓練和 LoRA 名稱。要清掉，把「舊的備份」改成「只留最新一份」/); assert.match(await p.run(text('#backupNote')), /騰出 .*雲端的垃圾桶裡還有沒加密的舊檔，記得清空。/);
+    await p.phone(412, 836); await p.run(`document.querySelector('#backupTitle').scrollIntoView()`); await tidy('older lists with names'); await look('new-names'); await p.touch(false); await p.size(1400, 900);
+    await but({exposed: [], away: true}, {exposed: 0, named: 0}); assert.match(await p.run(where), /現在連不上這個資料夾，所以不知道/); assert.doesNotMatch(await p.run(where), /讀不到/);
+    // The style that was taken into use last, when its item is not ticked.
+    const style = text('#backupStyles'); await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['styles', 'loras']}}); assert.equal(await p.run(style), '最近選用的畫風 夜景-v1 沒有備份，因為沒有勾選自訂畫風和選用中的 LoRA。');
+    await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['loras']}}); assert.equal(await p.run(style), '最近選用的畫風：夜景-v1，2026-12-28 04:00。沒有勾選選用中的 LoRA，所以少了這一項。');
+    // While the older files are looked at there may be nothing to count.
+    const says = async r => p.run(`(()=>{const real=window.fetch;window.fetch=async(...x)=>Response.json({...await(await real(...x)).json(),running:${JSON.stringify({do: 'backup', bytes: 0, ...r})}});return backups.watch().then(()=>{window.fetch=real;});})()`);
+    await says({text: '整理舊的檔案', done: 0, total: 0}); await reopen(); await p.run(`made.running=${JSON.stringify({do: 'backup', bytes: 0, text: '整理舊的檔案', done: 0, total: 0})}`); await reopen(); await p.until(`${text('#backupNote')}==='正在備份：整理舊的檔案。'`); await p.run(`delete made.running`); await p.until(`/^上次備份/.test(${text('#backupNote')})`);
+    // Without a password the open part says so on every kind of disk, also when nothing has to wait for one.
+    await but({password: false, where: 'usb', exposed: [], items: [{id: 'styles', on: true, files: 2, bytes: 9}, {id: 'history', on: false, files: 3, bytes: 9}]}, {exposed: 0});
+    assert.match(await p.run(text('#backupNote')), /還沒有密碼，所以放過去的內容沒有加密。到下面的「密碼與私人的內容」設好密碼，全部都會先加密。$/); assert.equal(await p.run(shown('#backupLock')), true); await tidy('no password on another disk'); await look('new-usb', false);
+    await p.run(`for(const k of ['items','away','last'])delete made[k];Object.assign(made,was)`); await reopen(); await p.until(`${text('#backupPick')}.includes('水彩')&&${shown('#backupAnew')}`, 'as before');
     // The three ways to treat what is older.
     for (const [way, said] of [['newest', '備份完成後，刪掉已有較新版本的檔案。電腦上已經沒有的圖和畫風會留著。'], ['all', '不會自動刪掉任何檔案。這樣最占空間。'], ['same', /^備份完成後，刪掉重複的檔案/]]) {
       await p.pick('#backupOld', way); await p.until(`made.old==='${way}'&&document.querySelector('#backupOldSays').textContent.length>9&&!document.querySelector('#backupOldSays').hidden`);
@@ -5917,10 +5934,11 @@ const flows = {
       const name = `new-${w}x${h}${letters && '-large'}`, see = async (part, at) => { await p.run(`document.querySelector('${at}').scrollIntoView({block:'start'})`); await look(`${name}-${part}`, w < 1000); if (w < 1000) await roomy(`${name} ${part}`); };
       await see('top', '#backupTitle'); await see('items', '#backupMore'); await see('old', '#backupItems>:last-child'); await see('private', '#backupPrivate'); await see('back', '#backupBack'); await see('files', '#backupFiles');
       await asked(); const words = await p.run(text('#purgeDialog'));
-      for (const part of ['全部刪掉，重新備份？', '有 2 個檔案只有備份裡有', '1,290 個檔案全部刪掉', '2 次備份都不能再還原', '不能復原', '有 5 個檔案看不出內容，不知道工作台還有沒有', '新的備份做好之前，不會有任何備份', '把「舊的備份」改成「只留最新一份」比較安全', '圖片「舊的.png」、畫風「夜景」']) assert.ok(words.includes(part), part + ' in ' + words);
+      for (const part of ['全部刪掉，重新備份？', '有些東西只有備份裡有，工作台已經沒有。', '1,290 個檔案全部刪掉', '2 次備份都不能再還原', '不能復原', '有 5 個檔案看不出內容，不知道工作台還有沒有', '新的備份做好之前，不會有任何備份', '把「舊的備份」改成「只留最新一份」比較安全', '圖片「舊的.png」、畫風「夜景」']) assert.ok(words.includes(part), part + ' in ' + words);
       assert.doesNotMatch(words, /沒有加密|加密的目錄|下次會再備份/); await look(name + '-question', w < 1000); if (w < 1000) await roomy(name + ' question');
       await p.click('#purgeDialog [value=cancel]'); await p.until('!' + question); await sleep(400);
     }
+    assert.equal(await p.run('madeSaid'), '正在看備份裡有什麼…', 'it takes a while on a cloud drive');
     assert.ok(await p.run(`sent.filter(([at])=>at.endsWith('/delete')).every(([,b])=>b.all&&!b.confirm&&!b.again)`), 'cancel deletes nothing');
     await p.click('#backupList>*'); await p.until(shown('#backupUp')); assert.equal(await p.run(shown('#backupAnew')), false, 'only beside all the folders'); await p.click('#backupUp'); await p.until(shown('#backupAnew'));
     // A password that this computer cannot read any more. Nothing goes out without it, so the page may not say that styles go there unlocked.
@@ -5934,6 +5952,10 @@ const flows = {
     await asked(); const words = await p.run(text('#purgeDialog')); assert.match(words, /現在沒有密碼，所以畫風和訓練會直接放過去，沒有加密。/); assert.doesNotMatch(words, /比較安全/); await look('new-no-password-question', false);
     await p.click('#purgeConfirm'); await p.until('!' + question); await p.until(`/開始重新備份/.test(${text('#toastText')})`);
     assert.deepEqual((await p.run(`sent.at(-1)`)), ['/api/backup/delete', {all: true, folder: there, again: true, confirm: 'yes'}], 'the workbench goes on by itself');
+    // Nothing is ticked, so nothing begins, and nobody says that it does.
+    await p.run(`Object.assign(made,{items:[{id:'styles',on:false,files:2,bytes:9}]});madePlan.begun=false`); await sleep(400); await reopen(); await folds(true); await p.until(shown('#backupAnew')); await asked();
+    assert.match(await p.run(text('#purgeDialog')), /現在沒有勾選任何項目，所以不會有新的備份。/); assert.doesNotMatch(await p.run(text('#purgeDialog')), /新的備份做好之前/); await look('new-nothing-ticked', false);
+    await p.click('#purgeConfirm'); await p.until(`/沒有勾選任何項目，所以沒有新的備份。/.test(${text('#toastText')})`);
   },
   // From the finished files to a look that draws, and a copy that brings everything back.
   // Backups from the settings: where to, what of it is private, now, and back again.
@@ -6033,7 +6055,7 @@ const flows = {
     // What is older goes away in the way that was chosen. Then everything goes, and the workbench makes a new one by itself. A file of somebody else stays.
     await p.run(`document.querySelector('#backupMore').open=true`); await p.pick('#backupOld', 'newest'); await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.old==='newest')`, 'the choice is kept');
     fs.writeFileSync(path.join(there, '我的筆記.txt'), 'mine'); const locks = () => fs.readdirSync(path.join(there, '私人')), old = locks(); assert.ok(old.length);
-    await p.click('#backupAnew'); await p.until(`document.querySelector('#purgeDialog').open`); assert.match(await p.run(text('#purgeDialog')), /全部刪掉.*不會有任何備份.*沒有勾選的不會再備份：畫好的圖/s); await look('anew');
+    await p.until(shown('#backupAnew')); await p.click('#backupAnew'); await p.until(`document.querySelector('#purgeDialog').open`); assert.match(await p.run(text('#purgeDialog')), /全部刪掉.*不會有任何備份.*沒有勾選的不會再備份：畫好的圖/s); await look('anew');
     await p.click('#purgeConfirm'); await p.until(`/開始重新備份/.test(${text('#toastText')})`, 'the old one is gone');
     await p.until(`${idle}&&/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&fetch('/api/backup/dates').then(r=>r.json()).then(x=>x.dates.length===1)`, 'a new backup is there', PATIENT);
     assert.ok(locks().length && !locks().some(x => old.includes(x)), 'nothing of the old one is left'); assert.equal(fs.readFileSync(path.join(there, '我的筆記.txt'), 'utf8'), 'mine'); await p.key('Escape', 27);
@@ -6046,6 +6068,7 @@ const flows = {
     await p.run(`(async()=>{const real=window.fetch,{dates}=await(await real('/api/backup/dates')).json();window.cutDate=dates[0];{const x=await(await real('/api/backup/dates/'+encodeURIComponent(cutDate))).json();window.cutWanted=x.kinds.some(g=>g.kind==='設定')?['設定']:[x.private.find(y=>y.name.startsWith('設定')).at];}window.fetch=(u,...r)=>['/api/backup','/api/backup?all=1'].includes(u)?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,restored:null,cut:{date:dates[0],wanted:cutWanted,alone:false,id:'cut 1',text:'還原做到一半，工作台就關了。請再輸入一次密碼，按「還原勾選的」就會接著做。'}})):real(u,...r);await backups.watch();})()`);
     assert.match(await p.run(text('#noticeText')), /^還原做到一半/); assert.deepEqual([await p.run(how), (await p.run(folded))[2]], ['很久沒有備份', '還原沒有做完'], 'it hides no other warning'); await p.click('#noticeAction');
     await p.until(`document.querySelector('#backupBack').open&&/^還原做到一半.*再輸入一次密碼/.test(${text('#backupDone')})&&document.querySelectorAll('#backupPick input').length>1`, 'the way back is open');
+    await p.until(`[...document.querySelectorAll('#backupPick input:checked')].map(b=>b.dataset.wanted).join()===JSON.stringify(cutWanted)`, 'the rows of that date are there, and what was chosen is ticked');
     assert.deepEqual(await p.run(`[document.querySelector('#backupDate').value===cutDate,document.querySelector('#backupDone').className,[...document.querySelectorAll('#backupPick input:checked')].map(b=>b.dataset.wanted).join()===JSON.stringify(cutWanted)]`), [true, 'error', true]);
     await p.size(390, 844); await tidy('a restore that was cut off, on a phone'); await p.run(`document.querySelector('#backupPick').scrollIntoView()`); await look('cut-phone');
     const gives = '#backupGiveUp'; assert.equal(await p.run(how), '還原沒有做完'); assert.deepEqual(await p.run(`[document.querySelector('${gives}').textContent,document.querySelector('${gives}').hidden]`), ['放棄還原', false]);
