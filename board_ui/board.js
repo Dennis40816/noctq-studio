@@ -317,7 +317,7 @@ async function loadOptions(){
   const reply=await r.json();presets=readPresets(reply)??DEFAULT_PRESETS;negativePrompt=typeof reply?.negative_prompt==='string'?reply.negative_prompt.trim():'';optionsState='done';
   looks=Array.isArray(reply?.styles)?reply.styles.filter(x=>x&&['id','name','text'].every(k=>typeof x[k]==='string'&&x[k])):[];
   const own=reply?.own_size;ownLimits=own&&['least','most','shape'].every(k=>Number.isInteger(own[k])&&own[k]>0)?own:null;
-  limits=readLimits(reply);quantity.max=limits.count;quantity.title='一次 1–'+limits.count+' 張，依序生成，每張使用不同種子';
+  limits=readLimits(reply);quantity.max=limits.count;
   renderChoices();controls(true);count();
  }catch{optionsState='todo';}
 }
@@ -394,7 +394,7 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
   }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
   ask.disabled=false;ask.textContent='查思考強度';
  },'text-action');
- none.textContent='這個模型沒有思考強度';ask.title='問這個模型有哪些思考強度可以選。不會載入模型。';box.append(none,ask);
+ none.textContent='這個模型沒有思考強度';box.append(none,ask);
  let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
  const draw=()=>{
   const id=model(),levels=levelsOf(id);box.hidden=!LARGE.length;
@@ -515,7 +515,7 @@ function setSlot(i,f,label,url,keepView=false,result=null,back=null){
  draftBox?.arrived();const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
  box.classList.toggle('has-file',!!s);img.hidden=!s;
  if(s)img.src=s.result?.thumb_url?s.result.thumb_url+'?w=640':s.url;else img.removeAttribute('src');
- el('name'+n).textContent=s?.label??'';el('name'+n).title=s?.label??'';
+ el('name'+n).textContent=s?.label??'';
  el('rm'+n).hidden=!s;if(i===0&&(!s||f))takeOffLook();
  studio?.refreshReport();if(i===0&&!keepView)studio?.source();
  window.noctqSlotChanged?.(i);
@@ -538,6 +538,8 @@ function unfolds(words){
  words.classList.add('unfolds');words.tabIndex=0;words.onclick=()=>{if(getSelection().isCollapsed)turn();};
  words.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();turn();}};return words;
 }
+// What a mouse that rests on something is shown: its name. Never a sentence, and never all the words of somebody, which stand on the page or one press away. tests/page/titles.mjs looks after that.
+const brief=(text,most=14)=>{let n=0;const all=[...String(text??'').replace(/\s+/g,' ').trim().replace(/[。；]+$/,'').replace(/[。；]/g,'，')],end=all.findIndex(c=>(n+=c>'\u2e80'?1:.5)>most);return end<0?all.join(''):all.slice(0,end-1).join('')+'…';};
 const shorten=(text,size)=>{const t=String(text??'').replace(/\s+/g,' ').trim();return t.length>size?t.slice(0,size)+'…':t;};
 const linedUp=()=>{const ahead=lineNow().length-1+(occupied()?1:0);toast(ahead>0?'已加入排隊，前面還有 '+ahead+' 件。':'已加入排隊。');};
 async function leaveLine(ids){
@@ -584,7 +586,7 @@ const queue=(()=>{
    const row=document.createElement('li'),words=document.createElement('div'),title=document.createElement('b'),sub=document.createElement('small');
    const mark=x.src?Object.assign(document.createElement('img'),{src:x.src,alt:''}):document.createElement('span');
    if(!x.doing)n++;if(!x.src)if(x.doing){const spin=document.createElement('i');spin.className='spin';mark.append(spin);}else mark.textContent=n;
-   title.textContent=title.title=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
+   title.textContent=x.title;unfolds(title).dataset.of=x.id;title.classList.toggle('open',open.has(x.id));sub.textContent=x.sub;words.append(title,sub);row.append(mark,words);
    if(x.word){const b=document.createElement('button');b.type='button';b.className='text-action';b.textContent=x.word;b.dataset.row=x.id;
     if(x.word==='停止'){b.className='icon';const label=document.createElement('span');label.className='visually-hidden';label.append(b.firstChild);setIcon(b,x.word,stopPath).append(label);}
     b.setAttribute('aria-label',x.word+'：'+shorten(x.title,60));b.onclick=()=>void take(b,x.act);row.append(b);}
@@ -617,7 +619,7 @@ const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16','phone'];
 let shapesDrawn='';
 function nameSettings(){
  const news=usesText(),own=news&&ownNow(),many=String(countNow()||'?'),style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖',usual=wantedPreset==='quality';
- const button=el('setOpen');button.title='怎麼畫：'+[wide,many+' 張',style?.name,!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · ');button.setAttribute('aria-label',button.title);
+ const button=el('setOpen');button.title='怎麼畫';button.setAttribute('aria-label','怎麼畫：'+[wide,many+' 張',style?.name,!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · '));
  button.classList.toggle('changed',!!style||!usual||many!=='1'||!!testSeed?.value||(news?aspect.value!=='16:9':!!size.value));
  const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'找設定、畫質、種子、背景';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
  // The shapes stand there as shapes. The two lists stay what holds the choice.
@@ -643,7 +645,7 @@ function setButton(){
  const held=reading||assisting||Date.now()<busyAfter,joins=joinsLine();
  const needStyle=intent==='style'&&!adoptedStyle,said=!!prompt.value.trim(),look=artNow(),unfilled=!!look?.problem,empty=!said&&!wordless()&&!unfilled,over=finalText().length+artLength()>limits.prompt,offline=pollingError;
  submit.disabled=held||sending||restoring||needStyle||empty||unfilled||over||offline;
- submit.title=needStyle?'先分析底圖並採用風格，才能借風格生圖。':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短。':offline?'工作台離線，正在重新連線。':unfilled?look.problem:empty?'先描述想要的畫面。':joins?'排在目前的工作後面，輪到時自動開始。Ctrl+Enter 送出':'Ctrl+Enter 送出';
+ submit.title=needStyle?'先分析底圖並採用風格':over?'文字超過 '+limits.prompt.toLocaleString()+' 字，請先縮短':offline?'工作台離線，正在重新連線':unfilled?look.problem:empty?'先描述想要的畫面':joins?'加入排隊（Ctrl+Enter）':'Ctrl+Enter 送出';
  submit.setAttribute('aria-describedby',needStyle?'intentHint':over?'counter':'draftNote');
  const busy=assisting||reading||restoring||sending,why=!busy&&!offline&&(unfilled||needStyle||over);let does=assisting?'正在整理提示詞':reading?'正在分析圖片':restoring?'正在載入參考圖…':sending?'正在送出…':offline?'工作台離線，正在重連':unfilled?'先填畫風欄位':needStyle?'先採用風格':over?'文字超過上限':joins?'加入排隊':intent==='style'?'借風格生新圖':slots[0]?(regionFile?'開始局部改圖':backdropNow()?'開始去背':extendTo()&&!said&&!artAlone()?'開始延伸':look&&!said&&artAlone()?'開始改畫風':look&&!wearsArt()?'改圖並換畫風':'開始改'):'開始畫';
  if(!submit.disabled&&countNow()>1)does+=' · '+countNow()+' 張';
@@ -652,7 +654,7 @@ function setButton(){
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
- for(const b of document.querySelectorAll('.direct')){b.disabled=sending||restoring||offline;b.title=joins?'排在目前的工作後面，輪到時自動開始。':b.dataset.hint||b.getAttribute('aria-label')||b.textContent;}
+ for(const b of document.querySelectorAll('button.direct')){b.disabled=sending||restoring||offline;b.title=(b.getAttribute('aria-label')||b.querySelector('strong')?.textContent||b.textContent)+(joins?'，加入排隊':'');}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;el('writePreview').disabled=isBusy()||sending||restoring||offline||needStyle||unfilled||over;
  renderPromptHelp(isBusy()||sending||restoring);showPace();noctqPlan.adds();
 }
@@ -818,6 +820,7 @@ const writesDetails=()=>avoidsByWriting()||writesNow()&&wantsDetails();
 const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
 el('writeDetails').onchange=()=>{const on=el('writeDetails').checked;if(avoidWaits()){writes.avoid=on;if(!on)writes.edit=false;}else writes[writeKind()]=on;wroteAs=null;touchComposer();renderNegative();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
 // Words of one's own that have the chosen length already are drawn as they are.
+const WRITE_TIP=el('shortText').querySelector('.tip'),WRITE_TELLS=WRITE_TIP.getAttribute('aria-label').slice(TIP.length);
 const longWords=()=>ownWeight()>limits.short*(slots[1]&&!usesText()?2:1),longEnough=()=>!!spanOf(lengthNow())&&longWords()&&finalText().trim().length>=spanOf(lengthNow())[0];
 function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=longWords();
@@ -825,7 +828,7 @@ function refreshEdit(){
  el('writeDetails').closest('label').hidden=own&&!avoidWaits();el('writePreview').textContent=own?'再補一輪':'先看補寫';
  const writing=avoidsByWriting()||writesNow();el('writeDetails').checked=own&&avoidWaits()?writes.avoid:writing; // What an edit is to leave out has nobody else who reads it.
  el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
- el('writeDetails').closest('label').title=long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
+ WRITE_TIP.setAttribute('aria-label',TIP+'這次勾起來：'+(long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子')+'。\n'+WRITE_TELLS);
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&aheadWrites()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
  el('maskAdvice').hidden=!short||!regionFile||!!regionFile.pose;
 }
@@ -1258,7 +1261,7 @@ let artListed='',artShownFields='',artShownLoras='';
 function renderArt(){
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
- nameEnds(el('artLabel'),now?.name??'不套用');artMenu.querySelector('summary').title=now?'畫風：'+now.name+(now.lora?' · '+loraName(now.lora,now.name):''):'畫風';
+ nameEnds(el('artLabel'),now?.name??'不套用');artMenu.querySelector('summary').title=now?'畫風：'+brief(now.name,11):'畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
@@ -1271,7 +1274,7 @@ function renderArt(){
  // A look of one's own can be changed right here, and drawn with another of its files or with none.
  const mine=!!entry&&ownLooks.includes(entry),files=mine?loraOffers(entry):[],loras=JSON.stringify([files.length&&entry,files.map(f=>loraLabel(f,entry.name))]),list=el('artLora');
  el('artOwnRow').hidden=!mine;el('artLoraPick').hidden=!files.length;
- if(mine){nameEnds(el('artOwnName'),entry.name);el('artEdit').title='編輯「'+entry.name+'」';}
+ if(mine){nameEnds(el('artOwnName'),entry.name);el('artEdit').title='編輯這個畫風';}
  if(artShownLoras!==loras){artShownLoras=loras;list.replaceChildren(...(files.length?[...files,'']:[]).map(file=>{
   const o=new Option(file?loraLabel(file,entry.name):'不使用',file);return file?sample(o,file,entry):o;
  }));}
@@ -1520,7 +1523,7 @@ function makeRow(j){
  const t={node,q,staticKey:null,dynKey:null};node.id='job-'+j.id;
  q('time').dateTime=j.created;q('time').textContent=new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
  q('.kind').textContent=kindName(j);
- q('.prompt-preview').textContent=q('.prompt-preview').title=asked(j);
+ q('.prompt-preview').textContent=asked(j);
  q('.prompt-preview').id='prompt-'+j.id;node.setAttribute('aria-labelledby','prompt-'+j.id);
  return t;
 }
@@ -1572,7 +1575,7 @@ document.addEventListener('pointerdown',e=>{if(!el('starTo').hidden&&!el('starTo
 // Every PNG carries its prompt and workflow. This copy has the same pixels and none of the text.
 function cleanDownload(result){
  const link=document.createElement('a');link.className='button';link.textContent='下載不含提示詞的圖';
- link.href=result.url+'?clean=1';link.download='noct-q-clean.png';link.title='原本的 PNG 會帶著提示詞與工作流程。要分享時用這一份。';
+ link.href=result.url+'?clean=1';link.download='noct-q-clean.png';
  return link;
 }
 function downloadPng(result){
@@ -1598,10 +1601,10 @@ async function trashFamily(id,control,next=null,place=''){
  if(!all.length||all.length<2&&groupAt(id,place)<2)return archiveNow(all.map(j=>j.id),true,next); // One that others still wait beside is asked about like the rest.
  return plain.length?archiveNow(plain.map(j=>j.id),true,next,control,all.length-plain.length):confirmArchive(all.map(j=>j.id),true);
 }
-const allToTrash=n=>'整組 '+n+' 張移到垃圾桶，收藏的會留下';
+const groupToTrash=n=>'整組 '+n+' 張移到垃圾桶',allToTrash=n=>groupToTrash(n)+'，收藏的會留下'; // The name of a sign, and all that it does. The message after it counts the favourites that stay.
 function familyIcon(job,n){
  const control=btn('',e=>{if(!samePress(e))void trashFamily(familyOf(job),control,null,placeOf(job));},'button inline-icon archive-row');
- return setIcon(control,allToTrash(n),'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+ setIcon(control,allToTrash(n),'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5').title=groupToTrash(n);return control;
 }
 // A see-through picture stands on a checkerboard of exactly its own shape.
 function showClear(image,result){
@@ -1658,11 +1661,11 @@ function updateRow(t,j,group={}){
  const q=t.q,dk=JSON.stringify([j.stage,j.status,j.error,j.missing,j.damaged,j.unmerged,going?.stage,going?.status]);
  if(dk!==t.dynKey){
   t.dynKey=dk;q('.state').textContent=stateName(going??j);q('.state').dataset.state=going?.status??(wasStopped(j)?'stopped':j.status);
-  const wrong=wasStopped(j)&&!j.unmerged?'':troubles(j);q('.failure').hidden=!wrong;q('.failure').textContent=q('.failure').title=wrong;
+  const wrong=wasStopped(j)&&!j.unmerged?'':troubles(j);q('.failure').hidden=!wrong;q('.failure').textContent=wrong;
  }
  t.node.dataset.family=familyOf(j);t.node.dataset.place=placeOf(j);noctqFolders.card(t.node,j,many);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
  // A group is known by its first picture. The last change alone says little about it.
- const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):asked(j),shown=foundIn(words,j.prompt);if(q('.prompt-preview').textContent!==shown){q('.prompt-preview').textContent=shown;q('.prompt-preview').title=words;}
+ const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):asked(j),shown=foundIn(words,j.prompt);if(q('.prompt-preview').textContent!==shown)q('.prompt-preview').textContent=shown;
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole,placeOf(j)]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
@@ -1675,6 +1678,7 @@ function updateRow(t,j,group={}){
  const family=q('.job-family');groupNumber(family,size);family.onclick=e=>managing?trigger.click():window.noctqGroup.open(j.id,family,e.detail===0);
  t.node.classList.toggle('starred',!!j.starred);
  trigger.onclick=()=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}openImagePreview(j,trigger,()=>visibleJobs);};
+ for(const said of [q('.prompt-preview'),q('.failure')])said.onclick=()=>{if(getSelection().isCollapsed)trigger.click();}; // They may be cut short here. Beside the picture they are whole.
  trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
@@ -1748,14 +1752,14 @@ const about=(()=>{
  // One that did not come out shows what it was made from.
  const setPicture=(img,j)=>{const src=j.result?j.result.thumb_url||j.result.url:j.reference_thumb_url||j.reference_url||'';img.classList.toggle('none',!src);if(img.getAttribute('src')!==src)img.src=src;};
  function line(j){
-  const b=btn('',()=>openImagePreview(j,b,()=>studio.pictures(placeOf(j))),'version'),img=document.createElement('img'),said=document.createElement('span');img.alt='';img.draggable=false;setPicture(img,j);said.textContent=(noPicture(j)&&noPicture(j)+'：')+saysOf(j);b.append(img,said);b.dataset.job=j.id;if(j===job){b.setAttribute('aria-current','true');said.textContent='這張';}b.title=shorten(saysOf(j),300);return b;
+  const b=btn('',()=>openImagePreview(j,b,()=>studio.pictures(placeOf(j))),'version'),img=document.createElement('img'),said=document.createElement('span');img.alt='';img.draggable=false;setPicture(img,j);said.textContent=(noPicture(j)&&noPicture(j)+'：')+saysOf(j);b.append(img,said);b.dataset.job=j.id;if(j===job){b.setAttribute('aria-current','true');said.textContent='這張';}return b;
  }
  function show(j){
   if(j?.id!==job?.id&&familyOf(j??{})!==familyOf(job??{}))all=false;
   job=j;box.hidden=!j;if(!j){key='';return;}
   const group=data.jobs.filter(x=>x===j||familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at),size=j.archived_at?1:Math.max(groupAt(familyOf(j),placeOf(j)),group.length),series=j.archived_at?null:seriesOf(j);
   const beside=el('desktop').matches('.roomy,.column'),now=JSON.stringify([j.id,!!j.result,j.status,all,size,beside,saysOf(j),missedPoints(j),noctqFolders.name(j),group.map(x=>[x.id,saysOf(x),noPicture(x)]),series?.jobs.map(x=>[x.id,!!x.result]),series?.total]);if(now===key)return;key=now;
-  place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j));place.onclick=()=>noctqFolders.show(placeOf(j));}
+  place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j)).title='打開資料夾';place.onclick=()=>noctqFolders.show(placeOf(j));}
   const lineOfText=document.createElement('p');showRequest(lineOfText,j,saysOf(j));words.replaceChildren(lineOfText);requestAnimationFrame(fit);
   el('aboutFacts').textContent=[j.result?'':j.status==='failed'?noPicture(j):j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
   const many=group.length>1&&!j.archived_at,like=x=>saysOf(x)===saysOf(j)&&(x.options?.previous??'')===(j.options?.previous??'');
@@ -1906,7 +1910,7 @@ function renderShelf(){
  const shelf=(word,title,path,go)=>{const b=named(btn('',go,'shelf'),title,path,''),name=document.createElement('span');b.append(nameEnds(name,word));return b;};
  const bad=lost.length?[shelf('沒畫成 '+lost.length,lost.length>1?'看這 '+lost.length+' 筆沒畫成的':'看為什麼沒畫成','M12 8v5M12 16.200v.1M3.500 12a8.500 8.500 0 1 0 17 0 8.500 8.500 0 1 0-17 0',()=>lost.length>1?el('wayFailed').click():openImagePreview(lost[0],document.activeElement,()=>lost))]:[];bad[0]?.classList.add('lost');
  const signs=all?document.createElement('span'):null;if(signs){signs.className='shelf-signs';signs.append(...noctqChoose.signs());}
- row.hidden=!all&&!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id))),...signs?[signs]:[]);
+ row.hidden=!all&&!list.length&&!bad.length;row.replaceChildren(...bad,...(all&&list.length?[shelf('圖庫','打開圖庫，可以搜尋',SEEK,()=>studio.browse())]:[]),...list.map(f=>Object.assign(shelf(f.name,'打開資料夾「'+f.name+'」',FOLDER,()=>noctqFolders.show(f.id)),{title:'打開資料夾'})),...signs?[signs]:[]);
 }
 el('folderRow').addEventListener('wheel',e=>{const row=el('folderRow');if(!e.shiftKey&&!e.deltaX&&row.scrollWidth>row.clientWidth){const was=row.scrollLeft;row.scrollLeft+=e.deltaY;if(row.scrollLeft!==was)e.preventDefault();}},{passive:false});
 let reelFollows=false; // draw() comes at once and goes through the wall itself.
@@ -1943,9 +1947,9 @@ function renderReel(){
    if(parts.length>1)tile.append(cutCover(parts,j.result?.size,small));
    else if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,small(j.result),j.result.url);showClear(x,j.result);tile.append(x);}
    if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
-   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':words;tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+words+(many?'（這組 '+f.size+' 張）':''));
+   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':brief(words);tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    groupNumber(count,f.size);
-   drop.title=many?allToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',drop.title+'：'+words.slice(0,20));
+   drop.title=many?groupToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',(many?allToTrash(f.size):drop.title)+'：'+words.slice(0,20));
   }
   if(run){tile.style.setProperty('--done',part);const far=part?Math.round(part*100)+'%':'…';if(tile.lastChild.textContent!==far)tile.lastChild.textContent=far;}
   if(shown===f.id)tile.setAttribute('aria-current','true');else tile.removeAttribute('aria-current');
@@ -2438,7 +2442,7 @@ function usualSeconds(){
  const grown=extendTo()&&extendSize(presets[preset.value],...own,extendTo());
  return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],...own)));
 }
-const showPace=()=>{const said=['畫質',presets[preset.value]?.note,taskSteps.pace()].filter(Boolean).join('。');if(preset.title!==said)preset.title=said;const s=taskSteps.expected(),lease=hardware?.lease;noctqHow.pace(lease?.state==='busy'&&(!lease.mine||lease.task==='chat')?'等待顯卡':s?taskSteps.about(s):'');}; // Nobody knows how long the work of another program takes.
+const showPace=()=>{const s=taskSteps.expected(),lease=hardware?.lease;noctqHow.pace(lease?.state==='busy'&&(!lease.mine||lease.task==='chat')?'等待顯卡':s?taskSteps.about(s):'');}; // Nobody knows how long the work of another program takes.
 function plannedJob(){
  const edit=!usesText();
  return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
@@ -3039,7 +3043,7 @@ function initCompare(){
   [el('compareLeft').textContent,el('compareRight').textContent]=names;el('compareRight').dataset.name=names[1];
   const token=++marker;focusing=trigger;pairZoom.reset();
   audit?.abort();audit=new AbortController();
-  status.classList.remove('region-warning');status.removeAttribute('title');
+  status.classList.remove('region-warning');
   for(const i of images)i.hidden=true;
   status.textContent='載入圖片中…';z.disabled=true;d.showModal();
   try{
@@ -3053,7 +3057,6 @@ function initCompare(){
    if(same&&job.options?.region_mask&&!job.archived_at&&job.status==='done'){
     const sizeText=status.textContent;
     status.textContent=sizeText+' · 核對選區中…';
-    status.title='比較瀏覽器解碼的 RGB。任一色頻差距達 16 級算明顯色差。百分比只供畫面比對，無法判斷是否遵循指令。';
     try{
      const result=await regionDifference(a,b,job.id,audit.signal);
      if(marker!==token||!d.open)return;
@@ -3639,7 +3642,6 @@ function renderPromptHelp(busy=false){
  el('promptTranslate').hidden=!promptEnabled;
  const n=prompt.value.trim().length;
  el('promptTranslate').disabled=busy||!n||n>500;
- el('promptTranslate').title=n>500?'中英對照上限 500 字；可原文直送':'使用本機助手產生預覽，不會送出生圖';
  el('promptTranslate').textContent=n>500?'中英對照最多 500 字':'產生中英對照'; // a finger sees no title
  el('promptRestore').hidden=!originalPrompt||prompt.value!==originalPrompt.applied;
  if(!promptEnabled||!promptPair||prompt.value!==promptPair.source)el('promptPair').hidden=true;
@@ -3759,7 +3761,7 @@ function layered(box,opener,seen=()=>{}){
   tell(id,text,bad=false){
    const go=goTo(id),said=go.querySelector('small');if(said.textContent!==text)said.textContent=text;go.classList.toggle('warned',bad);
    const wrong=goes.filter(g=>g.classList.contains('warned')).map(g=>g.querySelector('span').textContent+'：'+g.querySelector('small').textContent);
-   opener.classList.toggle('warned',!!wrong.length);opener.title=[named,...wrong].join('\n');
+   opener.classList.toggle('warned',!!wrong.length);opener.title=named+(wrong.length?'，'+wrong.length+' 項要看一下':'');opener.setAttribute('aria-description',wrong.join('\n'));
   }
  };
 }
@@ -4050,7 +4052,6 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
  for(const pane of panes){
   const [box,picture]=pane;
   picture.draggable=false;box.tabIndex=0;
-  box.title='滾輪縮放 · 拖曳移動 · 按兩下切換原尺寸與適合畫面';
   picture.addEventListener('load',()=>refresh());observer.observe(box);listen(box,pane);
   box.addEventListener('wheel',e=>{
    if(e.ctrlKey||e.metaKey||!e.deltaY||picture.hidden||select.disabled)return;
@@ -4576,7 +4577,7 @@ function createStudio(){
   el('viewResult').setAttribute('aria-pressed',String(resultView));
   el('canvasCompare').hidden=!(output&&base);
   renderNext();showChecks(el('canvasChecks'),resultView?{result:{checks:job.result.checks}}:null);showSaid(resultView?job:null);
-  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;const turn=own?turnOf(job):null,count=turn?turn.join(' / '):String(everywhere);if(el('bigCount').textContent!==count){el('bigCount').textContent=count;el('bigCount').setAttribute('aria-label',(turn?'這組第 '+turn[0]+' 張，共 '+turn[1]+' 張':'這組 '+everywhere+' 張')+'，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'這組 '+everywhere+' 張，看整組，並拿來對照','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');
+  const own=resultView&&!job.archived_at,related=own?groupAt(familyOf(job),placeOf(job)):0,everywhere=own?groupAll(familyOf(job),placeOf(job)):0;el('canvasVersions').hidden=el('bigCount').hidden=everywhere<2;const turn=own?turnOf(job):null,count=turn?turn.join(' / '):String(everywhere);if(el('bigCount').textContent!==count){el('bigCount').textContent=count;el('bigCount').setAttribute('aria-label',(turn?'這組第 '+turn[0]+' 張，共 '+turn[1]+' 張':'這組 '+everywhere+' 張')+'，看整組');}if(el('canvasVersions').textContent!=='這組 '+everywhere+' 張')named(el('canvasVersions'),'看整組 '+everywhere+' 張','M8 8h12v12H8zM5 16H4V4h12v1','這組 '+everywhere+' 張');
   noctqRepair.draw(resultView?job:null);
   // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
   const lost=job?.status==='failed'&&!resultView,why=lost&&!wasStopped(job)?job.error||'':'',below=lost&&!!src;
@@ -4589,7 +4590,7 @@ function createStudio(){
   el('deeds').hidden=!src;
   el('deedMake').hidden=el('extendDeed').hidden=!local;
   el('canvasLarge').hidden=!src;
-  el('bigDrop').title=related>1?allToTrash(related):'移到垃圾桶';el('bigDrop').ariaLabel=el('bigDrop').title;
+  el('bigDrop').title=related>1?groupToTrash(related):'移到垃圾桶';el('bigDrop').ariaLabel=related>1?allToTrash(related):'移到垃圾桶';
   wiped(src);
   const view=src&&shownOne()?viewOf(shownOne()):src;
   if(src&&photo.dataset.of===src&&!photo.hidden){if(reduced()&&photo.getAttribute('src')!==view)photo.src=view;return;}
@@ -4678,9 +4679,9 @@ function createStudio(){
   const editing=!!slots[0]&&intent==='edit',other=editing&&on&&previous?.id!==job.id,why=other&&!pinned()?tied():'';
   el('baseBox').hidden=!editing;el('drop1').classList.toggle('other',other);
   el('basePin').setAttribute('aria-pressed',String(pin===true));el('basePinText').textContent=pin===true?'已固定':'固定底圖';
-  el('basePin').title=pin===true?'按一下，底圖就跟著你正在看的圖':'每次都從這張改，看別張或畫好新的都不換';
+  el('basePin').title=pin===true?'不再固定':'固定底圖';
   const note=!other?'':why==='area'?'有選區，先不換':why==='size'?'要延伸，先不換':'和畫面的圖不同';if(el('baseNote').textContent!==note)el('baseNote').textContent=note;
-  el('baseNote').title=!other?'':'底圖不是正在看的這張。'+(why==='area'?'選區是照底圖畫的，換底圖就會移除。':why==='size'?'延伸的設定還沒送出。':'');el('baseUse').hidden=!other;
+  el('baseUse').hidden=!other;
   el('backToDraft').hidden=atBase()||!slots[0]||reuse?.id===job.id; // its draft is this same base picture
   // The switch: the picture that is changed, or a new one.
   const base=slots[0],small=base&&(base.result?.thumb_url||base.url);put(el('modePicture'),small??(j?thumb(j):''));el('modeEdit').setAttribute('aria-pressed',String(!!base));el('modeNew').setAttribute('aria-pressed',String(!base));
@@ -5421,7 +5422,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const shot=node('div',{className:'train-shot'},pair),away=node('button',{type:'button',className:'icon',textContent:'×',title:'移除這張圖',ariaLabel:'移除 '+file});
   const sheet=node('div',{className:'sheet deeds'}),menu=node('details',{className:'pop down train-menu'},node('summary',{className:'icon',textContent:'⋯',title:'調整這張圖',ariaLabel:'調整 '+file}),sheet);
   const words=node('textarea',{rows:8,placeholder:'留空讓模型寫。自己寫時，只寫畫面裡有什麼，不用寫畫風。',ariaLabel:file+' 的描述',value:saved});
-  const about=node('small',{className:'quiet'}),long=node('small',{className:'quiet',hidden:true}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'});
+  const about=node('small',{className:'quiet'}),long=node('small',{className:'quiet',hidden:true}),why=node('button',{type:'button',className:'tip',ariaLabel:'說明：模型這次沒有寫出定稿，所以留下第 1 份初稿，也自動修正過。',hidden:true}),weak=node('small',{className:'train-small'}),weakTip=node('button',{type:'button',className:'tip',hidden:true});
   // An answer to an earlier change still holds the words from before the last one.
   const send=(keep=false)=>{const text=saved;sending++;keepTyped(name,seen,'words',text,had);had=[...had,text];void act('words',{file,words:text,keep},name).then(out=>{sending--;unsent=out?null:{keep};if(out)arrivedTyped(name,file,'words',text);else stillTyped(name,file,'words','描述');});};
   const turnTo=step=>{at+=step;words.value=saved=wordings[at];which();send(true);};
@@ -5430,8 +5431,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
   const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
   const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span'));
-  const full=node('button',{type:'button',className:'icon train-full',title:'看大圖和全部的描述',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
-  const row=node('div',{className:'row'},line,long,about,why,weak,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
+  const full=node('button',{type:'button',className:'icon train-full',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7').title='看大圖和全部的描述';
+  const row=node('div',{className:'row'},line,long,about,why,weak,weakTip,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
   shot.style.setProperty('--shape',p.size[0]/p.size[1]);
   const deed=(run,note='')=>{
    const title=node('span'),b=node('button',{type:'button',className:'deed'},title,...(note?[node('small',{textContent:note})]:[]));
@@ -5504,7 +5505,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    write(!anew(p,said)?'照提示'+(p.words?'重寫':'寫'):p.words?'重寫描述':'替這張寫描述',busy||mine||waits);compare(p.words?'檢查描述':'',busy||mine||waits);empty(p.words||p.older.length?'清空描述':'',busy||mine||waits);doubt(p.doubts.filter(([said])=>saved.includes(said)));if(p.words===saved)fix(p.fixes); // Not below older words than those it is about.
    recut(!cuts||all?'':p.cut?'重做去背':'替這張去背',busy);whole(!cuts?'':all?'這張也去背':'這張不去背');kept(exam?'拿來訓練':'留作考題');
    about.textContent=[exam?'考題':cuts&&all?'不去背':'',said?'有提示':'',aside.length?'有沒送出的描述':'',origin(p)].filter(Boolean).join(' · ');why.hidden=!corrected(p);weak.textContent=p.half?'描述沒寫完':p.odd?.length?'提示和圖不同':p.cut?.found===false?'找不到主體':p.small?'偏小':'';
-   weak.title=p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.odd?.length?'你說「'+p.odd.join('、')+'」，模型看到的不一樣。描述照你的寫了。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。';
+   weakTip.hidden=!weak.textContent;weakTip.ariaLabel=TIP+(p.half?'模型寫到一次回答的上限就停了。可以自己補完，或按 ⋯ 重寫。':p.odd?.length?'你說「'+p.odd.join('、')+'」，模型看到的不一樣。描述照你的寫了。':p.cut?.found===false?'這張會整張都學。也可以按 ⋯ 重做去背。':'短邊不到 512，學到的線條和皮膚會偏糊。有大圖請換掉。');
   }};
  }
  grid.addEventListener('toggle',e=>{if(!e.target.open)return;for(const m of grid.querySelectorAll('.train-menu[open]'))if(m!==e.target)m.open=false;e.target.lastChild.scrollIntoView({block:'nearest'});},true);
@@ -5645,6 +5646,8 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   setTimeout(()=>{if(!here&&img.dataset.of===src)gone('正在載入圖片…');},120);
  }
  const setCut=share=>{const n=Math.max(0,Math.min(100,share));el('trialStage').style.setProperty('--cut',n.toFixed(2)+'%');trialCut.setAttribute('aria-valuenow',Math.round(n));};
+ // The question of a trial picture, and the longer words that a model made of it. Both can be cut short, and a press shows all of them.
+ const sceneSays=scene=>scene.words+(scene.text&&scene.text!==scene.words?'\n補寫成：'+scene.text:'');
  function openTrial(from,scene,row,way){
   if(trial.open||!row)return;
   viewed={from,scene,row,way};trialZoom.reset();setCut(50);trial.showModal();turnTrial({});trialPhoto.parentElement.focus({preventScroll:true});
@@ -5662,7 +5665,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const {results,scenes,run}=now;if(!scenes.length)return trial.close();
   const row=viewed.row=results.find(r=>r.file===viewed.row.file)??viewed.row,n=viewed.scene=Math.min(viewed.scene,scenes.length-1),scene=scenes[n],file=row.pictures[n],name=stepsOf(row);
   const way=!scene.file?'one':viewed.way==='cut'&&!file?'pair':viewed.way,note=r=>r.pictures[n]?'':trialNote(run,now.next,r),state=el('trialState'),put=(id,text)=>{if(el(id).textContent!==text){el(id).textContent=text;el(id).classList.remove('open');}};
-  put('trialTitle','第 '+(n+1)+' 題 · '+name);put('trialWords',(scene.file?'考題：':'')+scene.words);el('trialWords').title=scene.words;put('trialName',name);put('trialAt',(n+1)+' / '+scenes.length);
+  put('trialTitle','第 '+(n+1)+' 題 · '+name);put('trialWords',(scene.file?'考題：':'')+sceneSays(scene));put('trialName',name);put('trialAt',(n+1)+' / '+scenes.length);
   el('trialStage').dataset.way=way;el('trialWays').hidden=!scene.file;for(const b of el('trialWays').children)b.setAttribute('aria-pressed',b.value===viewed.way);
   el('trialBack').disabled=!n;el('trialNext').disabled=n===scenes.length-1;
   const box=el('trialSteps'),listed=JSON.stringify(results.map(r=>r.file));
@@ -5671,7 +5674,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    box.replaceChildren(...results.map(r=>{const b=document.createElement('button');b.type='button';b.value=r.file??'';b.textContent=stepsOf(r);b.onclick=()=>turnTrial({row:now.results.find(x=>x.file===r.file)??r});return b;}));
    if(held!==null)[...box.children].find(b=>b.value===held)?.focus({preventScroll:true});
   }
-  results.forEach((r,i)=>{const b=box.children[i],why=note(r);b.setAttribute('aria-pressed',r.file===row.file);b.classList.toggle('waits',!!why);b.title=why;b.setAttribute('aria-label',stepsOf(r)+(why&&'（'+why+'）'));});
+  results.forEach((r,i)=>{const b=box.children[i],why=note(r);b.setAttribute('aria-pressed',r.file===row.file);b.classList.toggle('waits',!!why);b.setAttribute('aria-label',stepsOf(r)+(why&&'（'+why+'）'));});
   trialPhoto.alt=name+'：'+scene.words;showLarge(trialOwn,scene.file?pictureAt(scene.file)+'?large=1':'');
   showLarge(trialPhoto,file?pictureAt(file,true):'',text=>{state.textContent=text;});if(!file)put('trialState',note(row));
   const focus=document.activeElement;if(!trial.contains(focus)||focus.disabled||!focus.checkVisibility())trialPhoto.parentElement.focus({preventScroll:true}); // Or the keys would go nowhere.
@@ -5741,7 +5744,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
     if(scene.file){const own=document.createElement('img');own.src=pictureAt(scene.file);own.alt='你的圖';own.className='own';view.append(own);}
     const drawn=document.createElement('img'),note=document.createElement('span');drawn.className='drawn';drawn.alt='畫出來的';note.className='not-drawn';view.append(drawn,note);
     view.onclick=()=>openTrial(view,n,now.results.find(r=>r.file===version),'pair');
-    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+scene.words;said.title=scene.text&&scene.text!==scene.words?'補寫成：'+scene.text:scene.words;item.append(view,unfolds(said));return item;
+    said.textContent=(scene.file?'考題：左邊是你的圖。':'')+sceneSays(scene);item.append(view,unfolds(said));return item;
    }));
   }
   const row=rows.find(r=>r.file===version),missing=trialNote(now.run,now.next,row);
@@ -5959,7 +5962,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    let item=[...strip.children].find(x=>x.dataset.file===file);
    if(!item){
     const img=document.createElement('img'),view=document.createElement('button'),name=document.createElement('figcaption');item=document.createElement('figure');item.dataset.file=file;
-    name.textContent=steps?steps+' 步':'沒有訓練';img.src=pictureAt(file,true);img.alt=view.title=name.textContent+'：'+(now.scenes[scene]?.words??'');
+    name.textContent=steps?steps+' 步':'沒有訓練';img.src=pictureAt(file,true);view.title=name.textContent;img.alt=name.textContent+'：'+(now.scenes[scene]?.words??'');
     view.type='button';view.setAttribute('aria-haspopup','dialog');view.append(img);item.append(view,name);
     view.onclick=()=>openTrial(view,scene,now.results.find(r=>r.pictures[scene]===file),'one');
    }
@@ -6759,9 +6762,9 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  let toolsKey='',lastKey='',opener=null,selected=new Set(),lastPick=null,cards=new Map();
  const bar=document.createElement('section');bar.className='batch-strip';bar.hidden=true;bar.setAttribute('aria-label','批次候選');
  const barText=document.createElement('span');barText.setAttribute('role','status');
- const open=btn('挑選',()=>openBatch(batch,open),'text-action');open.title='一次選幾張，拿來對照、下載或移走';
+ const open=btn('挑選',()=>openBatch(batch,open),'text-action');open.title='一次選幾張';
  const dismiss=btn('×',()=>{dismissed=batch?.id;sync();},'icon');dismiss.ariaLabel=dismiss.title='收起批次列';
- const only=btn('只留這張',()=>retain(studio.current()),'text-action');only.title='同一批的其他張移到垃圾桶，可以復原';
+ const only=btn('只留這張',()=>retain(studio.current()),'text-action');only.title='其他張移到垃圾桶';
  const others=here=>{
   const view=series?.ids.includes(here)?series:batch;
   if(!view||data.batch||!view.ids.includes(here)||!find(here)?.result)return [];
@@ -6774,7 +6777,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  const dialog=document.createElement('dialog');dialog.className='batch-dialog';dialog.setAttribute('aria-labelledby','batchSheetTitle');
  const head=document.createElement('div');head.className='batch-dialog-head';
  const close=setIcon(btn('',()=>dialog.close(),'icon batch-close'),'返回','M20 12H4m7-7-7 7 7 7');
- const title=document.createElement('h2');title.id='batchSheetTitle';
+ const title=unfolds(document.createElement('h2'));title.id='batchSheetTitle';
  const note=document.createElement('p');note.className='quiet';note.setAttribute('role','status');
  const tools=document.createElement('div');tools.className='batch-actions';
  const compareNote=document.createElement('p');compareNote.className='quiet';compareNote.setAttribute('role','status');
@@ -6927,7 +6930,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    }
   }
   if(pickable(id)){
-   const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選取。按住 Shift 可以選一整段';box.type='checkbox';box.dataset.batchFocus='pick-'+id;
+   const pick=document.createElement('label'),box=document.createElement('input');pick.className='batch-pick';pick.title='選取（Shift 選一段）';box.type='checkbox';box.dataset.batchFocus='pick-'+id;
    box.onclick=e=>{
     const ids=currentIds(),from=ids.indexOf(lastPick),to=ids.indexOf(id);
     for(const at of e.shiftKey&&from>=0?ids.slice(Math.min(from,to),Math.max(from,to)+1):[id])if(box.checked&&pickable(at))selected.add(at);else selected.delete(at);
@@ -6939,9 +6942,9 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    drop.dataset.batchFocus='trash-'+id;drop.addEventListener('click',()=>{place=[...grid.children].indexOf(card)},true);line.append(drop);
   }
   const view=ready&&checkView(j.result.checks,j.result.followed);
-  if(view){const flag=document.createElement('span');flag.className='job-flag';flag.textContent='請確認';flag.title=view.items.map(x=>x.title+(x.detail?'：'+x.detail:'')).join('\n');thumb.append(flag)}
+  if(view){const flag=document.createElement('span');flag.className='job-flag';flag.textContent='請確認';thumb.append(flag)}
   card.append(thumb,line);
-  if(!series){const words=document.createElement('p');words.className='batch-words';words.textContent=words.title=asked(j)||kindName(j);card.append(unfolds(words))}
+  if(!series){const words=document.createElement('p');words.className='batch-words';words.textContent=asked(j)||kindName(j);card.append(unfolds(words))}
   if(why(j)){const reason=document.createElement('p');reason.className='quiet batch-reason';reason.textContent=why(j);card.append(reason)}
   if(j.status==='failed'){
    const restore=button('',()=>{const fresh=find(id);if(fresh?.status==='failed'&&!fresh.archived_at){dialog.close();redo(fresh)}},'restore-'+id);
@@ -6983,7 +6986,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   if(whole&&ready.length>1){
    const ordered=series?series.ids.map(find).filter(j=>ready.includes(j)):ready.slice().reverse();
    const compare=beside('對照頭尾',ordered[0],ordered.at(-1),ids);
-   compare.title=(data.spread?.[versionRoot]?'這裡':'')+'最早的一張和最新的一張並排';tools.append(compare);
+   compare.title=(data.spread?.[versionRoot]?'這裡':'')+'最早和最新的並排';tools.append(compare);
   }else if(picks.length===2&&ready.length===2)tools.append(beside('對照',ready[0],ready[1],ids));
   else if(picks.length===1&&ready[0]?.reference_url==='/reference/'+picks[0]){
    const before=deed('和底圖對照',()=>openCompare(ready[0],before),'compare');tools.append(before);
@@ -6992,7 +6995,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   tools.append(deed(whole?'整組移到資料夾':'移到資料夾',()=>family?noctqFolders.group(root,place):noctqFolders.several(targets),'folder'));
   if(ready.length){
    const save=deed(whole?'整組下載':'下載',()=>void saveAll(ready),'download');
-   save.title='一張一張下載，共 '+ready.length+' 張。瀏覽器可能會先問你要不要允許。';tools.append(save);
+   save.title='下載 '+ready.length+' 張';tools.append(save);
    if(talk)tools.append(deed(whole?'整組加入對話':'加入對話',()=>{noctqLarge.leave();talk.bring(targets);},'talk'));
   }
   const bin=deed(whole?'整組移到垃圾桶':'移到垃圾桶',e=>{
@@ -7012,12 +7015,12 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const caption=count+(series?'':'，新的在前')+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&ids.length<all?'。正在載入更早的…':'');
   if(note.textContent!==caption){
    const detail=document.createElement('span');detail.textContent=caption.slice(count.length);
-   note.replaceChildren(count,detail);note.title=caption;
+   note.replaceChildren(count,detail);
   }
   selected=new Set([...selected].filter(id=>pickable(id)&&(series?ids.includes(id):familyOf(find(id))===versionRoot)));
   const key=stateKey(ids);if(key===lastKey)return;lastKey=key;
   const active=document.activeElement,focus=dialog.contains(active)?active.dataset.batchFocus:null;
-  title.textContent=title.title=series?asked(find(ids[0]))||'這組圖':'這組圖';
+  {const said=series?asked(find(ids[0]))||'這組圖':'這組圖';if(title.textContent!==said){title.textContent=said;title.classList.remove('open');}title.tabIndex=series?0:-1;}
   noctqFolders.places(places,versionRoot,versionPlace,place=>{versionPlace=place;render();grid.scrollTop=0;});
   const first=ids.map(find).find(available)?.result.size,shape=first?.[1]?first[0]/first[1]:4/3;
   const countHere=live()?series.total:ids.length;

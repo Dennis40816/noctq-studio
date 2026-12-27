@@ -83,7 +83,7 @@ const noctqHome=(()=>{
   const head=JSON.stringify([first,!!done,waits]);
   if(head!==heads){
    heads=head;by('homeOn').hidden=first&&!waits;by('homeTry').hidden=!first||!!waits;by('homeOn').disabled=!done&&!waits;
-   by('homeOn').querySelector('b').hidden=!waits;by('homeOn').lastChild.textContent=waits||'接著改';by('homeOn').title=waits?'接著寫：'+waits:'改最後畫好的那張';
+   by('homeOn').querySelector('b').hidden=!waits;by('homeOn').lastChild.textContent=waits||'接著改';by('homeOn').title=waits?'接著寫':'改最後畫好的那張';
    by('homeAll').replaceChildren();named(by('homeAll'),first?'全部範例':'全部圖片',first?'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z':'M4 5h9v14H4zM16 5h4v6h-4zM16 14h4v5h-4z',first?'全部範例':'全部圖片');
   }
   const groups=families(data.jobs.filter(j=>j===now||j.result&&!j.missing&&!j.archived_at&&!j.folder),data.families??{});
@@ -96,7 +96,7 @@ const noctqHome=(()=>{
    const many=run&&data.batch?.current===run.id&&data.batch.total>1?data.batch.ids.length+' / '+data.batch.total:''; // Which one of a series it is.
    const group=groups.find(f=>f.shown.id===one.id),parts=!run&&group?.size>1?coverFor(group):[];
    const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many,parts.map(x=>x.id)]),'button',b=>{
-    b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=words(run??job);b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
+    b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=brief(words(run??job));b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
     if(parts.length>1)b.append(cutCover(parts,null,result=>result.thumb_url));else if(job){const img=picture('');setThumb(img,job.result.thumb_url,job.result.url);showClear(img,job.result);b.append(img);}if(run){if(many){const of=document.createElement('b');of.className='cell-number';of.textContent=many;b.append(of);}b.append(document.createElement('span'));}
     b.onclick=()=>{const j=data.jobs.find(x=>x.id===one.id);if(j)studio.open(j,b);};
    });
@@ -135,9 +135,9 @@ const noctqHome=(()=>{
  // The style of the next picture, one press away. The button of the settings does not name it here.
  function dress(){
   const b=by('homeArt'),name=artNow()?.name??'',at=artUse().key,src=!name?'':at.startsWith('s:')?'/static/style-'+at.slice(2)+'.jpg':lookCover(at)??'',key=name+'\n'+src;b.hidden=by('artMenu').hidden;if(key===style)return;style=key;
-  b.replaceChildren();b.title=name?'畫風：'+name:'畫風';b.setAttribute('aria-label',b.title);b.classList.toggle('changed',!!name);
-  if(src)b.append(picture(src));else{setIcon(b,b.title,'M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01');}
-  b.append(nameEnds(document.createElement('span'),name||'畫風'));
+  b.replaceChildren();const says=name?'畫風：'+name:'畫風';b.classList.toggle('changed',!!name);
+  if(src)b.append(picture(src));else{setIcon(b,says,'M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01');}
+  b.title=name?'畫風：'+brief(name,11):'畫風';b.setAttribute('aria-label',says);b.append(nameEnds(document.createElement('span'),name||'畫風'));
  }
  // A sample of a style: its sentence and its style go into the box.
  function borrow(x){samples(false);setArt({key:'s:'+x.id,values:{}});takeExample('一隻紅狐狸坐在秋天的森林裡');}
