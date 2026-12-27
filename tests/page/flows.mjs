@@ -7084,6 +7084,7 @@ const flows = {
     // Pictures: the one on the canvas, one that is pasted and one that is dropped. The base picture of the canvas is not touched.
     // What the workbench adds can be read and left out, and the browser remembers it.
     await p.click('#talkRules summary'); await p.until(`/繁體中文/.test(${text('#talkRule')})&&document.querySelector('#talkRule').checkVisibility()`, 'the rules can be read'); await tidy('the rules'); await look('rules');
+    assert.deepEqual(await p.run(`(()=>{const s=document.querySelector('#talkRules>.sheet'),r=s.getBoundingClientRect(),t=document.querySelector('#talk').getBoundingClientRect();return [r.left>=t.left,r.right<=t.right,[...s.querySelectorAll('*')].filter(x=>x.scrollHeight>x.clientHeight+1&&/auto|scroll/.test(getComputedStyle(x).overflowY)).length]})()`), [true, true, 0], 'inside the panel, with one way to scroll');
     await p.click('#talkPlain'); await p.until(`document.querySelector('#talkRules summary').title==='指示：純 prompt'&&!document.querySelector('#talkRule').checkVisibility()&&localStorage['noctq.talkPlain']==='true'`, 'and left out'); await tidy('without rules'); await look('plain');
     await p.click('#talkPlain'); await p.until(`document.querySelector('#talkRules summary').title==='指示'`); await p.click('#talkRules summary');
     // Pressed twice while a picture is still on its way: the question goes once, with its picture, and nobody is told that something changed.
