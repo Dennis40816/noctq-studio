@@ -172,7 +172,7 @@ const isleView=(()=>{
   else if(w.talk){const t=w.talk;Object.assign(v,{kind:'talk',icon:'talk',share:t.part??0,say:t.title,big:t.title,sub:[t.detail],what:{asked:t.question,sent:'',pictures:[],facts:[t.model].filter(Boolean)},foot:[{do:'talk',icon:'go',word:'打開對話',main:true}]});}
   else if(bad){about(bad);}
   else if(young)about(young);
-  else if(trained&&!run&&(trained.failed||!data.line_note))Object.assign(v,{kind:'trained',icon:'train',tone:trained.failed?'need':'run',fresh:true,small:w.phone&&trained.age>8,share:trained.failed?0:1,say:trained.failed?'沒有完成':TRAINED[trained.step]??'做好了',big:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':trained.step==='train'||trained.step==='try'?'可以挑一份了':'打開訓練視窗接著做'],foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},{do:'trainSeen',word:'知道了'}]});
+  else if(trained&&!run&&(trained.failed||!data.line_note))Object.assign(v,{kind:'trained',icon:'train',tone:trained.failed?'need':'run',fresh:true,small:w.phone&&trained.age>8,share:trained.failed?0:1,say:trained.failed?'沒有完成':TRAINED[trained.step]??'做好了',big:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?trained.text||'訓練視窗裡寫著原因':trained.step==='train'||trained.step==='try'?'可以挑一份了':'打開訓練視窗接著做'],foot:[{do:'train',icon:'go',word:'打開訓練視窗',main:true},{do:'trainSeen',word:'知道了'}]});
   else if(run)training(v,w);
   else if(data.line_note)Object.assign(v,{kind:'line',icon:'list',tone:'need',say:'排隊停住了',big:'排隊停住了',sub:[data.line_note],foot:[{do:'line',icon:'list',word:'排隊清單',main:true}]});
   else if(old){about(old);v.small=true;}
@@ -196,7 +196,7 @@ const isleView=(()=>{
   }
   if(fine.length>1){v.signs.push({icon:'done',src:fine[0].job.result?.thumb_url});v.needs.push({key:'fine',icon:'done',src:fine[0].job.result?.thumb_url,title:'另外畫好 '+fine.length+' 張',sub:[],open:'library'});}
   else for(const n of fine){v.signs.push({icon:'done',src:n.job.result?.thumb_url});v.needs.push({key:'n'+n.id,icon:'done',src:n.job.result?.thumb_url,title:'畫好了：'+(w.asked(n.job).trim()||w.kind(n.job)),sub:[n.batch?.warned&&'其中 '+n.batch.warned+' 張請確認'],open:n.batch?'group':'show',id:n.id});}
-  if(trained&&v.kind!=='trained'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'trained',tone:'need',icon:'need',title:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?'訓練視窗裡寫著原因':''],open:'train'});}
+  if(trained&&v.kind!=='trained'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'trained',tone:'need',icon:'need',title:'「'+trained.name+'」'+(trained.failed?'沒有完成':TRAINED[trained.step]??'做好了'),sub:[trained.failed?trained.text||'訓練視窗裡寫著原因':''],open:'train'});}
   if(data.line_note&&v.kind!=='line'){v.signs.push({icon:'need',tone:'need'});v.needs.push({key:'note',tone:'need',icon:'need',title:'排隊停住了',sub:[data.line_note],open:'line'});}
   const waits=w.between&&next?line.slice(1):line,few=waits.length>4?3:waits.length;
   for(const [i,x] of waits.slice(0,few).entries()){const j=data.jobs.find(y=>y.id===x.id),s=j&&shapeOf(j,w,w.base(j));v.after.push({key:'l'+x.id,shape:s&&{w:s.w,h:s.h,src:j.reference_thumb_url},icon:'list',title:x.text.trim()||'沒有文字的圖',sub:[!i&&'下一件',j?.options?.after&&'接著上一句改',x.count>1&&x.count+' 張',s&&upright(s)],open:'words',id:x.id,act:{do:'cancel',id:x.id,icon:'cross',word:'取消'}});}
@@ -228,13 +228,25 @@ const isleView=(()=>{
  // The trainings: the last result of each, and how the last run ended. Nobody kept more of the others. learnt: the answer of /api/training.
  function trainingsOf({styles=[],last=null}){
   const list=styles.filter(s=>s.made&&s.name!==last?.name).map(s=>({id:'train '+s.name,at:s.made*1000,train:{name:s.name,step:'train',pictures:s.pictures}}));
-  if(last?.at)list.push({id:'train '+last.name,at:last.at*1000,train:{...last,pictures:styles.find(s=>s.name===last.name)?.pictures}});
+  const of=styles.find(s=>s.name===last?.name);if(last?.at&&of)list.push({id:'train '+last.name,at:last.at*1000,train:{...last,pictures:of.pictures}}); // A training that was deleted leaves its last run behind.
   return list;
  }
  // The versions of one video are one task, as on the page of the videos.
  function filmsOf(videos){
   const found=new Map();for(const v of videos)if(['done','failed','stopped'].includes(v.state)){const id='film '+(v.family??v.id);found.has(id)?found.get(id).push(v):found.set(id,[v]);}
   return [...found].map(([id,all])=>{all.sort((a,b)=>b.at-a.at);return {id,at:all[0].at*1000,films:all};});
+ }
+ // How many pictures were asked for with one press: without those that the program drew by itself, and with the ones that were deleted since, as far as a gap in the numbers shows them.
+ function wantedOf(jobs){
+  const own=jobs.filter(j=>j.options?.round===undefined),places=new Set(jobs.map(j=>j.nth??0)),last=own.some(j=>j.options?.series)?Math.max(...own.map(j=>j.nth??0)):0;
+  return own.length+Array.from({length:last},(_,n)=>n).filter(n=>!places.has(n)).length;
+ }
+ // Room for every picture of an old set, all of one size and as large as they fit. Where they would be too small for a finger, they go on below and the page scrolls.
+ function gridOf(n,ratio,width,height,gap,least=64){
+  let best=null;for(let cols=1;cols<=n;cols++){const rows=Math.ceil(n/cols),w=Math.min((width-gap*(cols-1))/cols,(height-gap*(rows-1))/rows*ratio);if(!best||w>best.w)best={cols,w};}
+  if(Math.min(best.w,best.w/ratio)<least){const cols=Math.max(1,Math.min(n,Math.floor((width+gap)/(least*Math.max(1,ratio)+gap))));best={cols,w:(width-gap*(cols-1))/cols};}
+  const {cols}=best,w=Math.floor(best.w),h=Math.floor(best.w/ratio),rows=Math.ceil(n/cols);
+  return {cols,w,h,width:cols*w+(cols-1)*gap,height:rows*h+(rows-1)*gap,boxes:Array.from({length:n},(_,i)=>({x:i%cols*(w+gap),y:Math.floor(i/cols)*(h+gap)}))};
  }
  const secondsOf=jobs=>{const s=jobs.reduce((n,j)=>n+(j.result?.timing?.total??j.result?.seconds??0),0);return s>0?s:0;};
  function dayOf(ms,now){
@@ -255,8 +267,8 @@ const isleView=(()=>{
  function pastOf(t,w){
   const v={tone:'run',signs:[],needs:[],after:[],foot:[],way:[],sub:[],checks:[],past:t.id},when=dayOf(t.at,w.now)+' '+clockAt(t.at);
   if(t.train){
-   const s=t.train;Object.assign(v,{kind:'trained',icon:'train',tone:s.failed&&!s.stopped?'need':'run',big:s.failed?s.stopped?'停了':'沒有完成':TRAINED[s.step]??'做好了',sub:[when,s.seconds>0&&'用了 '+span(s.seconds),s.failed&&!s.stopped&&'訓練視窗裡寫著原因'],
-    what:{asked:'訓練「'+s.name+'」',sent:'',pictures:[],facts:[s.failed&&(TRAIN[s.step]??'訓練'),s.pictures&&s.pictures+' 張圖'].filter(Boolean)},foot:[{do:'training',icon:'go',word:'打開訓練視窗',main:true}]});
+   const s=t.train;Object.assign(v,{kind:'trained',icon:'train',tone:s.failed&&!s.stopped?'need':'run',big:s.failed?s.stopped?'停了':'沒有完成':TRAINED[s.step]??'做好了',sub:[when,s.seconds>0&&'用了 '+span(s.seconds),s.failed&&!s.stopped&&(s.text||'訓練視窗裡寫著原因')],
+    what:{asked:'訓練「'+s.name+'」',sent:'',pictures:[],facts:[s.failed&&(TRAIN[s.step]??'訓練'),s.pictures&&s.pictures+' 張圖'].filter(Boolean)},foot:[{do:'training',icon:s.failed?'again':'go',word:s.failed?'到訓練視窗再試':'打開訓練視窗',main:true}]});
   }else if(t.films){
    const f=t.films[0],[width,height]=f.shown??[16,9];Object.assign(v,{kind:'film',icon:'film',tone:f.state==='failed'?'need':'run',big:FILM[f.state],sub:[when,f.took>0&&'用了 '+span(f.took),f.error],shape:f.picture?framed({w:width,h:height,exact:!!f.shown},{src:'/api/videos/'+f.id+'/first.png',sharp:true,under:'',base:'',act:'film'}):null,
     what:{asked:f.words,sent:f.sent&&f.sent!==f.words?f.sent:'',pictures:[],facts:['影片',f.seconds&&f.seconds+' 秒',t.films.length>1&&t.films.length+' 支',Number.isInteger(f.seed)&&'種子 '+f.seed].filter(Boolean)},foot:[{do:'film',icon:'go',word:'看影片',main:true}]});
@@ -267,28 +279,29 @@ const isleView=(()=>{
    if(many){
     const drawn=seen.length?shapeOf(seen[0],w,w.base(seen[0])):null;if(drawn)Object.assign(v.shape,framed(drawn,{}));
     if(kind==='done'){const sum={},add=k=>{sum[k]=seen.reduce((n,x)=>n+(x.result.timing?.[k]??0),0);};for(const k of ['wait','prepare','write','sample','decode','save','composite','check'])add(k);if(seen.some(x=>x.result.timing))v.way=wayOf({...j,result:{timing:sum}},{now:w.now});}
-    v.series.title=seen.length===all.length?all.length+' 張':'畫好 '+seen.length+' 張，共 '+all.length+' 張';v.way=v.way.filter(r=>!['check','again'].includes(r.key));
+    v.way=v.way.filter(r=>!['check','again'].includes(r.key));
    }
    if(kind==='done')v.way=v.way.filter(r=>r.state!=='next');
    const plainly=j.missing?'原檔已移走或刪除。':(j.error||'沒有回報原因').replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'')||j.error,took=secondsOf(all);
    if(kind==='done'&&j.missing)v.big='原檔不在';
-   v.sub=[when,took>0&&'用了 '+span(took),(kind==='bad'||j.missing)&&plainly];
+   v.sub=[when,many&&seen.length<all.length&&'畫好 '+seen.length+' 張，共 '+all.length+' 張',took>0&&'用了 '+span(took),(kind==='bad'||j.missing)&&plainly];
    const numbered=all.map((x,i)=>[i+1,x]),sent=numbered.map(([n,x])=>[n,w.sent(x)]).filter(([n,text])=>text!==w.asked(all[n-1])),same=new Set(sent.map(x=>x[1])).size===1&&sent.length===all.length;
    const seeds=all.map(x=>x.result?.seed??x.options?.seed).filter(Number.isInteger),avoid=(j.options?.negative||j.result?.negative||'').trim();
    v.what={...v.what,asked:w.asked(all[0]),sent:sent.length&&(same||!many)?sent[0][1]:'',sents:same||!many?[]:sent,avoid,usual:!!avoid&&avoid===w.usual};
    if(many)v.what.facts=v.what.facts.map(f=>/^種子 /.test(f)?'種子 '+(new Set(seeds).size===1?seeds[0]:seeds.slice(0,4).join('、')+(seeds.length>4?' 等 '+seeds.length+' 個':'')):f);
    if(!seen.length&&!v.shape.base){v.what.facts.splice(1,0,[v.shape.name,v.shape.up].filter(Boolean).join(' '));v.shape=null;} // Nothing was drawn and nothing was given: an empty frame would only push the reason away.
    v.checks=numbered.filter(([,x])=>w.warns(x)).map(([n,x])=>({n:many?n:0,id:x.id}));
-   const once={do:'anew',icon:'again',word:kind==='done'?'再畫一張':'再試一次'},back={do:'refill',icon:'back',word:'帶回輸入框',only:true};
-   v.foot=!seen.length?[{...once,main:true},back]:[many?{do:'group',icon:'go',word:'看這一組',main:true}:{do:'show',icon:'go',word:'看這張圖',main:true},{...once,only:true},back];
+   // told: a sign with its name below it, for a finger rests on nothing. A refined picture has no words and settings of its own to bring back.
+   const once={do:'anew',icon:'again',word:w.redo(j,kind==='done'?'再畫一張':'再試一次')},back=all[0].options?.refine?[]:[{do:'refill',icon:'back',word:'帶回設定',told:true}];
+   v.foot=!seen.length?[{...once,main:true},...back]:[many?{do:'group',icon:'go',word:'看這一組',main:true}:{do:'show',icon:'go',word:'看這張圖',main:true},{...once,told:true},...back];
   }
   v.sub=v.sub.filter(Boolean);return v;
  }
- // While an old task is read, one line above it tells of the work of now, and of what has just ended.
+ // While an old task is read, one line at the very top, apart from it, tells of the work of now, and of what has just ended.
  function nowOf(view){
   if(!view.kind||view.rest)return [];
   const asks=view.tone==='need',said=view.what?.asked?.trim();
-  return [{key:'now',tone:asks?'need':'',icon:asks?'need':view.icon??(view.fresh?'done':'pen'),share:view.shape?.share??view.share??0,title:said||'現在的工作',sub:[view.big,view.of&&'第 '+view.of.replace('/',' 張，共 ')+' 張',view.told],open:'now',...(view.stop?{act:{do:'stop',id:'',icon:'stop',word:view.of?'停止整組':'停止'}}:{})}];
+  return [{key:'now',tone:asks?'need':'',icon:asks?'need':view.icon??(view.fresh?'done':'pen'),share:view.shape?.share??view.share??0,title:said||'現在的工作',sub:[view.fresh||['停了','沒畫成','沒有畫完'].includes(view.big)?'剛才':'現在',view.big,view.of&&'第 '+view.of.replace('/',' 張，共 ')+' 張',view.told],open:'now',...(view.stop?{act:{do:'stop',id:'',icon:'stop',word:view.of?'停止整組':'停止'}}:{})}];
  }
  // The words that hold the place of the closed island: digits are 0 and seconds take two places, so its width stands still while it counts.
  const ghostOf=t=>t.replace(/(剩 )\d( 秒)/,'$100$2').replace(/\d/g,'0').replace('快好了','剩 00 秒');
@@ -297,13 +310,13 @@ const isleView=(()=>{
   if(n.batch?.warned||!n.on&&current!==n.id)return true;
   return n.age<=1.8&&(!active||active===n.id);
  }
- return {viewOf,wayOf,shapeOf,stageKey,ratioName,wayUp,span,longLeft,shortLeft,rowTime,ghostOf,halted,keepResult,tasksOf,trainingsOf,filmsOf,dayOf,lineOf,pastOf,nowOf};
+ return {viewOf,wayOf,shapeOf,stageKey,ratioName,wayUp,span,longLeft,shortLeft,rowTime,ghostOf,halted,keepResult,tasksOf,trainingsOf,filmsOf,dayOf,lineOf,pastOf,nowOf,wantedOf,gridOf};
 })();
 // END PURE
 
 function createIsland(){
  const isle=el('isle'),pill=el('islePill'),tap=el('runtimeOpen'),halt=el('emergencyStop'),sheet=el('isleSheet'),scroller=el('isleScroll');
- const {viewOf,shapeOf,stageKey,ghostOf,tasksOf,trainingsOf,filmsOf,dayOf,lineOf,pastOf,nowOf}=isleView;
+ const {viewOf,shapeOf,stageKey,ghostOf,tasksOf,trainingsOf,filmsOf,dayOf,lineOf,pastOf,nowOf,wantedOf,gridOf}=isleView;
  const ICONS={pen:'M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3',train:'M3 9l9-4 9 4-9 4-9-4zM7 11v5c3 2 7 2 10 0v-5M21 9v5',eye:'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z',
   talk:'M4 5h16v11H10l-4 4v-4H4z',disk:'M4 7h16v12H4zM8 7V4h8v3M9 13h6',card:'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',need:'M12 5v8M12 17.5v.5',done:'M5 12.5l4.5 4.5L19 7.5',off:'M4 4l16 16M8.5 8.6A7 7 0 0 0 5 11M12 7a10 10 0 0 1 7 4M8.5 14.5a5 5 0 0 1 5-1M12 18.5v.1',
   list:'M8 7h12M8 12h12M8 17h12M4 7h.1M4 12h.1M4 17h.1',up:'M6 15l6-6 6 6',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',past:'M4.500 12a7.500 7.500 0 1 0 2.300-5.400L4.500 9M4.500 4.500V9H9M12 8v4.500l3 2',film:'M4 6h16v12H4zM10.500 9.500v5l4-2.500z',cross:'M6 6l12 12M18 6L6 18',go:'M14 5h5v5M19 5l-7 7M10 19H5v-5M5 19l7-7',back:'M9 7l-4 4 4 4M5 11h9a5 5 0 0 1 0 10h-2',again:'M19 12a7 7 0 1 1-2.1-5M19 4v4h-4'};
@@ -340,7 +353,7 @@ function createIsland(){
   const signs=v.signs.slice(0,2);part(el('isleSigns'),JSON.stringify(signs.map(x=>[x.icon,x.tone,x.src])),()=>signs.map(x=>ring(x.icon,0,24,x.tone??'',x.src)).join(''),()=>signs.forEach((x,i)=>turned(el('isleSigns').children[i].querySelector('circle+circle'),x.share??0)));
   const hold=v.stopping||performance.now()<holds;halt.hidden=!v.stop&&!hold;halt.disabled=!v.stop||hold; // For a moment after the stop the button stays where it was, so a second press hits nothing else.
   const word=v.of?'停止整組':'停止';mark(halt,'aria-label',word);halt.title=word;
-  const label=[v.kind==='train'?v.sub[0]:v.kind==='read'&&/^剩/.test(v.say)?v.sub[0]:'',v.say,v.of&&'第 '+v.of.replace('/',' 張，共 ')+' 張',v.more&&v.more+' 件在排隊',v.dot==='ask'&&v.tone!=='need'&&'有事要看',v.card?.tone&&'顯存被佔用','打開詳細'].filter(Boolean).join('，');
+  const label=[v.kind==='train'?v.sub[0]:v.kind==='read'&&/^剩/.test(v.say)?v.sub[0]:'',v.say,v.of&&'第 '+v.of.replace('/',' 張，共 ')+' 張',v.more&&v.more+' 件在排隊',v.dot==='ask'&&v.tone!=='need'&&'有事要看',v.card?.tone&&'顯存被佔用','打開詳細和最近的任務'].filter(Boolean).join('，');
   // Whoever has the focus here would hear every new second. So only another state changes the name then.
   if(document.activeElement!==tap||still(label)!==still(tap.getAttribute('aria-label')??''))mark(tap,'aria-label',label);
   place(v);
@@ -383,22 +396,25 @@ function createIsland(){
  }
 
  // ---- the page ----
- let kind='',holding=false;
+ let kind='',holding=false,grid=null; // grid: the places of all pictures of an old set that has more than four
+ const pointed=matchMedia('(hover:hover) and (pointer:fine)');
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
-  const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,w=two?Math.min(vw-2*gap,880):Math.min(vw-2*gap,560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
+  const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,side=v.past&&pointed.matches?48+spacing('s4')+gap:gap,w=Math.min(vw-2*side,two?880:560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
   const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;
   // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
   const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+gap));
   const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,gap);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;
+  const many=v.past&&v.series?.frames.length>4;if(!many)grid=null;
   const says=!two&&said.offsetHeight?Math.min(48,said.offsetHeight)+spacing('s4'):0; // two lines of the sentence
   let next='stack',size=[inner,0],lw=0,first=false,tight=false; // first: the card stands before everything else. tight: the finished stages stand below the others.
-  if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
+  if(two){const wide=low?Math.min(380,w*.46):360,most=low?Math.max(72,h-70-tall):Math.min(460,h-220);size=fit(form??{w:r,h:1},wide,most);if(many){grid=gridOf(v.series.frames.length,s.ratio,wide,most,gap);size=[grid.width,grid.height];}lw=low?Math.max(size[0],Math.min(320,w*.44)):360;next='two';}
   else if(form){
    // Reserve the heading, footer and the space used by the current step even before its bar appears.
    const section=spacing('s4'),row=22+gap,active=44+2*gap,room=h-(52+44+1+4*section);
    const end=v.way.findIndex(x=>x.key==='end'),way=(end<0?Math.max(0,v.way.length-1):end)*row+active,high=v.past?Math.max(232,vh*.34):vh*.34,above=v.past?high:room-(20+gap+2*section)-tall-says-way,whole=fit(form,inner,high); // An old one has nothing that must stay on the screen, so its picture is not made smaller.
-   if(r>1.1&&above>=Math.min(120,whole[1]))size=fit(form,inner,Math.min(high,above));
+   if(many){grid=gridOf(v.series.frames.length,s.ratio,inner,high,gap);size=[grid.width,grid.height];}
+   else if(r>1.1&&above>=Math.min(120,whole[1]))size=fit(form,inner,Math.min(high,above));
    else{size=fit(form,Math.min(inner*.54,inner-128-section),Math.min(420,vh*.44));next='side';first=Math.max(size[1]+48,v.way.length*row+active-row)+section+says+tall>room;tight=first&&tall+way+section>room;}
   }
   for(const [k,x] of Object.entries({'--w':w,'--h':h,'--pw':size[0],'--ph':size[1],'--lw':lw}))if(isle.style.getPropertyValue(k)!==x+'px')isle.style.setProperty(k,x+'px');
@@ -426,7 +442,7 @@ function createIsland(){
   drawWay(v);drawSeries(v);drawWhat(v);drawChecks(v.checks??[]);drawRows(el('isleNow'),v.past?nowOf(view):[]);drawRows(el('isleNeeds'),v.needs);drawRows(el('isleRows'),v.after);if(!v.past)drawRecent();
   el('isleAfter').hidden=!v.after.length;el('lineOpen').hidden=!v.lined;
   const foot=performance.now()<holds?[{do:'stop',icon:'stop',word:'停止中',off:true}]:v.foot; // The same here: no other button comes under the finger at once.
-  part(el('isleFoot'),JSON.stringify(foot),()=>foot.map(b=>'<button type="button" class="i-act'+(b.main?' main':'')+(b.only?' only':'')+'" data-act="'+b.do+'" data-id="'+(v.id??'')+'"'+(b.off?' disabled':'')+(b.only?' aria-label="'+b.word+'" title="'+b.word+'"':'')+'>'+(b.icon?icon(b.icon):'')+(b.only?'':'<span>'+b.word+'</span>')+'</button>').join(''),()=>{for(const b of el('isleFoot').children)mark(b,'data-id',v.id??'');}); // The next picture has the same buttons.
+  part(el('isleFoot'),JSON.stringify(foot),()=>foot.map(b=>'<button type="button" class="i-act'+(b.main?' main':'')+(b.only?' only':'')+(b.told?' told':'')+'" data-act="'+b.do+'" data-id="'+(v.id??'')+'"'+(b.off?' disabled':'')+(b.only?' aria-label="'+b.word+'" title="'+b.word+'"':'')+'>'+(b.icon?icon(b.icon):'')+(b.only?'':'<span>'+b.word+'</span>')+'</button>').join(''),()=>{for(const b of el('isleFoot').children)mark(b,'data-id',v.id??'');}); // The next picture has the same buttons.
   edges();
  }
  // The pictures of one press are seen together, see four.js.
@@ -434,9 +450,9 @@ function createIsland(){
   const s=v.shape,all=v.series.frames.map(f=>data.jobs.find(j=>j.id===f.id)),n=all.length,[bw,bh]=fit(s,44,44);
   part(el('islePic'),['set',v.series.frames[0].id,s.name,s.up,s.exact,s.base].join(),()=>'<div class="i-held"><div class="i-frame four" role="group" aria-label="這一批的圖"></div><button type="button" class="four-more" data-act="set" data-id="'+(v.id??'')+'"></button>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span>'
    +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</p>',q=>{
-   const frame=q('.i-frame'),lay=noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,spacing('s2')),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
-   noctqFour.fill(frame,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
-   noctqFour.rest(q('.four-more'),n,lay,left,top,!all[fourOf(n,noctqFour.at(all))[3]]?.result);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
+   const frame=q('.i-frame'),lay=grid??noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,spacing('s2')),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
+   noctqFour.fill(frame,(grid?all.map((_,i)=>i):fourOf(n,noctqFour.at(all))).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
+   noctqFour.rest(q('.four-more'),grid?0:n,lay,left,top,!all[fourOf(n,noctqFour.at(all))[3]]?.result);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
    if(s.base){q('.i-before').hidden=!holding;mark(q('.i-base'),'aria-pressed',String(!!holding));}
   });
  }
@@ -449,7 +465,7 @@ function createIsland(){
  }
  const TILES={done:'畫好了',now:'正在畫',next:'還沒畫',bad:'沒畫成',halt:'停了',none:'沒有畫'};
  function drawSeries(v){
-  const s=v.series,node=el('isleSeries');if(!s)return part(node,'',()=>'');
+  const s=v.series,node=el('isleSeries');if(!s||v.past)return part(node,'',()=>'');
   const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
   part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="cell" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
    q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];if(!tile)return;picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
@@ -492,7 +508,7 @@ function createIsland(){
   const key=[data,data.jobs,data.trash,data.batch,data.active,data.redrawing,old,old.turn,films,learnt];if(known?.key.every((x,i)=>x===key[i]))return known.all;
   const here=new Set(data.jobs.map(j=>j.id));for(const j of data.trash??[])if(!here.has(j.id))gone.add(j.id);for(const id of here)gone.delete(id);
   // Up to end every task is known. What lies beyond it came for another reason, and between them some are missing.
-  const end=old.base??(data.has_more===true?firstPage('jobs').at(-1):null),jobs=new Map([...old.rows,...data.jobs.map(j=>[j.id,j])]),more=old.left??!!end;
+  const end=old.base??old.first??(data.has_more===true?firstPage('jobs').at(-1):null),jobs=new Map([...old.rows,...data.jobs.map(j=>[j.id,j])]),more=old.left??!!end;
   const all=tasksOf([...jobs.values()].filter(j=>!gone.has(j.id)&&!j.archived_at&&(!more||!end||!later(end,j))),new Set([data.active,data.redrawing,...(data.batch?.ids??[])].filter(Boolean)));
   if(more&&all.length>1&&all.at(-1).jobs.length>1)all.pop(); // The rest of that set comes with the next rows.
   const last=more&&end?Date.parse(end.created):-Infinity,others=[...trainingsOf(learnt).filter(t=>t.train.name!==run?.name),...filmsOf(films)].filter(t=>t.at>=last);
@@ -535,11 +551,21 @@ function createIsland(){
   const have=new Set(data.jobs.map(j=>j.id)),fresh=jobs.filter(j=>!have.has(j.id));if(!fresh.length)return;
   past.jobs.rows.push(...fresh.filter(j=>!j.folder));noctqFolders.keep(fresh);data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});draw();
  }
+ // The pictures around an old one, for the large view: those of the tasks before and after it. More are read when it comes near the end.
+ function around(){
+  let kept=[];return ()=>{
+   if(!open||!old)return kept;
+   kept=tasks().flatMap(t=>t.jobs?[...t.jobs].reverse():[]);const at=kept.findIndex(j=>j.id===previewJob?.id);
+   if(at>=0&&!data.jobs.some(j=>j.id===kept[at].id)){const row=kept[at];queueMicrotask(()=>takeIn([row]));}
+   if(at>kept.length-4&&known.more&&!old.lost)void older();
+   return kept;
+  };
+ }
  const lookAt=()=>chosen?tasks().find(t=>t.id===chosen):null;
  function goTo(id,by=0){
   const t=tasks().find(t=>t.id===id);if(!t)return;if(!chosen)listAt=scroller.scrollTop;
-  chosen=id;holding=false;if(t.jobs)takeIn(t.jobs);el('isleSeries').dataset.at='';paint();scroller.scrollTop=0;el('isleLeft').scrollTop=0;sheet.dataset.to='task';
-  mark(sheet,'aria-label',[page.big,page.what?.asked,...page.sub].filter(Boolean).join('，'));if(!writes())sheet.focus({preventScroll:true});
+  chosen=id;holding=false;if(t.jobs)takeIn(t.jobs);el('isleSeries').dataset.at='';paint();scroller.scrollTop=0;el('isleLeft').scrollTop=0;sheet.dataset.to='task';sheet.ariaModal='true';
+  mark(sheet,'aria-label',[page.big,page.what?.asked,...page.sub].filter(Boolean).join('，'));sheet.focus({preventScroll:true}); // Whoever reads an old one does not write, and the arrow keys are for the tasks. show() has kept where the caret was.
   if(by&&!calmly())for(const x of [scroller,el('isleLeft')])x.animate([{opacity:.3,translate:-by*24+'px'},{opacity:1,translate:'0px'}],{duration:180,easing:EASE});
  }
  // Back to the list at its place. The one that was looked at last is on the screen.
@@ -587,12 +613,12 @@ function createIsland(){
   mark(sheet,'aria-label',[view.big,...view.sub].join('，'));sheet.ariaModal=writing?null:'true';if(!writing)sheet.focus({preventScroll:true});
  }
  // Everything of the list begins anew with each opening, and nothing of it stays while the page is closed.
- function begin(){old={rows:new Map(),base:null,left:null,busy:false,lost:false,many:ROWS,turn:0};chosen='';known=null;drawnAs={};sheet.dataset.to='';if(data.folders?.length)void older();void askFilms();runNext=0;void askTraining();}
+ function begin(){old={rows:new Map(data.jobs.map(j=>[j.id,j])),first:data.has_more===true?firstPage('jobs').at(-1):null,base:null,left:null,busy:false,lost:false,many:ROWS,turn:0};chosen='';known=null;drawnAs={};sheet.dataset.to='';if(data.folders?.length)void older();void askFilms();runNext=0;void askTraining();}
  // atOnce: a finger has pulled it away already.
  function hide(atOnce=false){
   if(!open)return;
   open=false;mark(tap,'aria-expanded','false');if(!chosen){for(const n of news)if(n.id===view.id&&(n.kind==='done'||n.kind==='halt'))n.seen=true;if(view.kind==='trained'&&!view.small&&trained)trained.at=0;}
-  const end=()=>{if(open)return;settle();sheet.hidden=true;chosen='';known=null;drawnAs={};old=null;gone.clear();lines.clear();el('isleTasks').replaceChildren();sheet.style.clipPath='';isle.dataset.form='pill';holding=false;if(!writing&&sheet.contains(document.activeElement)||document.activeElement===document.body)tap.focus({preventScroll:true});paint();};
+  const end=()=>{if(open)return;settle();sheet.hidden=true;chosen='';known=null;drawnAs={};old=null;gone.clear();lines.clear();el('isleTasks').replaceChildren();sheet.style.clipPath='';isle.dataset.form='pill';holding=false;const at=document.activeElement;if(at===document.body||isle.contains(at))HTMLElement.prototype.focus.call(writing?.checkVisibility()&&!finger.matches?writing:tap,{preventScroll:true});paint();};
   if(atOnce===true)return end();
   if(moves.length)for(const m of moves)m.reverse();else{sheet.style.clipPath='';moves=movement(true);}
   isle.dataset.form='going';moves[0].finished.then(end).catch(()=>{});
@@ -607,8 +633,9 @@ function createIsland(){
   else if(e.key==='Tab'){const all=[...sheet.querySelectorAll('button:not([disabled]),a[href]')].filter(x=>x.checkVisibility()),edge=e.shiftKey?all[0]:all.at(-1),at=document.activeElement;if(at===edge||!sheet.contains(at)||at===sheet&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0]).focus();}}
  },true);
  // A push upwards takes the page along: from the head or the foot always, from the middle only when there is nothing left to scroll.
+ // Not where an old task is read. There it means to read on, also when all of it is on the screen, and only the head takes it.
  let push=null;const once=()=>{const swallow=e=>{e.stopPropagation();e.preventDefault();};addEventListener('click',swallow,{capture:true,once:true});setTimeout(()=>removeEventListener('click',swallow,true),60);};
- sheet.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||moves.length||!e.isPrimary)return;push={y:e.clientY,x:e.clientX,at:performance.now(),far:0,on:false,edge:!!e.target.closest('#isleHead,#isleFoot')||scroller.scrollHeight<=scroller.clientHeight+1&&!e.target.closest('.i-strip')};});
+ sheet.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||moves.length||!e.isPrimary)return;push={y:e.clientY,x:e.clientX,at:performance.now(),far:0,on:false,edge:!!e.target.closest(chosen?'#isleHead,#isleNow':'#isleHead,#isleFoot')||!chosen&&scroller.scrollHeight<=scroller.clientHeight+1&&!e.target.closest('.i-strip')};});
  addEventListener('pointermove',e=>{
   if(!push||!e.isPrimary)return;const far=push.y-e.clientY;
   if(!push.on){if(!push.edge||far<8||Math.abs(e.clientX-push.x)>far)return;push.on=true;clearTimeout(rest);}
@@ -636,7 +663,7 @@ function createIsland(){
   stop:()=>halt.click(),rest:()=>void stopRest(),cancel:(b,id)=>void leaveLine([id]),retry:()=>void poll(),trainStop:()=>void endTraining(),
   show(b,id){
    const j=jobOf(id);if(!j)return;
-   openImagePreview(j,b,()=>data.jobs.filter(x=>placeOf(x)===placeOf(j)&&!x.archived_at),null);
+   openImagePreview(j,b,chosen?around():()=>data.jobs.filter(x=>placeOf(x)===placeOf(j)&&!x.archived_at),null);
   },
   cell(b,id){
    const ids=page.series.frames.map(f=>f.id),j=jobOf(id);
@@ -646,12 +673,18 @@ function createIsland(){
   task(b,id){goTo(id);},back:()=>leave(),now(){leave();scroller.scrollTop=0;sheet.focus({preventScroll:true});},
   recent(){const to=el('isleRecent');scroller.scrollTo({top:scroller.scrollTop+to.getBoundingClientRect().top-scroller.getBoundingClientRect().top,behavior:calmly()?'instant':'smooth'});to.focus({preventScroll:true});},
   // The new picture is the work of now, so its page takes the place of the old one.
-  async anew(b,id){const j=jobOf(id),was=data.jobs[0]?.id;if(!j)return;await drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again');if(open&&chosen&&data.jobs[0]?.id!==was)deeds.now();},
-  refill(){const t=lookAt();if(!t?.jobs)return;hide();if(t.jobs.length>1)void restore(t.jobs[0],t.jobs.length);else redo(t.jobs[0]);},
-  film(){const f=lookAt()?.films?.[0];if(f)location.assign('/video#watch='+f.id);},training(){const name=lookAt()?.train?.name;hide();trainingOpen(name);},
+  async anew(b,id){const j=jobOf(id),was=data.jobs[0]?.id,mine=chosen;if(!j)return;await drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again');if(open&&chosen&&chosen===mine&&data.jobs[0]?.id!==was)deeds.now();},
+  refill(){const t=lookAt();if(!t?.jobs)return;hide();const first=t.jobs.find(j=>j.options?.round===undefined)??t.jobs[0],count=wantedOf(t.jobs);if(count>1)void restore(first,count);else redo(first);},
+  onward(){old.lost=false;goOn();},
+  film(){const f=lookAt()?.films?.[0];if(f)location.assign('/video#watch='+f.id);},training(){trainingOpen(lookAt()?.train?.name);}, // Its window lies over the island, so closing it leads back to the task.
   first(b,id){const j=otherOf(jobOf(id));if(j)deeds.show(b,j.id);},
   group(b,id){const t=lookAt();if(t){const ids=t.jobs.map(j=>j.id);window.noctqBatchView.openBatch({id:ids[0],ids,total:ids.length,done:t.jobs.filter(j=>j.result).length},b);return;}const of=news.find(n=>n.id===id)?.batch??(data.batch?.ids.includes(id)?data.batch:null);hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
-  info(b,id){const j=jobOf(id);if(!j)return;openImagePreview(j,b,()=>data.jobs);showDetails();},
+  // The large picture is only the ground of the details here. So it closes with them, and he is back at the task.
+  info(b,id){
+   const j=jobOf(id);if(!j)return;openImagePreview(j,b,chosen?around():()=>data.jobs);showDetails();
+   const back=()=>{if(!detailsSheet.open&&!returnToDetails)imagePreview.close();},over=()=>{if(imagePreview.open||returnToDetails)return;detailsSheet.removeEventListener('close',back);imagePreview.removeEventListener('close',over);};
+   detailsSheet.addEventListener('close',back);imagePreview.addEventListener('close',over);
+  },
   redo(b,id){const j=jobOf(id);if(!j)return;hide();read(id);redo(j);},
   more(b,id){const n=news.find(x=>x.id===id),first=n&&jobOf(n.batch.id);if(!first)return;hide();read(id);void restore(first,n.batch.total-n.batch.done);},
   seen(b,id){read(id);hide();},trainSeen(){trained=null;keep(sessionStorage,TRAINED,null);hide();},

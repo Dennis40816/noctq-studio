@@ -1139,6 +1139,14 @@ class TrainStyle(unittest.TestCase):
             with self.subTest(step=step), mock.patch.object(tool, 'ask', side_effect=tool.comfy_service.ComfyError('壞了')), self.assertRaises(SystemExit):
                 tool.run('我的', step)
             self.assertTrue(training.last('我的')['text'].startswith(text), training.last('我的')['text'])
+            self.assertEqual([training.ended()[k] for k in ('failed', 'stopped', 'text')], [True, False, training.last('我的')['text']], 'the list of the last tasks gives the same reason')
+        training.note(ended=False, failed=False, text='正在寫描述')
+        with mock.patch.object(training, 'running', return_value=None):
+            self.assertIn('上次沒有做完就中斷了。', training.ended()['text'], 'one that was cut off as well')
+        training.note(ended=True, text='已停止。')
+        self.assertNotIn('text', training.ended())
+        training.forget(self.folder)
+        self.assertIsNone(training.ended(), 'a training that was deleted is no last task')
 
     def test_somebody_who_looks_closely_gets_all_the_pixels(self):
         path = self.add('large.png', (3000, 1200))

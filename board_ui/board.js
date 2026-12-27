@@ -1838,7 +1838,7 @@ function fillParts(j,same){
  el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
  el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
  el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
- const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
+ const wrong=troubles(j).replace(/^ComfyUI 在 \S+ 步驟(?:停止|失敗)。?(?=[^\s])/,'');el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}

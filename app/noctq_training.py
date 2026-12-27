@@ -884,10 +884,11 @@ def trained(now):
 def ended():
     """How the last run ended, for a page that waits in the background. None before the first one."""
     now = state()
-    if not now.get('name'):
+    if not now.get('name') or not (HOME / now['name']).is_dir():  # A training that was deleted leaves the note of its run behind.
         return None
     at, began = (HOME / 'run.json').stat().st_mtime, now.get('began')  # Its last note was that of its end.
-    return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止'),
+    failed, stopped = bool(now.get('failed')) or not now.get('ended'), str(now.get('text')).startswith('已停止')
+    return {'name': now['name'], 'step': now.get('step'), 'failed': failed, 'stopped': stopped, **({'text': last(now['name'])['text']} if failed and not stopped else {}),
             'at': at, 'seconds': max(0, at - began - (now.get('away') or 0)) if began else None}
 
 
