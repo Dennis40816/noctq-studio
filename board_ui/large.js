@@ -20,6 +20,7 @@ window.noctqLarge=(()=>{
   previewSame:['同樣設定','M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4'],
   previewStyle:['借畫風','M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01'],
   previewGroup:['看整組','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z'],
+  imageCompare:['對照','M12 4v16M4 6h5v12H4zM15 6h5v12h-5z'],
   previewKeep:['只留這張','M4 12l5 5L20 6'],
   previewTiles:['平鋪','M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
   previewUse:['用寫好的那句改這張','M9 5H5v15h14V5h-4M9 3h6v4H9zM8 12h8M8 16h5'],

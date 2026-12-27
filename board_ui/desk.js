@@ -43,7 +43,7 @@ window.noctqDesk=(()=>{
  const jobOf=id=>data.jobs.find(j=>j.id===id)??everyJob().find(j=>j.id===id);
  // Which picture is there. at: what the menu of choosing works on.
  function pictureAt(t){
-  const card=t.closest('.batch-card[data-id]'),row=t.closest('#jobs .job'),tile=t.closest('#reel .tile-slot')?.querySelector('.tile');
+  const card=t.closest('.batch-card[data-id],.vpic[data-id],.vstep[data-id]'),row=t.closest('#jobs .job'),tile=t.closest('#reel .tile-slot')?.querySelector('.tile');
   if(card)return {j:jobOf(card.dataset.id),at:card};
   if(row)return {j:everyJob().find(j=>'job-'+j.id===row.id),at:row};
   if(tile)return {j:jobOf(tile.dataset.job),at:tile};
@@ -70,9 +70,10 @@ window.noctqDesk=(()=>{
   }
   if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>openImagePreview(j,at??document.activeElement)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['怎麼畫的',PATHS.words,()=>noctqRead.from(j)]]];
   const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
-  const many=groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
+  const inGroup=!!at?.closest('.batch-sheet'),later=inGroup?noctqBatchView.madeFrom(j.id):[]; // In the window of its group, or in the list beside the large picture.
+  const many=inGroup?0:groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
   return [[
-   !large&&['打開大圖',PATHS.open,()=>openImagePreview(j,at??document.activeElement,stage?studio.pictures:undefined)],
+   !large&&['打開大圖',PATHS.open,()=>inGroup?noctqBatchView.show(j,at):openImagePreview(j,at??document.activeElement,stage?studio.pictures:undefined)],
    ready&&['改這張',PATHS.edit,away(()=>studio.change(j))],
    ready&&['再畫一張',PATHS.again,away(()=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again')),!busy],
    larger&&['放大精修',sign('previewRefine'),send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
@@ -86,11 +87,13 @@ window.noctqDesk=(()=>{
    ['怎麼畫的',PATHS.words,()=>noctqRead.from(j)],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
   ],[
+   inGroup&&ready&&!!j.reference_url&&['和底圖對照',sign('imageCompare'),()=>openCompare(j,at)],
    many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
    ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
   ],[
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
+   later.length>1&&['選取這張和後來改的',PATHS.pick,()=>noctqBatchView.pickAll(later)],
    eligible(j)&&['把這張移到垃圾桶',PATHS.drop,()=>{if(large)imagePreview.close();void archiveNow([j.id],true);}],
   ]];
  }
