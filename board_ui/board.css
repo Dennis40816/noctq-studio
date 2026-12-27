@@ -474,6 +474,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 /* Who answers, in one quiet line above the button that asks. */
 #diagnoseBy{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;font-size:14px}
 #diagnoseBy>p{flex:1 1 200px;margin:0;font-size:14px;line-height:1.5}
+#diagnoseBy .effort>small{display:none} /* A choice that a model does not have needs no words here. */
 #diagnoseBy>select{max-width:100%;margin-left:calc(-1*var(--in))}
 .diagnose-foot>.row{flex-wrap:wrap;gap:var(--s4)}
 .diagnose-foot>.row>.text-action{min-height:var(--control)}

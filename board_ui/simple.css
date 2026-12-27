@@ -319,7 +319,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox #exampleMenu>summary>strong{flex:none}
 #setBox #exampleMenu>summary>#moreLabel{min-width:0;margin-left:auto;white-space:normal;text-align:right}
 /* The way back stays in sight while the page behind that row scrolls. */
-#exampleMenu .sheet-head{position:sticky;z-index:2;top:0;margin-top:calc(-1*var(--side));padding-top:var(--side);background:inherit}
+#exampleMenu .sheet-head{position:sticky;z-index:2;top:calc(-1*var(--side));margin-top:calc(-1*var(--side));padding-top:var(--side);background:inherit}
 #writeBox>#writeQuick>button{flex:1 1 0}
 /* On a narrow window the two groups are two cards: what stays, and what counts once. */
 @media(max-width:959px),(max-height:500px){

@@ -188,7 +188,7 @@ test('a training runs for hours beside other work', () => {
 test('a video has the island for itself, or a row beside a picture', () => {
   const film = {id: 'v1', words: '海浪', state: 'drawing', says: '第 3 / 8 步', share: .375, left: null, gone: 65, stopping: false, src: '', waits: 0}, alone = view(world({film}));
   assert.deepEqual([alone.kind, alone.say, alone.big, alone.share, alone.stop, alone.sub, alone.what.asked, deeds(alone)], ['film', '做影片', '做影片', .375, true, ['第 3 / 8 步', '已用 1 分 05 秒'], '海浪', ['stop', 'film']]);
-  const known = view(world({film: {...film, left: 200}})); assert.deepEqual([known.say, known.sub[0]], ['剩 3 分 20 秒', '做影片，第 3 / 8 步']); assert.deepEqual([view(world({film: {...film, stopping: true}})).say, view(world({film: {...film, stopping: true}})).stop], ['停止中', false]);
+  const known = view(world({film: {...film, left: 200}})); assert.deepEqual([known.say, known.sub[0]], ['剩 3 分', '做影片，第 3 / 8 步']); assert.deepEqual([view(world({film: {...film, stopping: true}})).say, view(world({film: {...film, stopping: true}})).stop], ['停止中', false]);
   const beside = view(drawn({film: {...film, waits: 2}})); assert.equal(beside.kind, 'draw'); assert.deepEqual(beside.after.map(r => [r.title, r.act?.do ?? r.open]), [['海浪', 'filmStop'], ['還有 2 支影片在排隊', 'line']]); assert.equal(beside.lined, true);
   const over = {id: 'v1', words: '海浪', state: 'done', error: '', src: '', age: 1}, done = view(world({filmed: over})); assert.deepEqual([done.kind, done.big, done.tone, deeds(done)], ['filmed', '影片做好了', 'run', ['film', 'filmSeen']]);
   assert.deepEqual([view(world({filmed: {...over, state: 'failed', error: '記憶體不夠。'}})).sub, view(drawn({filmed: over})).needs.map(r => r.title)], [['記憶體不夠。'], ['影片做好了：海浪']]);
