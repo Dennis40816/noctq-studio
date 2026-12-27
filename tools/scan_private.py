@@ -104,22 +104,35 @@ def load_words(path):
 def words_file(root):
     """The list lies in the main folder. A worktree has none of its own, and would be scanned without it."""
     own = root / WORDS
-    if own.is_file():
+    if own.is_file() and load_words(own):
         return own
     try:
-        shared = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip())
+        return common(root).parent / WORDS
     except ScanError:  # An old Git.
         return own
-    return shared.parent / WORDS
 
 
-def remember(root):
-    """Notes in the folder of Git which files were found clean. tools/guard.py asks for it before a push."""
+def common(root):
+    return Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip())
+
+
+def state(root):
+    """(the last commit, whether the index holds the same files). None without a commit."""
     try:
-        tree = git(root, 'write-tree').decode('ascii').strip()
-        note = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip()) / 'noctq_scanned'
-        seen = [t for t in (note.read_text('ascii').split() if note.is_file() else []) if t != tree]
-        note.write_text('\n'.join([*seen[-60:], tree]) + '\n', 'ascii')
+        commit, tree = git(root, 'rev-parse', 'HEAD', 'HEAD^{tree}').decode('ascii').split()
+        return commit, git(root, 'write-tree').decode('ascii').strip() == tree
+    except ScanError:
+        return None
+
+
+def remember(root, commit, worded):
+    """Notes in the folder of Git which commit was found clean, with its files, message and author. tools/guard.py asks for it before a push. Each has a file of its own, because many worktrees scan at once."""
+    try:
+        notes = common(root) / 'noctq_scanned.d'
+        notes.mkdir(exist_ok=True)
+        (notes / commit).write_text('words' if worded else 'no words', 'ascii')
+        for old in sorted(notes.iterdir(), key=lambda p: p.stat().st_mtime)[:-200]:
+            old.unlink(missing_ok=True)
     except (ScanError, OSError, UnicodeError):
         pass  # The scan itself is what counts.
 
@@ -246,6 +259,7 @@ def main(argv=None):
             print(f'注意：沒有可用的 {WORDS}，這次沒有檢查個人字詞。', file=sys.stderr)
             if args.require_words:
                 return 2
+        before = state(root)
         hits, count = scan(root, words, untracked=args.untracked, commits=args.commits)
     except (ScanError, OSError) as exc:
         print(f'掃描沒有完成：{exc}', file=sys.stderr)
@@ -253,8 +267,8 @@ def main(argv=None):
     for name, line, rule in hits:
         print(f'{name}:{line}: {rule}' if line else f'{name}: {rule}')
     print(f'掃描 {count} 個檔案，命中 {len(hits)} 處。')
-    if not hits and args.commits:
-        remember(root)
+    if not hits and args.commits and before and before[1] and state(root) == before:  # What was scanned is what the last commit holds.
+        remember(root, before[0], bool(words))
     return 1 if hits else 0
 
 

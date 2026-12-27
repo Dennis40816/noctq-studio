@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -180,20 +181,57 @@ class Repository(unittest.TestCase):
             self.assertEqual(scan.main(['--root', str(self.dir / 'tree'), '--require-words']), 1)
         self.assertIn('a.md:1: private-word', out.getvalue())
 
+    def noted(self):
+        notes = self.dir / '.git/noctq_scanned.d'
+        return {p.name: p.read_text() for p in notes.iterdir()} if notes.is_dir() else {}
+
+    def head(self):
+        return subprocess.run(['git', '-C', str(self.dir), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+
     def test_a_clean_scan_is_noted_for_the_push(self):
-        note = self.dir / '.git/noctq_scanned'
+        self.put('.gitignore', '.private-words.local\n')
         self.put('a.md', 'fine')
+        self.assertEqual(self.run_scan('--commits')[0], 2, 'no commit yet')
         self.commit()
         self.run_scan()
-        self.assertFalse(note.exists(), 'the commits were not looked at')
+        self.assertEqual(self.noted(), {}, 'the commits were not looked at')
         self.run_scan('--commits')
+        first = self.head()
+        self.assertEqual(self.noted(), {first: 'no words'}, 'names of persons were not looked for')
+        self.put('.private-words.local', 'bluebird\n')
         self.run_scan('--commits')
-        tree = subprocess.run(['git', '-C', str(self.dir), 'rev-parse', 'HEAD^{tree}'], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(note.read_text().split(), [tree])
-        self.put('a.md', f'x{AT}mail.net')
+        self.assertEqual(self.noted(), {first: 'words'})
+        self.git('-c', 'user.name=x', '-c', f'user.email=1+x{AT}users.noreply.github.com', 'commit', '-q', '--allow-empty', '-m', f'the same files, x{AT}mail.net')
+        self.assertEqual((self.run_scan('--commits')[0], self.noted()), (1, {first: 'words'}), 'a leak in a message is not noted')
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        self.put('a.md', 'fine too')
         self.git('add', '.')
+        (self.dir / '.git/noctq_scanned.d' / first).unlink()
+        self.assertEqual((self.run_scan('--commits')[0], self.noted()), (0, {}), 'what is only in the index is in no commit')
+        self.commit()
         self.run_scan('--commits')
-        self.assertEqual(note.read_text().split(), [tree], 'a leak is not noted')
+        self.assertEqual(self.noted(), {self.head(): 'words'})
+
+    def test_a_change_during_the_scan_is_not_noted(self):
+        self.put('a.md', 'fine')
+        self.commit()
+
+        def late(root):
+            self.put('a.md', f'x{AT}mail.net')
+            self.git('add', '.')
+            return iter(())
+        with unittest.mock.patch.object(scan, 'commit_texts', late):
+            self.assertEqual(self.run_scan('--commits')[0], 0)
+        self.assertEqual(self.noted(), {})
+
+    def test_an_empty_list_does_not_hide_the_one_of_the_main_folder(self):
+        self.put('.gitignore', '.private-words.local\n/tree/\n')
+        self.put('a.md', 'project bluebird')
+        self.commit()
+        self.git('worktree', 'add', '-q', str(self.dir / 'tree'))
+        self.put('.private-words.local', 'bluebird\n')
+        self.put('tree/.private-words.local', '# nothing\n')
+        self.assertEqual(scan.words_file(self.dir / 'tree').resolve(), (self.dir / '.private-words.local').resolve())
 
     def test_commit_authors_are_checked(self):
         self.put('a.md', 'fine')

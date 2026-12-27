@@ -2441,7 +2441,7 @@ class Restart(unittest.TestCase):
             self.assertEqual(tags(), (page, page), 'the same program and the same models')
             env.board.kill()
             env.settings['vision_models']['third:1b'] = 'Third'
-            Path(env.board.env['NOCTQ_CONFIG']).write_text(json.dumps(env.settings), encoding='utf-8')
+            Path(env.board.env['NOCTQ_CONFIG']).write_text(json.dumps(alone.own_ports(env.settings)), encoding='utf-8')
             env.board.start()
             now, told = tags()
             self.assertEqual(now, told)

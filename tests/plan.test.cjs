@@ -1,4 +1,5 @@
 'use strict';
+// What a sentence itself says about the picture, such as its shape or how many, and what only looks like it. See board_ui/plan.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const {read, without, letters} = new Function(source + 'return {read,without,letters};')();

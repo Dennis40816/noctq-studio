@@ -15,14 +15,14 @@ SIGN = re.compile(r'OWNER-LOCK (BEGIN|END)\b')
 
 
 def sections(text):
-    """The first and the last line of every section, with its two signs. One without an end goes on to the end of the file."""
+    """The first and the last line of every section, with its two signs. One without an end goes on to the end of the file, and one without a beginning starts after the one before."""
     found, begun, lines = [], 0, text.splitlines()
     for number, line in enumerate(lines, 1):
         sign = SIGN.search(line)
         if sign and sign[1] == 'BEGIN' and not begun:
             begun = number
-        elif sign and sign[1] == 'END' and begun:
-            found.append((begun, number))
+        elif sign and sign[1] == 'END':
+            found.append((begun or (found[-1][1] + 1 if found else 1), number))
             begun = 0
     return found + ([(begun, len(lines))] if begun else [])
 
@@ -52,12 +52,16 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('file', type=Path)
-    parser.add_argument('--lines', default='', help='for example 120-180')
+    parser.add_argument('--lines', default='', help='for example 120-180, 120 or 120-')
     parser.add_argument('--find', type=re.compile, help='a regular expression of Python')
     parser.add_argument('-C', type=int, default=0, metavar='N', help='so many lines around each match')
     args = parser.parse_args(argv)
-    first, _, last = args.lines.partition('-')
-    for number, line in shown(args.file.read_text('utf-8'), int(first or 1), int(last or first or 0) or None, args.find, args.C):
+    text = args.file.read_text('utf-8')
+    signs = SIGN.findall(text)
+    if signs != ['BEGIN', 'END'] * (len(signs) // 2):
+        print('The signs of OWNER-LOCK do not fit together here. Too much is left out rather than too little. Tell the maintainer.', file=sys.stderr)
+    first, dash, last = args.lines.partition('-')
+    for number, line in shown(text, int(first or 1), int(last or (0 if dash else first) or 0) or None, args.find, args.C):
         print(f'{number}: ' + ('(OWNER-LOCK section, left out)' if line is None else line))
 
 

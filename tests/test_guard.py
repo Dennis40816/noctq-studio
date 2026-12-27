@@ -76,6 +76,12 @@ class Guard(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(reply))
         return out.get('permissionDecisionReason') if out.get('permissionDecision') == 'deny' else None
 
+    def told(self, command):
+        """The words beside a command that runs."""
+        reply = guard.answer({'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(self.work), 'session_id': f'{os.getpid()}{time.time_ns()}', 'tool_input': {'command': command}})
+        self.assertNotIn('permissionDecision', json.dumps(reply), command)
+        return (reply or {}).get('hookSpecificOutput', {}).get('additionalContext', '')
+
     def stops(self, says, *commands, tool='Bash', cwd=None):
         for command in commands:
             with self.subTest(command=command):
@@ -102,7 +108,17 @@ class Guard(unittest.TestCase):
     def test_naming_a_port_is_fine(self):
         self.runs('python tools/training_progress.py 18189', 'grep -rn "127.0.0.1:18189" docs', 'grep -n 18189 app/other.py', 'git commit -m "Say that 127.0.0.1:18189 is taken"', 'echo "never 127.0.0.1:18189"',
                   "cat > notes.md <<'EOF'\nhttp://127.0.0.1:18189 is the daily one\nEOF", 'curl http://127.0.0.1:18212/health', 'curl http://127.0.0.1:181890/', 'python tests/run_all.py lease', 'netstat -ano | grep 18189',
-                  'curl http://127.0.0.1:18212/ # not 18189')
+                  'curl http://127.0.0.1:18212/ # not 18189', 'gh issue view 3 --comment "localhost:18188 is not used"', 'codex exec "Never connect to 127.0.0.1:18189 or localhost:18188."',
+                  '[ "$url" = "http://127.0.0.1:18189" ] && echo daily', 'export NOTE="127.0.0.1:18189 is closed"', "python - <<'EOF'\n# it must not connect\nprint('127.0.0.1:18189' in open('a.md').read())\nEOF",
+                  'node tests/page/run.mjs --port 18213 --note "not 127.0.0.1:18189"')
+        self.runs("Write-Host 'http://127.0.0.1:18189'", "Set-Content -Path notes.md -Value 'never http://127.0.0.1:18189'", tool='PowerShell')
+        self.stops('正式版的埠', './run.sh http://127.0.0.1:18189', 'COMFY=http://127.0.0.1:18188 ./run.sh', 'node look.mjs --url=http://127.0.0.1:18189/x', 'python look.py -p 18189')
+        self.stops('正式版的埠', "(New-Object Net.WebClient).DownloadString('http://127.0.0.1:18189/')", "$c = New-Object Net.Sockets.TcpClient('127.0.0.1', 18189)", tool='PowerShell')
+        self.assertIsNone(self.ask('mcp__browse__execute', {'code': '// not 127.0.0.1:18189\nreturn 1'}))
+        self.assertIsNone(self.ask('TodoWrite', {'todos': [{'content': 'Nothing opens http://127.0.0.1:18189'}]}))
+        for tool, given in (('mcp__claude-in-chrome__javascript_tool', {'text': "await fetch('http://127.0.0.1:18189/')"}), ('mcp__browse__execute', {'code': "await page.goto('http://localhost:18188')"}),
+                            ('mcp__claude-in-chrome__browser_batch', {'actions': [{'input': {'url': 'http://127.0.0.1:18189'}}]})):
+            self.assertRegex(self.ask(tool, given) or '', '正式版的埠', tool)
         self.assertIsNone(self.ask('mcp__claude-in-chrome__navigate', {'url': 'http://127.0.0.1:18213/'}))
 
     def test_a_workbench_without_its_own_settings(self):
@@ -116,7 +132,15 @@ class Guard(unittest.TestCase):
     def test_programs_are_ended_by_number(self):
         self.stops('用名稱結束', 'taskkill //F //IM python.exe', 'taskkill /IM node.exe /F', 'pkill -f noctq', 'killall node')
         self.stops('用名稱結束', 'Stop-Process -Name python -Force', 'Get-Process python | Stop-Process', 'Get-Process -Name brave | Stop-Process -Force', tool='PowerShell')
-        self.runs('taskkill //F //PID 1234', 'kill 1234', 'kill $PID', 'kill -9 $!')
+        self.stops('用名稱結束', 'kill $(pgrep -f noctq_board)', 'P=$(pidof python); kill $P', 'ps aux | grep python | cut -c 1-9 | xargs kill')
+        self.stops('用名稱結束', 'Get-Process python | ForEach-Object { Stop-Process -Id $_.Id -Force }', 'Get-Process python | % { $_.Kill() }', 'Stop-Process -Id (Get-Process python).Id -Force', '(Get-Process -Name python).Kill()',
+                   'Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'" | ForEach-Object { Stop-Process -Id $_.ProcessId }', 'taskkill /F /FI "IMAGENAME eq python.exe"', '$p = Get-Process python; $p.Kill()',
+                   'Get-Process | Where-Object { $_.Name -eq "python" } | Stop-Process', tool='PowerShell')
+        self.stops('正式版的程式', 'P=$(lsof -ti :18189); kill $P', 'kill $(lsof -ti :18189)', 'for p in $(netstat -ano | grep 18189 | cut -c 70-); do taskkill //PID $p; done')
+        self.stops('正式版的程式', '$p = (Get-NetTCPConnection -LocalPort 18189).OwningProcess; Stop-Process -Id $p', tool='PowerShell')
+        self.runs('taskkill //F //PID 1234', 'kill 1234', 'kill $PID', 'kill -9 $!', 'kill 4321; echo "18189 was not touched"', 'taskkill //F //T //PID 18188', 'python x.py & P=$!; sleep 1; kill $P', 'kill $(cat server.pid)', 'grep -n ".Kill()" app/other.py')
+        self.runs('Stop-Process -Id 18188', '$p = Start-Process python -PassThru; Stop-Process -Id $p.Id', 'Get-NetTCPConnection -LocalPort 18213 | ForEach-Object { Stop-Process -Id $_.OwningProcess }',
+                  'Get-Process python; Stop-Process -Id 1234', tool='PowerShell')
         self.runs('Stop-Process -Id 1234', 'Get-CimInstance Win32_Process | Where-Object CommandLine -match "wt-work" | ForEach-Object { Stop-Process -Id $_.ProcessId }',
                   'Get-Process python | Where-Object Path -like "*wt-work*" | Stop-Process', tool='PowerShell')
 
@@ -130,13 +154,32 @@ class Guard(unittest.TestCase):
     def test_closed_commits(self):
         self.stops('提交', f'git show {self.old}', f'git show {self.old[:8]} --stat', f'git show {self.closed} --name-only', 'git show main', 'git show main:app/other.py', 'git diff main', 'git diff main..HEAD', 'git diff main HEAD -- app',
                    f'git diff {self.old}~1 HEAD', 'git log -p', 'git log -p -- app/other.py', 'git log --stat', 'git log -Sone', 'git log -G"one" --format=%h -2', 'git blame app/other.py', 'git format-patch main', 'git grep one main',
+                   'git blame -L 1,5 app/other.py', 'git blame -L 1,+3 -- app/other.py', 'git log -p -S one', 'git log -S one --oneline --name-only', 'git log -G one -- app', 'git log -p --format "%h"', 'git reflog -p -3 main',
                    'git archive main', f'git -C "{self.work}" log -p main -1', 'git cat-file -p main:app/other.py')
         self.stops('提交', 'git diff', 'git diff HEAD~1', 'git grep one', cwd=self.main)
         self.runs('git log --oneline -20', 'git log --all --format="%h %ad %s"', 'git log -p -1', 'git log --stat -2', 'git show', 'git show HEAD --stat', f'git show {self.first}:app/more.py', f'git show -s {self.closed}', 'git diff', 'git diff --stat',
-                  'git diff HEAD~1', f'git diff {self.fork}..HEAD', 'git diff --cached', 'git diff main...HEAD', 'git status', 'git merge-base main HEAD', 'git log main --format=%s', 'git grep one', 'git diff --quiet main', 'git branch --contains main', 'git fetch')
+                  'git diff HEAD~1', f'git diff {self.fork}..HEAD', 'git diff --cached', 'git diff main...HEAD', 'git status', 'git merge-base main HEAD', 'git log main --format=%s', 'git grep one', 'git diff --quiet main', 'git branch --contains main', 'git fetch', 'git reflog -5', 'git log -p -n 1', 'git log -L 1,1:app/more.py -s -1')
         self.runs('git status', 'git log --oneline', 'git merge work', cwd=self.main)
 
+    def test_files_from_a_closed_commit_are_told(self):
+        for command in ('git checkout main -- app/other.py', 'git restore --source=main app/other.py', 'git restore -s main app/other.py', f'git cherry-pick -n {self.closed}'):
+            self.assertIn('同樣不能讀', self.told(command), command)
+        for command in ('git checkout HEAD -- app/other.py', 'git checkout main', 'git restore app/other.py', f'git cherry-pick {self.first}'):
+            self.assertEqual(self.told(command), '', command)
+
+    def test_a_folder_ends_with_its_brackets(self):
+        main, work = self.main.as_posix(), self.work.as_posix()
+        self.runs(f'(cd "{main}" && git log --oneline -3); cat app/other.py', f'pushd "{main}" >/dev/null; git status; popd >/dev/null; grep -n one app/other.py', f'X=$(cd "{main}" && pwd); cat app/other.py',
+                  f"bash -c 'cd \"{main}\" && ls'; cat app/other.py")
+        self.runs(f'Push-Location "{main}"; git status; Pop-Location; Get-Content app/other.py', tool='PowerShell')
+        self.stops('不能讀', f'(cd "{work}"; ls); cat app/other.py', f'pushd "{work}"; popd; cat app/other.py', cwd=self.main)
+        self.stops('不能讀', f'(cd "{main}" && ls; cat app/other.py)')
+
     def test_a_closed_tree_is_not_read(self):
+        self.stops('不能讀', 'git ls-files app | while read f; do cat "$f"; done', cwd=self.main)
+        self.stops('不能讀', 'Get-ChildItem app -Recurse -Filter *.py | Select-String one', 'Get-ChildItem app/*.py | ForEach-Object { Get-Content $_ }', 'foreach ($f in Get-ChildItem app/*.py) { Get-Content $f }', tool='PowerShell', cwd=self.main)
+        self.runs('ls app | grep other', cwd=self.main)
+        self.runs('Get-ChildItem app -Name | Select-String other', tool='PowerShell', cwd=self.main)
         self.stops('不能讀', 'cat app/other.py', 'grep -rn one app', 'sed -n 1,5p app/other.py', 'rg one', 'head app/*.py', cwd=self.main)
         self.stops('不能讀', f'cat "{self.main.as_posix()}/app/other.py"', f'cd "{self.main.as_posix()}" && cat app/other.py', f'cd "{self.work.as_posix()}" || exit 1; cd ../..; grep one app/other.py', 'find ../../app -name "*.py" | xargs grep one',
                    'find ../../app -name "*.py" -exec cat {} +')
@@ -156,23 +199,78 @@ class Guard(unittest.TestCase):
     def test_a_folder_that_is_not_there(self):
         self.stops('沒有「', 'cd ../wt-gone; ls', 'cd ../wt-gone\npython tests/run_all.py')
         self.stops('沒有「', 'Set-Location ../wt-gone; python tests/run_all.py', tool='PowerShell')
-        self.runs('cd ../wt-gone || exit 1; ls', 'cd ../wt-gone && ls', 'cd app; ls', 'mkdir -p new; cd new; ls', 'set -e\ncd ../wt-gone\nls', 'cd "$SOMEWHERE"; ls', 'cd ../wt-gone')
+        self.runs('cd ../wt-gone || exit 1; ls', 'cd ../wt-gone && ls', 'cd app; ls', 'mkdir -p new; cd new; ls', 'set -e\ncd ../wt-gone\nls', 'cd "$SOMEWHERE"; ls', 'cd ../wt-gone',
+                  'python tools/make.py --out new1; cd new1; ls', 'npm create vite@latest demo; cd demo; npm i', '[ -d build ] && cd build; ls', 'cd nothing 2>/dev/null || cd app; ls')
 
     # The locked sections
 
     def test_locked_lines_are_not_printed(self):
         self.stops('OWNER-LOCK', 'cat app/noctq_expand.py', 'grep -A 3 "open line 20" app/noctq_expand.py', 'grep -n RULE app/*.py', 'grep -rn "sealed" app', 'grep -rnE "RULE|x" .', 'sed -n 15,25p app/noctq_expand.py', 'sed "s/a/b/" app/noctq_prompt.py',
-                   'head -30 app/noctq_expand.py', 'tail -n 22 app/noctq_expand.py', 'tail -n +10 app/noctq_expand.py', 'git show HEAD:app/noctq_expand.py', 'git grep RULE', 'git grep -n RULE -- app', 'git diff app/noctq_expand.py',
+                   'head -30 app/noctq_expand.py', 'tail -n 22 app/noctq_expand.py', 'tail -n +10 app/noctq_expand.py', 'git show HEAD:app/noctq_expand.py', 'git grep RULE', 'git grep -n RULE -- app', 'cat <app/noctq_expand.py', 'cat <<< hello\ncat app/noctq_expand.py', 'ls app/*.py | while read f; do cat "$f"; done',
                    'cat app/noctq_expand.py | grep def', 'for f in app/noctq_expand.py; do cat $f; done', 'grep -v open app/noctq_expand.py', 'grep -rn "RU[L]E" app --include=*.py', 'rg "MORE" app', r'grep -n "nothing\|MORE" app/noctq_expand.py',
                    'awk "/def/" app/noctq_expand.py', 'ls app/*.py | xargs grep RULE')
-        self.stops('OWNER-LOCK', 'Get-Content app/noctq_expand.py', 'Select-String -Path app/*.py -Pattern "RULE"', 'gc app/noctq_expand.py -TotalCount 30', 'Get-Content app/noctq_expand.py -Raw | Select-String def', tool='PowerShell')
+        self.stops('OWNER-LOCK', 'Get-ChildItem app/*.py | Select-String "MORE"', 'Get-Content app/noctq_expand.py', 'Select-String -Path app/*.py -Pattern "RULE"', 'gc app/noctq_expand.py -TotalCount 30', 'Get-Content app/noctq_expand.py -Raw | Select-String def', tool='PowerShell')
         for given in ({}, {'offset': 10, 'limit': 20}, {'offset': 23}):
             self.assertRegex(self.ask('Read', {'file_path': str(self.work / 'app/noctq_expand.py'), **given}), 'OWNER-LOCK')
         for given in ({'path': 'app'}, {}, {'path': 'app/noctq_expand.py'}, {'glob': '*.{py,js}'}, {'path': 'app', 'type': 'py'}):
             self.assertRegex(self.ask('Grep', {'pattern': 'RULE', 'output_mode': 'content', **given}), 'OWNER-LOCK', given)
         self.assertRegex(self.ask('Grep', {'pattern': 'open line 20', 'output_mode': 'content', 'path': 'app', '-A': 2}), 'OWNER-LOCK')
 
+    def test_a_patch_beside_a_locked_section(self):
+        path, out = self.work / 'app/noctq_expand.py', '-- . ":!app/noctq_prompt.py" ":!app/noctq_expand.py"'
+        self.addCleanup(self.git, self.work, 'checkout', '-q', 'HEAD', '--', '.')
+        self.put(path, LOCKED.replace('open line 20\n', 'open line twenty\n'))
+        self.assertIn(SECRET, self.git(self.work, 'diff'))
+        self.stops('OWNER-LOCK', 'git diff', 'git diff -- app', 'git diff app/noctq_expand.py', 'git diff --color --word-diff', 'git diff HEAD | grep def', 'git add -A && git diff --cached', 'git commit -qam x && git show', 'git commit -qam x; git log -p -1')
+        self.runs('git diff -U0', 'git diff -U0 app/noctq_expand.py', f'git diff {out}', 'git diff --stat', 'git diff | wc -l', 'git diff > x.patch', 'git diff -- tests', f'git diff {self.fork}..HEAD {out}', 'git show HEAD -- . ":(exclude)app/noctq_expand.py"')
+        self.put(path, LOCKED.replace('def later_1()', 'def later_x()'))
+        self.assertIn('MORE', self.git(self.work, 'diff', '-U0'), 'the heading of a part is the line above')
+        self.stops('OWNER-LOCK', 'git diff', 'git diff -U0')
+        self.runs('git -c diff.default.xfuncname="^-$" diff -U0')
+        self.put(path, LOCKED.replace('def later_9()', 'def later_x()'))
+        self.runs('git diff', 'git diff app/noctq_expand.py')
+        self.git(self.work, 'switch', '-q', '-c', 'beside')
+        self.addCleanup(self.git, self.work, 'switch', '-q', 'work')
+        self.put(path, LOCKED.replace('open line 20\n', 'open line twenty\n'))
+        self.save(self.work, 'Beside')
+        self.stops('OWNER-LOCK', 'git show', 'git log -p -1', 'git diff HEAD~1', 'git diff HEAD~1 -- app')
+        self.runs('git show --stat', 'git show -U0', f'git show {out}', 'git log -p -1 -- tests')
+
+    def test_a_program_that_prints_a_locked_file_is_told(self):
+        self.assertIn('open_lines.py', self.told('''python -c "print(open('app/noctq_expand.py').read())"'''))
+        self.assertEqual(self.told('''python -c "import ast; ast.parse(open('app/noctq_expand.py').read())"'''), '')
+
+    def test_the_file_tools_of_desktop_commander(self):
+        tool, file = 'mcp__plugin_desktop-commander_desktop-commander__', str(self.work / 'app/noctq_expand.py')
+        for name, given in (('read_file', {'path': file}), ('read_file', {'path': file, 'offset': 19, 'length': 5}), ('read_file', {'path': file, 'offset': -30}), ('read_multiple_files', {'paths': ['x', file]}),
+                            ('start_search', {'path': str(self.work / 'app'), 'pattern': 'RULE = "', 'searchType': 'content', 'literalSearch': True}), ('interact_with_process', {'pid': 1, 'input': f"Get-Content '{file}'"}),
+                            ('edit_block', {'file_path': file, 'old_string': 'MORE = 1', 'new_string': 'MORE = 2'}), ('write_file', {'path': file, 'content': 'x'})):
+            self.assertRegex(self.ask(tool + name, given) or '', 'OWNER-LOCK', name)
+        for name, given in (('read_file', {'path': file, 'length': 20}), ('start_search', {'path': str(self.work / 'app'), 'pattern': 'RULE'}), ('write_file', {'path': file, 'content': 'x', 'mode': 'append'}), ('list_directory', {'path': file}),
+                            ('start_search', {'path': str(self.work / 'app'), 'pattern': 'RULE', 'searchType': 'content', 'filePattern': '*.js'}), ('interact_with_process', {'pid': 1, 'input': 'print(1)'})):
+            self.assertIsNone(self.ask(tool + name, given), name)
+        listed = json.loads((ROOT / '.claude/settings.json').read_text('utf-8'))['hooks']['PreToolUse'][0]['matcher'].split('|')
+        self.assertLessEqual({tool + n for n in ('read_file', 'read_multiple_files', 'start_search', 'interact_with_process', 'edit_block', 'write_file')} | {'mcp__claude-in-chrome__javascript_tool'}, set(listed))
+
+    def test_folders_that_the_maintainer_closed(self):
+        daily = self.main.parent / 'Daily'
+        self.put(daily / 'data/history.json', '{}')
+        read = lambda: [self.ask('Bash', {'command': f'cat "{daily.as_posix()}/data/history.json"'}), self.ask('Read', {'file_path': str(daily / 'data/history.json')}), self.ask('Grep', {'pattern': 'x', 'path': str(daily)})]  # noqa: E731
+        with mock.patch.object(guard, 'HERE', self.work / 'tools'):
+            self.assertEqual(read(), [None] * 3)
+            self.put(self.main / guard.CLOSED_FOLDERS, f'# the daily one\n{daily}\n')
+            self.addCleanup((self.main / guard.CLOSED_FOLDERS).unlink)
+            for reason in read():
+                self.assertRegex(reason or '', '不能讀的資料夾')
+            self.runs('cat app/other.py', f'cat "{daily.as_posix()}2/x"', f'ls "{daily.as_posix()}"')
+
+    def test_a_loop_does_not_hold_up_the_hook(self):
+        started = time.monotonic()
+        self.runs('for p in a b c d e f g h; do python -c "$p $p $p $p $p $p $p $p"; done', 'for a in 1 2 3 4 5 6 7 8 9; do for b in 1 2 3 4 5 6 7 8 9; do for c in 1 2 3 4 5 6 7 8 9; do for d in 1 2 3 4 5 6 7 8 9; do echo $a $b$c$d$a; done; done; done; done')
+        self.assertLess(time.monotonic() - started, 1)
+
     def test_the_open_lines_can_be_read(self):
+        self.runs("sed -n '26,40p;40q' app/noctq_expand.py", 'cat < app/other.py')
         self.runs('grep -n "def later" app/noctq_expand.py', 'grep -rn "one = " app', 'grep -n -o "OWNER-LOCK [A-Z]*" app/noctq_expand.py', 'grep -rln RULE app', 'grep -c RULE app/noctq_expand.py', 'sed -n 1,15p app/noctq_expand.py',
                   "sed -n '26,40p' app/noctq_expand.py", 'head -5 app/noctq_expand.py', 'tail -5 app/noctq_expand.py', "awk 'NR<21||NR>24' app/noctq_expand.py | grep def", 'sha256sum app/noctq_expand.py', 'cat app/noctq_expand.py | wc -l',
                   'cp app/noctq_expand.py x.py', 'python -m py_compile app/noctq_expand.py', 'grep -rn RULE app --exclude=noctq_expand.py --exclude=noctq_prompt.py', 'rg RULE app -g "!noctq_expand.py" -g "!noctq_prompt.py"',
@@ -201,11 +299,22 @@ class Guard(unittest.TestCase):
     def test_a_push_needs_a_scan(self):
         self.stops('掃描', 'git push', 'git push origin work', 'git push -u origin HEAD:refs/heads/work')
         self.runs('git push origin --delete old', 'git push --dry-run')
-        note = self.main / '.git/noctq_scanned'
-        note.write_text(self.git(self.work, 'rev-parse', 'HEAD^{tree}') + '\n')
-        self.addCleanup(note.unlink)
+        scan = 'python tools/scan_private.py --untracked --commits'
+        self.runs(f'{scan} && git push origin work', f'git add -A && git commit -qm x && {scan} && git push', f'set -e\n{scan}\ngit push')
+        self.stops('掃描', f'{scan}; git push', f'{scan} | tail -1 && git push', f'{scan} && git commit -qm x && git push', 'python tools/scan_private.py && git push')
+        note = self.main / '.git/noctq_scanned.d' / self.git(self.work, 'rev-parse', 'HEAD')
+        self.put(note, 'words')
+        self.addCleanup(shutil.rmtree, note.parent)
         self.runs('git push', 'git push origin work', 'git push -u origin HEAD:refs/heads/work')
-        self.stops('掃描', 'git push origin main')
+        self.assertEqual(self.told('git push'), '')
+        self.stops('掃描', 'git push origin main', 'git add -A && git commit -qm "New" && git push origin work', "git commit -m \"$(cat <<'EOF'\nDon't show it twice\nEOF\n)\" && git push origin work")
+        self.stops('stash', "git commit -m \"$(cat <<'EOF'\nDon't show it twice\nEOF\n)\"\ngit stash pop")
+        self.stops('掃描', 'git commit -qam New; git push', tool='PowerShell')
+        self.put(note, 'no words')
+        self.assertIn('個人字詞', self.told('git push'))
+        self.git(self.work, 'commit', '-q', '--allow-empty', '-m', 'The same files')
+        self.addCleanup(self.git, self.work, 'reset', '-q', 'HEAD~1')
+        self.stops('掃描', 'git push')
 
     def test_a_page_without_a_word_in_the_guide_is_told_once(self):
         self.put(self.work / 'board_ui/board.js', '// another page\n')
@@ -243,6 +352,10 @@ class Guard(unittest.TestCase):
         self.assertEqual(done.returncode, 0)
         self.assertNotIn('permissionDecision', json.loads(done.stdout)['hookSpecificOutput'])
         self.assertIn('沒有查成', json.loads(done.stdout)['hookSpecificOutput']['additionalContext'])
+        for raw in (b'null', b'[]', b'"x"', b'1'):
+            self.assertEqual(self.hook(None, raw=raw).returncode, 0, raw)
+        done = self.hook(None, raw=b'\xef\xbb\xbf' + json.dumps({'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(self.work), 'tool_input': {'command': 'git stash'}}).encode())
+        self.assertIn(b'deny', done.stdout)
         for given in ({}, {'command': None}, {'command': 'echo "never closed'}, {'command': "cat <<'EOF'\nno end"}, {'command': '$(((`'}, {'command': '\0'}, {'command': 'grep'}, {'command': 'git'}, {'command': 'cd'}, {'command': 'sed -n'}):
             with self.subTest(given=given):
                 self.assertIsNone(self.ask('Bash', given))
@@ -262,9 +375,22 @@ class Guard(unittest.TestCase):
 
     def test_everybody_hears_the_rules(self):
         for event in ('SessionStart', 'SubagentStart'):
-            words = guard.answer({'hook_event_name': event})['hookSpecificOutput']['additionalContext']
-            self.assertIn('AGENTS.md', words)
+            words = guard.answer({'hook_event_name': event, 'cwd': str(self.work)})['hookSpecificOutput']['additionalContext']
             self.assertLess(len(words), 4000)
+            for tool in re.findall(r'"([^"]+/tools/\w+\.py)"', words):
+                self.assertTrue(Path(tool).is_file(), tool)
+            self.assertIn('open_lines.py"', words, 'an older worktree does not have it')
+            self.assertIn(f'"{ROOT.as_posix()}/tools/guard.py" rules', words)
+        self.put(self.work / 'AGENTS.md', 'rules')
+        self.addCleanup((self.work / 'AGENTS.md').unlink)
+        self.put(self.main / 'AGENTS.md', 'rules')
+        self.addCleanup((self.main / 'AGENTS.md').unlink)
+        named = guard.welcome(self.work).rpartition('完整規則：')[2]
+        self.assertEqual(named, f'{self.work.as_posix()}/AGENTS.md')
+        self.assertIsNone(self.ask('Read', {'file_path': named}), 'the way that is named is open')
+        self.assertTrue(guard.welcome(self.main).endswith(' rules'), 'the copy of a closed tree is not named')
+        said = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/guard.py'), 'rules'], capture_output=True, check=True).stdout.decode()
+        self.assertEqual(said.split(), (ROOT / 'AGENTS.md').read_text('utf-8').split())
         settings = json.loads((ROOT / '.claude/settings.json').read_text('utf-8'))['hooks']
         self.assertEqual(set(settings), {'PreToolUse', 'PostToolUse', 'SessionStart', 'SubagentStart'})
         for groups in settings.values():
@@ -289,6 +415,23 @@ class OpenLines(unittest.TestCase):
 
     def test_a_section_without_an_end(self):
         self.assertEqual(open_lines.sections('a\n# OWNER-LOCK BEGIN\nb\nc\n'), [(2, 4)])
+
+    def test_a_section_without_a_beginning(self):
+        self.assertEqual(open_lines.sections('a\n# OWNER-LOCK BEGN\nb\n# OWNER-LOCK END\nc\n'), [(1, 4)])
+        self.assertEqual(open_lines.sections('# OWNER-LOCK BEGIN\n# OWNER-LOCK END\na\n# OWNER-LOCK END\nc\n'), [(1, 2), (3, 4)])
+
+    def test_what_is_printed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def said(*words, text=LOCKED):
+                (Path(folder) / 'a.py').write_text(text, 'utf-8')
+                done = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/open_lines.py'), str(Path(folder) / 'a.py'), *words], capture_output=True, check=True)
+                self.assertNotIn(SECRET.encode(), done.stdout + done.stderr)
+                return done.stdout.decode().splitlines(), done.stderr.decode()
+            self.assertEqual((len(said()[0]), said()[1]), (41, ''))
+            for words, first, last, many in ((('--lines', '19-26'), '19: ', '26: ', 5), (('--lines', '43-'), '43: ', '44: ', 2), (('--lines', '43'), '43: ', '43: ', 1), (('--lines', '-2'), '1: ', '2: ', 2), (('--find', 'line 20|later_1\\(', '-C', '5'), '15: ', '30: ', 13)):
+                got = said(*(f'{words[0]}={words[1]}', *words[2:]))[0]
+                self.assertEqual((got[0].startswith(first), got[-1].startswith(last), len(got)), (True, True, many), (words, got))
+            self.assertIn('do not fit', said(text=LOCKED.replace('BEGIN', 'BEGN'))[1])
 
 
 if __name__ == '__main__':

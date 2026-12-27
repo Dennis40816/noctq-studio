@@ -9,13 +9,15 @@ A new check belongs here when the same thing went wrong twice. Put a case into t
 import argparse
 import ast
 import json
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
+from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import open_lines  # noqa: E402
@@ -35,6 +37,17 @@ class Finding(NamedTuple):
 
 def read(path):
     return path.read_text('utf-8', 'replace') if path.is_file() else ''
+
+
+def of_git(root, *kinds):
+    """The files that everybody else gets, with their exact names. None when this is no folder of Git."""
+    if not (Path(root) / '.git').exists():
+        return None
+    try:
+        done = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', *(kinds or ('--cached', '--others')), '--exclude-standard'], capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError:
+        return None
+    return None if done.returncode else {n for n in done.stdout.decode('utf-8', 'replace').split('\0') if n}
 
 
 def line_of(text, at):
@@ -82,8 +95,8 @@ def headers(root):
     for path in sorted([*(root / 'app').glob('*.py'), *(root / 'tools').glob('*.py'), *(root / 'tests').glob('*.py')]):
         if not re.match(r'(?:#[^\n]*\n|\s)*[rR]?("""|\'\'\')', read(path)):
             yield Finding(path.relative_to(root).as_posix(), 1, '第一行要用 docstring 說明這個檔案做什麼。')
-    for path in sorted((root / 'board_ui').glob('*')):
-        if path.suffix in ('.js', '.css') and not re.match(r"\s*(?:'use strict';\s*)?(?:/\*|//)", read(path)):
+    for path in sorted([*(root / 'board_ui').glob('*'), *(root / 'tests').glob('*.cjs'), *(root / 'tests/page').glob('*.mjs')]):
+        if path.suffix in ('.js', '.css', '.cjs', '.mjs') and not re.match(r"\s*(?:'use strict';\s*)?(?:/\*|//)", read(path)):
             yield Finding(path.relative_to(root).as_posix(), 1, '開頭要用註解說明這個檔案做什麼。')
 
 
@@ -107,7 +120,7 @@ def alone(root):
     """A test that loads the program reads its settings first. Without tests/alone.py these are the ones of the daily workbench, with its ports."""
     for path in sorted((root / 'tests').glob('test_*.py')):
         text = read(path)
-        first = re.search(r'^[ \t]*(?:import|from) (?:noctq_\w+|train_style)\b', text, re.M)
+        first = re.search(r'''^[ \t]*(?:from|import(?:[ \w.]+,)*) +(?:noctq_\w+|train_style)\b|import_module\(['"](?:noctq_|train_style)''', text, re.M)
         safe = re.search(r'^import alone\b', text, re.M)
         if first and not (safe and safe.start() < first.start()):
             yield Finding(path.relative_to(root).as_posix(), line_of(text, first.start()), '載入程式之前要先 import alone。單獨執行這個檔時，才不會用到正式版的埠和顯示卡排隊檔。')
@@ -117,21 +130,39 @@ def slug(heading):
     return re.sub(r'[^\w\- ]', '', re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', heading).strip().lower()).replace(' ', '-')
 
 
+def headings(text):
+    """What a link can name. The second of two equal ones ends with -1, and a # in an example is none."""
+    found = {}
+    for heading in re.findall(r'^#+ (.+)$', re.sub(r'(?ms)^ *(```|~~~).*?^ *\1', '', text), re.M):
+        name = slug(heading)
+        found[name] = found.get(name, -1) + 1
+        if found[name]:
+            found.setdefault(f'{name}-{found[name]}', 0)
+    return set(found)
+
+
 def documents(root):
-    """Links, headings and files that the documents name are there."""
+    """Links, headings and files that the documents name are there, for everybody who gets the files from Git."""
     names = {p.name for folder in ('app', 'board_ui', 'tests', 'tools', 'comfy_nodes') for p in (root / folder).rglob('*') if p.is_file()} | {p.name for p in root.glob('*')}
+    shared = of_git(root)
+    folders = {str(up) for n in shared or () for up in PurePosixPath(n).parents}
     for path in sorted([*root.glob('*.md'), *(root / 'docs').glob('*.md')]):
         text, file = read(path), path.relative_to(root).as_posix()
-        if file == 'CLAUDE.md':  # Private notes of this computer.
+        if file == 'CLAUDE.md' or shared is not None and file not in shared:  # Private notes of this computer.
             continue
         for m in re.finditer(r'\]\(([^)\s]+)\)', text):
-            target, _, place = m[1].partition('#')
+            target, _, place = unquote(m[1]).partition('#')
             if re.match(r'[a-z]+:', target):
                 continue
-            there = path.parent / target if target else path
+            named = posixpath.normpath(posixpath.join(posixpath.dirname(file), target)) if target else file
+            if named.startswith('..'):  # A page of GitHub, such as ../../issues.
+                continue
+            there = root / named
             if not there.exists():
                 yield Finding(file, line_of(text, m.start()), f'連結的檔案不存在：{target}')
-            elif place and there.suffix == '.md' and place not in {slug(h) for h in re.findall(r'^#+ (.+)$', read(there), re.M)}:
+            elif shared is not None and named not in shared and named not in folders:
+                yield Finding(file, line_of(text, m.start()), f'別人拿不到連結的檔案：{target}。它被 Git 忽略，或大小寫不同。')
+            elif place and there.suffix == '.md' and place not in headings(read(there)):
                 yield Finding(file, line_of(text, m.start()), f'連結的標題不存在：#{place}')
         for m in re.finditer(r'`((?:(?:app|board_ui|tests|tools|docs|comfy_nodes)/)?[\w./-]+\.(?:py|js|mjs|cjs|css|html|ps1))`', text):
             if m[1].endswith('.py') and not re.match(r'(?:app|tests|tools|docs|comfy_nodes)/|noctq_|test_', m[1]) or m[1].endswith('.mjs') and '/' not in m[1]:
@@ -155,8 +186,8 @@ def flows(root):
     at = text.find('const flows = {')
     if at < 0:
         return
-    for m in re.finditer(r'^  (?:async )?([A-Za-z]\w*)(?:\(\)| *:)', text[at:], re.M):
-        if f"'{m[1]}'" not in tests:
+    for m in re.finditer(r'^  (?:async )?([A-Za-z]\w*)(?:\([^)\n]*\) *\{| *:)', text[at:], re.M):
+        if f"'{m[1]}'" not in tests and not re.search(rf'\bflows\.{m[1]}\b', text):  # One that another flow calls does run.
             yield Finding('tests/page/flows.mjs', line_of(text, at + m.start()), f'流程 {m[1]} 沒有登記在 tests/test_page.py，所以從來不會執行。')
 
 
@@ -176,14 +207,19 @@ def check(root=ROOT, checks=CHECKS):
 
 
 def syntax(root, files=None):
+    """files: only these, for the hook. Without them it was asked for, so it says when it could not look."""
     node = shutil.which('node')
+    if not node:
+        return [] if files is not None else [Finding('board_ui', 0, '找不到 Node，所以沒有檢查 JavaScript 語法。')]
     files = files if files is not None else sorted((Path(root) / 'board_ui').glob('*.js'))
-    if not node or not files:
-        return []
+
+    def one(file):
+        done = subprocess.run([node, '--check', str(file)], capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        said = done.stderr.decode('utf-8', 'replace').splitlines()
+        line = re.search(r':(\d+)$', said[0]) if said else None
+        return done.returncode and Finding(file.relative_to(root).as_posix(), int(line[1]) if line else 0, '語法錯誤：' + next((x for x in said if 'Error' in x), '見 node --check'))
     with ThreadPoolExecutor(8) as pool:
-        done = pool.map(lambda f: subprocess.run([node, '--check', str(f)], capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)), files)
-        return [Finding(f.relative_to(root).as_posix(), 0, '語法錯誤：' + next((x for x in d.stderr.decode('utf-8', 'replace').splitlines() if 'Error' in x), '見 node --check'))
-                for f, d in zip(files, done) if d.returncode]
+        return [f for f in pool.map(one, files) if f]
 
 
 def about(root, path):
@@ -199,6 +235,8 @@ def about(root, path):
             ast.parse(read(path))
         except SyntaxError as exc:
             return [Finding(file, exc.lineno or 0, f'語法錯誤：{exc.msg}')]
+    if path.suffix in ('.cjs', '.mjs'):
+        wanted.append(headers)
     if file in ('app/noctq_config.py', 'noctq.example.json'):
         wanted.append(settings)
     if path.suffix == '.md':
@@ -231,6 +269,8 @@ def main(argv=None):
     found = check(args.root) + (syntax(args.root) if args.syntax else []) + (list(locked_since(args.root, args.locked_since)) if args.locked_since else [])
     for one in found:
         print(f'{one.where}: {one.says}')
+    if new := sorted(n for n in of_git(args.root, '--others') or () if n.split('/')[0] in ('app', 'board_ui', 'tests', 'tools', 'docs')):
+        print(f'還沒有 git add：{"、".join(new[:12])}{" 等" if len(new) > 12 else ""}')
     print(f'檢查完成，{len(found)} 處要處理。')
     return 1 if found else 0
 

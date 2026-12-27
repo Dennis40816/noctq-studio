@@ -1,4 +1,5 @@
 'use strict';
+// The line that says how a picture is drawn, and which place an old name finds. See board_ui/howto.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const how = new Function(source + 'return {lineParts,oddParts,finds};')();
