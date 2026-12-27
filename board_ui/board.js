@@ -4717,11 +4717,13 @@ function createStudio(){
   else if(j&&!resultView&&j===job)resultView=true;
   caret();
  }
- el('canvasEdit').onclick=begin;document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
+ // The one press that also opens the keyboard: it asks for a place to write.
+ el('canvasEdit').onclick=()=>{if(!onward)return begin();toHome();prompt.focus({preventScroll:true});};document.querySelector('.skip').onclick=e=>{e.preventDefault();begin();};
  // The switch is the only thing that turns a sentence from one picture to a new one.
  el('modeNew').onclick=()=>toNew();el('modeEdit').onclick=begin;
  el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
  // The bar, and what stands above the words. While a picture is edited, the box itself says when it would change another one.
+ let onward=false; // The picture is still drawn, so the bar leads to the next sentence.
  function renderNext(){
   const on=resultView&&!job.archived_at,j=editable(),words=shorten(wordsFor(j),120),here=wall||!j||ours(j);
   desktop.classList.toggle('looking',on&&!making);el('backToLook').hidden=!making;
@@ -4737,9 +4739,9 @@ function createStudio(){
   el('modeEdit').lastChild.textContent=base&&other?'改別張':base||j?'改這張':'改照片';el('circleOpen').hidden=!editing;el('circleOpen').lastChild.textContent=regionFile?'改選區':'圈一塊';el('circleOpen').classList.toggle('on',!!regionFile);
   // The bar: a sentence that waits says what it is for. Else its left half means this picture. Of a series one is chosen first.
   noctqApart.draw(making&&!prompt.value.trim());el('modeNew').classList.toggle('waits',!!base&&!!aside.text.trim());
-  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',waits=!words&&drawn&&!j,kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(waits?'畫好就能改':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
+  const bar=el('canvasEdit'),drawn=!resultView&&job&&!job.result&&job.status!=='failed',again=onward=!words&&(drawn&&!j||!onWall()&&!!asWhole()),kept=!words&&here&&keptBase()&&job&&(!previous||previous.id!==j?.id),told=words||(again?'再寫一句':kept?'改固定的底圖':!resultView&&job?.result&&j?j===job?'接著改新的那張':'改這張原圖':'想改哪裡？');
   desktop.classList.toggle('drafted',!!words);put(el('barPicture'),here&&(words||keptBase())?small??'':!job&&base?small:j?thumb(j):'');
-  bar.disabled=waits;bar.hidden=!words&&(!onWall()&&!!asWhole()||!waits&&!j&&!base);el('barMark').hidden=waits;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
+  bar.hidden=!words&&!again&&!j&&!base;el('barMark').hidden=again;if(el('barWords').textContent!==told)el('barWords').textContent=told;el('barOn').hidden=!words;
   bar.setAttribute('aria-label',words?(base||!here?'接著寫要改的地方：':'接著寫新的圖：')+words:told);
   const unsent=!home&&!!aside.text.trim(),way='回主頁'+(unsent?'，有一句還沒送出':'');el('newPicture').classList.toggle('waits',unsent);if(el('newPicture').title!==way){el('newPicture').title=way;el('newPicture').setAttribute('aria-label',way);}foldRefs();
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.

@@ -250,7 +250,7 @@ button.cell{cursor:pointer}
 @media(hover:hover){.bar>button:hover:not(:disabled){background:color-mix(in srgb,var(--raised2),#fff 7%)}}
 :is(.bar>button,.round):active:not(:disabled){background:color-mix(in srgb,var(--raised2),#fff 13%)!important}
 #canvasEdit{flex:1;min-width:0;gap:var(--s2);padding:0 var(--s4) 0 var(--s2);border-radius:28px;text-align:left;color:var(--dim)}
-#canvasEdit:disabled{color:var(--faint);padding-left:var(--s4)}
+#canvasEdit:has(>#barMark[hidden]){padding-left:var(--s4)}
 #barMark{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:20px 12px 12px 20px;overflow:hidden;background:var(--press);color:var(--text);font-size:13px;font-weight:600}
 #barMark>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #barMark>img:not([hidden])+span{display:none}
@@ -299,7 +299,7 @@ button.cell{cursor:pointer}
  #desktop:not(.making,[data-view=home]) #form{display:flex;position:absolute;z-index:-1;inset:auto 0 0;margin:auto;height:0;min-height:0;padding:0;overflow:hidden;visibility:hidden;pointer-events:none}
  #desktop:not(.making,[data-view=home]) #prompt{visibility:visible;opacity:0;flex:none;height:40px;min-height:0;max-height:40px;field-sizing:fixed}
  #desktop:not([data-view=home]) .composer:has(#prompt:focus) .bar{box-shadow:0 0 0 1px #ffffff2e,var(--lift)}
- #desktop:not(.making) .composer:has(#prompt:focus) #canvasEdit:not(:disabled) #barWords::before{content:"";display:inline-block;width:1.5px;height:1.15em;margin:0 var(--s1) 0 0;vertical-align:-.2em;background:var(--text);animation:caret 1.1s steps(1) infinite}
+ #desktop:not(.making) .composer:has(#prompt:focus) #canvasEdit #barWords::before{content:"";display:inline-block;width:1.5px;height:1.15em;margin:0 var(--s1) 0 0;vertical-align:-.2em;background:var(--text);animation:caret 1.1s steps(1) infinite}
 }
 @keyframes caret{50%{opacity:0}}
 #form{position:relative;display:flex;flex-direction:column;gap:var(--s2);width:min(760px,100%);max-height:calc(100dvh - 68px);padding:var(--s4);border-radius:26px;background:var(--raised)}

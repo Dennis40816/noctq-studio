@@ -908,6 +908,21 @@ const flows = {
     await control({steps_delay: .4}); await film('雪落在湖面上'); await p.until(`noctqFilms.ended()?.state==='done'`, 'it is ready'); await p.until(`/影片做好了/.test(${isle.says}+${isle.told})`); await look('ready'); await isle.open(); await look('ready-open');
     await p.touch(false); await p.size(1440, 900); await isle.shut(); await control({steps_delay: 1.5}); await film('雲慢慢飄過山頂'); await p.until(`noctqFilms.going()?.share>0`); await isle.open(); await look('island-wide'); await isle.press('film'); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!document.querySelector('#watch').hidden`, 'the video on its page'); await control({steps_delay: .01});
   },
+  // While a picture is drawn, the bar below it leads to the next sentence. What was written for a change waits where it was.
+  async onemore() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `onemore-${name}.png`)); } }, says = text('#barWords'), line = `(data.line??[]).map(x=>x.text)`;
+    await p.phone(390, 844); await p.go(HOME); await make('一座橋'); assert.equal(await p.run(says), '想改哪裡？'); await p.click('#canvasEdit'); await p.type('#prompt', '把橋換成藍色'); await p.click('#backToLook');
+    await control({steps_delay: 1}); await p.click('#newPicture'); await send('一座塔'); await p.until(`!!data.active&&!studio.home()&&${shown('#canvasWaiting')}`, 'the tower is drawn'); await sleep(300);
+    // One picture: the words of the change belong to the bridge, so the bar is free here.
+    for (const [w, h] of [[412, 836], [360, 740], [1440, 900]]) { if (w > 900) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(150); assert.deepEqual(await p.run(`[${shown('#canvasEdit')},${says},document.querySelector('#canvasEdit').disabled,document.querySelector('#canvasEdit').getAttribute('aria-label')]`), [true, '再寫一句', false, '再寫一句'], 'at ' + w); assert.deepEqual([...await p.run(OVERLAPS), ...w < 900 ? await p.run(SMALL) : []], []); await look('one-' + w); }
+    await p.phone(390, 844); await fingersOf(p).press((await fingersOf(p).box('#canvasEdit')).slice(0, 2)); await p.until(`studio.home()&&document.activeElement===prompt&&prompt.value===''`, 'the empty box at home, with the caret in it');
+    await p.type('#prompt', '一匹馬'); await p.click('#submit'); await p.until(`${line}.includes('一匹馬')&&!!data.active`, 'it waits behind the first one'); await p.run(`document.querySelector('#lineOpen').click()`); await p.until(`queueDialog.open&&['一座塔','一匹馬'].every(w=>[...document.querySelectorAll('#queueList b')].some(b=>b.textContent===w))`, 'both are in the queue'); await look('queue'); await p.click('#queueDialog .image-preview-close');
+    await control({steps_delay: .01}); await p.until(finished(3)); await p.run(`studio.show(data.jobs[0])`); await sleep(200); assert.equal(await p.run(says), '想改哪裡？', 'the picture is ready');
+    await p.run(`studio.show(data.jobs.find(j=>j.prompt==='一座橋'))`); await p.until(`${says}==='把橋換成藍色'`, 'the words of the change are still there'); await look('kept');
+    // A series: the same bar, and the choice between the pictures comes back when it is ready.
+    await p.click('#newPicture'); await control({steps_delay: .5}); await p.click('#setOpen'); await p.click('#countMenu [data-count="2"]'); await p.run('openSet(false)'); await send('兩艘小船'); await p.until(`document.querySelectorAll('#canvasSet .cell').length===2&&${shown('#canvasEdit')}`, 'two are drawn'); assert.equal(await p.run(says), '再寫一句'); assert.deepEqual(await p.run(OVERLAPS), []); await look('series');
+    await p.click('#canvasEdit'); await p.until(`studio.home()&&document.activeElement===prompt&&prompt.value===''`); await control({steps_delay: .01}); await p.until(finished(5));
+  },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
     const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
@@ -1368,7 +1383,7 @@ const flows = {
     const sizes = selector => p.run(`(()=>{const r=[...document.querySelectorAll('${selector}')].map(c=>c.getBoundingClientRect());return [r.length,new Set(r.map(x=>Math.round(x.width)+'x'+Math.round(x.height))).size,r.map(x=>[x.x,x.y].map(Math.round).join()).join(' ')]})()`);
     await p.until(`document.querySelectorAll('#canvasSet .cell').length===4&&!!document.querySelector('#canvasSet .drawing')`, 'a place for each'); const four = await sizes('#canvasSet .cell'); assert.deepEqual(four.slice(0, 2), [4, 1], 'all of one size'); await tidy('four are drawn');
     await p.until(`document.querySelectorAll('#canvasSet .ready img').length>0`, 'the first one'); assert.deepEqual(await sizes('#canvasSet .cell'), four, 'nothing moves');
-    assert.equal(await p.run(shown('#canvasEdit')), false, 'which one would it be');
+    assert.deepEqual(await p.run(`[${shown('#canvasEdit')},${text('#barWords')}]`), [true, '再寫一句'], 'the next sentence can be written meanwhile');
     await p.until(finished(6)); await openSeries(4, '#aboutMates .whole'); await p.until(`document.querySelectorAll('.batch-open img.is-loaded').length===4`, 'all four are ready');
     const laid = await sizes('.batch-open'); assert.deepEqual(laid.slice(0, 2), [4, 1], 'the four results have equal space'); await tidy('four are done'); await phones('four pictures');
     assert.deepEqual(await sizes('.batch-open'), laid, 'nothing moved'); await p.click(seriesItem(2)); await p.until(`imagePreview.open&&${seriesPage(4)}`); const batch = 'data.last_batch.ids';
