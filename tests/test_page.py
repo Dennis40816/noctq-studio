@@ -121,7 +121,7 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
-            if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
+            if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('film', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
@@ -131,7 +131,7 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True, 'basalt': True}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
-            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
+            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name in ('steps', 'advised') else '',
                               **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}),
                               **({'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M'} if name == 'phone' else {}),
                               **({'helper_clip': 'other_uncensored.safetensors', 'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',
@@ -191,7 +191,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'leaveout', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'leaveout', 'advised', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))

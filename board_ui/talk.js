@@ -522,7 +522,10 @@ function createTalk(){
   const b=e.target.closest('[data-do]');if(!b)return;
   const words=(b.closest('.code')?.querySelector('pre')??b.closest('.next-step').querySelector('p')).textContent;
   if(b.dataset.do==='copy')void copy(words,'已複製。');else if(b.dataset.do==='ask')caret(box);
-  else if(b.dataset.do==='next'){if(matchMedia('(max-width:1180px)').matches)close(false);void takeNext(words,b.dataset);}else toPrompt(words);
+  else if(b.dataset.do==='set')b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));
+  else if(b.dataset.do==='next'){if(matchMedia('(max-width:1180px)').matches)close(false);
+   void takeNext(words,b.dataset,[...b.closest('.next-step').querySelectorAll('[data-do=set][aria-pressed=true]')].map(x=>[x.dataset.key,x.dataset.value]));}
+  else toPrompt(words);
  };
  function toPrompt(words){
   if(matchMedia('(max-width:1180px)').matches)close(false); // The panel lies over the box there.

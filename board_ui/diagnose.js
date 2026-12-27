@@ -55,9 +55,9 @@ function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>fil
 function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
  const list=all=>all.join('、');
  return ['改圖和畫新圖都有：','- 畫質：'+quality.join('／')+'。',
-  turbo&&'- 步數：完整／加速。在「進階」裡。畫新圖預設是完整，加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。改圖預設是加速，改動作、顏色和表情都比完整準。',
+  turbo&&'- 步數：加速／完整／40 步。在「進階」裡。畫新圖預設是完整，加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。改圖預設是加速，改動作、顏色和表情都比完整準。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不指定'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
-  '- 不要出現：寫不要的東西。改圖時由補寫改成那裡應該是什麼樣子。','- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
+  '- 不要出現：寫不要的東西。改圖時由補寫改成那裡應該是什麼樣子，所以補寫關著就沒有作用。','- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫幾張，只有種子不同。',
   '只有改圖時有：','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 局部：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
   '- 畫面範圍：原圖比例，或延伸到 '+list(ratios)+'。','- 拿來：改這張／學畫風／寫成文字。',
   '只有畫新圖時有：','- 形狀：'+list(ratios)+'。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
@@ -75,7 +75,7 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 1. 主要原因：先用一句話說。
 2. 要求有沒有做到：每個要求一行，寫版本、要求、有或沒有、圖上實際看到什麼。先看圖再判斷。工作台的核對可能看錯，以圖為準。看不出來就寫看不出來。結果相同的可以寫在一起。
 3. 為什麼：一到三點，指出是哪個版本的哪些字，或哪個設定。
-4. 設定：寫出名稱、改成什麼、為什麼。名稱和值用上面列出的。不用改就寫「設定不用改」。
+4. 設定：寫出名稱、改成什麼、為什麼。名稱和值用上面列出的。不用改就寫「設定不用改」。要改的也寫進第 5 點的「設定：」那一行，我按一下就會全部套用。
 5. 最後給一個程式碼區塊，裡面是新的提示詞。第一行寫從哪一張改，第二行開始是提示詞，像這樣：
 \`\`\`
 底圖：版本 3
@@ -87,7 +87,9 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 重新畫時：寫出整張圖完成後的樣子。
 - 每個還算數的要求都要寫進去，照我的意思，不減弱，也不加強。前後衝突時，以後面的為準。用我寫要求時用的語言。
 - 底圖優先選我比較喜歡的那張。選別張時，在第 4 點說明為什麼。
-- 圖上一直多出我沒要的東西時，第二行寫「不要出現：」和那幾樣東西的名稱，用、分開，提示詞從下一行開始。沒有就不要寫這一行。
+- 要改設定時，在「底圖：」下面加一行「設定：」，寫名稱和新的值，用、分開，例如「設定：步數 完整、畫風強度 0.8、張數 4」。能寫的有：步數、畫質、畫風、畫風強度、種子、張數、補寫、形狀。種子要隨機就寫「種子 隨機」。不用改就不要寫這一行。
+- 圖上一直多出我沒要的東西，或原本的排除詞要改時，再加一行「不要出現：」和東西的名稱，用、分開。這一行會換掉原本的，所以還需要的也要寫進去。全部不要了就寫「不要出現：無」。不用改就不要寫這一行。
+- 這兩行的下一行才開始寫提示詞。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
 // All that the model reads beside the pictures. cast: what goes along. shown: the tags of those whose picture does. liked: tags. total: the versions of the whole group.
 // tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
@@ -134,9 +136,39 @@ const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';ret
 const AVOID_LINE=/^[\s>*_`#•-]*(?:不要出[現现]|排除[詞词]|negative(?: prompt)?|exclude)[\s*_]*[:：][\s*_]*(.*)$/i;
 function avoidOf(text){
  const lines=text.split('\n'),at=[0,lines.length-1].find(n=>AVOID_LINE.test(lines[n])),rest=lines.filter((_,n)=>n!==at).join('\n').trim();
- if(at===undefined||!rest)return {text,avoid:[]};
+ if(at===undefined||!rest)return {text};
  const said=AVOID_LINE.exec(lines[at])[1].replace(/[。.*_`\s]+$/,'');
  return {text:rest,avoid:/^(?:無|无|没有|沒有|不用|不需要|none|-)?$/i.test(said)?[]:said.split(/[、,，;；]/).map(w=>w.trim()).filter(Boolean)};
+}
+// The line with the settings to change. They come as [key, value], and what cannot be read comes back as it was written.
+const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
+const SET_NAMES=Object.fromEntries([...SET_KEYS].reverse().map(([name,key])=>[key,name])),OLD='数画质风强种张补写状开关随机',NEW='數畫質風強種張補寫狀開關隨機',wide=text=>text.normalize('NFKC').replace(/[数画质风强种张补写状开关随机]/g,c=>NEW[OLD.indexOf(c)]);
+const SET_VALUES={
+ steps:v=>/加速|turbo|^8\b/i.test(v)?'turbo':/完整|full|^25\b/i.test(v)?'all':/^40\b/.test(v)?'fine':'',
+ write:v=>/^(?:開|打開|on\b)/i.test(v)?'on':/^(?:關|off\b)/i.test(v)?'off':'',
+ seed:v=>/隨機|留白|random/i.test(v)?null:/^\d+/.exec(v)?.[0]??'',
+ count:v=>{const n=Number(/^\d+/.exec(v)?.[0]);return n>0&&n<=100?String(n):'';},
+ strength:v=>{const n=Number(/^\d*\.?\d+/.exec(v)?.[0]);return n>=.2&&n<=1.6?String(n):'';}, // As far as its slider goes.
+};
+function settingsOf(said){
+ const set=[],unread=[];
+ if(!/^\s*(?:不用改|不變|無|没有|沒有|none|-)?[\s。.]*$/i.test(said))for(const part of said.split(/[、，,;；｜|]/)){
+  const text=part.replace(/[*_`。]/g,'').trim();if(!text)continue;
+  const plain=wide(text).replace(/^[「\s]+/,''),found=SET_KEYS.find(([name])=>plain.startsWith(name)),after=found&&plain.slice(found[0].length).replace(/^.*(?:→|->|改成|改為|換成)/,'').replace(/^[」\s:=是]+/,'').replace(/[」\s]+$/,'').replace(/^「/,'');
+  const value=found&&after?SET_VALUES[found[1]]?SET_VALUES[found[1]](after):after:'';
+  if(value===''||value===undefined||set.some(x=>x[0]===found[1]))unread.push(text);else set.push([found[1],value??'']);
+ }
+ return {set,unread};
+}
+const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關'}[value]??(value||'隨機'));
+// Both lines may stand in any order in front of the words.
+function advice(text){
+ let set=[],unread=[],avoid;
+ for(let n=0;n<2;n++){
+  const at=text.indexOf('\n'),line=at<0?'':SET_LINE.exec(text.slice(0,at));if(line&&!set.length&&!unread.length){({set,unread}=settingsOf(line[1]));text=text.slice(at+1).trim();}
+  if(avoid===undefined){const told=avoidOf(text);text=told.text;avoid=told.avoid;}
+ }
+ return {text,...avoid?{avoid}:{},...set.length?{set}:{},...unread.length?{unread}:{}};
 }
 // Finds the new prompt in an answer: the last block that begins with the line about the base, or has that line above it, or else the last block.
 // cast: {tag: {id, of}} of the pictures one can go on from. now: the one that was looked at. ended: no more words come, so a block without its end counts too.
@@ -147,8 +179,7 @@ function nextOf(blocks,{cast={},now='',ended=true}={}){
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.
   const versions=Object.keys(cast).filter(tag=>/^\d+$/.test(tag)&&tag!=='0'),base=said===''||said!==null&&cast[said]?said:cast[now]?now:versions.at(-1)??(cast[0]?'0':'');
   const instead=!base?'所以會畫新圖。':base===now?'先用你正在看的'+castName(base)+'。':'先用'+(base==='0'?'':'最新的')+castName(base)+'。';
-  const told=avoidOf(text);
-  return {at,base,text:told.text,...told.avoid.length?{avoid:told.avoid}:{},name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
+  return {at,base,...advice(text),name:base&&castName(base),note:base===said?'':(said==='?'?'看不出它要從哪一張改，':said?after(castName(said))+'不在這組，':'它沒有寫從哪一張改，')+instead,...cast[base]};
  };
  const read=b=>{ // The line can also stand behind the marks that open the block.
   const lines=b.text.split('\n'),n=lines.findIndex(l=>l.trim()),lang=baseOf(b.lang);if(lang!==null)return [lang,bare(b.text.trim())];
@@ -167,11 +198,12 @@ function markNext(blocks,turn,ended){
  const next=turn?.cast?nextOf(blocks,{cast:turn.cast,now:turn.now,ended}):null;if(!next)return blocks;
  return blocks.map((b,at)=>at===next.at?{...next,family:turn.group?.family??'',kind:'next',src:b.src+'\n'+JSON.stringify(next)}:b);
 }
-function nextTree({name,text,note,id,of,family,avoid}){
+function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
+ const all=[...set,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
- Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??'',...avoid?{'data-avoid':avoid.join('、')}:{}});
+ Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??''});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],
-  ['p',[text]],...avoid?[['p',['不要出現：'+avoid.join('、')],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
+  ['p',[text]],...all.length?[['div',chips,{class:'next-set',role:'group','aria-label':'一起套用的設定'}]]:[],...unread?[['p',['要自己改的設定：'+unread.join('、')],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
 }
 // END PURE
 

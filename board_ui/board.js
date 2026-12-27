@@ -266,7 +266,7 @@ const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
 const extendTo=()=>plainEdit()?size.value:'';
 // What an edit is to leave out. No way of editing reads it, so the writer turns it into what is seen there instead.
 const avoidInEdit=()=>!usesText()&&writeKind()==='edit'&&!backdropNow()&&canWrite()?wantedAvoid.trim():'';
-const avoidsByWriting=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words);};
+const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words);},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
 const ownNegative=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&!!wantedNegative.trim();
 // A change has a choice of its own (editSteps). Measured on two people: 25 steps left them standing in 6 of 6 large movements and missed plain changes too, eight steps moved them.
 const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&!PAGE.turboLora?'all':kind;};
@@ -328,14 +328,14 @@ function renderNegative(){
  el('negativeReset').textContent=edit?'清空':'恢復預設';el('negativeText').placeholder=edit?'例如：杯子、文字':'';
  if(edit){
   if(document.activeElement!==el('negativeText'))el('negativeText').value=wantedAvoid;
-  el('negativeState').textContent=!wantedAvoid.trim()?'':avoidInEdit()?' · 由補寫避開':' · 先寫要改什麼';el('negativeReset').hidden=!wantedAvoid;renderSteps();markExtras();return;
+  el('negativeState').textContent=!wantedAvoid.trim()?'':!avoidInEdit()?' · 先寫要改什麼':avoidWaits()&&!writesDetails()?' · 補寫關著，這次用不到':' · 由補寫避開';el('negativeReset').hidden=!wantedAvoid;renderSteps();markExtras();return;
  }
  const changed=wantedNegative!==null&&wantedNegative!==negativePrompt,field=el('negativeText');
  if(document.activeElement!==field)field.value=wantedNegative??negativePrompt;
  el('negativeState').textContent=!changed?'':wantedNegative.trim()?' · 已修改':' · 不使用';
  el('negativeReset').hidden=!changed;renderSteps();markExtras();
 }
-el('negativeText').oninput=()=>{touchComposer();if(usesText())wantedNegative=el('negativeText').value;else wantedAvoid=el('negativeText').value;renderNegative();count();save();planAhead();};
+el('negativeText').oninput=()=>{touchComposer();if(usesText())wantedNegative=el('negativeText').value;else{wantedAvoid=el('negativeText').value;writes.avoid=true;}renderNegative();count();save();planAhead();};
 el('negativeReset').onclick=()=>{touchComposer();if(usesText())wantedNegative=null;else{wantedAvoid='';el('negativeText').value='';}renderNegative();count();save();planAhead();};
 const keepWarm=el('keepWarm');
 try{const v=localStorage.getItem('noctq.keepWarm');if([...keepWarm.options].some(o=>o.value===v))keepWarm.value=v;}catch{}
@@ -808,21 +808,22 @@ function canWrite(){
 const wantsDetails=()=>canWrite()&&!reviewed();
 // A new picture and a new look get more words. An edit is sent as it was typed: the model knows the picture, and every sentence more can say something wrong about it.
 // Each of the three keeps its own choice. An earlier job that is brought back has its own choice too, as long as its picture stays.
-let writes={new:true,look:true,edit:false},wroteAs=null;
+let writes={new:true,look:true,edit:false,avoid:true}, // avoid: the writer also deals with what an edit is to leave out.
+ wroteAs=null;
 const writeKind=()=>usesText()?'new':prompt.value.trim()&&!isLook()?'edit':'look';
 const writesNow=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()];
 const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(),file:slots[0].file,on};};
 const writesDetails=()=>avoidsByWriting()||writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
 const willWrite=()=>writesDetails()||writesNow()&&usesText()&&!ownWeight();
-el('writeDetails').onchange=()=>{writes[writeKind()]=el('writeDetails').checked;wroteAs=null;touchComposer();renderSteps();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
+el('writeDetails').onchange=()=>{const on=el('writeDetails').checked;if(avoidWaits()){writes.avoid=on;if(!on)writes.edit=false;}else writes[writeKind()]=on;wroteAs=null;touchComposer();renderNegative();count();save();candidateNotice();window.noctqSizeChanged?.();planAhead();};
 // Words of one's own that have the chosen length already are drawn as they are.
 const longWords=()=>ownWeight()>limits.short*(slots[1]&&!usesText()?2:1),longEnough=()=>!!spanOf(lengthNow())&&longWords()&&finalText().trim().length>=spanOf(lengthNow())[0];
 function refreshEdit(){
  const short=canWrite(),own=reviewed(),long=longWords();
  if(el('shortText').hidden===short){el('shortText').hidden=!short;window.noctqSizeChanged?.();}
- el('writeDetails').closest('label').hidden=own;el('writePreview').textContent=own?'再補一輪':'先看補寫';
- const must=avoidsByWriting(),writing=el('writeDetails').checked=must||writesNow();el('writeDetails').disabled=must; // What an edit is to leave out has nobody else who reads it.
+ el('writeDetails').closest('label').hidden=own&&!avoidWaits();el('writePreview').textContent=own?'再補一輪':'先看補寫';
+ const writing=avoidsByWriting()||writesNow();el('writeDetails').checked=own&&avoidWaits()?writes.avoid:writing; // What an edit is to leave out has nobody else who reads it.
  el('lengthPick').hidden=!own&&!writing;el('writerPick').hidden=el('lengthPick').hidden||writer.options.length<2;showLength();showWriting(short,own,writing);
  el('writeDetails').closest('label').title=long?(keepWords.checked?'你寫的內容不動，會在後面補上還沒寫到的細節再畫':'會整段重寫得更完整再畫'):usesText()?'先補上光線、構圖和材質再畫':finalText().trim()?'先看原圖，寫清楚要改什麼、保留什麼':'先看原圖，寫下每樣東西換成這種畫風的樣子';
  el('shortTextNote').textContent=own?'會照現在的文字畫，可以先修改。':!writing?usesText()?'照原句畫':'照原句改':longEnough()?'已經有 '+finalText().trim().length.toLocaleString()+' 字，不用再補':aheadReady()&&aheadWrites()?'已經先寫好了':helper.value==='clip'?'由'+HELPERS.clip+' 寫':(slowHelper()?'由 '+HELPERS[helper.value]+' 寫，':'')+'約多 '+writingTime(lengthNow())+' 秒';taskSteps.changed(); // This page of the settings covers the line of the steps, so it says itself how long it takes.
@@ -1165,7 +1166,7 @@ function artEntry(key=artUse().key){
  if(key==='once')return art.once??null;
  return looks.find(x=>'s:'+x.id===key)??[GAME_LOOK,...ownLooks].find(x=>'m:'+x.name===key)??null;
 }
-const artAs=(entry=artEntry())=>entry&&styleTemplates.drawn(entry,artUse().lora);
+const artAs=(entry=artEntry())=>{const as=entry&&styleTemplates.drawn(entry,artUse().lora),own=artUse().strength;return as?.lora&&own!==undefined?{...as,strength:own}:as;}; // art.strength: for this draft only, as a diagnosis proposes it.
 const artKeys=()=>artUse().key==='once'?[]:styleTemplates.fields(artAs()?.text??'');
 // {name,text} and its ways, or {name,problem} while it cannot be sent.
 function artNow(){
@@ -1239,7 +1240,7 @@ function savedArt(v){
  if(!v||typeof v.key!=='string'||!v.key)return NO_ART;
  const values=Object.fromEntries(Object.entries(v.values??{}).filter(x=>typeof x[1]==='string'));
  const once=typeof v.once?.name==='string'&&typeof v.once?.text==='string'?{name:v.once.name,text:v.once.text,...lookWays(v.once),...(v.once.pictures?.length||v.once.waits?{waits:true}:{})}:null;
- return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(v.anew===true?{anew:true}:{}),...(once?{once}:{}),...(typeof v.lora==='string'?{lora:v.lora}:{})};
+ return v.key==='once'&&!once?NO_ART:{key:v.key,values,...(v.anew===true?{anew:true}:{}),...(once?{once}:{}),...(typeof v.lora==='string'?{lora:v.lora}:{}),...(Number.isFinite(v.strength)?{strength:v.strength}:{})};
 }
 function lookItem(key,name,picture){
  const label=document.createElement('label'),radio=document.createElement('input'),shown=document.createElement('span'),said=document.createElement('span');
@@ -1471,7 +1472,7 @@ async function restore(j,images=0){
   if(styled){intent='style';adoptedStyle=styled.style;}
   const seed=j.result?.seed??j.options?.seed;testSeed.value=Number.isInteger(seed)&&!images?String(seed):'';noctqChain.borrow(!!testSeed.value);if(images)quantity.value=String(images);
   wantedPreset=Object.hasOwn(presets,j.options?.preset??'')?j.options.preset:'quality';
-  if(!a){wantedNegative=typeof j.options?.negative==='string'?j.options.negative:null;noctqPlaces.put(j.options?.places);}else wantedAvoid=j.options?.negative??'';
+  if(!a){wantedNegative=typeof j.options?.negative==='string'?j.options.negative:null;noctqPlaces.put(j.options?.places);}else{wantedAvoid=j.options?.negative??'';writes.avoid=true;}
   if(a)reuse={id:j.id,slots:[...slots],region:regionFile};
   if(!a)wantedAspect=Object.hasOwn(ASPECT_NAMES,j.options?.aspect??'')||ownSize(j.options?.aspect,ownLimits)?j.options.aspect:'16:9';
   renderChoices();
@@ -3473,9 +3474,29 @@ function replacePrompt(text,message,mark=written){
  prompt.addEventListener('beforeinput',()=>{old=prompt.value;wiped=prompt.selectionEnd-prompt.selectionStart;});
  prompt.addEventListener('input',e=>{if(e.isTrusted)wordsBack=Math.max(wiped,old.length-prompt.value.length)>=20?{text:old,mark:written,now:prompt.value,undone:false}:null;wiped=0;},true);
 }
+// The settings that a diagnosis proposes, but for the writing, which needs the new words first. Gives what was changed, and what this workbench or this picture does not have.
+function takeSettings(set){
+ const done=[],missed=[],news=usesText(),plain=t=>wide(t).replace(/[「」『』\s]/g,'').toLowerCase();
+ const TAKE={
+  steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
+  quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},
+  style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
+  strength:v=>{if(!artNow()?.lora)return false;const now=artUse();noctqPlan.tap('style');art={...now,strength:Number(v)};artPicked=true;},
+  seed:v=>{testSeed.value=v;noctqChain.borrow(false);renderSeed();},
+  count:v=>{noctqPlan.tap('count');quantity.value=v;setButton();},
+  shape:v=>{const key=Object.keys(ASPECT_NAMES).find(k=>k===v||ASPECT_NAMES[k]===v);if(!key||!news)return false;noctqPlan.tap('shape');wantedAspect=key;renderChoices();},
+  avoid:v=>{const words=v.split('、').filter(Boolean);
+   if(!news){wantedAvoid=words.join('、');writes.avoid=true;return;}
+   const usual=new Set(negativePrompt.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase())),more=words.filter(w=>!usual.has(w.toLowerCase()));wantedNegative=more.length?[negativePrompt.trim(),...more].filter(Boolean).join('，'):null;},
+  write:()=>{},
+ };
+ const ORDER=['style','strength'],at=key=>ORDER.indexOf(key); // The strength is of the style that comes with it.
+ for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))(TAKE[key]?.(value)===false||!TAKE[key]?missed:done).push(settingName(key,value));
+ return {done,missed};
+}
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
-// name, id, of, family: which picture. Without an id a new picture is drawn. What was chosen for the quality, the seed and the number of pictures stays.
-async function takeNext(text,{name='',id='',of='',family='',avoid=''}={}){
+// name, id, of, family: which picture. Without an id a new picture is drawn. set: the settings that go along, as [key, value] of settingsOf(). All others stay.
+async function takeNext(text,{name='',id='',of='',family=''}={},set=[]){
  if(id&&!data.jobs.some(j=>j.id===id))await wholeFamily(family).catch(()=>{}); // It is older than what is loaded.
  let file=null,job=id&&of==='result'?data.jobs.find(j=>j.id===id&&j.result&&!j.missing&&!j.archived_at):null,gone='';
  if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
@@ -3489,13 +3510,13 @@ async function takeNext(text,{name='',id='',of='',family='',avoid=''}={}){
   const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(!change)intent='edit';
- // What a diagnosis proposes to leave out joins the words that are there.
- const had=(change?wantedAvoid:wantedNegative??negativePrompt).trim(),known=new Set(had.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase())),left=avoid.split('、').filter(w=>w&&!known.has(w.toLowerCase()));
- if(left.length){const all=[had,...left].filter(Boolean).join('，');if(change)wantedAvoid=all;else wantedNegative=all;}
- putWords(text,{text});controls(true);renderNegative();count();save();
+ const wish=Object.fromEntries(set),{done,missed}=takeSettings(set);
+ // Its words are finished, so nobody writes more, unless that is what it proposes. What an edit leaves out is in them already.
+ putWords(text,wish.write==='on'?null:{text,...(change&&'avoid' in wish&&wantedAvoid.trim()?{avoid:wantedAvoid.trim()}:{})});
+ if(wish.write){writes[writeKind()]=wish.write==='on';wroteAs=null;if(change)writes.avoid=wish.write==='on';}controls(true);renderNegative();count();save();
  studio.library(false);studio.info(false);if(file)studio.source();else studio.make(true);
  if(caret())prompt.setSelectionRange(text.length,text.length);
- toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(left.length?'「不要出現」加了'+left.join('、')+'。':''),back);
+ toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(done.length?'設定改了：'+done.join('、')+'。':'')+(missed.length?'沒有改到：'+missed.join('、')+'。':''),back);
  el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
  // The draft of before, and the screen of before: all pictures, the one that was looked at, or the box.
  function back(){
@@ -3522,7 +3543,7 @@ async function draftBody(text,drawn=true){
  if(examples.length)body.style_pictures=await Promise.all(examples.map(bytes));
  if(ready)body.look=true;
  if((mode==='style'||!slots[0])&&wantedNegative!==null&&wantedNegative!==negativePrompt)body.negative=wantedNegative.trim(); // The writer hears of it too.
- if(mode==='edit'&&slots[0]&&avoidInEdit())body.negative=avoidInEdit();
+ if(mode==='edit'&&slots[0]&&avoidInEdit()&&(writesDetails()||!avoidWaits()))body.negative=avoidInEdit();
  if(usesText()&&mode!=='style'&&noctqPlaces.count())body.places=noctqPlaces.whole(noctqPlaces.now()); // Their sentences stand in the text already. This is for whoever takes the settings back.
  if(seed!=='')body.seed=Number(seed);
  return body;
