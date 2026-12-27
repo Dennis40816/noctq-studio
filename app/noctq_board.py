@@ -317,9 +317,9 @@ def validate_mask_source(source):
             raise ValueError(f'局部改圖的原圖長邊不能超過 {sizes.REGION_EDGE} 像素。')
         if edge > 1024:
             if getattr(original, 'is_animated', False):
-                raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
+                raise ValueError('請選靜態圖片，不支援動畫。')
             if transparent(original):
-                raise ValueError('大圖局部改圖需要不透明的靜態圖片。')
+                raise ValueError('這張圖的背景是透明的，還不能只改一部分。可以直接寫要改什麼。')
 
 
 def encode_reference(data, dest, edge=sizes.STAGE_EDGE, own=False):

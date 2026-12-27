@@ -5156,13 +5156,15 @@ controls(true);count();studio.rest();poll();
    const png=[137,80,78,71,13,10,26,10];
    if(header.length>=26&&png.every((v,i)=>header[i]===v)&&header[24]===16)
     throw Error('16 位元 PNG 暫不支援手繪透明度檢查；原遮罩未變更。');
+   let clear=false;
    try{
     const check=document.createElement('canvas');check.width=w;check.height=h;
     const cx=check.getContext('2d',{willReadFrequently:true});if(!cx)throw Error();
     cx.drawImage(image,0,0);const alpha=cx.getImageData(0,0,w,h).data;
-    for(let i=3;i<alpha.length;i+=4)if(alpha[i]!==255)throw Error('透明像素');
-    if(!here())return;referenceRGB=alpha;
-   }catch(_){throw Error('底圖含透明像素，或無法安全檢查；原遮罩未變更。');}
+    for(let i=3;i<alpha.length;i+=4)if(alpha[i]!==255){clear=true;break;}
+    if(!here())return;if(!clear)referenceRGB=alpha;
+   }catch(_){throw Error('讀不到這張圖，請關掉再開一次。');}
+   if(clear)throw Error('這張圖的背景是透明的，還不能圈選。可以關掉這裡，直接寫要改什麼。');
    base.src=address;
    if(!ready||paint.width!==w||paint.height!==h){draws(false);lay(w,h);await begin();if(!here())return;}
    showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');

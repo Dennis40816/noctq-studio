@@ -2710,6 +2710,10 @@ const flows = {
     assert.equal(await p.run('art.key'), 's:ink', 'the look stays for the next part');
     await p.until(`!regionFile&&art.key==='s:ink'&&/水墨畫/.test(${text('#artMenu summary')})`, 'the next part is drawn in the same style');
     await guessed(2);
+    // Nothing can be painted on a transparent picture yet. The window says so, and what works instead.
+    await p.click('#canvasEdit'); await p.run(`(async()=>{const c=Object.assign(document.createElement('canvas'),{width:300,height:200});c.getContext('2d').fillRect(0,0,99,99);const t=new DataTransfer();t.items.add(new File([await new Promise(f=>c.toBlob(f,'image/png'))],'clear.png',{type:'image/png'}));const i=document.querySelector('#file1');i.files=t.files;i.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await p.until(`slots[0]?.file?.name==='clear.png'`); await p.run(`document.querySelector('#drawOpen').click()`); await p.until(`document.querySelector('#drawDialog').open&&/透明/.test(${text('#drawMessage')})`, 'it says that the picture is transparent');
+    assert.match(await p.run(text('#drawMessage')), /還不能圈選。可以關掉這裡，直接寫要改什麼。$/); assert.equal(await p.run(`document.querySelector('#drawApply').disabled`), true); await tidy('a transparent picture'); await p.key('Escape', 27); await p.until(`!document.querySelector('#drawDialog').open`);
   },
   async pose() {
     await p.file('#file1', [path.join(folder, 'base.png')]);

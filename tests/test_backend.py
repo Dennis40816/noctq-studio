@@ -797,6 +797,19 @@ class Pictures(unittest.TestCase):
             self.assertEqual(sent.convert('RGB').getpixel((9, 9)), (255, 255, 255))
 
 
+    def test_a_picture_that_cannot_be_changed_in_one_place_says_why(self):
+        import noctq_board as board
+        def saved(kind, size, **more):
+            buffer = io.BytesIO()
+            Image.new('RGBA', size, (200, 0, 0, 90)).save(buffer, kind, **more)
+            return buffer.getvalue()
+        with self.assertRaisesRegex(ValueError, '背景是透明的.*直接寫要改什麼'):
+            board.validate_mask_source(saved('PNG', (1200, 300)))
+        with self.assertRaisesRegex(ValueError, '不支援動畫'):
+            board.validate_mask_source(saved('WEBP', (1200, 300), save_all=True, append_images=[Image.new('RGBA', (1200, 300))]))
+        board.validate_mask_source(saved('PNG', (900, 300)))
+
+
 class Helpers(unittest.TestCase):
     def test_a_model_that_became_the_main_one_is_found_under_its_old_name(self):
         with mock.patch.object(helper, 'CONFIG', mock.Mock(vision_model='big:35b', helper_clip='')), mock.patch.object(ollama, 'MODELS', {'ollama': 'big:35b', 'ollama:other:32k': 'other:32k'}):
