@@ -74,42 +74,59 @@ function blocksOf(text,open=false){
 const PLAIN_CODE=/^(?:text|txt|plaintext|plain|prompt|markdown|md)?$/i; // Says nothing that a person needs to know.
 // What a block of the answer has: the words of the picture, and what must not be seen in it. {text, avoid, only}. only: there is nothing but exclusions.
 const partsIn=block=>{const text=block.text;if(!PLAIN_CODE.test(block.lang)&&outHead(block.lang)?.rest!=='')return {text,avoid:[]};const {avoid=[],...parts}=promptParts(text);return {text:parts.text,avoid,only:!parts.text&&!!avoid.length};};
-// Exclusions can stand below their prompt: in a block of their own, or as a line or a list. They belong to the last prompt above them, or else to the first one below.
-// below: the words are in the next block, which is there to be read. more: words of the answer outside of any block.
+// Exclusions can stand below their prompt: in a block of their own, or as a line or a list. They belong to the last prompt above them, or else to the first one below. When each stands above its own prompt, it is the next one below.
+// The only list for several prompts, below the last one or above the first, is for all of them. So is one that says so itself: 兩個版本都不要出現.
+const VERSION=/^[\s>*_`#•【[-]*((?:(?:版本|方案|[選选][項项]|[寫写]法|提示[詞词])\s?(?:[一二兩两三四五六七八九十]{1,2}|\d{1,2}|[A-H])|第[一二三四五六七八九十\d]{1,2}[個个版種种](?:版本|提示[詞词])?|(?:version|option|variation)\s?(?:\d{1,2}|[A-H])|prompt\s?\d{1,2})(?:\s?[（(][^（()）\n]{0,30}[)）])?)[\s*_】\]]*(?:[:：—–-]|$)[\s*_]*/i;
+// A block with several versions becomes one block for each. What stands below all of them, behind a gap, is a list for all.
+function versionsOf(block){
+ if(block.kind!=='code'||!PLAIN_CODE.test(block.lang))return [block];
+ const lines=block.text.split('\n'),starts=lines.flatMap((l,n)=>VERSION.test(l)?[n]:[]);if(starts.length<2)return [block];
+ const last=lines.length-1-[...lines].reverse().findIndex(l=>outHead(l)),tail=last>starts.at(-1)+1&&last<lines.length&&!lines[last-1].trim()&&!lines.slice(0,last).some(l=>outHead(l))&&!promptParts(lines.slice(last).join('\n')).text?last:lines.length;
+ return [[0,starts[0]],...starts.map((from,n)=>[from,starts[n+1]??tail]),[tail,lines.length]].map(([from,to],n)=>{
+  const [head='',...rest]=lines.slice(from,to),title=VERSION.exec(head)?.[1]??'';return {...block,...title?{title}:{},text:[head.replace(VERSION,''),...rest].join('\n').trim(),src:block.src+'\n'+n};
+ }).filter(b=>b.text);
+}
 function markPrompts(blocks,open=false){
- const marks=new Map(),has=at=>marks.get(at),late=[];let last=-1;
+ blocks=blocks.flatMap((b,at)=>open&&at===blocks.length-1?[b]:versionsOf(b));
+ const marks=new Map(),prompts=[],lists=[],forAll=at=>blocks[at].text?.split('\n').some(l=>outHead(l)?.all)||callsOut(plainEnd(blocks[at-1]))&&SHARED.test(plainEnd(blocks[at-1]));
  blocks.forEach((b,at)=>{
   if(open&&at===blocks.length-1)return; // It is still written.
+  if(b.kind==='next'){prompts.push(at);marks.set(at,{next:true,avoid:[...b.avoid??[]]});return;}
   const out=onlyOut(blocks,at);
-  if(b.kind==='code'){
-   marks.set(at,out?{text:'',avoid:out,only:true,near:''}:{...partsIn(b),near:''});
-   if(!out){last=at;for(const n of late.splice(0))join(at,n);return;}
-  }else if(b.kind==='next'){last=at;marks.set(at,{next:true,avoid:[...b.avoid??[]]});return;}
-  if(!out?.length)return;
-  if(last<0)late.push(at);else join(last,at);
+  if(b.kind==='code'){marks.set(at,out?{text:'',avoid:out,only:true,near:''}:{...partsIn(b),near:''});if(!out&&(PLAIN_CODE.test(b.lang)||outHead(b.lang)))prompts.push(at);}
+  const words=out??(b.kind==='words'&&!labelOf(b.text)?promptParts(b.text).avoid:null);if(words?.length)lists.push({at,words,all:forAll(at)});
  });
- function join(to,from){const words=blocks[from].kind==='code'?has(from).avoid:onlyOut(blocks,from),into=has(to),had=new Set(into.avoid.map(w=>w.toLowerCase()));into.avoid=[...into.avoid,...words.filter(w=>!had.has(w.toLowerCase()))];into.near=from<to?'上面':'下面';}
+ const first=prompts[0],last=prompts.at(-1),alone=lists.length===1&&!prompts.some(at=>marks.get(at).avoid.length),ahead=lists.length>1&&lists[0].at<first&&lists.at(-1).at<last;
+ for(const {at,words,all} of lists)for(const to of all||alone&&(at<first||at>last)?prompts:[(ahead?prompts.find(p=>p>at):prompts.findLast(p=>p<at))??first]){
+  const into=marks.get(to);if(!into)continue;const had=new Set(into.avoid.map(w=>w.toLowerCase()));
+  into.avoid=[...into.avoid,...words.filter(w=>!had.has(w.toLowerCase()))];into.near=at<to?'上面':'下面';
+ }
  return blocks.map((b,at)=>{
-  const said=has(at);if(!said||said.next&&(!said.near||b.avoid))return b;
+  const said=marks.get(at);if(!said||said.next&&(!said.near||b.avoid))return b;
   return said.next?{...b,avoid:said.avoid,src:b.src+'\n'+said.avoid.join('、')}:{...b,said,src:b.src+(said.near?'\n'+JSON.stringify(said):'')};
  });
 }
 // The one prompt of an answer without a block. null: there is a block, or more than one could be meant. whole: nothing tells it apart from the rest.
 const LEADS=/(?:提示[詞词]|prompt|這樣寫|这样写|寫成|写成|改成|改寫|改写|可以用|試試|试试|描述)[^。\n]{0,40}[:：][\s*_]*$/i,plainWords=text=>text.replace(/\*\*(.+?)\*\*/g,'$1').replace(/`([^`\n]+)`/g,'$1');
+const ASIDES=/^(?:我|你|您|如果|要是|需要|希望|以上|上面|[說说]明|[備备][註注]|註|注[:：])/; // Such a paragraph speaks to the person.
 function promptIn(blocks){
  const inner=b=>['code','next'].includes(b.kind)||b.kind==='quote'&&b.blocks.some(inner);if(!blocks.length||blocks.some(inner))return null;
- const found=[],avoid=[],labelled=text=>/[:：][\s*_】]*$/.test(labelOf(text))&&!isLabel(text.split('\n')[0]);
- blocks.forEach((b,at)=>{
-  const out=onlyOut(blocks,at);if(out)return void avoid.push(...out);
-  const line=plainEnd(blocks[at-1]),led=isLabel(line)||LEADS.test(line);
+ const said=b=>b.kind==='list'?b.items.map(i=>i.text):b.kind==='quote'?b.blocks.flatMap(said):(b.text??'').split('\n');if(blocks.flatMap(said).filter(l=>VERSION.test(l)).length>1)return null;
+ const quoted=b=>b.kind==='quote'&&b.blocks.every(x=>x.kind==='words')?b.blocks.map(x=>x.text).join('\n\n'):null,labelled=text=>/[:：][\s*_】]*$/.test(labelOf(text))&&!isLabel(text.split('\n')[0]);
+ const only=blocks.length===1&&(blocks[0].kind==='words'?blocks[0].text:quoted(blocks[0])),found=[],avoid=[];let lists=0,from=-1,until=-1;
+ if(!only)blocks.forEach((b,at)=>{
+  const line=plainEnd(blocks[at-1]),led=(isLabel(line)||LEADS.test(line))&&!callsOut(line),out=led&&b.kind==='words'&&promptParts(b.text).text?null:onlyOut(blocks,at);
+  if(out){avoid.push(...out);if(out.length)lists++;if(from>=0&&until<0)until=at;return;}
   if(b.kind==='words'){
-   const [first,...more]=b.text.split('\n'),lead=more.length&&(isLabel(first)||LEADS.test(first));
-   if(lead)found.push(more.join('\n'));else if(labelled(b.text)||led&&!isLabel(b.text)&&!LEADS.test(b.text))found.push(b.text);
-  }else if(b.kind==='quote'&&b.blocks.every(x=>x.kind==='words'))found.push(b.blocks.map(x=>x.text).join('\n\n'));
+   const [first,...more]=b.text.split('\n'),lead=more.length&&(isLabel(first)||LEADS.test(first)),text=lead?more.join('\n'):labelled(b.text)||led&&!isLabel(b.text)&&!LEADS.test(b.text)?b.text:'';
+   if(text){found.push(text);from=at;}
+  }else if(b.kind==='quote'){const text=quoted(b);if(text&&(led||labelled(text)||isLabel(text.split('\n')[0])||onlyOut(blocks,at+1<blocks.length?at+1:at)))found.push(text);} // Many answers end with a sentence that is set apart like that.
   else if(b.kind==='list')for(const {text} of b.items){const out=promptParts(text);if(out.avoid&&!out.text)avoid.push(...out.avoid);else if(labelled(text))found.push(text);}
  });
- if(found.length>1)return null;
- const only=blocks.length===1&&blocks[0].kind==='words',{text='',avoid:own=[]}=found.length||only?promptParts(plainWords(found[0]??blocks[0].text)):{};
+ if(found.length>1||!found.length&&lists>1)return null;
+ // Its paragraphs go on until the exclusions come, unless one of them speaks to the person.
+ if(found.length&&until>from)for(const b of blocks.slice(from+1,until)){if(b.kind!=='words'||ASIDES.test(b.text)||explains(b.text)||isLabel(b.text)||callsOut(plainEnd(b)))break;found[0]+='\n\n'+b.text;}
+ const {text='',avoid:own=[]}=found.length||only?promptParts(plainWords(found[0]??only)):{};
  return {text,avoid:[...new Set([...own,...avoid])],whole:!found.length&&!only};
 }
 function treeOf(block,open=false){
@@ -119,12 +136,12 @@ function treeOf(block,open=false){
  switch(block.kind){
   case 'code':{
    // Before somebody presses he sees what goes where. The buttons come from the page, see aim(). Copying gives the words as the model wrote them.
-   const grows=open&&!block.closed,{text,avoid,only,near=''}=grows?{text:block.text,avoid:[]}:block.said??partsIn(block),own=only||!near;
+   const grows=open&&!block.closed,{text,avoid,only,near=''}=grows?{text:block.text,avoid:[]}:block.said??partsIn(block),own=only||!near,none=only&&!avoid.length;
    return ['div',[
-    ['div',[['span',PLAIN_CODE.test(block.lang)?[]:[block.lang]],...(grows?[]:[['button',['複製'],{type:'button',class:'text-action','data-do':'copy'}]])],{class:'code-head'}],
-    ...only?[]:[['pre',[text||block.text]]],
+    ['div',[['span',block.title?[block.title]:PLAIN_CODE.test(block.lang)?[]:[block.lang]],...(grows?[]:[['button',['複製'],{type:'button',class:'text-action','data-do':'copy'}]])],{class:'code-head'}],
+    ...only&&!none?[]:[['pre',[text||block.text]]],
     ...avoid.length?[['div',[['b',['不要出現']],['p',own?[avoid.join('、')]:[near+'寫的會一起放：'+avoid.join('、')]]],{class:'code-out'}]]:[],
-    ...grows?[]:[['div',[],{class:'code-go'}]]],{class:'code','data-raw':block.text,'data-avoid':avoid.join('、')}];
+    ...grows||none?[]:[['div',[],{class:'code-go'}]]],{class:'code','data-raw':block.text,'data-avoid':avoid.join('、')}];
   }
   case 'next':return nextTree(block); // The new prompt of a diagnosis, see diagnose.js.
   case 'heading':return [block.level<3?'h3':'h4',inlineOf(block.text,open)];

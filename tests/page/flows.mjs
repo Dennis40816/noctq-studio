@@ -361,6 +361,7 @@ const circle = async q => {
 const flows = {
   async leftSigns() { const {leftSigns} = await import('./leftSigns.mjs'); await leftSigns({p, control, ollama, shown, make, isle, send}); },
   async proposed() { const {proposed} = await import('./proposed.mjs'); await proposed({p, control, ollama, make, HOME}); },
+  async proposed2() { const {proposedStays} = await import('./proposed.mjs'); await proposedStays({p, control, ollama, make, HOME}); },
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
   async leftPage() { const {leftPage} = await import('./leftPage.mjs'); await leftPage({p, control, shown, text, circle, send}); },
