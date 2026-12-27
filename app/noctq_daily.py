@@ -1152,6 +1152,7 @@ class Shelf:
         self.index = kept.get('index')  # [its place, what is in it] of the newest index, so nobody has to open it to see that nothing changed.
         self.list = kept.get('list')  # The date of the last list from here. The newest one there may be from another workbench, or from a day when the clock was wrong.
         self.mine = kept['mine'] if 'mine' in kept else self.own_before() if kept else []  # The dates of the lists from here that do not say so.
+        self.loose = kept.get('loose', {})  # {place: [its path, size, SHA-256]} of what this workbench put there, and no list names yet. A backup that ended before its list leaves it.
         if self.password and not any(e.get('lock') == self.lock and e['at'].startswith(SEALED + '/') for e in self.entries.values()):
             self.entries = {**self.entries, **self.locked_before()}  # The ones of another password give way, and those without any.
         self.known = {e['at'].lower(): e['sha256'] for e in self.entries.values() if self.whole(e)}
@@ -1249,6 +1250,7 @@ class Shelf:
             self.half.unlink(missing_ok=True)
         size = copy.stat().st_size
         self.there[at.lower()], self.known[at.lower()] = size, sha
+        self.loose[at.lower()] = [at, size, sha]
         self.progress['files'] += 1
         return {'at': at, 'size': size, 'sha256': sha}
 
@@ -1378,7 +1380,7 @@ class Shelf:
         return {**entry, **self.put(copy, at, functools.partial(self.sure, piece))}
 
     def save(self):
-        put(PLACE / BOOK, json.dumps({'folder': self.name, 'entries': self.entries, 'index': self.index, 'list': self.list, 'mine': self.mine}, ensure_ascii=False))
+        put(PLACE / BOOK, json.dumps({'folder': self.name, 'entries': self.entries, 'index': self.index, 'list': self.list, 'mine': self.mine, 'loose': {place: about for place, about in self.loose.items() if place in self.there}}, ensure_ascii=False))
         self.saved = time.monotonic()
 
     def index_of(self, told):
@@ -1458,6 +1460,8 @@ class Shelf:
         place = self.put(self.work / 'list.zip', f'{LISTS}/{self.date}.zip')['at'] if fresh else f'{LISTS}/{date}.zip'
         if index and self.index != [at, words] or self.list != Path(place).stem:
             self.index, self.list = [at, words] if index else self.index, Path(place).stem
+            for spot in (place.lower(), at.lower(), *(part['at'].lower() for e in files for part in archives(e))):
+                self.loose.pop(spot, None)
             self.save()
         return {'at': place, 'index_at': at if index else '', 'files': files, 'index': index}
 
@@ -1560,6 +1564,10 @@ class Broom:
         self.foreign = {place for who, named in by.items() if who != self.shelf.id or not who for place in told.places.which(named)}
         self.theirs = {place for date in self.latest for place in told.places.which(self.days[date].named)}
         self.learn((place, thing, same, size) for place, same, size, *thing in told.lines.which(lines))
+        for at, size, sha in self.shelf.loose.values():
+            kind, _, name = at.rpartition('/')
+            if kind in FILES:  # Nobody reads a whole LoRA only to know what it is.
+                self.learn(told_openly([{'kind': kind, 'name': name, 'at': at, 'size': size, 'sha256': sha}]))
         for e in self.shelf.entries.values():
             if not e['at'].startswith(SEALED + '/'):
                 self.learn(told_openly([e]))
@@ -1605,7 +1613,7 @@ class Broom:
             verdict = self.verdict(at, info)
             if verdict is None:
                 self.out['unknown'] += 1
-            elif verdict and place not in self.theirs and (listed or not self.young(info)):
+            elif verdict and place not in self.theirs and (listed or place in self.shelf.loose or not self.young(info)):
                 self.gone.add(place)
         if self.mode == 'same':
             fits = {place for date, day in self.days.items() if day and self.told.fits(day) for place in self.told.places.which(day.sealed)}
@@ -1770,7 +1778,7 @@ class Broom:
             self.old_indexes |= {day.index} & self.files.keys()
         self.old_indexes -= self.kept | indexes
         for place in self.strays:  # Locked files that no list knows. A backup that a power cut ended leaves an index without its list.
-            if self.young(self.files[place][1]):
+            if place not in self.shelf.loose and self.young(self.files[place][1]):
                 continue
             index = self.stray(place)
             if index is None:

@@ -264,6 +264,8 @@ def settle(out, items):
                                            'exposed': len(bare), 'which': daily.digest(bare)}}
     if now['held'] and news['wanted'] is None and not out.get('missed'):
         news |= {'last': {**now['held'], 'time': time.strftime('%Y-%m-%d %H:%M')}, 'held': None}
+    elif (last := now['last']) and out.get('cleared') and last['file'].endswith('.zip') and not (Path(now['folder']) / last['file']).exists():
+        news['last'] = {**last, 'file': last['file'][:-4]}  # That copy was cleared away. The style lies there locked, under no name.
     remember(**news)
 
 

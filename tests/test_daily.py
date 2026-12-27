@@ -2488,14 +2488,20 @@ class Clearing(Bench):
     def test_a_password_that_is_set_meanwhile(self):
         """The list has names in it when there is no password, so the running backup writes none any more."""
         self.filled()
+        (self.loras / 'spare.safetensors').write_bytes(b'not in use')  # It comes last.
         real = daily.carry
 
         def carry(*x):
-            auto.remember(lock='new')
+            if x[0].name == 'spare.safetensors':
+                auto.remember(lock='new')
             return real(*x)
         with mock.patch.object(daily, 'carry', carry):
             out = self.back_up(**self.OPEN)
         self.assertEqual((out['changed'], self.names(daily.LISTS)), (True, []))
+        self.assertTrue(daily.exposed(self.there, auto.marks(), True), 'some of them were there already')
+        self.assertEqual(self.names('LoRA'), ['LoRA/水彩-v1-600.safetensors'])
+        out = self.back_up()
+        self.assertEqual((out['exposed'], out['named'], out['problem']), ([], 0, ''), 'this workbench knows that it is its own, so it does not wait')
 
     def test_a_mark_of_another_computer_holds(self):
         self.train('家人')
@@ -3090,6 +3096,9 @@ class Served(unittest.TestCase):
         use('甲')
         self.assertEqual(call('/api/backup')[1]['last']['file'], '甲-v1-100.zip')
         call('/api/backup/password', {'password': WORD})
+        call('/api/backup/now', {})
+        now = self.rest()
+        self.assertEqual(((self.there / '甲-v1-100.zip').exists(), now['last']['file']), (False, '甲-v1-100'), 'it names no file that is gone')
         use('乙')
         last = self.until(lambda told: not told['running'] and told['last'] and told['last']['file'].startswith('乙'))['last']
         self.assertEqual((last['file'], last['left']), ('乙-v1-100', []), 'told when it lies there locked')
