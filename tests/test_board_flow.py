@@ -31,6 +31,7 @@ from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import Lease, process_key
 from noctq_owned_png import without_text
 from noctq_supervise import keep
+from scenes import fill
 
 
 class BoardFlow(unittest.TestCase):
@@ -198,7 +199,7 @@ class BoardFlow(unittest.TestCase):
         self.assertNotIn('sent', first['options'])  # nothing was added, so there is nothing more to show
         self.assertIn('置於畫面中央', json.loads(Image.open(io.BytesIO(body)).info['prompt'])['4']['inputs']['prompt'])
 
-    ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+    ANOTHER = '第<number>種畫面：<scene>主要顏色是褐色和米色。'
 
     def words_of(self, typed, count):
         """What the pictures of the last batch were drawn from, the first one first."""
@@ -210,7 +211,7 @@ class BoardFlow(unittest.TestCase):
         self.main.control(writer=self.ANOTHER)
         self.main.submit(prompt='一碗蕎麥麵', expand=True, count=3, vary=True)
         self.batch_end()
-        self.assertEqual(self.words_of('一碗蕎麥麵', 3), [self.ANOTHER.replace('<number>', n) for n in '123'])
+        self.assertEqual(self.words_of('一碗蕎麥麵', 3), [fill(self.ANOTHER, n) for n in '123'])
         first, second = self.main.control()['asked'][-3:-1]
         self.assertNotIn('This is number', first)
         self.assertIn('The camera is far away', second)
@@ -224,7 +225,7 @@ class BoardFlow(unittest.TestCase):
         self.batch_end()
         words = self.words_of('一碗蕎麥麵', 3)
         self.assertEqual(words[0], read)
-        self.assertEqual(words[1:], [self.ANOTHER.replace('<number>', n) for n in '23'])
+        self.assertEqual(words[1:], [fill(self.ANOTHER, n) for n in '23'])
         self.assertNotIn('first', self.main.call('/api/jobs')[1]['jobs'][0]['options'])
 
     def test_a_batch_in_the_line_keeps_that_too(self):
@@ -241,7 +242,7 @@ class BoardFlow(unittest.TestCase):
         self.main.submit(prompt='換成藍色', first='換成藍色', upload=png(picture()), expand=True, count=3, vary=True)
         self.batch_end()
         words = self.words_of('換成藍色', 3)
-        self.assertEqual(words, ['換成藍色', *(self.ANOTHER.replace('<number>', n) for n in '23')])
+        self.assertEqual(words, ['換成藍色', *(fill(self.ANOTHER, n) for n in '23')])
         asked = [a for a in self.main.control()['asked'] if 'This is number' in a][-2:]
         for told in asked:
             self.assertIn('Ask for exactly the same change', told)
@@ -1462,7 +1463,7 @@ class Helpers(unittest.TestCase):
         self.assertGreater(now['chats'] - before['chats'], 1)
         self.assertEqual((now['loads'] - before['loads'], now['loaded']), (1, False), 'and it is gone before the picture')
 
-    ANOTHER = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+    ANOTHER = '第<number>種畫面：<scene>主要顏色是褐色和米色。'
 
     def test_the_words_of_a_batch_are_written_while_the_large_model_is_there(self):
         self.answers(self.ANOTHER)
@@ -1477,7 +1478,7 @@ class Helpers(unittest.TestCase):
         while not (listing := self.main.call('/api/jobs')[1])['last_batch'] and time.monotonic() < until:
             time.sleep(.1)
         jobs = listing['jobs'][:4]
-        self.assertEqual([j['prompt'] for j in jobs], [self.ANOTHER.replace('<number>', n) for n in '4321'])
+        self.assertEqual([j['prompt'] for j in jobs], [fill(self.ANOTHER, n) for n in '4321'])
         self.assertEqual({(j['status'], j['options']['typed'], j['options']['helper'], j['options']['expanded']) for j in jobs}, {('done', '一碗拉麵', 'ollama', True)})
         self.assertEqual(len({j['options']['seed'] for j in jobs}), 4)
         *later, first = [j['result']['timing'] for j in jobs]
@@ -1546,7 +1547,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual((run['left'], run['vary'], run['texts']), (5, True, 5), 'the page counts the time of the texts that are still to be written')
         self.assertEqual(self.main.call('/api/stop', {'key': jid, 'scope': 'rest'})[0], 202)
         job = self.main.wait(jid)
-        self.assertEqual((job['status'], job['prompt']), ('done', self.ANOTHER.replace('<number>', '1')))
+        self.assertEqual((job['status'], job['prompt']), ('done', fill(self.ANOTHER, 1)))
         self.assertLess(time.monotonic() - started, 6)
         now = self.main.control('ollama_url')
         self.assertEqual((now['chats'], now['loaded']), (before + 2, False))
@@ -2636,7 +2637,7 @@ class CutOff(unittest.TestCase):
 
     def test_every_picture_gets_its_own_words_also_after_it(self):
         """The first one has the words that the person read, and the others count on from there."""
-        writer = {'writer': '版本<number>：一碗蕎麥麵放在木桌上，熱氣慢慢往上，窗邊的光線從左側照來，碗的邊緣有細小的裂紋，桌面有一道刻痕。'}
+        writer = {'writer': '版本<number>：<scene>碗的邊緣有細小的裂紋。'}
         asked = dict(prompt='一碗蕎麥麵', expand=True, count=4, vary=True, first='我讀過的這一句，桌上有一碗麵。')
         whole = [asked['first'], '版本2', '版本3', '版本4']
 

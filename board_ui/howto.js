@@ -9,10 +9,10 @@ const noctqHow=(()=>{
  const SHAPE_NAMES={'16:9':'橫式','3:4':'直式','1:1':'方形',phone:'手機'};
  // The parts of the line, as [what it is about, its words]. news: a new picture. d: what is chosen now.
  function lineParts(d){
-  return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'改這張'],d.style&&['style',d.style],(d.news||d.count!=='1')&&['count',d.count+' 張']].filter(Boolean);
+  return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'改這張'],d.style&&['style',d.style],(d.news||d.count!=='1')&&['count',d.count+' 張'],d.same&&['same','同一份字']].filter(Boolean);
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
- const oddParts=d=>[d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed],d.negative!==null&&['negative',d.negative?'不要出現：'+d.negative:'不排除東西']].filter(Boolean);
+ const oddParts=d=>[d.same&&['same','同一份字'],d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed],d.negative!==null&&['negative',d.negative?'不要出現：'+d.negative:'不排除東西']].filter(Boolean);
  // Old names and new ones lead to the same place.
  const finds=(list,text)=>{const words=text.trim().toLowerCase().split(/\s+/).filter(Boolean);return words.length?list.filter(x=>words.every(w=>(x.name+' '+x.also).toLowerCase().includes(w))):[];};
  // END PURE
@@ -21,7 +21,7 @@ const noctqHow=(()=>{
  let drawn='';
  function draw(){
   const news=usesText(),own=news&&ownNow(),style=artNow(),quality=wantedPreset==='quality'?'':preset.selectedOptions[0]?.textContent??'',negative=ownWords();
-  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value,negative},key=JSON.stringify(now);
+  const shape=shapeNow(),now={news,shape,size:own?own.join(' × '):shape==='own'?'自訂尺寸':shape,extend:size.value,style:style?.name??'',count:String(countNow()||'?'),words:['shape','style','count'].map(noctqPlan.word),quality,way:noctqWays.odd(),seed:testSeed.value,negative,same:sameWords()},key=JSON.stringify(now);
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
    by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+from+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
@@ -52,6 +52,7 @@ const noctqHow=(()=>{
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
  const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?wantedNegative.trim().replace(/\s+/g,' '):null;
  const RESET={
+  same(){ownWordsEach();},
   quality(){preset.value='quality';preset.onchange();},
   way(){noctqWays.reset();},
   seed(){by('seedClear').click();},
@@ -97,7 +98,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedAvoid='';wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=quantity.defaultValue;art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedAvoid='';wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=quantity.defaultValue;varyWords.checked=true;art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }

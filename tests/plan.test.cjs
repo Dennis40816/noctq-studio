@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const {read, without, letters} = new Function(source + 'return {read,without,letters};')();
+const {read, without, letters, request, wishes} = new Function(source + 'return {read,without,letters,request,wishes};')();
 const NAMES = [...['水墨畫', '水彩', '油畫', '鉛筆素描', '童書繪本', '浮世繪', '黑白漫畫', '日系動畫', '紙雕', '像素畫', '復古海報', '底片攝影'].map(name => ({name, key: 's:' + name})), {name: '狐狸', key: 'm:狐狸', own: true}, {name: '夏日', key: 'm:夏日', own: true}];
 const said = text => { const {pieces, ...rest} = read(text, NAMES); return rest; };
 
@@ -34,3 +34,27 @@ test('added words are no wish of the person', () => {
   assert.deepEqual(read(text, NAMES, 0).pieces, []);
 });
 test('what is written in the picture', () => { assert.deepEqual(letters('招牌寫著「晨光」，門上「歡迎光臨」'), ['晨光', '歡迎光臨']); assert.deepEqual(letters('沒有字'), []); });
+test('what was changed by hand in written words goes to the ones who write the other pictures', () => {
+  const from = '一碗拉麵', was = '一碗拉麵放在木桌上，旁邊有一雙筷子，光線從左邊照來，牆是白色的。';
+  assert.equal(request(from, was, was), from, 'nothing was changed');
+  assert.equal(request(from + '。', was, was + '窗外在下雪。'), '一碗拉麵。窗外在下雪。', 'only his own clause, and not what the model wrote before it');
+  assert.equal(request('a red boat', 'a red boat on a lake.', 'a red boat on a lake, hard light from the left.'), 'a red boat. hard light from the left.');
+  // Then his sentence may say something else, and nobody but the text knows what he wants.
+  for (const [now, why] of [[was.replace('木桌', '石桌'), 'other words'], [was.replace('旁邊有一雙筷子，', ''), 'something was taken out'], [was.replace('拉麵', '炒飯'), 'his own sentence was changed']]) assert.equal(request(from, was, now), now, why);
+  assert.equal(request(undefined, was, was), was, 'nobody knows what it was written from'); assert.equal(request('', '', was), was);
+});
+test('a change never stands beside the sentence that says the opposite', () => {
+  for (const [from, was, now] of [
+    ['一隻紅色的貓坐在椅子上', '畫面中央有一隻毛色偏紅的貓坐在木椅上，窗外是黃昏的街道。', '畫面中央有一隻毛色偏藍的貓坐在木椅上，窗外是黃昏的街道。'],
+    ['白天的海邊有一個女孩', '沙灘上站著一位女孩，正午的陽光很強，影子很短。', '沙灘上站著一位女孩，深夜只有月光，影子很淡。'],
+    ['a red cat on a chair', 'A ginger cat with red fur sits on a wooden chair, soft light.', 'A cat with blue fur sits on a wooden chair, soft light.'],
+  ]) assert.equal(request(from, was, now), now);
+});
+test('what was changed by hand in the words of a look goes along, whatever else went', () => {
+  const was = '貓的毛平塗成灰色，陶碗的邊緣是細線，牆角畫著蛛網。', blue = was.replace('灰色', '藍色');
+  assert.equal(wishes('', was, was), ''); assert.equal(wishes(undefined, was, blue), '貓的毛平塗成藍色');
+  assert.equal(wishes('', was, blue.replace('，牆角畫著蛛網', '')), '貓的毛平塗成藍色', 'a clause that was taken out takes no other change with it');
+  // The words were written further after that, and changed again.
+  const more = blue + '背景留白。'; assert.equal(wishes('貓的毛平塗成藍色', more, more), '貓的毛平塗成藍色');
+  assert.equal(wishes('貓的毛平塗成藍色', more, more.replace('留白', '塗黑')), '貓的毛平塗成藍色，背景塗黑'); assert.equal(wishes('貓的毛平塗成藍色', more, more.replace('藍色', '綠色')), '貓的毛平塗成綠色', 'the older change is gone');
+});
