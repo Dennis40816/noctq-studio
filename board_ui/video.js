@@ -122,23 +122,26 @@
   videoDummy.refresh();
  }
  // ---- the form as it is. The words, the choices and the movement lie in localStorage, and the pictures are too large for it.
- let aside=null,undone=null,filled=''; // aside: what waits while a video goes on. undone: what somebody wrote and something else took the place of. filled: what is in the form and would be no loss, because it was sent or belongs to a video.
+ let aside=null,undone=[],filled=''; // aside: what waits while a video goes on. undone: all that somebody wrote and something else took the place of, the newest last. filled: what is in the form and would be no loss, because it was sent or belongs to a video.
  const store=(act,value)=>new Promise(done=>{setTimeout(done,3000,null);try{ // A browser that does not answer keeps nobody waiting.
   const r=indexedDB.open('noctq.video',1);r.onupgradeneeded=()=>r.result.createObjectStore('form');r.onerror=()=>done(null);
   r.onsuccess=()=>{const t=r.result.transaction('form','readwrite'),got=t.objectStore('form')[act](...(act==='put'?[value,'now']:['now']));t.oncomplete=()=>{r.result.close();done(got.result);};t.onerror=t.onabort=()=>{r.result.close();done(null);};};
  }catch{done(null);}});
- function keep(){by('undone').hidden=!undone;void store('put',{...pictures,after,aside,undone,filled});}
+ function offer(){const n=undone.length;by('undone').hidden=!n;by('undone').firstElementChild.textContent=n>1?'還有 '+n+' 份沒送出的內容。':'你沒送出的內容還在。';}
+ function keep(){offer();void store('put',{...pictures,after,aside,undone,filled});}
  const held=()=>({words:by('words').value,first:pictures.first,last:pictures.last,after,aside,way:chosen.way,size:chosen.size,long:chosen.long,camera:chosen.camera,poses:videoDummy.get()});
  const holds=d=>!!(d.words.trim()||d.first&&!d.after||d.last||d.poses.length),mark=data=>data&&data.length+data.slice(-60),content=d=>JSON.stringify([d.words,mark(d.first),mark(d.last),d.after,d.poses]);
  const unsent=d=>holds(d)&&content(d)!==filled;
+ const all=d=>content(d)+(d.aside?.unsent?content(d.aside):''),leave=(d,last=true)=>{undone=undone.filter(o=>all(o)!==all(d));undone[last?'push':'unshift'](d);}; // Each of them once.
  async function fill(d){
   await put('first',d.first);await put('last',d.last);after=d.after;aside=d.aside;onwards();by('words').value=d.words;by('words').oninput();
   for(const name of ['way','size','long','camera'])choose(name,d[name]);videoDummy.restore(d.poses,Number(d.long));filled='';keep();
  }
  // The video goes on no more: what waited comes back.
  async function giveBack(){const d=aside;aside=null;if(d?.unsent)return fill(d);await take('first',null);if(d){choose('size',d.size);choose('camera',d.camera);}}
- by('undoneBack').onclick=()=>run(by('undoneBack'),async()=>{const now=held(),d=undone,lost=unsent(now);await fill(d);undone=lost&&!(aside&&content(aside)===content(now))?now:null;keep();});
- by('undoneOff').onclick=()=>{undone=null;keep();};
+ // The newest one comes back. What it takes the place of goes to the other end, so one press after the other shows them all.
+ by('undoneBack').onclick=()=>run(by('undoneBack'),async()=>{const now=held(),d=undone.at(-1),rest=unsent(now)?now:now.aside?.unsent?now.aside:null;await fill(d);undone=undone.filter(o=>o!==d);if(rest&&!(aside&&content(aside)===content(rest)))leave(rest,false);keep();});
+ by('undoneOff').onclick=()=>{undone.pop();keep();};
  // A video goes on: its last picture takes the place of the first one, and its size stays.
  const HINT=by('words').placeholder;
  function onwards(){
@@ -148,10 +151,10 @@
  async function goOn(v){
   const reply=await fetch(at(v)+'/end.png');if(!reply.ok)throw new Error('這支影片的最後一格拿不到，請再按一次。');
   const now=held(),end=await reply.blob(),lost=unsent(now);await take('first',end);await take('last',null);
-  if(!now.after)aside={...now,unsent:lost};else if(lost)undone=now;
+  if(!now.after)aside={...now,unsent:lost};else if(lost)leave(now);
   after=v.id;choose('size',v.size);choose('camera','auto');videoDummy.restore([],Number(chosen.long));onwards();by('words').value='';by('words').oninput();filled=content(held());keep();go('works');scrollTo(0,0);
  }
- by('onwardOff').onclick=()=>run(null,async()=>{const now=held();if(aside?.unsent&&unsent(now))undone=now;await giveBack();});
+ by('onwardOff').onclick=()=>run(null,async()=>{const now=held();if(aside?.unsent&&unsent(now))leave(now);await giveBack();});
  const fromBoard=async(which,id)=>{const reply=await fetch('/image/'+id);if(!reply.ok)throw new Error('這張圖拿不到，請換一張。');await take(which,await reply.blob());};
  by('upload').onclick=()=>by('file').click();
  by('file').onchange=()=>{const f=by('file').files[0];by('file').value='';if(f){by('pick').close();run(by(pickFor),()=>take(pickFor,f));}};
@@ -189,14 +192,14 @@
  async function reuse(v){
   const picture=async name=>{const r=await fetch(at(v)+'/'+name);if(!r.ok)throw new Error('這張圖拿不到，請換一張。');return r.blob();};
   const first=v.picture?await picture('first.png'):null,last=v.ending?await picture('ending.jpg'):null,now=held(),lost=unsent(now),waits=aside;
-  await take('first',first);await take('last',last);if(lost)undone=now;else if(waits?.unsent)undone=waits;aside=null; // What is in the form brings back what waits beside it, too.
+  await take('first',first);await take('last',last);if(lost)leave(now);else if(waits?.unsent)leave(waits);aside=null; // What is in the form brings back what waits beside it, too.
   by('words').value=v.words;by('words').oninput();choose('way',v.way);choose('camera',v.camera);choose('size',v.size);choose('long',String(v.seconds));videoDummy.restore(v.poses,v.seconds);filled=content(held());keep();go('works');scrollTo(0,0);
  }
 
  by('ask').onsubmit=e=>{e.preventDefault();run(by('go'),async()=>{
   const poses=videoDummy.get(),sent=content(held()),from=after,got=await call('/api/videos',{words:by('words').value,...(after?{after}:{picture:pictures.first}),last:pictures.last,way:chosen.way,size:chosen.size,seconds:Number(chosen.long),many:Number(chosen.many),...(chosen.camera==='auto'?{}:{camera:chosen.camera}),...(poses.length?{poses}:{}),reader:FREE?chosen.readBy:'usual',helper:localStorage.getItem('noctq.helper')||null});
   const now=held(),waited=after&&aside?.unsent;if(from===after)filled=sent;
-  if(from&&from===after){if(unsent(now))undone=now;await take('last',null);videoDummy.restore([],Number(chosen.long));await giveBack();if(!waited)filled=content(held());} // Somebody may have written on while it was sent.
+  if(from&&from===after){if(unsent(now))leave(now);await take('last',null);videoDummy.restore([],Number(chosen.long));await giveBack();if(!waited)filled=content(held());} // Somebody may have written on while it was sent.
   keep();
   document.activeElement.blur();await look();go(got.way==='told'?'plan':'watch',got.id);
  });};
@@ -356,7 +359,7 @@
   if(was){
    if(!pictures.first&&was.first){await put('first',was.first);after=was.after;aside=was.aside;onwards();}
    if(!pictures.last&&was.last)await put('last',was.last);
-   undone=was.undone;filled=was.filled;if(from&&after){const now=held();undone=unsent(now)?now:aside?.unsent?aside:undone;aside=null;}by('undone').hidden=!undone;
+   undone=[].concat(was.undone||[],undone);filled=was.filled;if(from&&after){const now=held();if(unsent(now))leave(now);else if(aside?.unsent)leave(aside);aside=null;}offer();
   }
   if(from)await run(by('first'),()=>fromBoard('first',from));
  });

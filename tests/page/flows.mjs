@@ -2255,6 +2255,29 @@ const flows = {
     // The lively way: the sentence of the choice comes after the own one.
     await p.click('#setOpen'); await p.click('#way [data-is=lively]'); await p.click('#setClose'); await take('static'); await p.click('#go'); await view('watch'); await p.until(`${all}.then(v=>v[0].state==='done')`); assert.equal((await p.run(all))[0].sent, '另一句 The camera holds a perfectly static shot.'); await p.until(`/鏡頭不動/.test(${text('#watchState')})`); await p.click('#watchMore summary'); assert.equal(await p.run(text('#watchBeats')), '鏡頭不動'); await every('lively');
   },
+  async filmback() {
+    // Nothing that somebody wrote on the page of the videos is dropped without a way back: several drafts, a picture chosen after the page was opened with one.
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `filmback-${name}.png`)); } }, view = name => p.until(`!document.querySelector('#${name}').hidden`), all = `fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`, post = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(${JSON.stringify(body)})}).then(r=>r.json())`);
+    const ready = `location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen')?.textContent`, open = async (more = '') => { await p.send('Page.navigate', {url: HERE + 'video' + more}); await p.until(ready); }, again = async () => { await sleep(300); await p.run('location.reload()'); await sleep(300); await p.until(ready); };
+    const words = `document.querySelector('#words').value`, row = `(e=>e.checkVisibility()&&e.querySelector('p').textContent)(document.querySelector('#undone'))`, one = '你沒送出的內容還在。', two = '還有 2 份沒送出的內容。', is = async (said, kept, why) => { await p.until(`${words}===${JSON.stringify(said)}&&${row}===${JSON.stringify(kept)}`, why); };
+    const way = async name => { await p.click('#setOpen'); await p.click(`#way [data-is=${name}]`); await p.click('#setClose'); }, pencil = async () => { await p.click('.work'); await view('watch'); await p.click('#reuse'); await view('works'); await p.until(`${words}==='第一支'`); }, back = () => p.click('#undoneBack');
+    const written = {look: 'W', who: 'The young woman', steps: [{from: 0, to: 2, zh: '她抬起頭。', en: 'She lifts her head.'}, {from: 2, to: 5, zh: '她笑起來。', en: 'She smiles.'}], camera: {zh: '鏡頭跟著她。', en: 'The camera follows her.'}, sound: {zh: '風聲。', en: 'Wind.'}, speech: {zh: '', en: ''}, music: {zh: '', en: ''}};
+    await control({film: JSON.stringify(written), real_film: true}); await p.phone(390, 844); await open(); await way('lively');
+    await p.type('#words', '第一支'); await p.click('#go'); await view('watch'); await p.until(`!!document.querySelector('#snap video')`); await p.click('#watch [data-back]'); await view('works');
+    // A second one does not take the place of the first one. One press after the other brings both, also after a reload.
+    await p.type('#words', '第一份草稿'); await pencil(); await is('第一支', one); await p.type('#words', '改了一點'); await pencil(); await is('第一支', two, 'both are kept'); await look('two'); await again(); await is('第一支', two);
+    for (const [w, h] of [[390, 844], [320, 568]]) { await p.phone(w, h); await sleep(120); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL), await p.run('document.documentElement.scrollWidth<=innerWidth')], [true], 'the row at ' + w); } await p.phone(390, 844);
+    for (const [said, kept] of [['改了一點', one], ['第一份草稿', one], ['改了一點', one]]) { await back(); await is(said, kept); }
+    // The cross takes one of them.
+    await pencil(); await is('第一支', two); await p.click('#undoneOff'); await is('第一支', one); await back(); await is('第一份草稿', false, 'only one was taken');
+    // A draft that waits beside a video that goes on is not dropped for an older one.
+    await pencil(); await is('第一支', one); await p.type('#words', '第二份草稿'); const goOn = async () => { await p.click('.work'); await view('watch'); await p.click('#segments .more'); await view('works'); await p.until(`!document.querySelector('#onward').hidden`); }; await goOn(); await is('', one); await back(); await is('第一份草稿', one, 'the one that waited is still offered'); await back(); await is('第二份草稿', one);
+    // Words for the next part, too: 不接了 brings back what waited, and both of the others stay.
+    await goOn(); await p.type('#words', '下一段'); await p.click('#onwardOff'); await is('第二份草稿', two); await back(); await is('下一段', one); assert.equal(await p.run(`document.querySelector('#onward').hidden`), false); await back(); await is('第一份草稿', one); await back(); await is('下一段', one); await p.click('#onwardOff'); await is('第二份草稿', two);
+    // What an older page has stored was not a list.
+    await sleep(300); await p.run(`new Promise(done=>{const r=indexedDB.open('noctq.video',1);r.onsuccess=()=>{const t=r.result.transaction('form','readwrite'),s=t.objectStore('form'),g=s.get('now');g.onsuccess=()=>s.put({...g.result,undone:g.result.undone.find(d=>d.words==='第一份草稿')},'now');t.oncomplete=()=>{r.result.close();done(1);};};})`); await p.run('location.reload()'); await sleep(300); await p.until(ready); await is('第二份草稿', one); await back(); await is('第一份草稿', one);
+    p.problems.length = 0;
+  },
   async filmlines() {
     // Several lines of a plan one after another, the English text, and the movement that the helper makes.
     const view = name => p.until(`!document.querySelector('#${name}').hidden`), all = `fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`, fields = `[...document.querySelectorAll('.beat-edit')].map(e=>e.ariaLabel.slice(5))`, times = () => p.run('videoDummy.get().map(q=>q.time)');
