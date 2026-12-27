@@ -50,7 +50,7 @@ async def ensure(session):
     if await healthy(session):
         return
     if not CONFIG.ollama_autostart or not CONFIG.ollama_exe or not CONFIG.ollama_exe.is_file():
-        raise Away('Ollama 沒有啟動。可到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
+        raise Away('Ollama 沒有啟動。可到「設定」的「模型」改選 Qwen3-VL 8B · ComfyUI。')
     command, env = serve_command()
     subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -58,7 +58,7 @@ async def ensure(session):
         await asyncio.sleep(.5)
         if await healthy(session):
             return
-    raise Away('Ollama 啟動逾時。可到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
+    raise Away('Ollama 啟動逾時。可到「設定」的「模型」改選 Qwen3-VL 8B · ComfyUI。')
 
 
 async def _loaded(session, host):
@@ -166,7 +166,7 @@ async def about(session, model):
         return ['completion', 'vision'], noctq_basalt.context(model)
     async with session.post(HOST + '/api/show', json={'model': model}) as reply:
         if reply.status == 404:
-            raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到設定把助手改回 Qwen3-VL 8B · ComfyUI。')
+            raise RuntimeError(f'Ollama 裡沒有模型 {model}。請先下載，或到「設定」的「模型」改選 Qwen3-VL 8B · ComfyUI。')
         told = await reply.json() if reply.status == 200 else {}
     if told:
         await asyncio.to_thread(noctq_effort.keep_shown, model, told)

@@ -61,9 +61,9 @@ def chosen(name):
     if name in noctq_ollama.MODELS:
         return name
     if name.startswith(BASALT + ':'):
-        raise ValueError('設定裡沒有這個 Basalt 模型。請改選別的助手。')
+        raise ValueError('設定裡沒有這個 Basalt 模型。請改選別的模型。')
     if name != OLLAMA:
-        raise ValueError('不支援的助手。')
+        raise ValueError('不支援的模型。')
     raise ValueError('還沒有設定 Ollama 模型。請在 noctq.local.json 填入 vision_model，或改用 Qwen3-VL 8B · ComfyUI。')
 
 
@@ -198,7 +198,7 @@ def _ask_during_job(system, text, *, helper, seed, pictures, temperature, tokens
         return _generate(system, text, seed, helper=helper, pictures=pictures, temperature=temperature, tokens=tokens, look=look)
     model = noctq_ollama.MODELS.get(current(helper))
     if not model:  # The settings changed while the job waited in line.
-        raise RuntimeError('這個助手已經不在設定裡。請改選別的助手。')
+        raise RuntimeError('這個模型已經不在設定裡。請改選別的模型。')
     there = _there.get()
     if there != [model]:
         noctq_steps.told.get()('load', current(helper))
