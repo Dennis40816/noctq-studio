@@ -1932,13 +1932,16 @@ function renderReel(){
  });
  reelTabStop(document.activeElement.closest('#reel .tile-slot')?.dataset.family??(tiles.has(shown)?shown:list[0]?.id));
  const slotsNow=list.map(f=>tiles.get(f.id).parentElement),older=wallGoesOn();
- el('reelMore').hidden=!onWall||!older;el('reelMore').disabled=olderBusy;el('reelMore').textContent=olderBusy?'載入中…':'較早的圖';
+ el('reelMore').hidden=!onWall||!older;el('reelMore').disabled=olderBusy;el('reelMore').textContent=olderBusy?'載入中…':olderRest?'再載入一次':'較早的圖';
  if(onWall)noctqWall.lay(slotsNow,list.map(f=>f.shown),seen,older);else noctqWall.forget(slotsNow);
  if(held?.isConnected&&held.offsetTop!==was)page.scrollTop+=held.offsetTop-was; // What is looked at stays where it is when a new picture comes in above it.
 }
 // Older pictures come by themselves before the end of the wall is reached.
 const wallGoesOn=()=>data.has_more===true&&!(past.jobs.query===''&&past.jobs.left===false);
-function wallAsks(){const page=el('desktop');if(reelStands()&&wallGoesOn()&&!olderBusy&&!pollingError&&page.scrollHeight-page.scrollTop-page.clientHeight<innerHeight)void loadOlder({plain:true});}
+// After an answer that got lost they are asked for again a little later. It never counts as the end of the pictures.
+let olderRest=0,olderLost=0;
+const olderComes=()=>wallGoesOn()&&!olderBusy&&!olderRest&&!pollingError;
+function wallAsks(){const page=el('desktop');if(reelStands()&&olderComes()&&page.scrollHeight-page.scrollTop-page.clientHeight<innerHeight)void loadOlder({plain:true});}
 el('reelMore').onclick=()=>void loadOlder({plain:true});
 // BEGIN PURE
 const PNG_MOST=72*1024*1024; // More than any picture that is drawn here.
@@ -2288,7 +2291,7 @@ async function goOn(quiet=false){
 // plain: for the wall. It goes on below the finished pictures, whatever the library looks for.
 async function loadOlder({plain=false,quiet=plain}={}){
  if(olderBusy)return;
- olderBusy=true;const trash=showTrash&&!plain,q=plain?'':wantedRows(),words=plain?'':el('search').value.trim(),starred=!plain&&onlyStars(),name=trash?'trash':'jobs',side=plain?past.jobs:sideNow(q);
+ olderBusy=true;clearTimeout(olderRest);olderRest=0;const trash=showTrash&&!plain,q=plain?'':wantedRows(),words=plain?'':el('search').value.trim(),starred=!plain&&onlyStars(),name=trash?'trash':'jobs',side=plain?past.jobs:sideNow(q);
  if(q!==side.query){side.query=q;side.left=null;}
  const began=side.cursor[q];let base=began??(q?null:side.folder?side.last:firstPage(name).at(-1)),fresh=[],left=true,placed;
  draw();
@@ -2298,11 +2301,14 @@ async function loadOlder({plain=false,quiet=plain}={}){
   const page=await r.json();takeCovers(page);const found=page[name],have=new Set(data[name].map(j=>j.id));fresh=found.filter(j=>!have.has(j.id));
   base=found.at(-1)??base;left=page[side.more]===true&&found.length>0;placed=page.placed;if(side.folder)noctqFolders.keep(fresh,page.groups);else side.rows.push(...fresh);
   }
-  if(side.query===q&&side.cursor[q]===began){side.cursor[q]=base;side.left=left;} // Else this list was begun anew meanwhile, see folders.js.
+  if(side.query===q&&side.cursor[q]===began){side.cursor[q]=base;side.left=left;olderLost=0;} // Else this list was begun anew meanwhile, see folders.js.
   data=withOlder({...data,jobs:firstPage('jobs'),trash:firstPage('trash')});noctqFolders.loaded(placed);
   if(!fresh.length&&!left&&!quiet)toast('沒有更早的記錄了。');
- }catch(e){if(plain)side.left=false;toastError(reason(e,'請稍後再試。'));}
- finally{olderBusy=false;if(!plain)maxRows+=24;draw();if(plain)wallAsks();}
+ }catch(e){
+  if(!plain)toastError(reason(e,'請稍後再試。'));
+  else{if(!olderLost++)toastError('較早的圖沒有載完，幾秒後會自己再試。');olderRest=setTimeout(()=>{olderRest=0;draw();wallAsks();noctqHome.asks();},Math.min(30,3*olderLost)*1000);}
+ }
+ finally{olderBusy=false;if(!plain)maxRows+=24;draw();if(plain){wallAsks();noctqHome.asks();}}
 }
 let styleFillAvailable=false;
 let lastBoardRead=0,hardware=null,cardSilent=false,metricsBusy=false,metricsNext=0,translatingStyle=false;

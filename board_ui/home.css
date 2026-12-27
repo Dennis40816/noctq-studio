@@ -112,6 +112,7 @@ span.sq{background:#ffffff08}
  [data-shelf=open] .sq:nth-child(n){display:block}
  [data-shelf=open] span.sq:nth-child(n+4){display:none}
  [data-shelf=open] #homeLow{min-height:calc(var(--round-size) + var(--room))}
+ [data-view=home][data-shelf=open]>.composer>#homeLow{flex:0 1000 auto;grid-template-rows:auto minmax(0,1fr);min-height:calc(var(--tool-size) + var(--room) + 120px)} /* A message above the title takes its room from the pictures. They stay in sight. */
 }
 @media(min-width:960px),(max-height:500px){#lowGrip{display:none}}
 .sq.run>img{opacity:.35}
