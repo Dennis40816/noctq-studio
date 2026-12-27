@@ -28,7 +28,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 import noctq_styles
 from lab import Environment, Service, free_port, mask, picture, png
-from noctq_lease import process_key
+from noctq_lease import Lease, process_key
 from noctq_owned_png import without_text
 from noctq_supervise import keep
 
@@ -2495,6 +2495,154 @@ class Restart(unittest.TestCase):
             self.assertEqual(env.call('/api/trash/purge', {'mode': 'selected', 'ids': [other], 'revision': revision, 'confirm': True})[0], 200)
             self.assertEqual(list(left.iterdir()), [])
             env.stop()
+
+
+class CutOff(unittest.TestCase):
+    """A crash, a power cut or a forced restart while a picture is drawn, see noctq_underway.py."""
+
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+        self.lab = Environment(folder, ollama=True)
+        self.addCleanup(self.lab.stop)
+        self.lab.start()
+        self.lab.control(steps_delay=.15)
+
+    def all_ends(self, comfy=False):
+        self.lab.board.kill()
+        if comfy:
+            self.lab.comfy.kill()
+            self.lab.comfy.start()
+        self.lab.control(steps_delay=.15)
+        self.lab.board.start()
+
+    def now(self):
+        return self.lab.call('/api/jobs')[1]
+
+    def drawn(self, count, seconds=40):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            now = self.now()
+            if not now['active'] and not now['line'] and len(now['jobs']) >= count:
+                break
+            time.sleep(.05)
+        time.sleep(.5)  # Nothing more comes.
+        now = self.now()
+        self.assertEqual((now['active'], now['line']), (None, []))
+        return sorted(now['jobs'], key=lambda j: (j.get('nth', 0), j['created']))
+
+    def begun(self, jid):
+        return self.lab.wait(jid, ('running',), where=lambda j: j['step'] >= 1)
+
+    def noted(self):
+        with closing(sqlite3.connect(self.lab.folder / 'data/board-history.sqlite3')) as c:
+            return c.execute('SELECT * FROM underway').fetchall()
+
+    def test_the_rest_of_a_batch_is_drawn(self):
+        jid = self.lab.submit(prompt='換成夏天', upload=png(picture()), count=4, seed=7)
+        self.begun(jid)
+        later = self.lab.submit(prompt='a green teapot')
+        self.all_ends()
+        self.assertEqual(self.now()['batch']['left'], 3)
+        self.lab.wait(jid, ('done',))
+        self.lab.control(steps_delay=.01)
+        jobs = self.drawn(5)
+        made = [j for j in jobs if j['id'] != later]
+        self.assertEqual([(j['status'], j['batch'], j['nth'], j['options']['seed'], j['prompt']) for j in made], [('done', jid, n, 7 + n, '換成夏天') for n in range(4)], [j['error'] for j in jobs])
+        self.assertTrue(made[0]['result']['recovered'])
+        self.assertEqual(self.lab.control()['prompt'], 5, 'nothing is drawn a second time')
+        self.assertGreater(self.lab.job(later)['created'], made[-1]['created'], 'the line goes on behind it')
+        self.assertEqual({len(self.lab.call(j['reference_url'], raw=True)[1]) for j in made}, {len(self.lab.call(made[0]['reference_url'], raw=True)[1])})
+        self.assertEqual(list((self.lab.folder / 'comfy/input').iterdir()), [])
+        self.assertEqual(self.noted(), [], 'no words stay behind')
+
+    def test_words_that_were_written_for_it_are_not_lost(self):
+        self.lab.control('ollama_url', answer='一座燈塔立在海邊的岩石上，天空是深藍色，浪花打在岸邊，遠方有一艘小船，光線從左側照來。')
+        jid = self.lab.submit(prompt='一座燈塔', count=3, expand=True, vary=True, helper='ollama:second:35b')
+        self.begun(jid)
+        words = self.now()['batch']['words']
+        self.assertEqual(len(words), 2)
+        self.lab.control('ollama_url', answer='這一句不該出現，因為每一張的文字都已經寫好了，畫面裡只有一張空的桌子和一扇窗戶，光線很暗。')
+        self.all_ends()
+        self.lab.wait(jid, ('done',))
+        self.lab.control(steps_delay=.01)
+        jobs = self.drawn(3)
+        self.assertEqual([(j['status'], j['prompt']) for j in jobs], [('done', p) for p in (jobs[0]['prompt'], *words)], [j['error'] for j in jobs])
+
+    def test_what_waited_for_the_card_was_never_sent(self):
+        other = Lease(self.lab.folder / 'lease', 'other')
+        with other.hold('train'):
+            first = self.lab.submit(prompt='a red house', count=2, seed=5)
+            self.lab.wait(first, ('running',), where=lambda j: '等待顯卡' in j['stage'])
+            second = self.lab.submit(prompt='a green teapot')
+            for _ in range(3):  # However often.
+                self.lab.board.kill()
+                self.lab.board.start()
+                self.lab.wait(first, ('running',), where=lambda j: '等待顯卡' in j['stage'])
+                self.assertEqual([j['id'] for j in self.now()['line']], [second])
+        self.lab.control(steps_delay=.01)
+        jobs = self.drawn(3)
+        self.assertEqual([j['status'] for j in jobs], ['done'] * 3, [j['error'] for j in jobs])
+        self.assertEqual(sorted((j['nth'], j['options']['seed']) for j in jobs if j.get('batch') == first), [(0, 5), (1, 6)])
+        self.assertEqual(self.lab.control()['prompt'], 3)
+
+    def test_a_picture_that_ends_the_computer_is_tried_once_more(self):
+        part = self.lab.submit(prompt='換成一隻貓', upload=png(picture((1400, 1200))), region_mask=mask((1400, 1200), (300, 300, 600, 600)))  # Its crop is made anew.
+        self.begun(part)
+        self.all_ends(comfy=True)
+        self.lab.wait(part, ('done',))
+        first = self.lab.submit(prompt='a red house', count=3, seed=5)
+        self.begun(first)
+        self.all_ends(comfy=True)
+        self.begun(first)
+        self.assertEqual((self.now()['batch']['total'], self.now()['batch']['left']), (3, 2))
+        self.all_ends(comfy=True)
+        job = self.lab.wait(first, ('failed',), where=lambda j: '沒有留下' in j['error'])
+        self.drawn(1)
+        now = self.now()
+        self.assertEqual((now['last_batch']['failed'], now['last_batch']['total'], '沒有留下' in now['last_batch']['reason']), (1, 3, True), 'it says that some are missing')
+        self.all_ends()
+        self.assertEqual([j['status'] for j in self.drawn(1) if j['id'] != part], ['failed'], 'not at every start')
+        # By hand it goes on, with all of them.
+        self.lab.control(steps_delay=.01)
+        self.assertEqual(self.lab.call('/api/again', {'id': job['id'], 'instead': True})[0], 202)
+        self.assertEqual([(j['status'], j['nth']) for j in self.drawn(4) if j['id'] != part], [('done', 0), ('done', 1), ('done', 2)])
+
+    def test_a_batch_that_was_stopped_stays_stopped(self):
+        first = self.lab.submit(prompt='a red house', count=3)
+        self.begun(first)
+        self.assertEqual(self.lab.call('/api/stop', {'key': first, 'scope': 'rest'})[0], 202)
+        self.all_ends()
+        self.assertEqual([(j['id'], j['status']) for j in self.drawn(1)], [(first, 'done')], 'only the one that was still wanted')
+        second = self.lab.submit(prompt='a green teapot', count=3)
+        self.begun(second)
+        self.assertEqual(self.lab.call('/api/stop', {'key': second})[0], 202)
+        self.all_ends()
+        self.assertEqual({j['id'] for j in self.drawn(2)}, {first, second})
+        # Also when it is stopped after the start, while ComfyUI still draws the one of before.
+        third = self.lab.submit(prompt='a blue boat', count=3)
+        self.begun(third)
+        self.all_ends()
+        self.lab.wait(third, ('running',), where=lambda j: j['stage'] == '接回先前的工作')
+        self.assertEqual(self.lab.call('/api/stop', {'key': third})[0], 202)
+        self.assertEqual(self.lab.wait(third)['stage'], '已停止')
+        self.assertEqual({j['id'] for j in self.drawn(3)}, {first, second, third})
+
+    def test_a_comfyui_that_is_slow_to_answer_is_asked_again(self):
+        """Nothing listens: nothing is drawn there. No answer in time: it may still have the picture."""
+        said = self.lab.run('''import noctq_board as b
+def ask(*answers):
+    asked = []
+    def api(route, data=None):
+        if route == '/queue':
+            asked.append(route)
+        problem = answers[min(len(asked), len(answers)) - 1]
+        if problem:
+            raise problem
+        return {'queue_running': [], 'queue_pending': []}
+    b.noctq_comfy.api, b.release_memory = api, lambda *_, **__: None
+    return b.collect_result('a' * 32, {}), len(asked)
+print(ask(TimeoutError(), TimeoutError(), None), ask(OSError(), None), ask(ConnectionRefusedError(), None))''')
+        self.assertEqual(said, '(None, 3) (None, 2) (None, 1)')
 
 
 def put_question(env, messages, model='ollama', method='POST', plain=False, think=None, key=None, instead=None, **headers):

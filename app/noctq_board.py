@@ -60,6 +60,7 @@ import noctq_sizes as sizes
 import noctq_steps
 import noctq_stop
 import noctq_styles as styles
+import noctq_underway as underway
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, point_out, restyle, revise
 from noctq_gpu import LEASE, GpuAdmissionError, image_slot, keep_warm, release_memory
 import noctq_gateway
@@ -172,11 +173,22 @@ def boot():
         brothers.prepare(c)
         folders.prepare(c)
         known = shared.prepare(c)
-        interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') ORDER BY created")]
-        c.execute("""UPDATE jobs SET status='failed',stage='未完成',error='工作台曾中斷，正在確認 ComfyUI 是否已完成這張圖。'
-                  WHERE status IN ('queued','running')""")
-        waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
+        underway.prepare(c)
+        kept, unfinished = underway.read(c), underway.left_over(c)
+        interrupted = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status IN ('queued','running') OR error=? AND id IN (SELECT id FROM underway) ORDER BY created", (underway.CHECKING,))]
+        c.execute("UPDATE jobs SET status='failed',stage='未完成',error=? WHERE status IN ('queued','running')", (underway.CHECKING,))
     shared.tell(known[1], known[0])
+    for jid in unfinished:
+        go_on(kept[jid]['batch'], jid)
+    for row in [row for row in interrupted if row['id'] in kept and not kept[row['id']]['sent']]:  # Nothing was sent, so there is nothing to ask ComfyUI for.
+        try:
+            put_back(row, kept[row['id']])
+            interrupted.remove(row)
+        except (ValueError, OSError, sqlite3.Error):
+            log.exception('Could not put %s back into the line', row['id'])
+    with db() as c:
+        underway.tidy(c)
+        waiting = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='waiting' ORDER BY created, id")]
     line[:] = [in_line(row['id'], row['prompt'], json.loads(row['options'])) for row in waiting]
     recovering.update(row['id'] for row in interrupted)
     return interrupted
@@ -562,6 +574,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
     if clock and is_large(opts.get('helper')) and not ahead.has(key_for(prompt, opts), [opts['seed']]):
         clock.enter('write')  # ComfyUI reports nothing about it, so it would count as the wait for the card.
         progress(jid, stage='補寫畫面細節', step=0, total=0)
+    keep_note(jid, sent=True)
     with one_text():
         if vary:
             progress(jid, stage=f"補寫第 {number + 1} 份，共 {run['total']} 份")
@@ -584,6 +597,7 @@ def write_details(jid, opts, prompt, pictures=(), clock=None):
             run.update({**changed, 'options': json.dumps({**opts, **files}, ensure_ascii=False)})
         if is_large(opts.get('helper')) and 'write_note' not in opts:
             write_waiting(jid, opts, clock)
+    keep_note(jid, sent=False)
     return text
 
 
@@ -716,8 +730,28 @@ def write_missed(opts, text, pictures=()):
     return redraw.stressed(text, points, bool(pictures))
 
 
+def keep_note(jid, sent=None):
+    """Write down what a crash in this moment would lose, see noctq_underway.py. Not for what was stopped, and not for a picture that nobody asked for."""
+    if jid == redrawing or generation and generation.jid == jid and generation.stopping():
+        return
+    try:
+        with db() as c:
+            underway.note(c, jid, batch if batch and batch['current'] == jid else None, sent)
+    except sqlite3.OperationalError as exc:
+        log.warning('What is under way was not noted for %s: %s', jid, exc)  # The picture matters more.
+
+
+def drop_note(jid):
+    try:
+        with db() as c:
+            underway.over(c, jid)
+    except sqlite3.OperationalError as exc:
+        log.warning('What was under way is still noted for %s: %s', jid, exc)
+
+
 def note_sent(jid, opts, text):
     """Show what the image model really gets. The job's own prompt leaves out the lines that the workbench adds."""
+    keep_note(jid, sent=True)
     try:
         row = get(jid)
         if row and row['prompt'] != text:
@@ -819,6 +853,7 @@ async def process(jid, opts, reference, prompt):
         clock.words = 'ready' if in_batch('vary') else 'same'
     try:
         await settle(jid, status='running', stage=BEGINS)
+        await asyncio.to_thread(keep_note, jid, False)
         if batch and batch['current'] == jid and len(batch['ids']) > 1:
             await comfy_back(jid)
         if opts.pop('gaps', None):
@@ -911,6 +946,8 @@ async def process(jid, opts, reference, prompt):
         if redrawing == jid:
             redrawing = yielding = None
         next_in_batch(jid, reason, drawn, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped, refused)
+        if not noctq_stop.closing.is_set():
+            launch(asyncio.to_thread(drop_note, jid))
         mend(jid, opts)
         bump()
         serve()
@@ -1425,7 +1462,7 @@ async def serve_line():
             row = get(jid)
             opts = json.loads(row['options'])
             plan = opts.pop('line', None) or {}
-            if opts.get('after'):
+            if opts.get('after') and not plan.get('begun'):
                 await build_on(jid, row['prompt'], opts, bool(plan.get('fixed')))
             count = plan.get('count', 1)
             first = {'batch': jid, 'nth': 0} if count > 1 and not row['batch'] else {}  # An older release put it into the line.
@@ -1482,7 +1519,7 @@ def next_in_batch(jid, reason, drawn, warned=False, stopped=False, refused=False
 
     A picture that failed is counted, and the next one is drawn. A person ends it early, or a ComfyUI without the model file, because no other
     picture could be drawn either. drawn: the picture is there. A stop can come while it is checked."""
-    global active, batch, last_batch
+    global active
     if not batch or batch['current'] != jid:
         return
     batch['reason'] = reason or batch['reason']
@@ -1490,31 +1527,108 @@ def next_in_batch(jid, reason, drawn, warned=False, stopped=False, refused=False
     batch['warned'] += drawn and warned
     batch['failed'] += not drawn and not stopped
     if batch['left'] and not stopped and not refused:
-        token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
-        if batch.get('words'):  # Written while the large model was there.
-            ready = batch['words'].pop(0)
-            prompt = ready.pop('prompt')
-            for key in ('expand', 'vary', 'first'):
-                opts.pop(key, None)
-            opts.update(ready)
-        opts.pop('asked_seed', None)
-        opts['series'] = batch['id']
-        opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
+        token, opts, prompt = following(batch)
         made = []
         try:
             reference = batch['reference'] and reference_names(token)['reference']
             made = clone_references(batch['id'], token, opts, batch['reference'])
-            insert(token, prompt, reference, opts, batch=batch['group'])
-            batch.update(current=token, ids=[*batch['ids'], token], left=batch['left'] - 1, seed=opts['seed'])
+            now = {**batch, 'current': token, 'ids': [*batch['ids'], token], 'left': batch['left'] - 1, 'seed': opts['seed']}
+
+            def moves_on(c):
+                underway.note(c, token, now)
+                underway.over(c, jid)
+            insert(token, prompt, reference, opts, batch=batch['group'], also=moves_on)
+            batch.update(now)
             active = token
             launch(process(token, opts, reference, prompt))
             return
         except (ValueError, sqlite3.Error) as exc:
             discard(made)
             batch['reason'] = plain_error(exc)
-    # reason: why some are missing, or None. It is the last one that was told.
+    end_batch()
+
+
+def following(batch):
+    """(id, options, words) of the next picture of a batch."""
+    token, opts, prompt = uuid.uuid4().hex, json.loads(batch['options']), batch['prompt']
+    if batch.get('words'):  # Written while the large model was there.
+        ready = batch['words'].pop(0)
+        prompt = ready.pop('prompt')
+        for key in ('expand', 'vary', 'first'):
+            opts.pop(key, None)
+        opts.update(ready)
+    opts.pop('asked_seed', None)
+    opts['series'] = batch['id']
+    opts['seed'] = clear_of((batch['seed'] + 1) % 2**32 if batch['step'] else secrets.randbelow(2**32), opts.get('base_seeds', ()))
+    return token, opts, prompt
+
+
+def end_batch():
+    """reason: why some are missing, or None. It is the last one that was told."""
+    global batch, last_batch
     last_batch = {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'reason')}, **({'reason': None} if batch['done'] == batch['total'] else {}), 'ended': stamp()}
     batch = None
+
+
+# ---------- after a crash or a forced end ----------
+def plan_of(batch, opts, count):
+    """What the line has to know of a batch that had begun, as in write_waiting(). opts: of its first picture that is still to be drawn, which has its words."""
+    plan, asked = {'count': count, 'fixed': bool(batch['step']), 'begun': True}, json.loads(batch['options'])
+    if count > 1 and asked.get('vary') and not opts.get('vary'):
+        plan.update(written=True, words=batch.get('words', []), asked={'prompt': batch['prompt'], 'options': {k: asked.get(k) for k in AS_ASKED}})
+    return plan
+
+
+def before_all(c):
+    """The line goes by the time, also after the next start. So this is a time before all that wait."""
+    first = c.execute("SELECT MIN(created) FROM jobs WHERE status='waiting'").fetchone()[0]
+    return (datetime.datetime.fromisoformat(first) - datetime.timedelta(microseconds=1)).isoformat() if first else stamp()
+
+
+def put_back(row, kept, tries=None):
+    """A job that was cut off waits at the front of the line again, together with what was left of its batch. Returns it as the line knows it."""
+    jid, opts, rest = row['id'], json.loads(row['options']), kept['batch']
+    noctq_comfy.clear_staged(opts.pop('staged', None) or jid)
+    (INBOX / f'board-{jid}-roi.png').unlink(missing_ok=True)  # It is cut out anew.
+    count = 1 + (rest['left'] if rest else 0)
+    opts['line'] = plan_of(rest, opts, count) if rest else {'count': 1, 'begun': True}
+    share(opts, jid, row['reference'], count)
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        c.execute("UPDATE jobs SET status='waiting', stage='排隊中', error=NULL, created=?, options=? WHERE id=?", (before_all(c), brothers.still_under(c, jid, opts), jid))
+        underway.again(c, jid, kept['tries'] if tries is None else tries)
+    return in_line(jid, row['prompt'], opts)
+
+
+def go_on(rest, jid):
+    """This picture is settled, and its batch had ended with it. What was left waits at the front of the line, as one job. Returns it as the line knows it, or None when there is none."""
+    global batch
+    if rest['left']:
+        try:
+            return rest_to_line(rest, jid)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            rest['reason'] = plain_error(exc)
+    batch = rest
+    end_batch()
+
+
+def rest_to_line(rest, jid):
+    count, (token, opts, prompt) = rest['left'], following(rest)
+    opts.pop('staged', None)
+    opts['line'] = plan_of(rest, opts, count)
+    reference, made = rest['reference'] and reference_names(token)['reference'], []
+    share(opts, token, reference, count)
+
+    def first(c):
+        c.execute('UPDATE jobs SET created=? WHERE id=?', (before_all(c), token))
+        underway.over(c, jid)
+    try:
+        made = clone_references(rest['id'], token, opts, rest['reference'])
+        insert(token, prompt, reference, opts, waits=True, batch=rest['group'], also=first)
+    except (ValueError, OSError, sqlite3.Error):
+        discard(made)
+        raise
+    return in_line(token, prompt, opts)
 
 
 def staged_in_use():
@@ -1545,31 +1659,63 @@ def launch(work):
 
 
 async def recover(rows):
-    """After a restart, collect images that ComfyUI finished or is still finishing."""
-    global active, generation
+    """After a restart, collect images that ComfyUI finished or is still finishing. What it does not know is drawn once more, and the rest of a batch goes on."""
+    global active, generation, batch
+    with db() as c:
+        noted = underway.read(c)
     for row in rows:
         jid = active = row['id']
+        kept = noted.get(jid) or {}
+        batch, again, lost = kept.get('batch'), False, False  # So the page shows the batch, and it can be stopped.
         generation = noctq_stop.Generation(jid)
         token = noctq_stop.current.set(generation)
         try:
             opts = json.loads(row['options'])
-            res = await asyncio.to_thread(collect_result, jid, opts, row['reference'])
+            try:
+                res = await asyncio.to_thread(collect_result, jid, opts, row['reference'])
+            except noctq_comfy.JobLost:
+                res = None
             if not res:
                 if generation.dispatched:  # ComfyUI may note the end of the job before the wait looks at the queue again.
                     raise noctq_stop.Stopped()
+                noctq_stop.check()
+                if kept and kept['tries'] < underway.MORE_TRIES:
+                    line.insert(0, await asyncio.to_thread(put_back, row, {**kept, 'batch': batch}, kept['tries'] + 1))
+                    batch, again = None, True
+                    continue
+                lost = True
                 raise noctq_comfy.ComfyError('工作台曾中斷，ComfyUI 沒有留下這張圖。請重新送出。')
             await finish(jid, res, None, opts, row['reference'])
             if not (INBOX / f'board-{jid}-roi.png').is_file():
                 noctq_comfy.clear_staged(opts.get('staged') or jid)
+            if batch:
+                batch['done'] += 1
+                if generation.stopping():
+                    batch.update(left=0, reason='已依要求停止')
+                if job := await asyncio.to_thread(go_on, batch, jid):
+                    line.insert(0, job)
         except noctq_stop.Detached:
             return
         except noctq_stop.Stopped:
+            if batch:
+                batch['reason'] = '已依要求停止'
+                end_batch()
             await settle(jid, status='failed', stage='已停止', error='已依要求停止，可以帶回設定。')
         except Exception as exc:
-            await settle(jid, status='failed', stage='未完成', error=plain_error(exc))
+            reason, more = plain_error(exc), {}
+            if batch:
+                batch.update(failed=batch['failed'] + 1, reason=reason)
+                if lost and batch['left']:  # This picture may bring the computer down, and the others like it. Drawn anew by hand, it brings them along, see redraw.instead().
+                    more['options'] = {**opts, 'line': {'count': 1 + batch['left'], 'fixed': bool(batch['step'])}}
+                    end_batch()
+            await settle(jid, status='failed', stage='未完成', error=reason, **more)
+            if batch and (job := await asyncio.to_thread(go_on, batch, jid)):
+                line.insert(0, job)
         finally:
+            if not again and not noctq_stop.closing.is_set():
+                await asyncio.to_thread(drop_note, jid)
             noctq_stop.current.reset(token)
-            active = generation = None
+            active = generation = batch = None
             recovering.discard(jid)
             bump()
     looker.start()
@@ -1581,10 +1727,19 @@ def collect_result(jid, opts, reference=None):
         queue = noctq_comfy.api('/queue')
         return [r[1] for k in ('queue_running', 'queue_pending') for r in queue.get(k, [])
                 if len(r) > 3 and isinstance(r[3], dict) and r[3].get('client_id') == jid]
-    try:
-        waiting = mine()
-    except (OSError, noctq_comfy.ComfyUnavailable):
-        waiting = []
+    path = OUT / f"NoctQ_{'Ref' if reference else 'Wide'}_{jid}_00001_.png"
+    until = time.monotonic() + noctq_comfy.UNREACHABLE_LIMIT
+    while True:
+        try:
+            waiting = mine()
+            break
+        except (OSError, noctq_comfy.ComfyUnavailable) as exc:
+            # Where nothing listens, nothing is drawn. One that is slow to answer may still have it.
+            if isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError) or path.is_file() or time.monotonic() >= until:
+                waiting = []
+                break
+        noctq_stop.check()
+        time.sleep(.5)
     if waiting:
         update(jid, status='running', stage='接回先前的工作', error=None)
         with LEASE.hold('recover', wait=60, uses=noctq_names.drawing(opts.get('style') or (opts.get('refine') or opts.get('extend_only')) and opts.get('wears') or None)):
@@ -1600,7 +1755,6 @@ def collect_result(jid, opts, reference=None):
     else:
         # It ended while the workbench was away, and nobody has unloaded the models since.
         release_memory(noctq_comfy.api, wait_seconds=0)
-    path = OUT / f"NoctQ_{'Ref' if reference else 'Wide'}_{jid}_00001_.png"
     if not path.is_file():
         return None
     size = load(path).size
@@ -1812,12 +1966,15 @@ async def stop_work(req):
             return error(409, '目前沒有等待中的批次圖片。')
         batch.update(total=batch['total'] - batch['left'], left=0)
         bump()
+        await asyncio.to_thread(keep_note, current['key'])
         return reply({'requested': True}, 202)
     if not current['requested']:
         if active and active == redrawing:
             yielding = active  # Nobody asked for this one, so it leaves no trace, and no other one follows.
         if generation is not None:
             generation.request()
+            bump()
+            await asyncio.to_thread(drop_note, current['key'])  # A crash before it has ended must not bring it back.
         else:
             vision_state['stopping'] = True
             assistant_task.cancel()
@@ -2561,8 +2718,8 @@ async def plan_steps(req):
         return error(400, str(exc) or '資料格式不正確。')
 
 
-def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None, draft=None):
-    """draft: the sentence that this job was made from. It ends together with this, so whatever happens to the answer, it does not wait any more on another device.
+def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None, instead=None, draft=None, also=None):
+    """also: what else is written in the same step. draft: the sentence that this job was made from. It ends together with this, so whatever happens to the answer, it does not wait any more on another device.
     batch: the first picture of this sentence. beside: one of its pictures, which gets one more. instead: one that failed, whose place this one takes. See noctq_brothers.py."""
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -2578,6 +2735,8 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
         c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
         if instead:
             after.move(c, instead, token)
+        if also:
+            also(c)
         rev = shared.end(c, draft) if draft else 0
     shared.tell(rev)
     (placed if instead else bump)()
