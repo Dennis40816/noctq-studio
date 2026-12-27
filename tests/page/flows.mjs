@@ -1898,6 +1898,30 @@ const flows = {
     await look(fox); await p.click('#canvasEdit'); await p.run(`regionFile=new File([new Uint8Array(9)],'m.png',{type:'image/png'});controls(true)`); await look(teapot); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), false); await look(fox); await p.click('#canvasEdit'); assert.equal(await p.run('!!regionFile'), true);
   },
   // One line, one sheet with five rows, and the rest on one page. Whatever the program could do before is still there: each control is reached with real presses, and its old name leads to it.
+  async allofthem() {
+    // 230 pictures, 20 of them in a folder. Each list goes on to the oldest one, also when an answer gets lost on the way.
+    const id = n => n.toString(16).padStart(32, '0'), post = async (what, body) => { const r = await fetch(HERE + 'api/' + what, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-NoctQ-Board': '1', Origin: HERE.slice(0, -1)}, body: JSON.stringify(body)}); assert.equal(r.status, 200); return r.json(); };
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `all-${name}.png`)); } };
+    const lose = `(()=>{const real=window.fetch;let left=2;window.lost=0;window.fetch=(u,...r)=>{if(left&&/before=/.test(String(u))){left--;window.lost++;return Promise.reject(new TypeError('Failed to fetch'));}return real(u,...r);};})()`;
+    await post('folders', {name: '收好的', ids: Array.from({length: 20}, (_, n) => id(n + 101))});
+    await p.phone(412, 836); await p.go(HOME); await p.until('studio.home()&&data.jobs.length>=100');
+    // The gallery below the words, opened.
+    await p.run(lose); await p.click('#lowGrip'); const cells = `document.querySelectorAll('#homeRow>button.sq').length`, down = `(e=>{e.scrollTop=e.scrollHeight;})(document.querySelector('#homeRow'))`;
+    await p.until(`${cells}>=30`); await look('home');
+    for (let n = 0; n < 60 && await p.run(cells) < 210; n++) { await p.run(down); await sleep(300); }
+    assert.deepEqual(await p.run(`[${cells},lost]`), [210, 2], 'the open gallery on the first page reaches the oldest picture'); await p.run(down); await look('home-end'); assert.ok(await p.run(`document.querySelector('#homeRow').clientHeight>=112&&[...document.querySelectorAll('#homeRow>button.sq')].at(-1).getBoundingClientRect().top<innerHeight`), 'and it stays in sight, beside a message too');
+    await p.click('#lowGrip'); assert.ok(await p.run(cells) <= 8, 'folded it is short again');
+    // The wall.
+    await p.go(HOME); await p.until('studio.home()&&data.jobs.length>=100'); await p.run(lose); await p.click('#homeAll'); await p.until(`studio.onWall()`);
+    const lower = `(e=>{e.scrollTop=e.scrollHeight;})(document.querySelector('#desktop'))`; let offered = false;
+    for (let n = 0; n < 60 && await p.run('wallGoesOn()'); n++) { await p.run(lower); await sleep(300); offered ||= await p.run(`lost>0&&!document.querySelector('#reelMore').hidden&&document.querySelector('#reelMore').textContent==='再載入一次'`); }
+    assert.deepEqual([await p.run(`data.jobs.filter(j=>!j.folder).length`), await p.run('lost'), offered], [210, 2, true], 'the wall reaches the oldest picture, and offers to go on after a loss');
+    // The page of the videos shows those in the folder as well.
+    await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!document.querySelector('#mine').hidden`);
+    await p.run(lose); await p.click('#mine'); const picks = `document.querySelectorAll('#pickGrid button').length`; await p.until(`${picks}>=60`); await look('pick');
+    let again = 0; for (let n = 0; n < 80 && !(await p.run(`document.querySelector('#pickMore').hidden`)); n++) { await p.run(`(e=>{e.scrollTop=e.scrollHeight;})(document.querySelector('#pick'))`); await sleep(200); if (await p.run(`!!document.querySelector('#pickMore').dataset.lost`)) { again++; await look('pick-lost'); await p.click('#pickMore'); } }
+    assert.deepEqual([await p.run(picks), again > 0], [230, true], 'every picture can be chosen'); assert.equal(await p.run(`new Set([...document.querySelectorAll('#pickGrid img')].map(e=>e.src)).size`), 230, 'each of them once');
+  },
   async film() {
     // The page of the videos, on small and large phones and on a computer. What the language model wrote can be read and changed before anything is made.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `film-${name}.png`)); } };

@@ -35,4 +35,6 @@
 #pick header{justify-content:space-between}
 #pickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:var(--s2);padding-top:var(--s2)}
 #pickGrid button{padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--hover);aspect-ratio:1;cursor:pointer}
+#pickMore{display:block;width:100%;min-height:var(--tap);margin-top:var(--s4)}
+#pickMore[hidden]{display:none}
 #pickGrid img{display:block;width:100%;height:100%;object-fit:cover}
