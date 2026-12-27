@@ -2147,6 +2147,35 @@ const flows = {
     await control({real_film: false}); await p.click('.work'); await view('watch'); const place = await p.run('location.hash'); await p.run('location.reload()'); await p.until(`document.readyState==='complete'&&!document.querySelector('#watch').hidden&&!!document.querySelector('#snap video')`); assert.equal(await p.run('location.hash'), place); assert.equal(await p.run(`document.querySelector('#way [data-is=lively]').getAttribute('aria-pressed')`), 'true');
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/status of 400/.test(x))); // The press without a word.
   },
+  async filmlines() {
+    // Several lines of a plan one after another, the English text, and the movement that the helper makes.
+    const view = name => p.until(`!document.querySelector('#${name}').hidden`), all = `fetch('/api/videos').then(r=>r.json()).then(r=>r.videos)`, fields = `[...document.querySelectorAll('.beat-edit')].map(e=>e.ariaLabel.slice(5))`, times = () => p.run('videoDummy.get().map(q=>q.time)');
+    const touch = async q => { const at = await p.run(`(e=>{e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})(document.querySelector('${q}'))`); await p.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: at[0], y: at[1], id: 0}]}); await p.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); };
+    const written = {look: 'W', steps: [{from: 0, to: 2, zh: '她抬起頭。', en: 'She lifts her head.'}, {from: 2, to: 5, zh: '她笑起來。', en: 'She smiles.'}], camera: {zh: '鏡頭推近。', en: 'Push in.'}, sound: {zh: '風聲。', en: 'Wind.'}, speech: {zh: '', en: ''}, music: {zh: '', en: ''}}, three = (...at) => JSON.stringify({poses: at.map(t => ({t, view: 'front', x: .5, body: 'stand', right_hand: t ? 'up' : 'down', left_hand: 'down'}))});
+    await control({film: JSON.stringify(written), real_film: true}); await p.phone(412, 836); await p.send('Page.navigate', {url: HERE + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen')?.textContent`);
+    await p.type('#words', '她抬頭'); await p.click('#go'); await view('plan'); await p.until(`document.querySelectorAll('#beats button.beat').length===6&&!document.querySelector('#make').hidden`);
+    // A press on the next line leaves that one open, whether or not the one before was changed.
+    const lines = async () => {
+      await touch('#beats [data-name=s0]'); await sleep(400); await touch('#beats [data-name=s1]'); await sleep(500); assert.deepEqual(await p.run(fields), ['2–5 秒'], 'the second line stays open');
+      await p.type('.beat-edit', '她大笑。'); await touch('#beats [data-name=camera]'); await sleep(700); assert.deepEqual(await p.run(fields), ['鏡頭']); assert.match(await p.run(text('#beats [data-name=s1]')), /她大笑/);
+      await p.type('.beat-edit', '鏡頭不動。'); await p.key('Enter', 13); await p.until(`${all}.then(v=>v.some(x=>x.plan?.camera.zh==='鏡頭不動。'&&x.plan.steps[1].zh==='她大笑。'))`, 'both lines are kept in one version'); await p.until(`!document.querySelector('.beat-edit')`);
+    };
+    await lines(); await control({plan: '{}'}); await p.click('#make'); await view('watch'); await p.until(`!!document.querySelector('#snap video')`);
+    // Changed lines of a finished video are one new version.
+    await p.run(`fetch('/api/videos',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({words:'第二支'})})`); await p.until(`${all}.then(v=>v[0].state==='written')`); const second = (await p.run(all))[0].id;
+    await p.run(`fetch('/api/videos/${second}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({what:'make'})})`); await p.until(`${all}.then(v=>v.find(x=>x.id==='${second}').state==='done')`); await p.run(`document.dispatchEvent(new Event('visibilitychange'))`); await sleep(300); await p.run(`location.hash='plan=${second}'`); await view('plan'); await p.until(`document.querySelectorAll('#beats button.beat').length===6`); await lines();
+    assert.equal((await p.run(all)).filter(v => v.family === second).length, 2, 'one new version, not one for every line');
+    // The English text is kept too when somebody leaves with the button of the phone.
+    await p.run(`history.replaceState(null,'','/video');dispatchEvent(new PopStateEvent('popstate'))`); await view('works'); await p.click('.work'); await view('plan'); await p.run(`document.querySelector('#planMore').open=true`); await p.type('#planText', 'She waves.'); await p.run('history.back()'); await view('works'); await p.until(`${all}.then(v=>v.some(x=>x.text==='She waves.'))`, 'the text is kept');
+    // Only looking at the movement leaves nothing, but a pose that was chosen stays.
+    const long = value => p.run(`document.querySelector('#long [data-is="${value}"]').click()`), look = async () => { await p.click('#dummyOpen'); await p.until(`document.querySelector('#dummy').open`); }, problem = `[...document.querySelectorAll('[data-problem]')].find(e=>e.checkVisibility())?.textContent||''`;
+    await p.type('#words', ''); await look(); await p.click('#dummyClose'); await sleep(100); assert.deepEqual(await times(), [], 'a look leaves no figure'); await look(); await p.click('#dummyDone'); await sleep(100); assert.deepEqual(await times(), [0], 'a standing figure can be chosen'); await look(); await p.click('#dummyOff');
+    await p.type('#words', '她在海邊跑步'); await control({steps_delay: .1}); await look(); await p.click('#dummyClose'); await p.until(`/動作沒有擺出來/.test(${problem})`, 'the page tells what went wrong in the closed window'); assert.deepEqual(await times(), []);
+    // A movement that was removed does not come back, and one that comes later fits the length that was chosen meanwhile.
+    await control({dummy: three(0, 2, 5)}); await look(); await sleep(200); await p.click('#dummyOff'); await sleep(2500); assert.deepEqual(await times(), [], 'what was removed stays away');
+    for (const [from, to, said, want] of [[10, 5, [0, 4, 9], [0, 2, 4.5]], [5, 10, [0, 2, 5], [0, 4, 10]]]) { await p.run(`videoDummy.restore([],5)`); await long(from); await control({dummy: three(...said)}); await look(); await p.click('#dummyClose'); await long(to); await p.until('videoDummy.get().length===3'); assert.deepEqual(await times(), want, `asked for ${from} seconds, and ${to} were chosen`); }
+    await control({steps_delay: .01}); p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/status of 400/.test(x))); // The helper that would not pose.
+  },
   async homes() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `homes-${name}.png`)); } }, words = text('#setWords'), odd = `[...document.querySelectorAll('#setRow .chip')].filter(e=>e.checkVisibility()).map(e=>e.textContent)`;
     // Nothing touches the button that starts, and everything in the box begins at one line.

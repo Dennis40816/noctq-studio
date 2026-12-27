@@ -291,7 +291,7 @@
   finally{timer=setTimeout(()=>look().catch(()=>{}),busy?1500:8000);}
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look().catch(()=>{});});
- videoDummy.init({call,picture:()=>pictures.first});
+ videoDummy.init({call,problem,picture:()=>pictures.first});
  show();look().catch(e=>problem(plain(e)));
  const from=new URLSearchParams(location.search).get('from');if(from)run(by('first'),()=>fromBoard('first',from));
 })();
