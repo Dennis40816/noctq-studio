@@ -1,3 +1,4 @@
+// The last tasks in the island: the list, one task again, and what a press there does.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';

@@ -1,3 +1,4 @@
+// What the mouse shows when it rests on something is a short name, on every page that this walk opens.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -1,3 +1,4 @@
+// A style in the common form: the sign beside it asks a model, and the person takes the answer or leaves it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
