@@ -730,7 +730,7 @@ const refsUsed=()=>intent==='style'||ownPhoto(slots[0])||!!slots[1]||!!regionFil
 function foldRefs(){
  const plus=el('addImage'),atHome=!!studio?.home(),off=atHome||!slots[0]&&intent!=='style';
  el('refGrid').classList.toggle('folded',!refsOpen&&!refsUsed());plus.hidden=!off&&refsUsed();plus.setAttribute('aria-pressed',String(!off&&refsOpen));
- plus.title=atHome?'加一張圖':off?'加入底圖':'參考圖、只改一部分、分析';plus.setAttribute('aria-label',plus.title);
+ plus.title=atHome?finger.matches?'加一張圖':'加一張圖，可貼上或拖進來':off?'加入底圖':'參考圖、只改一部分、分析';plus.setAttribute('aria-label',plus.title);
 }
 el('addImage').onclick=()=>{if(studio.home()||!slots[0]&&intent!=='style')return el('pick1').click();refsOpen=!refsOpen;foldRefs();};
 for(let i=0;i<2;i++){
@@ -4759,13 +4759,6 @@ function createStudio(){
  el('canvasRetry').onclick=()=>redo(job);
  el('canvasWhy').onclick=()=>{openInfo(true);el('infoClose').focus({preventScroll:true})};
  el('canvasMask').onclick=()=>{if(atBase()&&!el('drawOpen').disabled)el('drawOpen').click()};
- // A picture can be dropped anywhere. The two tiles take their own drops first.
- desktop.ondragover=e=>{if(!e.defaultPrevented&&e.dataTransfer?.types?.includes('Files')){e.preventDefault();desktop.classList.add('drag')}};
- desktop.ondragleave=e=>{if(!desktop.contains(e.relatedTarget))desktop.classList.remove('drag')};
- desktop.ondrop=e=>{
-  desktop.classList.remove('drag');if(e.defaultPrevented||!e.dataTransfer.files?.length)return;
-  e.preventDefault();el('drop1').dispatchEvent(new DragEvent('drop',{dataTransfer:e.dataTransfer}));
- };
  // The base picture, or the sentence, is another one than a moment ago, and nobody here did that.
  function refresh(){if(quietly)return;if(making&&!slots[0])make(false);if(home||!job&&(slots[0]||making))paint(false);else if(!job&&!wall)source();else renderNext();}
  if(home)paint(false);else{desktop.dataset.view='stage';desktop.classList.add('coming');}

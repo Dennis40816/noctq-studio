@@ -803,6 +803,41 @@ const flows = {
     // Without words the button is off, and so are the keys.
     await p.click('#newPicture'); await p.until('studio.home()'); await p.click('#setOpen'); await p.click('#countMenu [data-count="1"]'); assert.equal(await p.run(`document.querySelector('#submit').disabled`), true); await p.key('Enter', 13, 2); await sleep(300); assert.deepEqual([await count(), await p.run(shown('#setBox'))], [4, true]);
   },
+  // A picture that is dragged onto the page, or pasted on it. Nobody decides alone what it is for.
+  async brought() {
+    const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `brought-${name}.png`)); } };
+    const drag = async (type, x, files) => p.send('Input.dispatchDragEvent', {type, x: await p.run(`Math.round(innerWidth*${x})`), y: await p.run('Math.round(innerHeight/2)'), data: {items: [], files: files.map(f => path.join(folder, f)), dragOperationsMask: 1}});
+    const over = async (x, ...files) => { await drag('dragEnter', x, files); await drag('dragOver', x, files); await p.until(shown('#dropFields'), 'the two fields'); }, drop = async (x, ...files) => { await over(x, ...files); await drag('drop', x, files); await p.until(`!${shown('#dropFields')}`); };
+    const fields = `[...document.querySelectorAll('#dropFields>div')].map(d=>d.textContent+(d.classList.contains('over')?'*':''))`, box = `[slots[0]?.label??null,slots[1]?.label??null,prompt.value,!!regionFile]`, says = text('#toastText'), offers = text('#undoLabel');
+    const paste = (words = false, where = 'document') => p.run(`(()=>{const t=new DataTransfer();t.items.add(new File([Uint8Array.from(atob('${fs.readFileSync(path.join(folder, 'third.png')).toString('base64')}'),c=>c.charCodeAt(0))],'pasted.png',{type:'image/png'}));${words ? `t.setData('text/plain','words');` : ''}const e=new ClipboardEvent('paste',{clipboardData:t,bubbles:true,cancelable:true});${where}.dispatchEvent(e);return e.defaultPrevented})()`);
+    assert.equal(await p.run(`document.querySelector('#addImage').title`), '加一張圖，可貼上或拖進來'); await p.type('#prompt', '加一頂帽子');
+    // Home asks whether it is changed or learnt from. Dragged out again, nothing happened.
+    await over(.25, 'base.png'); await p.until(`${fields}.join()==='改這張圖*,學它的畫風'`); await look('home'); await drag('dragOver', .75, ['base.png']); await p.until(`${fields}.join()==='改這張圖,學它的畫風*'`);
+    assert.deepEqual(await p.run(`(()=>{const out=new Set();for(let x=4;x<innerWidth;x+=40)for(let y=4;y<innerHeight;y+=40)out.add(!!document.elementFromPoint(x,y).closest('#dropFields>div')||[x,y]);return [...out]})()`), [true], 'no place between the fields and beside them');
+    await drag('dragCancel', .75, ['base.png']); await p.until(`!${shown('#dropFields')}`, 'the fields go with the drag'); assert.deepEqual(await p.run(box), [null, null, '加一頂帽子', false]);
+    await drop(.25, 'base.png'); await p.until(`slots[0]?.label==='base.png'`); assert.deepEqual(await p.run(box), ['base.png', null, '加一頂帽子', false], 'the words go along');
+    // At a picture: the left field adds a second one, the right one takes its place. Either can be taken back.
+    await over(.25, 'small.png'); await p.until(`${fields}.join()==='當參考圖*,換成改這張'`); await look('edit'); await drag('drop', .25, ['small.png']); await p.until(`slots[1]?.label==='small.png'`); await p.until(shown('#thumb2')); await tidy('a second picture');
+    await p.run(`regionFile=new File([1],'area.png',{type:'image/png'});document.querySelector('#regionClear').hidden=false`);
+    await drop(.75, 'third.png'); await p.until(`slots[0]?.label==='third.png'`); assert.equal(await p.run(`${says}.startsWith('底圖換成新的這張，舊選區已移除')&&!regionFile`), true); await look('replaced');
+    await p.click('#undoArchive'); await p.until(`slots[0]?.label==='base.png'`, 'the former picture is back'); assert.deepEqual(await p.run(box), ['base.png', 'small.png', '加一頂帽子', true], 'with its area and the words'); await p.run('clearRegion()');
+    await drop(.25, 'third.png'); await p.until(`slots[1]?.label==='third.png'`); await p.click('#undoArchive'); await p.until(`slots[1]?.label==='small.png'`, 'the former second picture is back'); await p.click('#rm2');
+    // Pasted: the same as the left field, and the message has the other use.
+    assert.equal(await paste(), true); await p.until(`slots[1]?.label==='pasted.png'`); assert.deepEqual(await p.run(`[${says},${offers}]`), ['已當參考圖。', '換成改這張']); await look('pasted');
+    await p.click('#undoArchive'); await p.until(`slots[0]?.label==='pasted.png'`); assert.deepEqual(await p.run(box), ['pasted.png', null, '加一頂帽子', false]); await p.click('#undoArchive'); await p.until(`slots[0]?.label==='base.png'`);
+    // Words are pasted as words. A window and the search of the library keep what is theirs.
+    assert.equal(await paste(true), false); await p.run(`document.querySelector('#wayDialog').showModal()`); assert.equal(await paste(), false); await p.run(`document.querySelector('#wayDialog').close()`); assert.deepEqual(await p.run(box), ['base.png', null, '加一頂帽子', false]);
+    // A finished picture that is only looked at can be changed as well, so a pasted one helps it.
+    await make('加一頂帽子', 1); await p.click('#backToLook').catch(() => {}); await paste(); await p.until(`slots[1]?.label==='pasted.png'`); assert.equal(await p.run('!!previous&&previous.id===data.jobs[0].id'), true); await p.click('#rm2');
+    // On home: pasted is changed, and the right field learns the look.
+    await p.click('#newPicture'); await p.until('studio.home()'); await paste(); await p.until(`slots[0]?.label==='pasted.png'&&intent==='edit'`);
+    await p.click('#newPicture'); await p.until('studio.home()'); await drop(.75, 'small.png'); await p.until(`slots[0]?.label==='small.png'&&intent==='style'`, 'its look is learnt'); assert.equal(await p.run(shown('#intentHint')), true);
+    // Two at once are the picture and the one that helps it.
+    await p.click('#newPicture'); await p.until('studio.home()'); await drop(.25, 'base.png', 'small.png'); await p.until(`slots[0]?.label==='base.png'&&slots[1]?.label==='small.png'`);
+    // On a phone there are no fields, and a paste works the same.
+    await p.phone(390, 844); await sleep(150); assert.equal(await p.run(`document.querySelector('#addImage').title.includes('拖')`), false); await drag('dragEnter', .5, ['third.png']); await drag('dragOver', .5, ['third.png']); assert.equal(await p.run(shown('#dropFields')), false); await drag('drop', .5, ['third.png']);
+    await p.until(`slots[1]?.label==='third.png'`); assert.equal(await p.run(`document.activeElement===prompt`), false, 'no keyboard comes by itself'); await tidy('dropped on a phone'); await look('phone');
+  },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
     const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
@@ -2545,7 +2580,7 @@ const flows = {
     await p.click('#basePin'); await tile(1); await p.click('#baseUse'); await same(1); assert.deepEqual(await pin(), kept); await p.click('#basePin');
     // A file of one's own was chosen on purpose.
     const drop = `(()=>{const t=new DataTransfer();t.items.add(new File([Uint8Array.from(atob('${fs.readFileSync(path.join(folder, 'small.png')).toString('base64')}'),c=>c.charCodeAt(0))],'dropped.png',{type:'image/png'}));document.querySelector('#desktop').dispatchEvent(new DragEvent('drop',{dataTransfer:t,bubbles:true,cancelable:true}))})()`;
-    for (const [bring, name] of [[() => p.file('#file1', [path.join(folder, 'base.png')]), 'base.png'], [() => p.run(drop), 'dropped.png']]) {
+    for (const [bring, name] of [[() => p.file('#file1', [path.join(folder, 'base.png')]), 'base.png'], [async () => { await p.run(drop); await p.until(`slots[1]?.label==='dropped.png'`, 'it helps first'); await p.click('#undoArchive'); }, 'dropped.png']]) {
       await bring(); await p.until(`slots[0]?.label==='${name}'`); assert.deepEqual([await pin(), await p.run('pinned()')], [free, true], name + ' stays by itself while others are looked at');
       await tile(0); await differs(-1, '和畫面的圖不同'); assert.equal(await p.run('slots[0].label'), name);
     }

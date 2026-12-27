@@ -288,3 +288,10 @@ span.sq{background:#ffffff08}
  html:not(.motion-off) [data-sheet] #setBox:not(:has(.pop[open])){animation:rise .2s var(--ease)}
 }
 @media(forced-colors:active){.sq,#chips>*{border:1px solid ButtonText}}
+
+/* What a dragged picture is for, see drops.js. The halves touch, so no place between them does something else. */
+#dropFields:not([hidden]){position:fixed;z-index:75;inset:0;display:grid;grid-template-columns:1fr 1fr;background:#0c0c0df2}
+#dropFields>div{display:grid;padding:var(--s2)}
+#dropFields>div>div{display:grid;place-content:center;justify-items:center;gap:var(--s4);border-radius:26px;background:var(--raised);box-shadow:inset 0 0 0 2px var(--hair);color:var(--dim);font-size:19px;pointer-events:none}
+#dropFields svg{width:44px;height:44px;stroke-width:1.4}
+#dropFields>.over>div{background:var(--raised2);box-shadow:inset 0 0 0 2px var(--hue);color:var(--text)}
