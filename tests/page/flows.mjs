@@ -1307,7 +1307,7 @@ const flows = {
         assert.match(await p.run(`document.querySelector('#readPicture').getAttribute('src')`), /^\/api\/thumb\//, 'with its picture');
         await p.click('#readNext'); await p.click('#readNext'); assert.equal(await p.run(text('#readTitle')), '3 / 4'); await p.until(`document.querySelector('#readPicture').getAttribute('src').startsWith('/api/preview/')&&document.querySelector('#readPicture').naturalWidth>0&&${text('#readNow figcaption')}==='正在畫'`, 'what is there so far'); await tidy('the words of one that is drawn'); await look('read-now');
         // One that still waits has its words too. A press on a picture makes it large, two fingers more so, and the way back leads to the words.
-        await p.click('#readNext'); assert.deepEqual(await p.run(`[${text('#readText')},/^等待中/.test(${text('#readKind')}),${shown('#readPictures')},document.querySelector('#readCopy').disabled]`), ['4 wide kites', true, false, false], 'one that waits'); await tidy('the words of one that waits'); await look('read-waits');
+        await p.click('#readNext'); assert.deepEqual(await p.run(`[${text('#readText')},/^等待中/.test(${text('#readKind')}),${shown('#readPictures')},document.querySelector('#readAll').disabled]`), ['4 wide kites', true, false, false], 'one that waits'); await tidy('the words of one that waits'); await look('read-waits');
         await p.key('Escape', 27); await p.until('!readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]'); await closePicture();
         await p.until(shown('#isleSheet'), 'the island stays'); await p.click('#islePic .cell:nth-child(4)');
         await p.until('imagePreview.open||readDialog.open', 'a waiting place opens'); if (await p.run('imagePreview.open')) await p.click('#previewWords');
@@ -1383,7 +1383,7 @@ const flows = {
     await tidy('waiting');
     await control({steps_delay: .4});
     await p.click('#canvasWaiting'); await p.until(shown('#isleSheet'), 'the sheet opens the page of what is drawn'); await isle.press('info');
-    assert.match(await p.run(text('#infoPrompt')), /紅狐狸/); await p.until(`imagePreview.open&&document.querySelector('#info').open&&${shown('#isleSheet')}`);
+    await p.until(`imagePreview.open&&document.querySelector('#info').open&&${shown('#isleSheet')}`);
     await tidy('details while it draws');
     await p.run(`document.querySelector('#infoMore').open=true`);
     await p.click('text=本次 ComfyUI 設定');
@@ -1404,16 +1404,16 @@ const flows = {
     assert.equal(await p.run(shown('#reel')), false, 'one picture has no row of others');
     await tidy('result');
     await p.click('#imagePreviewMenu summary'); await p.click('#previewInfo'); await p.until(shown('#info'));
-    assert.match(await p.run(text('#infoPrompt')), /紅狐狸/);
-    assert.match(await p.run(text('#infoDeep')), /種子\d+/); assert.equal(await p.run(`document.querySelector('#infoSent').open`), false, 'the words of the user come first'); await p.click('#infoPromptLabel');
-    assert.equal(await p.run(`${text('#infoDeep')}.includes('不要出現'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
-    assert.equal(await p.run(text('#infoTyped')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible');
+    assert.equal(await p.run(shown('#infoHow')), true, 'one way to all of its words'); await p.click('#infoHow'); await p.until(`readDialog.open&&/畫好了/.test(${text('#readWay')})`, 'how it was drawn');
+    assert.equal(await p.run(text('#readAsked')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible'); assert.match(await p.run(text('#readText')), /紅狐狸/); assert.match(await p.run(text('#readDrawn')), /步.*種子 \d+/);
+    assert.equal(await p.run(`document.querySelector('#readNegative p').textContent===data.jobs[0].result.negative&&data.jobs[0].result.negative.length>9&&!!document.querySelector('#readNegative').checkVisibility()`), true, 'the negative prompt is shown');
+    await p.click('#readBack'); await p.until(`!readDialog.open&&imagePreview.open&&${shown('#info')}`, 'back to the details');
     await tidy('info'); await phones('info');
     // The shared copy has the same pixels and no prompt.
     assert.deepEqual(await p.run(`(async()=>{const url=document.querySelector('#infoExtra a').href,read=async u=>{const b=await(await fetch(u)).arrayBuffer();return new TextDecoder('latin1').decode(b).includes('KSampler')};return [await read(url),await read(url.split('?')[0])]})()`), [false, true]);
     await p.key('Escape', 27); await p.until(`!${shown('#info')}&&imagePreview.open`, 'Escape closes only the sheet');
     await tidy('large'); await p.click('#imagePreviewMenu summary'); await p.click('#previewInfo');
-    await p.click('#info #previewCopy'); await p.until(`readDialog.open&&${shown('#readChoices')}`); await p.click('#wordsList>section:nth-child(2) .words-put');
+    await p.click('#infoHow'); await p.until('readDialog.open'); await p.click('#readTextRow .words-put');
     assert.equal(await p.run(`document.querySelector('#prompt').value===data.jobs[0].prompt`), true, 'the full description can be edited');
     await p.type('#prompt', ' ');
     await p.until("!document.querySelector('dialog[open]')", 'using the words takes us back to the box');
@@ -1540,7 +1540,7 @@ const flows = {
     await p.type('#prompt', 'something else');
     await p.key('ArrowUp', 38);
     assert.equal(await p.run(box), 'something else', 'words in the box stay');
-    await p.run('hideNotice()'); await p.click('#backToLook'); await p.click('#aboutWords'); await p.until('readDialog.open'); await p.click('#readMore'); await p.click('#readReuse'); await p.until('!readDialog.open');
+    await p.run('hideNotice()'); await p.click('#backToLook'); await p.click('#aboutWords'); await p.until('readDialog.open'); await p.click('#readTextRow .words-put'); await p.until('!readDialog.open');
     assert.equal(await p.run(box), await p.run(text('#aboutWords')), 'a click on the words does the same');
     // From picture to picture without a look for the button. The words were for a new one, so the switch turns them.
     await p.click('#modeEdit');
@@ -2634,7 +2634,7 @@ const flows = {
     await sleep(400); await press([195, 420]); await sleep(60); await press([195, 420]); await p.until(`${zoom}==='fit'`, 'two taps: all of it'); await sleep(400);
     // What can be done with it is below.
     await tap('#previewStar'); await p.until(`data.jobs[1].starred===true`, 'a favourite');
-    await tap('#imagePreviewMenu summary'); await sleep(200); await tap('#previewInfo'); await p.until(`${open}&&document.querySelector('#imagePreview>#info').open`, 'details stay with the picture'); assert.equal(await p.run(at), 0); assert.equal(await p.run(text('#infoPrompt')), await p.run('data.jobs[1].prompt'));
+    await tap('#imagePreviewMenu summary'); await sleep(200); await tap('#previewInfo'); await p.until(`${open}&&document.querySelector('#imagePreview>#info').open`, 'details stay with the picture'); assert.equal(await p.run(at), 0);
     await p.key('Escape', 27); await p.until(`!document.querySelector('#info').open`, 'the way back closes the panel');
     await seen(2); await wipe([200, 300], [205, 520]); await p.until(`!${open}`, 'a pull downwards puts it away');
     // Where a new picture is written, a stroke to the right leads to what was drawn before, and one to the left leads back. A short one, or one in the row of pictures, does not.
@@ -2677,7 +2677,7 @@ const flows = {
     await p.phone(390, 844); await p.go(HOME); await p.run(`document.querySelector('#writeDetails').checked&&document.querySelector('#writeDetails').click()`);
     for (const words of ['a red fox', 'a green teapot', long]) await make(words);
     // The words of the picture, a few lines of them, and all of them after a press.
-    await p.until(shown('#about')); assert.deepEqual(await p.run(`[${shown('#prompt')},${shown('#nextRow')},${text('#aboutMore')}]`), [false, true, '全文']); assert.ok((await p.run(text('#aboutWords'))).startsWith(long.slice(0, 40)));
+    await p.until(shown('#about')); assert.deepEqual(await p.run(`[${shown('#prompt')},${shown('#nextRow')},${text('#aboutMore')}]`), [false, true, '怎麼畫的']); assert.ok((await p.run(text('#aboutWords'))).startsWith(long.slice(0, 40)));
     const few = await p.run(`document.querySelector('#aboutWords').clientHeight`); await tap('#aboutMore'); await p.until('readDialog.open');
     assert.equal(await p.run(text('#readText')), long); assert.ok(await p.run(`Math.min(readText.clientHeight,readBody.clientHeight)`) > few, 'more of the words');
     await tidy('all the words of a picture'); await phones('all the words of a picture'); await p.phone(390, 844);
@@ -2688,7 +2688,7 @@ const flows = {
     // Another picture shows its own words, short again. It moves with the finger, and slides in.
     const [x, y] = await middle('#canvasFrame'); await p.run(`window.slid=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.classList?.contains('slide'))slid++;}).observe(document.querySelector('#canvasFrame'),{childList:true,subtree:true})`);
     await drag([x - 60, y], [x + 90, y], false); assert.ok(await p.run('slid') > 0, 'the next picture comes along'); await touch('touchEnd'); await p.until(`${now}===1`, 'the next picture'); await p.until(`!document.querySelector('#canvasFrame .slide')`, 'and stands still');
-    assert.deepEqual(await p.run(`[${text('#aboutWords')},${shown('#aboutMore')},${text('#aboutMore')}]`), ['a green teapot', true, '全文']);
+    assert.deepEqual(await p.run(`[${text('#aboutWords')},${shown('#aboutMore')},${text('#aboutMore')}]`), ['a green teapot', true, '怎麼畫的']);
     await tap('#aboutMore'); await p.until(`readDialog.open&&${text('#readText')}==='a green teapot'`); await tap('#readBack'); await p.until('!readDialog.open');
     // To write, and back. The words that were typed stay.
     await tap('#canvasEdit'); await p.until(shown('#prompt')); assert.equal(await p.run(shown('#about')), false); await p.type('#prompt', 'make it blue'); await p.run('prompt.blur()'); await tap('#backToLook'); assert.deepEqual(await p.run(`[${shown('#about')},${shown('#prompt')},prompt.value]`), [true, false, 'make it blue']);
@@ -2763,7 +2763,7 @@ const flows = {
     await p.phone(390, 844); await p.run('prompt.focus()'); await p.run(`prompt.select()`); await p.type('#prompt', long); await p.phone(390, 420); await p.run('prompt.focus()'); await p.until(shown('#writeWide'), 'with the keyboard open some of it is out of sight'); await p.click('#writeWide'); await p.until(shown('#wideBar')); await p.key('Enter', 13, 2); await p.phone(390, 844); await p.until(`!${shown('#wideBar')}&&${value}===''`, 'back on the page'); await p.until(done, 'drawn', 40000); await p.until(shown('#canvasPhoto'), 'and the picture is there');
     // The text of a finished picture, to be changed: the box comes, and what was in it can be had back.
     await p.run(`document.querySelector('#writeDetails').checked||document.querySelector('#writeDetails').click()`); await p.run(`document.querySelector('#newPicture')?.checkVisibility()&&document.querySelector('#newPicture').click()`); await p.run(`studio.make(true);document.querySelector('#writeDetails').checked||document.querySelector('#writeDetails').click()`); await p.run('prompt.focus()'); await p.type('#prompt', 'a stone bridge'); await p.until('!submit.disabled', 'it can be sent'); await p.run(`document.querySelector('#submit').click()`); await p.until(`${done}&&data.jobs[0].options.typed==='a stone bridge'`, 'written and drawn', 40000);
-    await p.until(shown('#about')); await p.run(`document.querySelector('#canvasEdit').click()`); await p.run('prompt.focus()'); await p.type('#prompt', 'an unsent sentence'); await p.run('prompt.blur()'); await p.click('#backToLook'); await p.run('studio.info(true)'); await p.click('#info #previewCopy'); await p.until(`readDialog.open&&${shown('#readChoices')}`); await p.click('#wordsList>section:nth-child(2) .words-put');
+    await p.until(shown('#about')); await p.run(`document.querySelector('#canvasEdit').click()`); await p.run('prompt.focus()'); await p.type('#prompt', 'an unsent sentence'); await p.run('prompt.blur()'); await p.click('#backToLook'); await p.run('studio.info(true)'); await p.click('#infoHow'); await p.until('readDialog.open'); await p.click('#readTextRow .words-put'); await p.until(shown('#pictureMenu')); await p.click('#pictureMenu .menu-row:nth-child(1)');
     assert.deepEqual(await p.run(`[${shown('#info')},${shown('#prompt')},${value}===data.jobs[0].prompt,studio.home(),studio.box('change').text]`), [false, true, true, true, 'an unsent sentence'], 'the text of a new picture is in the box of home, and the unsent sentence is where it was'); await p.click('#homeOn'); assert.equal(await p.run(value), 'an unsent sentence');
   },
   // Small things that stood in the way of somebody.
@@ -3852,8 +3852,6 @@ const flows = {
       const readFrom = async (entry, name) => {
         await p.until(shown(entry)); await p.run(`document.querySelector('${entry}').scrollIntoView({block:'nearest',behavior:'instant'})`);
         await tap(entry); await p.until('readDialog.open', 'the reader opens from ' + entry);
-        if (entry === '#info #previewCopy') { await p.until(shown('#readChoices')); await tap('#readUse'); }
-        assert.equal(await p.run(shown('#readChoices')), false, 'the words have the room');
         assert.deepEqual(await p.run(`[${text('#readAsked')},${text('#readText')}]`), ['一碗拉麵', long], name + at);
         assert.equal(await p.run('readBody.scrollTop'), 0, 'each entry starts at the first line');
         await see(name + at); await reads('#readText', 'readDialog.open', name + at, '#readAsked');
@@ -3863,8 +3861,7 @@ const flows = {
       await p.run(`studio.show(data.jobs[0])`); await readFrom('#aboutMore', 'about');
       await viewCurrent(); await readFrom('#previewMore', 'preview');
       await p.until('imagePreview.open', 'back to the large picture'); await previewAction('#previewInfo'); await p.until('detailsSheet.open&&imagePreview.open');
-      if (!await p.run('infoSent.open')) await p.click('#infoSent>summary'); await p.until(shown('#infoPrompt')); await see('info' + at);
-      await reads('#infoPrompt', 'detailsSheet.open&&imagePreview.open', 'the panel' + at); await readFrom('#info #previewCopy', 'words');
+      await see('info' + at); await readFrom('#infoHow', 'words');
       await p.until('detailsSheet.open&&imagePreview.open', 'back to details'); await p.click('#infoClose'); await p.until('!detailsSheet.open&&imagePreview.open'); await p.key('Escape', 27); await p.until('!imagePreview.open');
     }
     // Also while the picture is drawn, on the page of the island.
@@ -3882,7 +3879,7 @@ const flows = {
     await p.click('#aboutMore'); await p.until('readDialog.open');
     assert.deepEqual(await p.run(`[${place},${text('#readText')},${field},readNext.disabled,readPrev.disabled]`), ['2 / 2', 'make it blue', false, true, false]);
     assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('header button,.read-foot button,.read-pictures button')].filter(e=>e.checkVisibility()).filter(e=>!e.title||!e.getAttribute('aria-label')||e.offsetWidth<44||e.offsetHeight<44).map(e=>e.id||e.title)`), []);
-    assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('.read-foot button')].map(b=>[b.id,b.offsetTop])`).then(rows=>rows.map(([id,y])=>[id,y-rows[0][1]])), [['readCopy',0],['readUse',0],['readEdit',0],['readMore',0]]);
+    assert.deepEqual(await p.run(`[...readDialog.querySelectorAll('.read-foot button')].map(b=>[b.id,b.offsetTop])`).then(rows=>rows.map(([id,y])=>[id,y-rows[0][1]])), [['readDiagnose',0],['readEdit',0],['readMore',0],['readAgain',0]]);
     await hand.push([85, 270], [280, 270]); await p.until(`${place}==='1 / 2'`, 'a swipe to the right reads the older picture');
     assert.deepEqual(await p.run(`[${text('#readText')},readBody.scrollTop,readPrev.disabled,readNext.disabled]`), ['a green teapot', 0, true, false]);
     await hand.push([285, 260], [85, 260]); await p.until(`${place}==='2 / 2'`, 'a swipe left reads the newer picture');
@@ -3908,15 +3905,15 @@ const flows = {
     assert.deepEqual(await p.run(`[${place},readText.textContent,/^等待中/.test(readKind.textContent),readPictures.hidden,readEdit.disabled,${field}]`), ['2 / 2', 'two yellow kites', true, true, true, false]);
     // As soon as its words are written they are here, although it still waits.
     await p.run(`(()=>{const real=window.fetch;window.words='金色的風箏在藍天裡，線往左下延伸到草地。';window.fetch=async(u,...r)=>{const a=await real(u,...r);if(String(u)!=='/api/jobs'||a.status!==200||!window.words)return a;const b=await a.json();if(b.batch)b.batch.words=[window.words];return new Response(JSON.stringify(b),{status:200,headers:a.headers});};listingTag=null;listingBody=null;void poll();})()`);
-    await p.until(`readText.textContent===window.words&&readKind.textContent.startsWith('等待中。 補寫後送出的字')&&!readAskedRow.hidden`, 'the words of the picture that waits', 9000); await tidy('the words of a picture that waits'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'reading-ready.png')); await p.run(`window.words=''`);
+    await p.until(`readText.textContent===window.words&&readKind.textContent.startsWith('等待中。 補寫後的')&&!readAskedRow.hidden`, 'the words of the picture that waits', 9000); await tidy('the words of a picture that waits'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'reading-ready.png')); await p.run(`window.words=''`);
     await control({steps_delay: .004}); await p.until('!data.active&&!data.batch&&!isBusy()', 'both pictures are done');
     await p.until('readDialog.open&&!readEdit.disabled&&readPicture.naturalWidth>0&&readPicture.src.includes(data.last_batch.ids[1])', 'the same slot now has its own picture');
     assert.deepEqual(await p.run(`[${place},readText.textContent,${field}]`), ['2 / 2', 'two yellow kites', false]);
   },
   async words() {
-    // The words of a picture: what was typed, what was written from it, and both. Each can be copied, or put into the box.
-    const box = `document.querySelector('#prompt').value`, opened = 'readDialog.open', choices = `${opened}&&${shown('#readChoices')}`, names = `[...document.querySelectorAll('#wordsList h3')].map(x=>x.textContent)`;
-    const row = (n, part) => `#wordsList>section:nth-child(${n}) ${part}`, last = 'data.jobs[0]', both = `${last}.options.typed+'\\n\\n'+${last}.prompt`;
+    // Every text of a picture has its own two signs: copy it, or put it into the box. With something in the box, a small menu asks what becomes of it.
+    const box = `document.querySelector('#prompt').value`, opened = 'readDialog.open', last = 'data.jobs[0]', put = row => `${row} .words-put`, copies = row => `${row} .words-copy`;
+    const menu = '#pictureMenu', chooses = async n => { await p.until(shown(menu), 'what becomes of the words in the box'); await p.click(`${menu} .menu-row:nth-child(${n})`); };
     await p.run(`navigator.clipboard.writeText=async t=>{window.copied=t}`);
     if (!await p.run('writeDetails.checked')) await p.run('writeDetails.click()');
     await make('一碗拉麵');
@@ -3925,40 +3922,82 @@ const flows = {
       if (await p.run('studio.home()')) await p.click('#homeRow>.sq'); else await viewCurrent();
       await p.until('imagePreview.open&&previewJob.id===data.jobs[0].id');
     };
-    const see = async () => { await latest(); await previewAction('#previewInfo'); await p.until('detailsSheet.open&&imagePreview.open'); await p.until(shown('#info #previewCopy')); await p.click('#info #previewCopy'); await p.until(choices); };
-    await see(); assert.deepEqual(await p.run(names), ['你寫的', '補寫後的', '兩段一起']); await tidy('words'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'words-desktop.png'));
-    for (const [n, what] of [[1, `${last}.options.typed`], [2, `${last}.prompt`], [3, both]]) { await p.click(row(n, '.inline-icon')); await p.until(`window.copied===${what}`, 'copy ' + n); }
-    assert.equal(await p.run(choices), true, 'copying keeps the reader and its choices open'); assert.equal(await p.run(box), '');
-    assert.equal(await p.run(shown('#wordsAfterRow')), false, 'an empty box has nothing to go after');
+    const see = async () => { await latest(); await previewAction('#previewInfo'); await p.until('detailsSheet.open&&imagePreview.open'); await p.click('#infoHow'); await p.until(`${opened}&&/畫好了/.test(${text('#readWay')})`); };
+    await see(); await tidy('words'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'words-desktop.png'));
+    for (const [row, what] of [['#readAskedRow', `${last}.options.typed`], ['#readTextRow', `${last}.prompt`]]) { await p.click(copies(row)); await p.until(`window.copied===${what}`, 'copy ' + row); }
+    await p.click('#readMore'); await p.click('#readAll'); await p.until(`window.copied.includes('你寫的：\\n'+${last}.options.typed)&&window.copied.includes('補寫後的：\\n'+${last}.prompt)`, 'all of it'); await p.click('#readMore');
+    assert.equal(await p.run(opened), true, 'copying keeps the reader open'); assert.equal(await p.run(box), '');
     // The written words are drawn as they are. One's own words are written further, as they were the first time.
-    await p.click(row(2, '.words-put')); assert.deepEqual(await p.run(`[${opened},${box}===${last}.prompt,wantsDetails()]`), [false, true, false]);
+    await p.click(put('#readTextRow')); assert.deepEqual(await p.run(`[${opened},!!document.querySelector('${menu}'),${box}===${last}.prompt,wantsDetails()]`), [false, false, true, false], 'an empty box asks nothing');
     await p.click('#undoArchive'); assert.equal(await p.run(box), '', 'and it can be taken back');
-    await see(); await p.click(row(1, '.words-put')); assert.deepEqual(await p.run(`[${box},wantsDetails()]`), ['一碗拉麵', true]);
-    // With something in the box it can go behind it.
-    await p.type('#prompt', 'a wooden table'); await see(); assert.equal(await p.run(shown('#wordsAfterRow')), true);
-    assert.equal(await p.run(text(row(3, '.words-put'))), '放進輸入框'); await p.click('#wordsAfter'); assert.equal(await p.run(text(row(3, '.words-put'))), '接在後面');
-    await p.click(row(3, '.words-put')); assert.deepEqual(await p.run(`[${box}==='a wooden table\\n'+${both},wantsDetails()]`), [true, false]);
+    await see(); await p.click(put('#readAskedRow')); assert.deepEqual(await p.run(`[${box},wantsDetails()]`), ['一碗拉麵', true]);
+    // With something in the box it can go behind it, or take its place.
+    await p.type('#prompt', 'a wooden table'); await see(); await p.click(put('#readTextRow')); await tidy('what becomes of the words in the box'); await p.key('Escape', 27); await p.until(`!document.querySelector('${menu}')`); assert.equal(await p.run(opened), true, 'Escape closes the menu alone');
+    await p.click(put('#readTextRow')); await chooses(2); assert.deepEqual(await p.run(`[${box}==='a wooden table\\n'+${last}.prompt,wantsDetails()]`), [true, false]);
+    await see(); await p.click(put('#readAskedRow')); await chooses(1); assert.equal(await p.run(box), '一碗拉麵');
     // An edit: its own words, and those of the picture before it.
     await p.type('#prompt', ''); await latest(); await p.click('#previewEdit'); await p.until(shown('#modePicture')); await make('a blue bowl');
-    await see(); assert.deepEqual(await p.run(names), ['你寫的']); await p.click('#wordsSteps summary');
+    await see(); assert.deepEqual(await p.run(`[readAskedRow.hidden,${text('#readText')}]`), [true, 'a blue bowl']); await p.click('#wordsSteps summary');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('#wordsBefore h3')].map(x=>x.textContent)`), ['原圖，你寫的', '原圖，補寫後的']); await tidy('words of the steps before');
-    await p.click('#wordsBefore section:nth-child(2) .inline-icon'); await p.until('window.copied===data.jobs.at(-1).prompt', 'copy an earlier expansion');
+    await p.click('#wordsBefore section:nth-child(2) .words-copy'); await p.until('window.copied===data.jobs.at(-1).prompt', 'copy an earlier expansion');
     await p.click('#wordsBefore section:nth-child(1) .words-put'); assert.equal(await p.run(box), '一碗拉麵');
     // From the editor and the viewer to the page where one writes.
     for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) {
-      await p.phone(w, h); await p.run(`studio.show(data.jobs.at(-1));document.querySelector('#prompt').value='';count()`); await p.until(shown('#about')); await p.click('#aboutMore'); await p.until(`${opened}&&${shown('#readCopy')}`);
-      assert.equal(await p.run(choices), false); await p.click('#readCopy'); await p.until(choices); await sleep(250); await tidy(`words ${w}x${h}`); await phones(`words ${w}x${h}`); await p.phone(w, h);
+      await p.phone(w, h); await p.run(`studio.show(data.jobs.at(-1));document.querySelector('#prompt').value='';count()`); await p.until(shown('#about')); await p.click('#aboutMore'); await p.until(opened);
+      await sleep(250); await tidy(`words ${w}x${h}`); await phones(`words ${w}x${h}`); await p.phone(w, h);
       if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `words-${w}.png`));
-      await p.click(row(1, '.words-put')); await p.until(`!${opened}&&studio.home()&&${shown('#prompt')}`, 'the page to write on'); assert.equal(await p.run(box), '一碗拉麵');
+      await p.click(put('#readAskedRow')); if (await p.run(`!!document.querySelector('${menu}')`)) await chooses(1); await p.until(`!${opened}&&studio.home()&&${shown('#prompt')}`, 'the page to write on'); assert.equal(await p.run(box), '一碗拉麵');
       assert.notEqual(await p.run('document.activeElement.id'), 'prompt', 'the keyboard waits');
-      await latest();
-      // One text alone is copied at once. There is nothing to choose.
-      await p.run(`window.copied=''`); await p.click('#previewWords'); await p.until(`${opened}&&${shown('#readCopy')}`);
-      await p.click('#readCopy'); await p.until(`window.copied==='a blue bowl'`); assert.deepEqual(await p.run(`[${opened},${choices},document.querySelectorAll('dialog[open]').length]`), [true, false, 1]);
+      await latest(); await p.run(`window.copied=''`); await p.click('#previewWords'); await p.until(opened);
+      await p.click(copies('#readTextRow')); await p.until(`window.copied==='a blue bowl'`); assert.deepEqual(await p.run(`[${opened},document.querySelectorAll('dialog[open]').length]`), [true, 1]);
       await p.click('#readBack'); await p.until(`!${opened}&&imagePreview.open`); await p.key('Escape', 27); await p.until('!imagePreview.open&&studio.home()');
     }
-    await p.phone(390, 844); await latest(); await touched(); await p.until(shown('#previewCopy')); await p.click('#previewCopy'); await p.until(choices);
-    await sleep(250); await p.click(row(1, '.words-put')); await p.until(`!document.querySelector('dialog[open]')&&!studio.home()&&${shown('#backToLook')}`, 'both windows are gone, and the words of a change are at its picture');
+    await p.phone(390, 844); await latest(); await touched(); await p.click('#previewMore'); await p.until(opened);
+    await sleep(250); await p.click(put('#readTextRow')); if (await p.run(`!!document.querySelector('${menu}')`)) await chooses(1); await p.until(`!document.querySelector('dialog[open]')&&!studio.home()&&${shown('#backToLook')}`, 'both windows are gone, and the words of a change are at its picture');
+  },
+  // How a picture came about: what the workbench kept, in the reader and in a diagnosis. The rules of the writer are never read here: a sentence of our own stands in for them.
+  async came() {
+    const RULE = '這是測試用的指示，不是真的那一份。', see = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `came-${name}.png`)); } };
+    await p.run(`(()=>{const real=window.fetch;window.asked=[];window.brief=null;window.broken=false;window.fetch=async(u,...r)=>{const at=String(u);if(at.includes('/record')){window.asked.push(at);if(window.broken)throw Error('no way there');}
+      if(at.includes('/record/text/'))return new Response(JSON.stringify({text:${JSON.stringify(RULE)}}),{headers:{'Content-Type':'application/json'}});
+      const a=await real(u,...r);if(at!=='/api/records')return a;const b=await a.json();for(const x of b.rules??[])x.text=${JSON.stringify(RULE)};return new Response(JSON.stringify(b),{headers:{'Content-Type':'application/json'}});};navigator.clipboard.writeText=async t=>{window.copied=t};})()`);
+    if (!await p.run('writeDetails.checked')) await p.run('writeDetails.click()');
+    await p.run(`quantity.value='1';quantity.oninput()`); await make('一隻狐狸在雪地裡看書'); assert.equal(await p.run('window.asked.length'), 0, 'nobody asks for it before somebody reads');
+    const rows = `[...document.querySelectorAll('#readWay .way-row')]`, names = `${rows}.map(r=>r.querySelector('b').textContent)`, row = name => `${rows}.find(r=>r.querySelector('b').textContent==='${name}')`;
+    await p.click('#aboutMore'); await p.until(`readDialog.open&&/畫好了/.test(${text('#readWay')})`, 'the record is there');
+    const all = await p.run(names); assert.equal(all[0], '補寫'); for (const name of ['步數', '畫法', '結果']) assert.ok(all.includes(name), name + ' in ' + all);
+    assert.ok(all.indexOf('補寫') < all.indexOf('步數') && all.indexOf('步數') < all.indexOf('結果'), 'in the order of time'); assert.match(await p.run(text('#readDrawn')), /^\d+ 步，euler · simple，1920 × 1088，種子 \d+/);
+    assert.ok(await p.run(text('#readWritten')), 'who wrote them'); assert.equal(await p.run(text('#readBeside')), '和上面的字一樣。');
+    // One question: what it was given, what it answered, and its rules only when somebody asks.
+    assert.equal(await p.run(`window.asked.some(u=>u.includes('/text/'))`), false); await p.run(`${row('補寫')}.querySelector('summary').click()`); await p.until(`${row('補寫')}.querySelectorAll('.way-part').length>=3`);
+    assert.match(await p.run(`${row('補寫')}.textContent`), /給它的內容.*它的回答.*設定.*看給它的指示（[\d,]+ 字）/s); await see('desktop');
+    await p.run(`[...${row('補寫')}.querySelectorAll('button')].at(-1).click()`); await p.until(`${row('補寫')}.textContent.includes(${JSON.stringify(RULE)})`, 'the rules came'); await tidy('the way of a picture');
+    // It stays open while the listing goes on.
+    await p.run('listingTag=null;listingBody=null;poll()'); await sleep(1300); assert.equal(await p.run(`${row('補寫')}.open`), true, 'an open row stays open');
+    for (const [w, h] of [[320, 568], [412, 915], [844, 390]]) {
+      await p.phone(w, h); await p.run(`readBody.scrollTop=0`); await see(`${w}x${h}`); await tidy(`the way ${w}x${h}`); await p.run(`document.querySelector('#readWayRow').scrollIntoView({block:'start',behavior:'instant'})`); await see(`${w}x${h}-way`); await p.run('readBody.scrollTop=readBody.scrollHeight'); await tidy(`the way below ${w}x${h}`); await phones(`the way ${w}x${h}`);
+    }
+    await p.touch(false); await p.size(1440, 900); await p.run(`document.documentElement.style.fontSize='130%';readBody.scrollTop=0`); await see('1440-large'); await tidy('the way at 1440 with large letters'); await p.run(`document.documentElement.style.fontSize=''`);
+    // One that is lost, and one from before there was a record.
+    await p.run(`window.broken=true;noctqRecord.reset()`); await p.until(`${shown('#readWayAgain')}&&${text('#readWayNone')}==='過程沒有讀到。'`, 'it could not be read'); assert.ok(await p.run(text('#readText')), 'the words are there all the same');
+    await p.run('window.broken=false'); await p.click('#readWayAgain'); await p.until(`/畫好了/.test(${text('#readWay')})&&!${shown('#readWayAgain')}`, 'and again');
+    // The words go back into the box with all their settings. Nothing is sent.
+    const count = await p.run('data.jobs.length'); await p.click('#readAgain'); await p.until(`!readDialog.open&&document.querySelector('#prompt').value==='一隻狐狸在雪地裡看書'`, 'back in the box'); assert.equal(await p.run('data.jobs.length'), count); await p.type('#prompt', '');
+    // The menu of a picture leads there too.
+    await p.run(`studio.show(data.jobs[0])`); await p.until(shown('#canvasPhoto')); await p.run(`document.querySelector('#canvasPhoto').dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300,pointerType:'mouse'}))`);
+    await p.until(shown('#pictureMenu')); const entries = await p.run(`[...document.querySelectorAll('#pictureMenu .menu-row')].map(b=>b.textContent)`); assert.ok(entries.includes('怎麼畫的') && !entries.includes('複製提示詞'), entries.join());
+    await p.run(`[...document.querySelectorAll('#pictureMenu .menu-row')].find(b=>b.textContent==='怎麼畫的').click()`); await p.until('readDialog.open');
+    // A diagnosis from here. What is kept of the question has a mark in the place of the record, and the model gets the record itself.
+    await control({hold: false}, ollama); await p.click('#readDiagnose'); await p.until(`${shown('#diagnoseDialog')}&&${shown('#diagnoseRulesRow')}`, 'the window of the diagnosis'); assert.equal(await p.run(`document.querySelector('#diagnoseRules').checked`), true, 'the rules go along while there is room');
+    await see('diagnose'); await tidy('the diagnosis with its switch'); await p.click('#diagnoseShow'); await p.until(shown('#diagnoseText'));
+    const words = await p.run(text('#diagnoseText')); assert.match(words, /【怎麼來的】[\s\S]*版本 1\n補寫：[\s\S]*決定：/); assert.ok(words.includes('【工作台給補寫模型的指示】') && words.includes(RULE)); await see('diagnose-text'); await p.click('#diagnoseShow');
+    await p.click('#diagnoseRules'); await p.click('#diagnoseShow'); assert.equal(await p.run(`${text('#diagnoseText')}.includes(${JSON.stringify(RULE)})`), false, 'the switch leaves the rules out'); await p.click('#diagnoseShow'); await p.click('#diagnoseRules');
+    await p.run(`window.sentTo=[];(()=>{const real=window.fetch;window.fetch=(u,o)=>{if(String(u)==='/api/talk'&&o?.body)window.sentTo.push(o.body);return real(u,o);};})()`);
+    await p.click('#diagnoseGo'); await p.until(`!readDialog.open&&window.sentTo.length>0`, 'the question went out', 15000);
+    assert.equal(await p.run(`(m=>m.includes('版本 1\\n補寫：')&&m.includes(${JSON.stringify(RULE)})&&!m.includes('送出時才放進來'))(JSON.parse(window.sentTo[0]).messages.at(-1).content)`), true, 'the model reads the record');
+    await p.until(`!!document.querySelector('#talkLog .asked-card')`); await p.run(`[...document.querySelectorAll('#talkLog .asked-card button')].find(b=>b.textContent==='看送出的全文').click()`); await p.until(`document.querySelector('#talkLog .asked-text p').textContent.includes(${JSON.stringify(RULE)})`, 'the person can read all of it');
+    const kept = await p.run(`(async()=>{for(let n=0;n<40;n++){const out=[];for(const {name} of await indexedDB.databases()){const db=await new Promise(r=>{const q=indexedDB.open(name);q.onsuccess=()=>r(q.result);});for(const s of db.objectStoreNames)out.push(...await new Promise(r=>{const q=db.transaction(s).objectStore(s).getAll();q.onsuccess=()=>r(q.result);}));db.close();}const all=JSON.stringify(out);if(all.includes('送出時才放進來'))return [true,all.includes(${JSON.stringify(RULE)}),/補寫：[^"]*決定：/.test(all)];await new Promise(r=>setTimeout(r,250));}return [false];})()`);
+    assert.deepEqual(kept, [true, false, false], 'what is kept of the question has the mark and not the record');
   },
   async diagnose() {
     // A group in which one edit changed nothing and one failed goes into a conversation of its own. The answer has new words, with the picture to go on from.
@@ -4558,8 +4597,7 @@ const flows = {
     await started(6, 'the extended picture');
     assert.deepEqual([await option('extend'), await option('extend_only')], ['9:16', true]);
     await previewAction('#previewInfo');
-    assert.match(await p.run(text('#infoNotes')), /原圖的像素/);
-    assert.match(await p.run(text('#infoPrompt')), /灰色區域/, 'the panel has the words the model got');
+    await p.run('noctqRead.from(previewJob)'); await p.until(`/原圖的像素/.test(${text('#readNotes')})&&/灰色區域/.test(${text('#readText')}+${text('#readSent')})`, 'the reader has the words the model got'); await p.run('readDialog.close()'); await p.until('imagePreview.open&&detailsSheet.open');
     await closeDetails();
     // The same from the box, with a picture from disk and no words.
     await p.type('#prompt', ' '); await p.key('Backspace', 8);
@@ -4655,8 +4693,7 @@ const flows = {
     await p.until(`data.jobs[0].result?.followed?.level==='ok'&&!data.looking`, 'the second one is compared as well');
     assert.equal(await p.run(shown('#canvasRedraw')), false);
     await previewAction('#previewInfo');
-    assert.match(await p.run(text('#infoNotes')), /這張是補畫的。第一張沒有照做：風箏。/);
-    assert.match(await p.run(text('#infoPrompt')), /畫面中必須清楚看到：風箏。$/);
+    await p.run('noctqRead.from(previewJob)'); await p.until(`/再畫一張特別交代漏掉的東西，上一張沒有照做：風箏/.test(${text('#readWay')})&&/畫面中必須清楚看到：風箏。$/.test(${text('#readSent')}||${text('#readText')})`, 'the reader says why it was drawn once more'); await p.run('readDialog.close()'); await p.until('imagePreview.open&&detailsSheet.open');
     assert.equal(await p.run(text('#infoRedraw')), '看第一張');
     await tidy('info of the second');
     await p.click('#infoRedraw');
@@ -4830,7 +4867,7 @@ const flows = {
     await make('a blue owl');
     assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo]`), [8, true]);
     await previewAction('#previewInfo');
-    assert.match(await p.run(text('#infoDeep')), /步數8（加速）/); await closeDetails();
+    await p.click('#infoHow'); await p.until(`readDialog.open&&/^加速 8 步/.test(${text('#readDrawn')})`); await p.run('readDialog.close()'); await p.until('imagePreview.open&&detailsSheet.open'); await closeDetails();
     // Own words to avoid leave the choice alone. The page says who avoids them.
     await open();
     await p.type('#negativeText', 'clouds');

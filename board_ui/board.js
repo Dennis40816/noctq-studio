@@ -1815,7 +1815,7 @@ function showFollowed(j){
  const other=otherOf(j),again=el('infoRedraw');again.hidden=!other&&(!missedPoints(j).length||j.result.checks?.level==='warn'||!noctqRepair.canFix(j));
  again.textContent=other?(o.redraw_of?'看第一張':'看補畫的那張'):'重畫修正';again.onclick=()=>{if(other){detailsSheet.close();fillPreview(other);}else fixLarge(j);};
 }
-setIcon(el('infoCopy'),'複製送進模型的文字','M9 9h11v11H9zM5 15H4V4h11v1');
+named(el('infoHow'),'怎麼畫的','M5 6h14M5 11h14M5 16h8','怎麼畫的');
 // The steps of this picture. While it is drawn they are open and go on by themselves. Afterwards one line says how long it took and whether a model had to be loaded.
 function showWay(j,same){
  const box=el('infoWay'),rows=taskSteps.show(el('infoWayList'),j);box.hidden=!rows.length;
@@ -1829,29 +1829,21 @@ function fillInfo(j){
 }
 function fillParts(j,same){
  showWay(j,same);
- const said=j.options?.typed||'',expanded=!!j.options?.expanded;el('infoTyped').textContent=said;el('infoSaid').hidden=!said;
- const words=el('infoTyped'),more=el('infoTypedMore');
- requestAnimationFrame(()=>{more.hidden=words.scrollHeight<=words.clientHeight+2;});
- readFrom(words,more,()=>j);
-
+ el('infoHow').onclick=()=>noctqRead.from(j);
  el('infoTitle').textContent=j.result?'這張圖':'這筆任務';
- el('infoPromptLabel').textContent=(expanded?(j.options.helper?'由 '+(HELPERS[helperNamed(j.options.helper)]||'另一個模型')+(j.options.think?'（'+levelName(j.options.think)+'）':'')+' 補寫':'自動補寫')+'後，':'')+'送進模型的文字';
- el('infoCopy').onclick=()=>copy(sentText(j),'已複製送進模型的文字。');
- el('infoPrompt').textContent=sentText(j);if(!same){el('infoPrompt').scrollTop=0;el('infoSent').open=!said;}
  const wrong=troubles(j);el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
  for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
  refs.hidden=!refs.children.length;
- const r=j.result,seed=r?.seed??j.options?.seed,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
-  deep=[['畫質',presets[j.options?.preset]?.label],['種子',Number.isInteger(seed)?String(seed):''],['步數',r?.steps?r.steps+(r.turbo?'（加速）':''):''],['畫法',[j.options?.sampler,j.options?.schedule].filter(Boolean).join(' · ')],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['不要出現',typeof r?.negative==='string'?r.negative||'不使用':''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
+ const r=j.result,facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
+  deep=[['畫質',presets[j.options?.preset]?.label],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
  for(const [id,list] of [['infoFacts',facts],['infoDeep',deep]])el(id).replaceChildren(...list.filter(f=>f[1]).flatMap(([name,value])=>{
   const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=name;
   if(name==='資料夾'&&!j.archived_at)b.append(btn(value,()=>{noctqLarge.leave();noctqFolders.show(placeOf(j));},'text-action'));
   else b.textContent=value;
   return [a,b];
  }));
- const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const extra=el('infoExtra');extra.replaceChildren();
  el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
@@ -2965,7 +2957,7 @@ el('purgeDialog').addEventListener('close',async()=>{
   if(request.ids)forget(request.ids);
   selected.clear();lastArchive=null;el('trash').focus({preventScroll:true});
   const note=request.delete_owned_png&&Number.isInteger(result.removed_png)?'刪除成品 '+result.removed_png+' 張，保留 '+result.kept_png+' 張。':'保留所有圖片。';
-  toast('已永久刪除 '+result.changed+' 筆記錄。'+note);
+  toast('已永久刪除 '+result.changed+' 筆記錄。'+note+(result.record_left?'過程紀錄正忙，還沒清掉，下次啟動時會再清。':''));
  }catch(e){toastError('永久刪除沒有確認。'+reason(e,'請查看更新後的垃圾桶。'));}
  finally{archiving=false;await poll();bulkUI();}
 });
@@ -3106,8 +3098,6 @@ let returnToDetails=null,previewTrigger=null,backdropDown=false,previewJob=null,
 const detailsSheet=el('info'),menuOfPicture=el('imagePreviewMenu');
 function showDetails(){
  menuOfPicture.open=false;
- // The same text command belongs to the front layer.
- el('infoSent').after(el('previewCopy'));
  if(!detailsSheet.open)detailsSheet.showModal();
  fillInfo(previewJob);
  el('infoClose').focus({preventScroll:true});
@@ -3115,7 +3105,6 @@ function showDetails(){
 el('infoClose').onclick=()=>detailsSheet.close();
 detailsSheet.addEventListener('close',()=>{
  if(detailsSheet.open)return;
- el('previewMore').after(el('previewCopy'));
  if(imagePreview.open){
   showChecks(el('previewChecks'),previewJob,fixLarge);menuOfPicture.querySelector('summary').focus({preventScroll:true});
  }
