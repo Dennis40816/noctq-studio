@@ -193,7 +193,7 @@
  // ---- the plan: what happens in which second. A line is changed by hand, or by one sentence to the helper.
  const LINES={camera:['鏡頭','沒有寫。點一下可以加。'],sound:['聲音','沒有寫。點一下可以加。'],speech:['說話','沒有。點一下可以加台詞。'],music:['配樂','沒有。點一下可以加。']};
  const lineOf=(v,name)=>LINES[name]?v.plan[name]:v.plan.steps[Number(name.slice(1))];
- let planned='',editing=null;
+ let planned='',editing=null;const edits=new Set(); // editing: the field that somebody writes in. edits: that one and those that are being saved.
  function rowsOf(v,name){
   const line=lineOf(v,name),face=make('span','when');if(LINES[name])face.append(drawn(name),LINES[name][0]);else face.textContent=line.from+'–'+line.to+' 秒';
   return [face,make('span',line.zh?'':'none',line.zh||LINES[name][1])];
@@ -207,7 +207,7 @@
   planned=mark;editing=null;
   by('planPicture').hidden=!src;if(src&&by('planPicture').getAttribute('src')!==src)by('planPicture').src=src;by('planWish').textContent=v.words;bars(v);
   const names=v.plan?[...v.plan.steps.map((s,n)=>'s'+n),...Object.keys(LINES)]:[];
-  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(v.fresh?.includes(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>edit(v.id,name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
+  by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(v.fresh?.includes(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
   by('planMore').hidden=!words||busy;by('planText').value=v.text;if(!v.plan)by('planMore').open=words;
   by('quick').hidden=by('fix').hidden=!v.plan||busy;
   // The other way on is always there: without a description the own sentence is enough.
@@ -217,19 +217,23 @@
   if(v.fresh?.length)by('beats').querySelector('.new')?.scrollIntoView({block:'center',behavior:'smooth'});
  }
  // A finished video stays as it is: what changes comes back as another version.
- const stays=async(id,body)=>{const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
+ const stays=async(id,body)=>{const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];for(const e of edits)if(e.id===id)e.id=got.id;if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
+ // What was written goes to the version that the change before it made. While another line is open already, only this one is put back.
+ const begin=id=>{const own=editing={id};edits.add(own);return own;};
+ const over=(own,row)=>{edits.delete(own);if(editing===own){editing=null;planned='';show();}else{const v=find(own.id);if(v)row?.(v);}};
+ const send=(own,body,row)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>over(own,row),e=>{over(own,row);problem(plain(e));});};
  function edit(id,name){
   const v=find(id),b=by('beats').querySelector('[data-name='+name+']'),field=make('textarea','beat-edit'),was=lineOf(v,name).zh;
-  editing={id};field.value=was;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
+  const own=begin(id);field.value=was;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')field.value=was;field.blur();}};
   field.onblur=()=>{
-   const zh=field.value.trim(),done=()=>{editing=null;planned='';show();};
-   if(zh===was){setTimeout(done,150);return;} // The page moves only after the press that ended this.
-   saving=stays(id,{what:'keep',rows:{[name]:zh}}).then(done,e=>{done();problem(plain(e));});
+   const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);field.replaceWith(b);};
+   if(zh===was){setTimeout(over,150,own,row);return;} // The page moves only after the press that ended this.
+   send(own,{rows:{[name]:zh}},row);
   };
  }
- by('planText').onfocus=()=>{editing={id:here().id};};
- by('planText').onblur=()=>{const id=here().id,v=find(id),text=by('planText').value.trim(),done=()=>{editing=null;planned='';show();};if(!v||!text||text===v.text){setTimeout(done,150);return;}saving=stays(id,{what:'keep',text}).then(done,e=>{done();problem(plain(e));});};
+ let whole=null;by('planText').onfocus=()=>{whole=begin(here().id);};
+ by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text});}; // The button of the phone has changed the address by now.
  const revise=(button,say)=>run(button,async()=>{await saving;await stays(here().id,{what:'revise',say});by('say').value='';});
  by('fix').onsubmit=e=>{e.preventDefault();const say=by('say').value.trim();if(!say){by('say').focus();return;}by('say').blur();revise(by('fix').lastElementChild,say);};
  by('quick').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.line)edit(here().id,b.dataset.line);else revise(b,b.textContent);};
