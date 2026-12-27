@@ -244,7 +244,9 @@
  // ---- the plan: what happens in which second. A line is changed by hand, or by one sentence to the helper.
  const LINES={camera:['鏡頭','自動。點一下可以選。'],sound:['聲音','沒有寫。點一下可以加。'],speech:['說話','沒有。點一下可以加台詞。'],music:['配樂','沒有。點一下可以加。']};
  const lineOf=(v,name)=>LINES[name]?v.plan[name]:v.plan.steps[Number(name.slice(1))];
- let planned='',pointed='',editing=null;const edits=new Set(); // pointed: the plan whose camera was just chosen. editing: the field that somebody writes in. edits: that one and those that are being saved.
+ let planned='',pointed='',editing=null,unkept=[];const edits=new Set(); // unkept: words that could not be saved. A press on their line brings them back, and the English stays in its field. pointed: the plan whose camera was just chosen. editing: the field that somebody writes in. edits: that one and those that are being saved.
+ // With the last of them goes what was told about them.
+ const unkeptOf=(id,line)=>unkept.find(e=>e.id===id&&e.line===line)?.words,forget=(id,line)=>{const had=unkept.length;unkept=unkept.filter(e=>e.id!==id||e.line!==line);if(had&&!unkept.length)problem('');},notKept=(own,line,words)=>{forget(own.id,line);unkept.push({id:own.id,line,words});};
  function rowsOf(v,name){
   const line=lineOf(v,name),face=make('span','when');if(LINES[name])face.append(drawn(name),LINES[name][0]);else face.textContent=line.from+'–'+line.to+' 秒';
   return [face,make('span',line.zh?'':'none',line.zh||(name==='camera'&&v.plan.auto?.zh?'沒有寫。點一下可以選。':LINES[name][1]))];
@@ -260,34 +262,34 @@
   by('planPicture').hidden=!src;if(src&&by('planPicture').getAttribute('src')!==src)by('planPicture').src=src;by('planWish').textContent=v.words;bars(v);
   const names=v.plan?[...v.plan.steps.map((s,n)=>'s'+n),...Object.keys(LINES)]:[];
   by('beats').replaceChildren(...names.map(name=>{const b=make('button','beat'+(fresh(name)?' new':''));b.type='button';b.dataset.name=name;b.disabled=busy;b.append(...rowsOf(v,name));b.onclick=()=>press(name);return b;}),...(v.state==='odd'?[make('p','sent',v.text)]:[]));
-  by('planMore').hidden=!words||busy;by('planText').value=v.text;if(!v.plan)by('planMore').open=words;
+  by('planMore').hidden=!words||busy;const own=unkeptOf(v.id,'text');by('planText').value=own??v.text;by('planMore').firstElementChild.textContent='送給 H3 的英文'+(own===undefined?'':'（還沒存）');if(!v.plan)by('planMore').open=words;
   by('quick').hidden=by('fix').hidden=!v.plan||busy;
   // The other way on is always there: without a description the own sentence is enough.
   const ready=words,label=v.state==='done'?'用這份描述再做一支':'做'+(v.many>1?' '+v.many+' 支':'')+'影片（約 '+about(needs(v.size,v.seconds)*(v.many||1)*(v.before.length&&v.size==='large'?v.before.length+1:1))+'）';
   by('make').textContent=ready?label:'重寫';by('make').onclick=()=>run(by('make'),async()=>{await saving;const mine=find(here().id);if(!ready){await call(at(mine),{what:'write'});return;}const got=await call(at(mine),{what:mine.state==='done'?'again':'make'});await look();go('watch',got.id,true);});
-  let own=by('plain');if(ready||busy)own?.remove();else if(!own){own=make('button','button','直接用我的句子');own.type='button';own.id='plain';own.onclick=()=>run(own,async()=>{const got=await call('/api/videos/'+here().id,{what:'plain'});await look();go('watch',got.id,true);});by('planMake').append(own);}
+  let plain=by('plain');if(ready||busy)plain?.remove();else if(!plain){plain=make('button','button','直接用我的句子');plain.type='button';plain.id='plain';plain.onclick=()=>run(plain,async()=>{const got=await call('/api/videos/'+here().id,{what:'plain'});await look();go('watch',got.id,true);});by('planMake').append(plain);}
   by('beats').querySelector('.new')?.scrollIntoView({block:'center',behavior:'smooth'});
  }
  // A finished video stays as it is: what changes comes back as another version.
- const stays=async(id,body)=>{pointed='';const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];for(const e of edits)if(e.id===id)e.id=got.id;if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
+ const stays=async(id,body)=>{pointed='';const got=await call('/api/videos/'+id,body);videos=[got,...videos.filter(v=>v.id!==got.id)];for(const e of [...edits,...unkept])if(e.id===id)e.id=got.id;if(here().view==='plan'&&here().id===id&&got.id!==id)go('plan',got.id,true);return got;};
  // What was written goes to the version that the change before it made. While another line is open already, only this one is put back.
  const begin=(id,line)=>{const own=editing={id,line};edits.add(own);return own;};
  // A changed text in English takes the lines away, also the one that is open: nothing written there would be kept.
  const over=(own,row)=>{const v=find(own.id);edits.delete(own);if(editing===own||editing?.line&&editing.id===own.id&&v&&!v.plan){editing=null;planned='';show();}else if(v?.plan)row?.(v);};
- const send=(own,body,end)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>end(true),e=>{end(false);problem(plain(e));});};
+ const send=(own,body,end)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>end(true),e=>{const more=end(false);problem(plain(e)+(more||''));});}; // The end may tell where the words are.
  function edit(id,name,again){
   const v=find(id),b=by('beats').querySelector('[data-name='+name+']'),field=make('textarea','beat-edit');if(!v?.plan||!b)return;let was=lineOf(v,name).zh;
   if(b.localName==='textarea'){b.focus();return;} // It is open already.
-  const own=begin(id,name);field.value=again||was;field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);field.placeholder={speech:'例如：她笑著說：「終於不下了！」',camera:'例如：鏡頭跟著她走。'}[name]||'';b.replaceWith(field);field.focus();
+  const own=begin(id,name);field.value=unkeptOf(id,name)??(again||was);field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);field.placeholder={speech:'例如：她笑著說：「終於不下了！」',camera:'例如：鏡頭跟著她走。'}[name]||'';b.replaceWith(field);field.focus();
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')field.value=was;field.blur();}};
   field.onblur=()=>{
    const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>press(name);field.replaceWith(b);},end=()=>{if(document.activeElement!==field)over(own,row);}; // The same line may have been pressed again.
-   if(zh===was){setTimeout(end,150);return;} // The page moves only after the press that ended this.
-   send(own,{rows:{[name]:zh}},kept=>{if(kept)was=zh;end();if(kept&&!find(own.id)?.plan)problem('英文改過，就不再分行了。這一行沒有存：'+zh);});
+   forget(own.id,name);if(zh===was){setTimeout(end,150);return;} // The page moves only after the press that ended this.
+   send(own,{rows:{[name]:zh}},kept=>{if(kept)was=zh;else notKept(own,name,zh);end();if(kept&&!find(own.id)?.plan)problem('英文改過，就不再分行了。這一行沒有存：'+zh);if(!kept&&document.activeElement!==field)return '你寫的還沒有存。點'+(name==='camera'?'「鏡頭」再按「自己寫」':'那一行')+'，字就會回來。';});
   };
  }
  let whole=null;by('planText').onfocus=()=>{whole=begin(here().id);};
- by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text},()=>over(own));}; // The button of the phone has changed the address by now.
+ by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();forget(own.id,'text');if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text},kept=>{if(!kept)notKept(own,'text',text);over(own);if(!kept)return '你寫的英文還沒有存，字還留在框裡。點進去再離開，就會再存一次。';});}; // The button of the phone has changed the address by now.
  const revise=(button,say)=>run(button,async()=>{await saving;await stays(here().id,{what:'revise',say});by('say').value='';});
  by('fix').onsubmit=e=>{e.preventDefault();const say=by('say').value.trim();if(!say){by('say').focus();return;}by('say').blur();revise(by('fix').lastElementChild,say);};
  by('quick').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.line)edit(here().id,b.dataset.line);else if(b.dataset.camera)turnTo(here().id,b.dataset.camera);else revise(b,b.textContent);};
