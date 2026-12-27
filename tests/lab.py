@@ -134,7 +134,7 @@ class Environment:
         path.write_text(json.dumps(self.settings), encoding='utf-8')
         self.downloads = self.folder / 'Downloads'
         self.downloads.mkdir()
-        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
+        env = {'NOCTQ_RESTART': '', 'NOCTQ_REGRET': '12', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []

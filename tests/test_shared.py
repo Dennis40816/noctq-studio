@@ -728,7 +728,7 @@ class Talks(Served):
         self.write(self.turn('away', 'x', end='cut', pictures=[{'name': name}]))
         change = lambda **b: self.lab.call('/api/shared/talk/away', b)
         code, told = change(deleted=True)
-        self.assertEqual((code, bool(told['talks'][0]['ended'] or '')), (200, True))
+        self.assertEqual((code, bool(next(t for t in told['talks'] if t['id'] == 'away')['ended'] or '')), (200, True))
         self.assertTrue(self.head('away')['ended'], 'a page that asks for all of it hears of the deleted ones too')
         # The end of the answer that was still being written changes nothing about that.
         self.write(self.turn('away', 'x', n=2, answer='late', pictures=[{'name': name}]))
@@ -757,6 +757,23 @@ class Talks(Served):
         self.assertEqual(self.head('forever')['how'], 'cleared')
         self.write(self.turn('forever', 'f2', question='新的'))
         self.assertEqual((self.head('forever').get('how'), self.head('forever')['count']), (None, 1))
+
+    def test_a_deleted_one_is_gone_a_moment_later(self):
+        """Nobody has to delete it a second time. Until then it can be taken back."""
+        name, words = self.upload(photo((3, 3, 4)))[1]['name'], '過一會兒就沒有的字'
+        self.write(self.turn('soon', 's1', question=words, pictures=[{'name': name}]), self.turn('stays', 's2', question='留著'))
+        for deleted in (True, False, True):
+            self.lab.call('/api/shared/talk/soon', {'deleted': deleted})
+        self.assertEqual((self.head('soon')['count'], (self.folder / name).is_file()), (1, True))
+        until = time.monotonic() + 30
+        while 'how' not in self.head('soon') and time.monotonic() < until:
+            time.sleep(.2)
+        self.assertEqual((self.head('soon')['how'], self.talk('soon')['turns'], self.head('stays')['count']), ('cleared', [], 1))
+        while (self.folder / name).is_file() and time.monotonic() < until:
+            time.sleep(.1)
+        self.assertFalse((self.folder / name).is_file())
+        for file in (self.lab.folder / 'data').glob('board-history.sqlite3*'):
+            self.assertNotIn(words.encode(), file.read_bytes(), file.name)
 
     def test_what_only_one_browser_had_joins_the_deleted_ones(self):
         """It comes late, from a page of before. The conversation stays deleted, and all of it can be taken back."""
