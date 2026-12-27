@@ -3045,6 +3045,7 @@ class Basalt(unittest.TestCase):
         self.assertEqual((''.join(p['text'] for p in parts if 'text' in p and 'state' not in p), parts[-1]['full']), ('好', round(3001 / 32768, 2)))
         asked = self.fast()['asked']
         self.assertEqual((asked['reasoning_effort'], 'enable_thinking' in asked, 'max_tokens' in asked), ('xhigh', False, False))
+        self.assertEqual([asked[k] for k in ('temperature', 'top_p', 'top_k')], [.7, .8, 20], 'left to the engine it is 1, and foreign words slip in')
         self.fast(answer=self.LONG, pace=0)
         body = {'prompt': '一碗拉麵', 'helper': self.HELPER}
         self.assertEqual(self.main.call('/api/write-preview', {**body, 'think': 'low'})[0], 200)

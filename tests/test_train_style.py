@@ -1358,6 +1358,16 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(training, 'CONFIG', mock.Mock(large={'ollama': 'own-Qwen4:32k', 'ollama:big:35b': 'big:35b'})):
             self.assertEqual([training.measured(helper) for helper in ('ollama', 'ollama:big:35b', 'builtin')], [True, False, False], 'a new training corrects by itself with a model that was measured')
 
+    def test_a_new_training_begins_with_the_model_on_basalt(self):
+        def first(chosen='', ollama='own-qwen4:32k', basalt=()):
+            large = {**({'ollama': ollama} if ollama else {}), **{'basalt:' + name: name for name in basalt}}
+            return training.first_choice(mock.Mock(training_helper=chosen, vision_model=ollama, large=large))
+
+        self.assertEqual(first(basalt=['Other-9B', 'Qwen4-35B']), 'basalt:Qwen4-35B', 'a model whose correction was measured comes first')
+        self.assertEqual(first(basalt=['Other-9B']), 'basalt:Other-9B')
+        self.assertEqual(first(chosen='ollama', basalt=['Qwen4-35B']), 'ollama', 'the settings file counts')
+        self.assertEqual([first(), first(ollama='')], ['ollama', 'builtin'])
+
     def test_words_can_be_written_again_and_again(self):
         path, asked = self.add(), []
 

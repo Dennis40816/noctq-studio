@@ -290,6 +290,8 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  [data-view=home] #setUsual{min-height:32px}
  [data-view=home] #setBox>#wayBox{grid-column:1/-1}
 }
+/* A low window: the rows stand closer, so that the ones of this time are in sight as well. */
+@media(min-width:960px) and (min-height:501px) and (max-height:760px){[data-view=home] #setBox:not([hidden]){--setting-row:var(--s2)}}
 /* A turned phone has two columns, so the steps and the way back stand side by side. */
 @media(min-width:600px) and (max-height:500px),(min-width:960px){
  #writeQuick>button,#setBox .picks>.pop>summary{min-width:36px;padding-inline:var(--s1)}
@@ -323,8 +325,9 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  [data-sheet] #setBox:not([hidden]){row-gap:0}
  [data-sheet] #setBox>.set-group{margin:var(--s2) 0 var(--s1);padding-inline:var(--s2);font-size:14px;color:var(--text)}
  [data-sheet] #setBox>:is(section,details.pop){padding:var(--s1) var(--s2);background:#ffffff0d}
- [data-sheet] #setBox>:is(#shapeBox,#placesRow),[data-sheet] #setBox>#placesRow[hidden]+#countMenu{border-radius:14px 14px 0 0}
- [data-sheet] #setBox>:is(#writeRow,#exampleMenu){border-radius:0 0 14px 14px}
+ [data-sheet] #setBox>:is(#shapeBox,#placesRow){border-radius:14px 14px 0 0}
+ [data-sheet] #setBox>:is(#countMenu,#exampleMenu){border-radius:0 0 14px 14px}
+ [data-sheet] #setBox>#placesRow[hidden]+#exampleMenu{border-radius:14px}
  [data-sheet] #setBox>.foot{margin-top:var(--s1)}
  [data-sheet] #setBox>#wayBox{margin-top:var(--s2)}
  /* Fade in the space above Start, clear of the last line when the sheet is at the end. */
@@ -333,8 +336,8 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 @media(max-width:959px) and (max-height:700px){[data-sheet] #setBox>.set-group{margin:var(--s1) 0 0}}
 @media(max-width:520px) and (min-height:601px) and (max-height:700px){
  /* Save the outside padding of both cards. Keep the gaps between controls and the full space above Start. */
- [data-sheet] #setBox>:is(#shapeBox,#placesRow),[data-sheet] #setBox>#placesRow[hidden]+#countMenu{padding-top:0}
- [data-sheet] #setBox>:is(#writeRow,#exampleMenu){padding-bottom:0}
+ [data-sheet] #setBox>:is(#shapeBox,#placesRow),[data-sheet] #setBox>#placesRow[hidden]+#exampleMenu{padding-top:0}
+ [data-sheet] #setBox>:is(#countMenu,#exampleMenu){padding-bottom:0}
 }
 /* A phone that stands: the way back to the usual shares the line of the title, so the last row of the settings needs no place of its own. */
 @media(max-width:959px) and (min-height:601px){

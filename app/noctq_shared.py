@@ -27,6 +27,7 @@ from aiohttp import web
 from noctq_config import CONFIG
 
 FOLDER = CONFIG.data_dir / 'shared'
+REGRET = float(os.environ.get('NOCTQ_REGRET') or 60)  # Seconds that a deleted conversation can be taken back. The button for it is on the page for eight at most. After that nothing is left of it.
 NOTE = 'newest.txt'  # In there: the newest number that a page may know, see prepare().
 KINDS = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp'}
 NAME = r'[0-9a-f]{64}\.(?:png|jpg|webp)'
@@ -221,7 +222,7 @@ def take(c, kind, id, writer, n, was=0, body=None, key='', how='', ask=None, dev
         c.execute(f"INSERT INTO shared({','.join(values)}) VALUES ({','.join('?' * len(values))})", (*values.values(),))
     if asks:  # A new question brings a deleted conversation back. The end of an answer that was still being written does not.
         c.execute('UPDATE shared SET ended=NULL, how=NULL, rev=? WHERE id=? AND kind=? AND ended IS NOT NULL', (rev + 1, values['key'], TALK))
-    elif again and kind == TURN:  # Only one browser had this, and its conversation was deleted for good on another device. It lies among the deleted ones, so that somebody sees it.
+    elif again and kind == TURN:  # Only one browser had this, and its conversation was deleted for good on another device. It is there again for a moment, see sweep().
         c.execute('UPDATE shared SET how=NULL, rev=? WHERE id=? AND kind=? AND how IS NOT NULL', (rev + 1, values['key'], TALK))
     return id
 
@@ -240,6 +241,12 @@ def erase(c, talk):
     c.execute('UPDATE shared SET body=NULL, pictures=NULL, how=? WHERE kind=? AND key=?', (CLEARED, TURN, talk))
     c.execute('UPDATE shared SET how=?, rev=? WHERE id=?', (CLEARED, newest(c) + 1, talk))
     return mine - wanted(c)
+
+
+def sweep(c, now=None):
+    """Delete for good what was deleted a while ago. Returns the names of the pictures that nothing else names."""
+    late = ((now or datetime.datetime.now(datetime.timezone.utc)) - datetime.timedelta(seconds=REGRET)).isoformat()
+    return set().union(*[erase(c, row[0]) for row in c.execute('SELECT id FROM shared WHERE kind=? AND how IS NULL AND ended<=?', (TALK, late)).fetchall()])
 
 
 # ---------- what a page hears ----------
@@ -471,6 +478,7 @@ def save(c, rows, store=None):
 
 def mount_shared(app, board):
     import noctq_talk  # It needs path_of(), and so does the backup, which needs nothing of it.
+    loop = None
 
     def picture(jid):
         """The row of the history, for a page that has not loaded it. None: it was deleted for good."""
@@ -527,7 +535,30 @@ def mount_shared(app, board):
             gone = erase(c, at['id'])
             return {**news(c, b), 'gone': gone}
         delete(c, at['id'], b['deleted'])
+        if b['deleted']:
+            later()
         return news(c, b)
+
+    def tidy():
+        try:
+            with board.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                before = newest(c)
+                gone, rev = sweep(c), newest(c)
+            if rev != before:
+                tell(rev)
+                forget(board.db, gone)
+        except (sqlite3.Error, OSError) as exc:  # The next one that is deleted, or the next start, does it.
+            log.warning('Deleted conversations are still there: %s', type(exc).__name__)
+
+    def later():
+        """Called from the thread that writes."""
+        loop.call_soon_threadsafe(loop.call_later, REGRET + 1, loop.run_in_executor, None, tidy)
+
+    async def begin(_app):
+        nonlocal loop
+        loop = asyncio.get_running_loop()
+        loop.run_in_executor(None, tidy)
 
     async def keep(req):
         try:
@@ -557,5 +588,6 @@ def mount_shared(app, board):
         path = path_of(req.match_info['name'])
         return web.FileResponse(path, headers={'Content-Type': KINDS[path.suffix]}) if path else board.error(404, '找不到這張圖。')
 
+    app.on_startup.append(begin)
     app.add_routes([web.get('/api/shared', runs(look, False)), web.post('/api/shared', runs(write, True)), web.post('/api/shared/picture', keep), web.get('/api/shared/picture/{name}', show),
                     web.get('/api/shared/talk/{id}', runs(read_talk, False)), web.post('/api/shared/talk/{id}', runs(change_talk, True))])

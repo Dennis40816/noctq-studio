@@ -117,7 +117,7 @@ class Environment:
         self.board_port, comfy_port, ollama_port, basalt_port = free_port(), free_port(), free_port(), free_port()
         self.settings = {'environment': name, 'board_port': self.board_port, 'comfy_url': f'http://127.0.0.1:{comfy_port}',
                          'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'ollama_autostart': False,
-                         'vision_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
+                         'vision_model': 'helper:test' if ollama else '', 'training_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'other_ollama_url': '',  # Never the Ollama app of this computer.
                          'tailscale_exe': 'no-tailscale.exe',  # Nor its Tailscale.
@@ -134,7 +134,7 @@ class Environment:
         path.write_text(json.dumps(self.settings), encoding='utf-8')
         self.downloads = self.folder / 'Downloads'
         self.downloads.mkdir()
-        env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
+        env = {'NOCTQ_RESTART': '', 'NOCTQ_REGRET': '12', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.
         python = [sys.executable, '-B', '-X', 'utf8']
         self.supervised = supervised
         keeper = [*python, str(ROOT / 'app/noctq_supervise.py')] if supervised else []
