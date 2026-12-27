@@ -2276,6 +2276,10 @@ const flows = {
     await goOn(); await p.type('#words', '下一段'); await p.click('#onwardOff'); await is('第二份草稿', two); await back(); await is('下一段', one); assert.equal(await p.run(`document.querySelector('#onward').hidden`), false); await back(); await is('第一份草稿', one); await back(); await is('下一段', one); await p.click('#onwardOff'); await is('第二份草稿', two);
     // What an older page has stored was not a list.
     await sleep(300); await p.run(`new Promise(done=>{const r=indexedDB.open('noctq.video',1);r.onsuccess=()=>{const t=r.result.transaction('form','readwrite'),s=t.objectStore('form'),g=s.get('now');g.onsuccess=()=>s.put({...g.result,undone:g.result.undone.find(d=>d.words==='第一份草稿')},'now');t.oncomplete=()=>{r.result.close();done(1);};};})`); await p.run('location.reload()'); await sleep(300); await p.until(ready); await is('第二份草稿', one); await back(); await is('第一份草稿', one);
+    // The picture that the page was opened with does not come again over one that was chosen after it.
+    const drawn = (await post('jobs', {prompt: 'a red fox', preset: 'draft'})).id, size = `new Promise(done=>{const r=indexedDB.open('noctq.video',1);r.onsuccess=()=>{const g=r.result.transaction('form').objectStore('form').get('now');g.onsuccess=()=>{r.result.close();done(g.result.first?.length||0);};};})`;
+    await p.until(`fetch('/image/${drawn}').then(r=>r.ok)`); await open('?from=' + drawn); await p.until(`${size}.then(n=>n>0)`); await p.until(`location.search===''`, 'the address has done its work'); const first = await p.run(size);
+    await p.click('#first'); await p.file('#file', [path.join(folder, 'photo.png')]); await p.until(`${size}.then(n=>n!==${first})`); const own = await p.run(size); await again(); await sleep(500); assert.equal(await p.run(size), own, 'the chosen picture is still there');
     p.problems.length = 0;
   },
   async filmlines() {

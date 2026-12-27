@@ -361,6 +361,6 @@
    if(!pictures.last&&was.last)await put('last',was.last);
    undone=[].concat(was.undone||[],undone);filled=was.filled;if(from&&after){const now=held();if(unsent(now))leave(now);else if(aside?.unsent)leave(aside);aside=null;}offer();
   }
-  if(from)await run(by('first'),()=>fromBoard('first',from));
+  if(from)await run(by('first'),async()=>{await fromBoard('first',from);history.replaceState(null,'',location.pathname+location.hash);}); // It is in the form now. A reload would put it there again, over a picture that was chosen since.
  });
 })();
