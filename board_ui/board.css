@@ -573,16 +573,15 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .talk-start section{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .talk-start h4{margin:0;font:600 14px/1.4 var(--face);color:var(--dim)}
 .talk-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:var(--control)}
-.talk-head>.icon{flex:none}
-.bin-all{justify-self:end}
+.talk-head>h4{flex:1}
+.talk-head>.icon,.talk-head>.text-action{flex:none}
 .talk-row{display:flex;align-items:stretch;border-radius:12px;gap:var(--s2)}
 .talk-row:is(:hover,:focus-within){background:var(--hover)}
 .talk-past{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);min-height:var(--control);padding:var(--s2) 0;border:0;background:none;text-align:left;font-size:15px}
 .talk-past span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .talk-past>img{flex:none;width:44px;height:44px;border-radius:9px;object-fit:cover;background:var(--raised2)}
 .talk-past small{flex:none;color:var(--faint);font-variant-numeric:tabular-nums}
-.talk-bin>summary{padding:var(--s2) 0;color:var(--dim);cursor:pointer;font-size:14px}
-.talk-bin[open]::details-content{display:grid;gap:var(--s2);padding-top:var(--s2)}
+.talk-bin:not([hidden]){display:grid;gap:var(--s2)}
 .bin-row{display:flex;align-items:center;gap:var(--s2);min-height:var(--control)}
 .bin-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .talk-bin .text-action{flex:none;min-height:var(--control)}
