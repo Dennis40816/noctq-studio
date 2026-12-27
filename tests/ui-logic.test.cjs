@@ -987,7 +987,21 @@ test('a diagnosis can name what a new picture or an edit is to leave out', () =>
   const fresh = found('```\n底圖：無\n不要出現：招牌、文字。\n一條老街\n```');
   assert.deepEqual([fresh.text, fresh.avoid], ['一條老街', ['招牌', '文字']]);
   assert.deepEqual(found('```\n底圖：無\n一條老街\n排除詞: 招牌, 文字\n```').avoid, ['招牌', '文字'], 'also as the last line');
-  assert.equal(found('```\n底圖：無\n不要出現：無\n一條老街\n```').avoid, undefined);
+  assert.deepEqual(found('```\n底圖：無\n不要出現：無\n一條老街\n```').avoid, [], 'nothing is to stay of it'); assert.equal(found('```\n底圖：無\n一條老街\n```').avoid, undefined, 'nothing was said about it');
   const edit = found('```\n底圖：版本 1\n不要出現：招牌\n拿掉招牌\n```');
   assert.deepEqual([edit.base, edit.text, edit.avoid], ['1', '拿掉招牌', ['招牌']]);
+});
+
+test('a diagnosis can propose settings that go along with its words', () => {
+  const cast = {1: {id: hex(1), of: 'result'}}, found = lines => plain(ui.nextOf(ui.blocksOf('```\n底圖：版本 1\n' + lines + '\n拿掉招牌\n```'), {cast, now: '1'}));
+  const all = found('設定：步數 完整、畫質 最好、畫風 水彩、畫風強度 0.8、種子 隨機、張數 4、補寫 關、形狀 1:1');
+  assert.deepEqual([all.text, all.set, all.unread], ['拿掉招牌', [['steps', 'all'], ['quality', '最好'], ['style', '水彩'], ['strength', '0.8'], ['seed', ''], ['count', '4'], ['write', 'off'], ['shape', '1:1']], undefined]);
+  // As models write it: other marks, simplified letters, the old value too, and the two lines in either order.
+  for (const line of ['設定：步數：加速 → 完整，張數=4', '**設定**：「步數」改成完整；張數 4 張。', '设定：步数 从加速改成完整、张数 4', '設定：步數 完整 25 步、張數: 4']) assert.deepEqual(found(line).set, [['steps', 'all'], ['count', '4']], line);
+  for (const lines of ['設定：張數 2\n不要出現：文字', '不要出現：文字\n設定：張數 2']) { const both = found(lines); assert.deepEqual([both.text, both.set, both.avoid], ['拿掉招牌', [['count', '2']], ['文字']], lines); }
+  assert.deepEqual(found('設定：不用改').set, undefined); assert.equal(found('設定：不用改').text, '拿掉招牌');
+  const odd = found('設定：光圈 8、張數 900、畫風強度 9、種子 7、種子 8'); assert.deepEqual([odd.set, odd.unread], [[['seed', '7']], ['光圈 8', '張數 900', '畫風強度 9', '種子 8']], 'what the page does not have is named');
+  assert.equal(found('設定：') .text, '拿掉招牌'); assert.equal(plain(ui.nextOf(ui.blocksOf('```\n底圖：無\n設定：夜晚的車站\n```'), {cast, now: '1'})).text, '設定：夜晚的車站', 'the only line is the prompt');
+  const [marked] = ui.markNext(ui.blocksOf('```\n底圖：版本 1\n設定：步數 40 步\n不要出現：無\nx\n```'), {cast, now: '1'}, true), chips = plain(ui.treeOf(marked))[1].find(n => n[2]?.class === 'next-set')[1];
+  assert.deepEqual(chips.map(c => [c[1][0], c[2]['data-key'], c[2]['data-value'], c[2]['aria-pressed']]), [['步數 40 步', 'steps', 'fine', 'true'], ['不要出現：清空', 'avoid', '', 'true']]);
 });

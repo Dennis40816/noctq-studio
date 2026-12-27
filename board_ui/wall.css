@@ -181,6 +181,26 @@ button.cell{cursor:pointer}
 .shelf:hover{color:var(--text);background:var(--hover)}
 .shelf svg{width:19px;height:19px;stroke-width:1.5}
 .shelf.lost{color:var(--error)}
+.shelf-signs{position:sticky;right:0;display:flex;flex:none;gap:var(--s2);margin-left:auto;background:var(--night)}
+.shelf-signs>.shelf{justify-content:center;width:44px;padding:0}
+.stack-switch[aria-pressed=true]{color:var(--text);background:var(--hover)}
+.stack-switch[aria-pressed=false]{color:var(--dim);background:none}
+/* Several are chosen here: each picture has a ring, and the bar tells what can be done with them. */
+#nextRow>#chooseBar{position:absolute;inset:0;display:flex;align-items:center;gap:var(--s2);padding:0 var(--s2);border-radius:28px;background:var(--raised2);box-shadow:var(--lift)}
+#nextRow>#chooseBar[hidden]{display:none}
+#chooseBar>b{flex:1;min-width:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+#chooseBar>.ghost{flex:none;width:44px;min-width:44px;height:44px;padding:0}
+#chooseBar>.ghost:disabled{opacity:.35}
+@media(max-width:359px){#chooseBar>.stack-switch{display:none}} /* The number needs the room. The same switch stands above the pictures. */
+.picking #nextRow>:not(#chooseBar),.picking :is(#bigDrop,.tile-drop){visibility:hidden}
+.picking .tile.fresh.fresh::before{content:none}
+.picking :is(.tile-count,#bigCount){pointer-events:none}
+.picking #reel .tile,.picking #bigOpen{cursor:pointer}
+.picking :is(#reel .tile,#bigOpen)[aria-pressed]{position:absolute;inset:0}
+.picking :is(#reel .tile,#bigOpen):is([aria-pressed=true],[aria-pressed=mixed]){outline:3px solid var(--hue);outline-offset:-3px}
+#desktop.picking :is(#reel .tile,#bigOpen)[aria-pressed]::after{content:"";position:absolute;z-index:6;inset:var(--s2) auto auto var(--s2);box-sizing:border-box;width:26px;height:26px;border:2px solid #fff;border-radius:50%;background:#0009;color:var(--on-moon);font:700 15px/22px var(--face);text-align:center;box-shadow:none}
+#desktop.picking :is(#reel .tile,#bigOpen)[aria-pressed=true]::after{content:"✓";border-color:var(--moon);background:var(--moon)}
+#desktop.picking :is(#reel .tile,#bigOpen)[aria-pressed=mixed]::after{content:"–";border-color:var(--moon);background:var(--moon)}
 .shelf span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wall>#reel{grid-area:1/2/5/4;position:relative;pointer-events:none;margin:0;padding:0;overflow:visible}
 .wall>#reel>.tile-slot{position:absolute;pointer-events:auto}
