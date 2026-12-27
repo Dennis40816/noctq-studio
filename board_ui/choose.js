@@ -1,0 +1,117 @@
+'use strict';
+/* Choosing several pictures where they stand. A long press begins it, on the wall and in the library. From then on each press takes one or leaves it out.
+   Here is also the switch that says whether a group stands together as one. Read before board.js, and its names are used only when something is called. */
+const noctqChoose=(()=>{
+ const KEY='noctq.apart',LONG=450,STACK='M4 9h11v11H4zM8 9V5h12v12h-5',MANY='M4 12.500l2.500 2.500L11 10M4 5.500 6.500 8 11 3M14 6.500h6M14 13.500h6M4 20h16';
+ const by=id=>document.getElementById(id),ids=new Set();
+ let apart=false,on=false,bar=null,ate=false,parts={};
+ try{apart=localStorage.getItem(KEY)==='1';}catch{}
+
+ // ---- groups together, or every picture by itself
+ const keyOf=j=>apart?j.id:familyOf(j);
+ const tilesOf=(jobs,counts=null)=>apart?jobs.map(j=>({id:j.id,all:[j],shown:j,busy:null,size:1})):families(jobs,counts);
+ function showSwitch(b){const says='同一組放在一起：'+(apart?'關':'開');if(b.title!==says){b.title=says;b.setAttribute('aria-label','同一組放在一起');}b.setAttribute('aria-pressed',String(!apart));return b;}
+ function setApart(to){
+  apart=to;try{localStorage.setItem(KEY,apart?'1':'0');}catch{}
+  for(const b of document.querySelectorAll('.stack-switch'))showSwitch(b);
+  draw();toast(apart?'每張圖各放一格。':'同一組的圖放成一格。');
+ }
+ const stackSwitch=cls=>showSwitch(setIcon(btn('',()=>setApart(!apart),cls+' stack-switch'),'同一組放在一起',STACK));
+
+ // ---- which pictures a tile stands for. j: the one that it shows. together: it stands for the group at that place.
+ const loaded=j=>data.jobs.filter(x=>familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at&&eligible(x));
+ const members=(j,together)=>together?loaded(j).map(x=>x.id):eligible(j)?[j.id]:[];
+ const state=(j,together,set)=>{const all=members(j,together),n=all.filter(id=>set.has(id)).length;return !n?'false':n<all.length?'mixed':'true';};
+ // Takes them, or leaves them out. The older ones of a group come from the server, and go along unless somebody changed their mind.
+ async function put(list,together,take,set,show){
+  for(const j of list)for(const id of members(j,together))if(take)set.add(id);else set.delete(id);
+  show();if(!take||!together)return;
+  let lost=false;
+  for(const j of list){
+   const had=members(j,true);if(groupAt(familyOf(j),placeOf(j))<=had.length)continue;
+   try{const all=(await wholeFamily(familyOf(j),placeOf(j))).filter(eligible);if(had.some(id=>set.has(id)))for(const x of all)set.add(x.id);show();}catch{lost=true;}
+  }
+  if(lost)toastError('有些較早的圖沒有載入，所以沒有選到。');
+ }
+
+ // ---- on the wall
+ const jobAt=t=>data.jobs.find(j=>j.id===(t.id==='bigOpen'?studio.current():t.closest('.tile-slot').querySelector('.tile').dataset.job));
+ function paint(){
+  const page=by('desktop');page.classList.toggle('picking',on);if(!bar)return;
+  for(const id of ids){const j=data.jobs.find(x=>x.id===id);if(!j||j.archived_at||j.folder)ids.delete(id);}
+  for(const t of [...document.querySelectorAll('#reel .tile'),by('bigOpen')]){
+   const j=on&&jobAt(t),now=j?state(j,!apart,ids):null;
+   if(now)t.setAttribute('aria-pressed',now);else t.removeAttribute('aria-pressed');
+  }
+  bar.hidden=!on;if(!on)return;
+  const n=ids.size,all=everyOne();parts.count.textContent=n+' 張';parts.folder.disabled=parts.drop.disabled=!n;
+  const full=all.length>0&&all.every(j=>state(j,!apart,ids)==='true');parts.all.title=full?'全部不選':'全選';parts.all.setAttribute('aria-label',parts.all.title);parts.all.setAttribute('aria-pressed',String(full));
+ }
+ const everyOne=()=>{const seen=new Set();return [...document.querySelectorAll('#reel .tile'),by('bigOpen')].map(jobAt).filter(j=>j&&members(j,!apart).length&&!seen.has(keyOf(j))&&seen.add(keyOf(j)));};
+ const press=t=>{const j=jobAt(t);if(j)void put([j],!apart,state(j,!apart,ids)!=='true',ids,paint);};
+ function start(t=null){
+  if(!reelStands())return;on=true;ids.clear();window.noctqGroup.close();paint();if(t)press(t);
+ }
+ function end(){if(!on)return;on=false;ids.clear();paint();}
+ // After every list that came. Whoever threw away or moved all that was chosen is done.
+ function sync(){if(!on){return;}const had=ids.size;if(!reelStands())return end();paint();if(had&&!ids.size)end();}
+
+ // ---- in the library, and from a row that has no room for it
+ function inLibrary(j){
+  if(by('history').hidden)studio.browse();if(showTrash!==!!j.archived_at)return;
+  if(!managing){managing=true;selected.clear();}
+  void put([j],noctqChoose.piled(),true,selected,draw);by('job-'+j.id)?.scrollIntoView({block:'nearest'});
+ }
+
+ // ---- the long press. A finger that moves on scrolls, and a second one means something else.
+ const PLACES='#reel .tile,#reel .tile-count,#bigOpen,#jobs .preview';
+ let timer=0,at=null;
+ const forget=()=>{clearTimeout(timer);timer=0;at=null;};
+ document.addEventListener('pointerdown',e=>{
+  ate=false;forget();const t=e.target instanceof Element&&e.target.closest(PLACES);
+  if(!t||e.pointerType==='mouse'||!e.isPrimary||on)return;
+  at={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{
+   forget();if(!t.isConnected||document.querySelector('dialog[open]'))return;
+   const row=t.closest('#jobs .job'),j=row?everyJob().find(x=>'job-'+x.id===row.id):jobAt(t);if(!j||row&&managing)return;
+   ate=true;navigator.vibrate?.(12);if(!row&&reelStands())start(t);else inLibrary(j);
+  },LONG);
+ },true);
+ document.addEventListener('pointermove',e=>{if(at&&(!e.isPrimary||Math.hypot(e.clientX-at.x,e.clientY-at.y)>10))forget();},true);
+ for(const kind of ['pointerup','pointercancel','scroll'])document.addEventListener(kind,forget,true);
+ // The browser has a menu of its own for a long press.
+ document.addEventListener('contextmenu',e=>{if((at||ate)&&e.target instanceof Element&&e.target.closest(PLACES))e.preventDefault();},true);
+ document.addEventListener('click',e=>{
+  if(ate){ate=false;e.preventDefault();e.stopImmediatePropagation();return;} // The lift of the finger that began it.
+  if(!on||!(e.target instanceof Element))return;
+  const t=e.target.closest('#reel .tile-slot')?.querySelector('.tile')??(e.target.closest('#bigOpen,#bigCount')?by('bigOpen'):null);
+  if(t){e.preventDefault();e.stopImmediatePropagation();press(t);}
+ },true);
+ document.addEventListener('keydown',e=>{
+  if(!on||e.defaultPrevented||document.querySelector('dialog[open]')||e.target instanceof Element&&e.target.closest('input,textarea,select'))return;
+  const key=e.key.toLowerCase(),take=()=>{e.preventDefault();e.stopImmediatePropagation();};
+  if(key==='escape'){take();end();}
+  else if(key==='delete'&&!e.repeat){take();if(ids.size)parts.drop.click();}
+  else if(key==='a'&&(e.ctrlKey||e.metaKey)){take();void put(everyOne(),!apart,true,ids,paint);}
+ },true);
+
+ function wire(){
+  bar=document.createElement('div');bar.id='chooseBar';bar.hidden=true;bar.setAttribute('role','group');bar.setAttribute('aria-label','選好的圖');
+  const count=document.createElement('b');count.setAttribute('role','status');
+  const sign=(id,says,path,go)=>{const b=setIcon(btn('',go,'ghost'),says,path);b.id=id;return b;};
+  parts={count,all:sign('chooseAll','全選','M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',()=>{const list=everyOne();void put(list,!apart,!list.every(j=>state(j,!apart,ids)==='true'),ids,paint);}),
+   folder:sign('chooseFolder','移到資料夾','M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',()=>noctqFolders.several([...ids])),
+   drop:sign('chooseDrop','移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',()=>confirmArchive([...ids],true))};
+  bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.folder,parts.drop);by('nextRow').append(bar);
+  by('manage').before(stackSwitch('ghost'));
+  backCloses(bar,()=>on,end);
+ }
+ document.addEventListener('DOMContentLoaded',wire);
+ return Object.freeze({
+  on:()=>on,apart:()=>apart,keyOf,tilesOf,start,end,sync,
+  // The library: a group is one card there too, except while pictures for the conversation are chosen, for those go in one by one.
+  piled:()=>!apart&&!showTrash&&!(managing&&talk?.choosing()),
+  state:(j,together)=>state(j,together,selected),put:(list,together,take)=>put(list,together,take,selected,draw),
+  // For the row above the pictures.
+  signs:()=>[stackSwitch('shelf'),setIcon(btn('',()=>start(),'shelf'),'多選',MANY)],
+ });
+})();

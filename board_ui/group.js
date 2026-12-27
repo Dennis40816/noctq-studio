@@ -13,13 +13,13 @@
  // direction belongs to the group. Wait for the lift, in case a second finger joins.
  let start=null;
  document.addEventListener('pointerdown',e=>{
-  close();start=null;
+  close();start=null;if(noctqChoose.on())return;
   if(e.pointerType==='mouse'||!e.isPrimary||!e.target.closest('#reel .stacked :is(.tile,.tile-count)'))return;
   const tile=e.target.closest('.tile-slot').querySelector('.tile');
   start={tile,x:e.clientX,y:e.clientY,wall:reelStands(),ready:false};
  },true);
  reel.addEventListener('pointermove',e=>{
-  if(!start||start.ready||!e.isPrimary)return;
+  if(noctqChoose.on())start=null;if(!start||start.ready||!e.isPrimary)return;
   const x=Math.abs(e.clientX-start.x),y=start.y-e.clientY;
   const [out,along]=start.wall?[x,Math.abs(y)]:[y,x];
   if(out<20||out<=along*1.2)return;
