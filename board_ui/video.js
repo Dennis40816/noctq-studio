@@ -251,19 +251,20 @@
  // What was written goes to the version that the change before it made. While another line is open already, only this one is put back.
  const begin=id=>{const own=editing={id};edits.add(own);return own;};
  const over=(own,row)=>{edits.delete(own);if(editing===own){editing=null;planned='';show();}else{const v=find(own.id);if(v)row?.(v);}};
- const send=(own,body,row)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>over(own,row),e=>{over(own,row);problem(plain(e));});};
+ const send=(own,body,end)=>{saving=saving.then(()=>stays(own.id,{what:'keep',...body})).then(()=>end(true),e=>{end(false);problem(plain(e));});};
  function edit(id,name){
-  const v=find(id),b=by('beats').querySelector('[data-name='+name+']'),field=make('textarea','beat-edit'),was=lineOf(v,name).zh;
-  const own=begin(id);field.value=was;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
+  const v=find(id),b=by('beats').querySelector('[data-name='+name+']'),field=make('textarea','beat-edit');let was=lineOf(v,name).zh;
+  if(b.localName==='textarea'){b.focus();return;} // It is open already.
+  const own=begin(id);field.value=was;field.dataset.name=name;field.rows=2;field.enterKeyHint='done';field.setAttribute('aria-label','改這一行：'+b.firstChild.textContent);if(name==='speech')field.placeholder='例如：她笑著說：「終於不下了！」';b.replaceWith(field);field.focus();
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')field.value=was;field.blur();}};
   field.onblur=()=>{
-   const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);field.replaceWith(b);};
-   if(zh===was){setTimeout(over,150,own,row);return;} // The page moves only after the press that ended this.
-   send(own,{rows:{[name]:zh}},row);
+   const zh=field.value.trim(),row=v=>{if(!field.isConnected)return;const b=make('button','beat');b.type='button';b.dataset.name=name;b.append(...rowsOf(v,name));b.onclick=()=>edit(here().id,name);field.replaceWith(b);},end=()=>{if(document.activeElement!==field)over(own,row);}; // The same line may have been pressed again.
+   if(zh===was){setTimeout(end,150);return;} // The page moves only after the press that ended this.
+   send(own,{rows:{[name]:zh}},kept=>{if(kept)was=zh;end();});
   };
  }
  let whole=null;by('planText').onfocus=()=>{whole=begin(here().id);};
- by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text});}; // The button of the phone has changed the address by now.
+ by('planText').onblur=()=>{const own=whole,v=find(own.id),text=by('planText').value.trim();if(!v||!text||text===v.text){setTimeout(over,150,own);return;}send(own,{text},()=>over(own));}; // The button of the phone has changed the address by now.
  const revise=(button,say)=>run(button,async()=>{await saving;await stays(here().id,{what:'revise',say});by('say').value='';});
  by('fix').onsubmit=e=>{e.preventDefault();const say=by('say').value.trim();if(!say){by('say').focus();return;}by('say').blur();revise(by('fix').lastElementChild,say);};
  by('quick').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.line)edit(here().id,b.dataset.line);else revise(b,b.textContent);};
