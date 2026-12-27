@@ -886,7 +886,17 @@ def ended():
     now = state()
     if not now.get('name'):
         return None
-    return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止')}
+    at, began = (HOME / 'run.json').stat().st_mtime, now.get('began')  # Its last note was that of its end.
+    return {'name': now['name'], 'step': now.get('step'), 'failed': bool(now.get('failed')) or not now.get('ended'), 'stopped': str(now.get('text')).startswith('已停止'),
+            'at': at, 'seconds': max(0, at - began - (now.get('away') or 0)) if began else None}
+
+
+def made_at(name):
+    """When the newest training of this name kept its last result. None before the first one."""
+    try:
+        return max((LORAS / file).stat().st_mtime for _, file in saved(name))
+    except (ValueError, OSError):
+        return None
 
 
 def how_far():
@@ -1004,7 +1014,7 @@ def listed():
     folders = sorted((p for p in HOME.iterdir() if p.is_dir() and fair(p.name)), key=lambda p: -p.stat().st_mtime)
     now = running()
     found = {p.name: pictures(p) for p in folders}
-    return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files)} for name, files in found.items()], 'running': now and now['name'],
+    return {'styles': [{'name': name, 'pictures': len(files), 'bytes': sum(f.stat().st_size for f in files), 'made': made_at(name)} for name, files in found.items()], 'running': now and now['name'],
             **({'run': {**{k: now.get(k) for k in ('name', 'step', 'file', 'text', 'done', 'total')}, 'key': now['key'], 'stopping': (HOME / 'stop').exists(),
                             'waits': [{'place': n, 'step': step, 'file': file} for n, step, file in in_line(now)]}} if now else {}),
             'last': None if now else ended()}

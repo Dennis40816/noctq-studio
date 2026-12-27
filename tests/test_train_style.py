@@ -4913,8 +4913,12 @@ class TrainingPage(unittest.TestCase):
             code, data = self.main.call('/api/training/' + training_path(path), raw=True)
             self.assertEqual((code, data[:2]), (200, b'\xff\xd8'))
         size = sum(p.stat().st_size for p in (self.home / '厚塗').glob('*.png'))
-        self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2, 'bytes': size}], 'running': None,
-                                                                 'last': {'name': '厚塗', 'step': 'try', 'failed': False, 'stopped': False}})
+        told = self.main.call('/api/training')[1]
+        # When it was made, when it ended and how long it took are for the list of the last tasks.
+        made, at, seconds = told['styles'][0].pop('made'), told['last'].pop('at'), told['last'].pop('seconds')
+        self.assertTrue(time.time() - 600 < made <= at <= time.time() + 1 and 0 <= seconds < 600, (made, at, seconds))
+        self.assertEqual(told, {'styles': [{'name': '厚塗', 'pictures': 2, 'bytes': size}], 'running': None,
+                                'last': {'name': '厚塗', 'step': 'try', 'failed': False, 'stopped': False}})
         self.assertFalse(self.main.call('/health')[1]['busy'])
 
     def bring(self, file, data, code=200):
