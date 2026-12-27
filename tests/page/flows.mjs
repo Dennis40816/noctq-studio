@@ -1540,7 +1540,7 @@ const flows = {
     await p.type('#prompt', 'something else');
     await p.key('ArrowUp', 38);
     assert.equal(await p.run(box), 'something else', 'words in the box stay');
-    await p.run('hideNotice()'); await p.click('#backToLook'); await p.click('#aboutWords'); await p.until('readDialog.open'); await p.click('#readTextRow .words-put'); await p.until('!readDialog.open');
+    await p.run('hideNotice()'); await p.click('#backToLook'); await p.click('#aboutWords'); await p.until('readDialog.open'); await p.click('#readAskedRow .words-put'); await p.until(shown('#pictureMenu'), 'the box has other words'); await p.click('#pictureMenu .menu-row:nth-child(1)'); await p.until('!readDialog.open');
     assert.equal(await p.run(box), await p.run(text('#aboutWords')), 'a click on the words does the same');
     // From picture to picture without a look for the button. The words were for a new one, so the switch turns them.
     await p.click('#modeEdit');
