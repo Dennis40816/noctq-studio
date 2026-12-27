@@ -2409,6 +2409,8 @@ const flows = {
         await p.run(`studio.show(data.jobs.find(j=>j.id==='${id}'))`);
         return;
       }
+      // A viewer that has just closed gives the focus back to the picture in the strip a moment later.
+      await p.run('new Promise(r=>requestAnimationFrame(()=>setTimeout(r,50)))');
       await p.run("document.querySelector('#canvasLarge').focus({preventScroll:true})");
       for (let i = 0; i < Math.abs(there - here); i++) await p.key(there > here ? 'ArrowRight' : 'ArrowLeft', there > here ? 39 : 37);
       await p.until(`studio.current()==='${id}'`, 'the editor shows the chosen picture');
@@ -3508,7 +3510,7 @@ const flows = {
     await post('archive', {ids: [id(5)], archive: true}); await are('', down(110, 1).filter(n => n !== 5), 'one less'); await post('archive', {ids: [id(5)], archive: false}); await are('', down(110, 1), 'and there again');
     // The version before is put back while the page is open. It knows no folders, so every picture is a finished one.
     await p.run(`(()=>{const real=window.realFetch;window.fetch=async(u,...r)=>{if(String(u).includes('/api/folders'))return new Response('{}',{status:404});const a=await real(u,...r);if(!String(u).startsWith('/api/jobs')||a.status!==200)return a;const {folders,spread,placed,held,also,...rest}=await a.json();return Response.json(rest,{headers:a.headers});};})()`);
-    await p.run('poll()'); await post('folders/delete', {id: await p.run('data.folders[0].id')}); await p.until('!data.folders'); await listed(down(230, 1), 'nothing is missing with the version before'); assert.equal(await p.run(`document.querySelectorAll('.places .place').length`), 1);
+    const last = await p.run('data.folders[0].id'); await p.run('poll()'); await post('folders/delete', {id: last}); await p.until('!data.folders'); await listed(down(230, 1), 'nothing is missing with the version before'); assert.equal(await p.run(`document.querySelectorAll('.places .place').length`), 1);
     p.problems.length = 0; // The request that failed on purpose.
   },
   // A picture is moved, and whatever somebody looks at, writes, has chosen or takes back stays what it was. 1 and 2 are tries that failed, 4 is the second drawing of 3, and 5 to 8 are one group.

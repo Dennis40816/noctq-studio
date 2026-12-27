@@ -62,10 +62,10 @@ Answer with this JSON and nothing else:
  "speech": {"zh": "", "en": ""},
  "music": {"zh": "", "en": ""}}"""
 # When the person has not chosen, the helper does. It tells a movement in the same words that the table has.
-FREE = 'one movement that suits the action, in one plain sentence. It holds still only when much moves. '
-SIDES = ('A camera that goes left, right, up or down goes slowly, and the sentence says at which side of the frame the subject ends and what comes into view, for example: ',
-         'A camera that goes left, right, up or down goes slowly, for example: ')
-CHOSEN = 'the person has chosen its movement: {line} The workbench writes this line. Choose steps that go well with this movement and stay in view with it.'
+FREE = 'one movement that suits the action, in one plain sentence. When the person names a movement of the camera, its size or its speed, the sentence says exactly that. It holds still only when much moves. '
+SIDES = ('A camera that goes left, right, up or down goes slowly unless the person names another speed, and the sentence says at which side of the frame the subject ends and what comes into view, for example: ',
+         'A camera that goes left, right, up or down goes slowly unless the person names another speed, for example: ')
+CHOSEN = 'the person has chosen its movement: {line} The workbench writes this line. Choose steps that go well with this movement.'
 STAYS = 'the person has chosen its movement: {line} This line stays the same unless the person asks for another camera now. Another one is '
 SHEET = """
 The attached sheet shows the movement of the person in time order. Each frame has its time in seconds. The first picture, when present, is beside these frames and gives the appearance and place.
