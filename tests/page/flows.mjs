@@ -7047,7 +7047,7 @@ const flows = {
     // A second finger takes over a swipe for zoom. The group itself also allows zoom.
     const fan = `document.querySelector('#fan').hidden`, group = shown('.batch-dialog[open]'), stack = '#reel .tile-slot.stacked .tile';
     const pair = async (what, count, onSheet = false) => {
-      await p.until(`imagePreview.open&&${text('#imagePreviewSize')}.endsWith('第 ${count} 張')`, what);
+      await p.until(`imagePreview.open&&${text('#imagePreviewSize')}.endsWith('${count && `第 ${count} 張`}')`, what);
       assert.deepEqual(await p.run(`[${fan},visualViewport.scale,${group}]`), [true, 1, onSheet], what);
       await p.key('Escape', 27); await p.until('!imagePreview.open'); await sleep(350);
       assert.deepEqual(await p.run(`[${fan},!document.querySelector('dialog[open]:not(.batch-dialog)'),${group}]`), [true, true, onSheet], what);

@@ -3157,7 +3157,7 @@ function fillPreview(job,open=()=>{},here=''){
  endOffer();if(job.id&&result&&!away)noctqWall.open(job);if(failed)failures.read(job);
  previewJob=job;previewKey=previewKeyOf(job);previewPlace();el('previewAbout').hidden=!job.id;
  compare.hidden=!result||!job.reference_url||away;
- compare.onclick=compare.hidden?null:()=>openCompare(job,compare);
+ compare.onclick=compare.hidden?null:()=>{menuOfPicture.open=false;openCompare(job,menuOfPicture.querySelector('summary'));};
  el('previewDeeds').hidden=!job.id||(away?!eligible(job):!result&&!failed&&job.status!=='waiting');
  for(const id of ['previewStar','previewEdit','previewSave','previewFolder'])el(id).hidden=away||!result;
  el('previewBack').hidden=!away;el('previewRetry').hidden=!failed||away;el('previewRetry').textContent=redoLabel(job,'帶回設定');
