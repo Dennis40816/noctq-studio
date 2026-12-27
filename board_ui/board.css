@@ -573,19 +573,14 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .talk-start section{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .talk-start h4{margin:0;font:600 14px/1.4 var(--face);color:var(--dim)}
 .talk-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:var(--control)}
+.talk-head>h4{flex:1}
 .talk-head>.icon{flex:none}
-.bin-all{justify-self:end}
 .talk-row{display:flex;align-items:stretch;border-radius:12px;gap:var(--s2)}
 .talk-row:is(:hover,:focus-within){background:var(--hover)}
 .talk-past{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);min-height:var(--control);padding:var(--s2) 0;border:0;background:none;text-align:left;font-size:15px}
 .talk-past span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .talk-past>img{flex:none;width:44px;height:44px;border-radius:9px;object-fit:cover;background:var(--raised2)}
 .talk-past small{flex:none;color:var(--faint);font-variant-numeric:tabular-nums}
-.talk-bin>summary{padding:var(--s2) 0;color:var(--dim);cursor:pointer;font-size:14px}
-.talk-bin[open]::details-content{display:grid;gap:var(--s2);padding-top:var(--s2)}
-.bin-row{display:flex;align-items:center;gap:var(--s2);min-height:var(--control)}
-.bin-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.talk-bin .text-action{flex:none;min-height:var(--control)}
 .asked-pictures>button.is-coming{width:88px;height:88px;animation:coming 1.2s ease-in-out infinite alternate}
 .talk-row .icon{flex:none;font-size:18px;height:auto}
 @media(hover:hover){.talk-row:not(:hover,:focus-within) .icon{opacity:0}}
@@ -605,7 +600,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 #talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:var(--s2)}
 #talkRules label{display:flex;align-items:center;gap:var(--s2)}
 #talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:var(--s2)}
-#talkRule{margin:0;padding:var(--s4);border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
+#talkRule{margin:0;max-height:min(360px,46dvh);overflow:auto;overscroll-behavior:contain;white-space:pre-line;padding:var(--s4);border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
 /* Signs only, so a long name of a model or of a level never pushes one of them out: only the two lists get shorter. */
 #talkSend{width:var(--control);min-width:var(--control);padding:0;border-radius:50%}
 #talkSend>svg{width:22px;height:22px}
@@ -1030,6 +1025,19 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #picNext{left:auto;right:var(--s4)}
 .pic-turn:hover:not(:disabled){background:var(--night)}
 .pic-turn:disabled{opacity:.25}
+.pic-turn.next{left:auto;right:var(--s4)}
+/* At the sides of every picture that can be turned. A finger wipes instead. */
+.turn-side{display:none;z-index:4;opacity:.7;transition:opacity .15s}
+.turn-side:hover{opacity:1}
+.turn-side svg{width:22px;height:22px}
+@media(hover:hover) and (pointer:fine) and (min-width:700px){.turn-side:not([hidden]){display:grid}}
+/* The menu under the right button. */
+#pictureMenu{position:fixed;z-index:80;display:grid;width:max-content;min-width:196px;max-width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:var(--s2);border-radius:16px;background:var(--raised2);color:var(--text);box-shadow:var(--lift);scrollbar-width:thin}
+.menu-row{display:flex;align-items:center;gap:var(--s4);min-height:32px;padding:0 var(--s4) 0 var(--s2);border:0;border-radius:10px;background:none;color:inherit;font-size:14px;text-align:left;cursor:default}
+.menu-row svg{flex:none;width:18px;height:18px;color:var(--dim)}
+.menu-row:is(:hover,:focus-visible){background:var(--press);outline:none}
+.menu-row:disabled{opacity:.45}
+#pictureMenu>hr{width:auto;height:1px;margin:var(--s1) var(--s2);border:0;background:var(--hair)}
 #picStrip{display:flex;gap:var(--s2);padding:var(--s1);overflow:auto hidden;scrollbar-width:thin}
 .pic-thumb{position:relative;flex:none;width:60px;height:60px;padding:0;border:0;border-radius:10px;overflow:hidden;background:var(--night)}
 .pic-thumb img{width:100%;height:100%;object-fit:cover;opacity:.55}

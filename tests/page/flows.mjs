@@ -505,7 +505,7 @@ const flows = {
   },
   // One conversation on two devices: asked on the phone, read along at the computer while it is written, and gone on with there.
   async chat() {
-    const {q, look} = await pair('chat'), model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, bin = `document.querySelectorAll('.bin-row').length`, box = `document.querySelector('#talkText').value`;
+    const {q, look} = await pair('chat'), model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, box = `document.querySelector('#talkText').value`;
     const all = `[...document.querySelectorAll('.turn')].map(t=>t.querySelector('.asked').textContent+'>'+t.querySelector('.answer').textContent+'|'+t.querySelector('.talk-note').textContent)`, ready = `${text('#talkSend')}==='送出'&&!!document.querySelector('.turn')`;
     const says = (x, wanted, what) => x.until(`${ready}&&JSON.stringify(${all})===${JSON.stringify(JSON.stringify(wanted))}`, what).catch(async e => { throw Error(e.message + `. It says: ${JSON.stringify(await x.run(all))}`); }), last = `(document.querySelector('.turn:last-child .answer')?.textContent??'')`, tiles = `document.querySelectorAll('#talkPictures .ref img:not([hidden])').length`;
     await model({answer: '這是一艘船。', pace: 0}); await p.click('#talkOpen'); await p.until(shown('.talk-hello')); assert.match(await p.run(text('.talk-hello')), /對話存在這台電腦上，手機和電腦看得到同樣的內容。/);
@@ -529,9 +529,10 @@ const flows = {
     // A reload, and a browser that has never seen it.
     await q.go(way.url); await q.until(`document.querySelectorAll('.turn').length===5`, 'after a reload'); await workbench('stop'); await workbench('start'); await p.until(`!pollingError`);
     // Deleted on the phone, gone at the computer. It lies among the deleted ones until it is brought back, or deleted for good.
-    await q.click('#talkNew'); await p.click('#talkNew'); for (const x of [p, q]) await x.until(`${rows}===1`); await q.run(`document.querySelector('.talk-row').scrollIntoView()`); await q.click('.talk-row .icon'); for (const x of [p, q]) await x.until(`${rows}===0&&${bin}===1`, 'it is gone from both lists'); await look('deleted'); await p.click('.talk-bin summary'); await tidy('the deleted ones'); await p.click('.bin-row button'); for (const x of [p, q]) await x.until(`${rows}===1&&${bin}===0`, 'and back in both');
-    await p.click('.talk-past'); await p.until(`document.querySelectorAll('.turn').length===5`, 'whole'); await p.click('#talkNew'); await p.until(`${rows}===1`); await p.hover('.talk-row'); await p.click('.talk-row .icon'); await p.until(`${bin}===1`); if (!await p.run(shown('.bin-row'))) await p.click('.talk-bin summary'); await p.click('.bin-row .danger-outline'); await p.until(`document.querySelector('#purgeDialog').open`); await tidy('the question before it is deleted for good'); await look('forever'); await p.click('#purgeConfirm');
-    for (const x of [p, q]) await x.until(`${rows}===0&&${bin}===0`, 'nothing is left of it'); assert.deepEqual((await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count), []); assert.deepEqual(fs.readdirSync(path.join(folder, 'main', 'data', 'shared')).filter(f => /\.(png|jpg|webp)$/.test(f)), [], 'nor of its picture');
+    await q.click('#talkNew'); await p.click('#talkNew'); for (const x of [p, q]) await x.until(`${rows}===1`); await q.run(`document.querySelector('.talk-row').scrollIntoView()`); await q.click('.talk-row .icon'); for (const x of [p, q]) await x.until(`${rows}===0`, 'it is gone from both lists'); await look('deleted'); await q.click('#undoArchive'); for (const x of [p, q]) await x.until(`${rows}===1`, 'and back in both');
+    await p.click('.talk-past'); await p.until(`document.querySelectorAll('.turn').length===5`, 'whole'); await p.click('#talkNew'); await p.until(`${rows}===1`); await p.hover('.talk-row'); await p.click('.talk-row .icon'); await p.until(`${rows}===0`);
+    const left = async () => (await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count).length; for (let n = 0; await left() && n < 80; n++) await sleep(250);
+    for (const x of [p, q]) await x.until(`${rows}===0`, 'nothing is left of it'); assert.deepEqual((await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count), []); assert.deepEqual(fs.readdirSync(path.join(folder, 'main', 'data', 'shared')).filter(f => /\.(png|jpg|webp)$/.test(f)), [], 'nor of its picture');
     for (const x of [p, q]) x.problems.splice(0, x.problems.length, ...x.problems.filter(t => !/ERR_|Failed to load/.test(t))); assert.deepEqual(q.problems, [], 'the console of the phone');
   },
   // What a browser kept for itself before the devices shared it: its sentence and its conversations go to the computer once, and the browser keeps them as they were.
@@ -653,7 +654,7 @@ const flows = {
     // A question that only the browser of the computer has, as the program of before leaves it. The phone deletes the conversation, and takes it back.
     await p.type('#talkText', ''); await p.key('Backspace', 8); await q.until(`${box}===''`); await sleep(1500); await p.send('Page.navigate', {url: HERE + 'api/options'}); await p.until(`location.pathname==='/api/options'&&document.readyState==='complete'`);
     await p.run(`new Promise(ok=>{indexedDB.open('noctq.talk',1).onsuccess=e=>{const db=e.target.result,t=db.transaction('talks','readwrite'),s=t.objectStore('talks');s.getAll().onsuccess=e=>{const r=e.target.result.find(t=>t.turns.length);r.turns.push({id:crypto.randomUUID(),question:'第二題，只在這個瀏覽器',pictures:[],model:'helper:test',think:'',answer:'很長的第二個回答',end:'stop',ask:crypto.randomUUID()});r.changed=Date.now();s.put(r);};t.oncomplete=()=>{db.close();ok();};};})`);
-    await q.click('#talkNew'); await q.until(`${rows}===1`); await q.click('.talk-row .icon'); await q.until(`document.querySelectorAll('.bin-row').length===1`); await p.go(HERE); await p.until(shown('#talkText')); await sleep(4500); claim(await q.run(`document.querySelectorAll('.bin-row').length`) === 1, 'it stays deleted', await q.run(rows)); if (!await q.run(shown('.bin-row'))) await q.click('.talk-bin summary'); await q.click('.bin-row button'); await q.until(`${rows}===1`); await sleep(1000);
+    await q.click('#talkNew'); await q.until(`${rows}===1`); await q.click('.talk-row .icon'); await q.until(`${rows}===0`); const away = (await (await fetch(HERE + 'api/shared')).json()).talks.find(t => t.ended)?.id; await p.go(HERE); await p.until(shown('#talkText')); await sleep(4500); claim(await q.run(rows) === 0, 'it stays deleted', await q.run(rows)); await q.run(`fetch('/api/shared/talk/${away}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({deleted:false})}).then(r=>r.ok)`); await q.until(`${rows}===1`); await sleep(1000);
     claim((await bench(0)).join() === '這是什麼>很好的第一個回答,第二題，只在這個瀏覽器>很長的第二個回答', 'all of it is there again', await bench(0)); await q.click('.talk-past'); await sleep(2500); claim((await q.run(said)).length === 2, 'on the phone too', await q.run(said));
     p.problems.length = q.problems.length = 0; end();
   },
@@ -837,7 +838,7 @@ const flows = {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `choosing-${name}.png`)); }, calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run('innerWidth>1000') ? [] : await p.run(SMALL)], [], where);
     const bar = shown('#chooseBar'), many = text('#chooseBar b'), tile = n => `document.querySelectorAll('#reel .tile')[${n}]`, tiles = `document.querySelectorAll('#reel .tile').length`, stack = `document.querySelector('#reel .stacked .tile')`, pressed = e => p.run(`${e}.getAttribute('aria-pressed')`), jobs = () => p.run('data.jobs.length');
     for (const words of ['a red fox', 'a stone bridge', 'a paper boat', 'a tall tower', 'a green apple']) await make(words);
-    await p.run(`{const x=document.querySelector('#candidateCount');x.value='3';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));}`); await make('three birds', 3); await make('a yellow bus');
+    const count = n => p.run(`{const x=document.querySelector('#candidateCount');x.value='${n}';x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));}`); await count(3); await make('three birds', 3); await count(1); await make('a yellow bus');
     await p.phone(412, 836); await pictures(); await p.until(`${tiles}===6&&!!${stack}`, 'the wall with a group'); const all = await jobs(); assert.equal(all, 9); await calm('the row above the wall'); await look('wall');
     // An answer that only tells the steps of a drawing goes through the wall once, and one about everything still draws it anew.
     const turns = body => p.run(`(async()=>{const real=window.fetch,reel=renderReel;let n=0,asked=0;renderReel=()=>{n++;return reel();};window.fetch=async(u,...r)=>String(u).split('?')[0].endsWith('/api/jobs')&&!asked++?Response.json(${body},{headers:{'X-NoctQ-Style-Fill':'1'}}):real(u,...r);try{await poll();}finally{window.fetch=real;renderReel=reel;}return [n,asked>0];})()`);
@@ -899,13 +900,15 @@ const flows = {
     const go = async words => { await p.type('#prompt', words); await p.click('#submit'); };
     await p.phone(412, 836); await p.go(HOME); assert.deepEqual(await many(), ['2', 2]); assert.match(await p.run(text('#setWords')), /2 張/); assert.equal(await p.run(`document.querySelector('#countMenu [aria-pressed=true]').dataset.count`), '2');
     await go('一隻紅狐狸'); await rest(2); assert.deepEqual(await many(), ['2', 2], 'the next one is two again');
-    await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="4"]').click()`); await go('一座石橋'); await rest(6); assert.deepEqual(await many(), ['2', 2], 'four were for once');
+    await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="4"]').click()`); await go('一座石橋'); await rest(6); assert.deepEqual(await many(), ['4', 4], 'the next ones are as many as the last');
     await p.click('#newPicture'); await p.until('studio.home()'); await p.run(`document.querySelector('#countMenu [data-count="1"]').click()`); await go('一盞路燈'); await rest(7); assert.deepEqual(await many(), ['1', 1], 'whoever wants one goes on with one');
     await p.click('#newPicture'); await p.until('studio.home()'); await sleep(400); await p.run('window.before=1'); await p.send('Page.reload'); await p.until(`window.before===undefined&&document.readyState==='complete'&&!!studio&&lastBoardRead>0`); assert.deepEqual(await many(), ['1', 1], 'also when the page is loaded again');
     await p.type('#prompt', '一隻貓'); await p.run(`document.querySelector('#setUsual').click()`); assert.deepEqual(await many(), ['2', 2]);
+    await p.type('#prompt', '給我三張圖，一隻貓'); await p.until('countNow()===3', 'the sentence says three'); await p.click('#submit'); await rest(10); await p.type('#prompt', ''); assert.deepEqual(await p.run(`[quantity.value,countNow(),localStorage.getItem('noctq.count')]`), ['2', 2, '1'], 'a number in the sentence is for that sentence');
+    await go('一座燈塔'); await rest(12); assert.equal(await p.run(`localStorage.getItem('noctq.count')`), '2');
     await p.type('#prompt', '畫一張手機桌布，雪山'); await p.until('countNow()===1', 'the sentence says one');
     assert.deepEqual(await p.run(`[countOf({count:'1'}),countOf({count:'1',usual:'2'}),countOf({count:'4'}),countOf({count:'1',usual:'1'}),countOf({}),countOf()]`), ['2', '1', '4', '2', '2', '2'], 'one that was kept before was no choice');
-    await p.type('#prompt', ''); await p.run(`asPrevious(data.jobs[0])`); await p.until('!!slots[0]'); assert.deepEqual(await many(), ['2', 2], 'a change too'); await go('改成晚上'); await rest(9); assert.equal(await p.run(`data.jobs.filter(j=>j.options.previous).length`), 2);
+    await p.type('#prompt', ''); await p.run(`asPrevious(data.jobs[0])`); await p.until('!!slots[0]'); assert.deepEqual(await many(), ['2', 2], 'a change too'); await go('改成晚上'); await rest(14); assert.equal(await p.run(`data.jobs.filter(j=>j.options.previous).length`), 2);
   },
   async badges() {
     const line = '一位旅人站在黃昏的山谷裡，遠方的雪山被夕陽照成橘紅色，前景有一條小河和木橋。', wrong = [];
@@ -1949,7 +1952,7 @@ const flows = {
     assert.deepEqual(await p.run(`[data.jobs[0].options.previous,data.jobs.length]`), [fox, 9]); assert.ok(snow && night);
     // A series from a photo goes on from its last picture.
     await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.pick('#candidateCount', '2'); await p.run('quantity.oninput()');
-    await send('twice'); await p.until(`${finished(11)}&&!candidates&&${on}===0`, 'the last one is the base');
+    await send('twice'); await p.until(`${finished(11)}&&!candidates&&${on}===0`, 'the last one is the base'); await p.run(`quantity.value='1';quantity.oninput()`); // The number stays as it was last.
     // A pin holds against new versions. A photo gets it with one press.
     await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.click('#basePin'); assert.equal(await p.run(text('#basePinText')), '已固定');
     await make('kept'); assert.deepEqual(await p.run('[previous,slots[0].label]'), [null, 'small.png']); await p.click('#basePin');
@@ -2383,7 +2386,7 @@ const flows = {
       const at = w + (letters ? ' with large letters' : ''), name = String(w); if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); if (letters) await large(letters); await sleep(150);
       await calm('home at ' + at); assert.equal(await p.run(words), '橫式 · 1 張'); await look('line-' + name);
       await p.click('#setOpen'); await p.until(shown('#setBox')); await tidy('the rows at ' + at); assert.deepEqual([...await p.run(OVERLAPS), ...(w > 1000 ? [] : await p.run(SMALL))], [], at); await look('sheet-' + name);
-      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '前後', '張數', '進階']);
+      assert.deepEqual(await p.run(`[...document.querySelectorAll('#setBox>section,#setBox>details')].filter(e=>e.checkVisibility()).map(e=>e.querySelector('strong').textContent)`), ['形狀', '畫風', '補寫', '張數', '前後', '進階']);
       await p.click('#exampleMenu>summary'); await p.until(`document.querySelector('#exampleMenu').open`); await tidy('the page of the rest at ' + at); assert.deepEqual(await p.run(OVERLAPS), [], at); assert.notEqual(await p.run('document.activeElement.id'), 'findSetting', 'no keyboard by itself'); await look('rest-' + name);
       await p.key('Escape', 27); await p.key('Escape', 27); await p.until(`!${shown('#setBox')}`); if (letters) await large('');
     }
@@ -4730,20 +4733,18 @@ const flows = {
   },
   // All conversations at once, and back.
   async cleared() {
-    const model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, bin = `document.querySelectorAll('.bin-row').length`, all = '.talk-head .icon', look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(300); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `cleared-${name}.png`)); } };
-    const fold = async () => { if (!await p.run(shown('.bin-row'))) await p.click('.talk-bin summary'); await p.until(shown('.bin-row')); };
+    const model = values => control(values, ollama).then(r => r.json()), rows = `document.querySelectorAll('.talk-row').length`, all = '.talk-head .icon', look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(300); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `cleared-${name}.png`)); } };
     await p.phone(412, 836); await model({answer: '好。', pace: 0}); await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('.talk-hello'));
     for (const [n, words] of ['第一段', '第二段', '第三段'].entries()) {
       await p.type('#talkText', words); await p.click('#talkSend'); await p.until(`${text('#talkSend')}==='送出'&&document.querySelector('.turn:last-child .answer')?.textContent.includes('好。')`, words); await p.click('#talkNew'); await p.until(`${rows}===${n + 1}`); assert.equal(await p.run(shown(all)), n > 0, 'one has its own ×');
     }
     for (const [w, h] of [[320, 568], [412, 836], [844, 390]]) { await p.phone(w, h); await sleep(150); await tidy('the list at ' + w); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], 'the list at ' + w); await look('list-' + w); }
-    await p.phone(412, 836); await p.click(all); await p.until(`purgeDialog.open&&/3 段對話，可以.*復原/.test(purgeText.textContent)`); await tidy('the question'); await look('question');
+    await p.phone(412, 836); await p.click(all); await p.until(`purgeDialog.open&&/3 段對話和裡面的圖.*拿不回來/.test(purgeText.textContent)`); await tidy('the question'); await look('question');
     await p.click('#purgeDialog [value=cancel]'); await p.until('!purgeDialog.open'); await sleep(200); assert.equal(await p.run(rows), 3, 'nothing is gone');
-    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${rows}===0&&${bin}===3&&/已清空 3 段/.test(toastText.textContent)`, 'all of them lie below'); await look('empty');
-    await p.click('#undoArchive'); await p.until(`${rows}===3&&${bin}===0`, 'and back');
-    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${bin}===3`); await fold(); await tidy('the deleted ones'); assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], 'the deleted ones'); await look('deleted');
-    await p.click('.bin-all'); await p.until(`purgeDialog.open&&/不能復原/.test(purgeText.textContent)`); await look('forever'); await p.click('#purgeConfirm'); await p.until(`${bin}===0&&!document.querySelector('.talk-bin')`, 'for good');
-    assert.deepEqual((await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count), []);
+    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${rows}===0&&/已清空 3 段/.test(toastText.textContent)`, 'all of them are gone'); await tidy('no conversation'); await look('empty');
+    await p.click('#undoArchive'); await p.until(`${rows}===3`, 'and back');
+    await p.click(all); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`${rows}===0`); assert.doesNotMatch(await p.run(`document.querySelector('.talk-start').textContent`), /刪掉的對話|第一段/, 'no list of what was deleted');
+    const left = async () => (await (await fetch(HERE + 'api/shared')).json()).talks.filter(t => t.count).length; for (let n = 0; await left() && n < 80; n++) await sleep(250); assert.equal(await left(), 0, 'and nothing is left of them');
   },
   async size() {
     await guess();
@@ -5972,7 +5973,7 @@ const flows = {
     // A restore that the workbench cut off, with a password that was typed. The page tells it, and what was chosen is ticked already.
     await p.run(`(async()=>{const real=window.fetch,{dates}=await(await real('/api/backup/dates')).json();window.cutDate=dates[0];window.fetch=(u,...r)=>['/api/backup','/api/backup?all=1'].includes(u)?real(u,...r).then(x=>x.json()).then(x=>Response.json({...x,restored:null,cut:{date:dates[0],wanted:['設定'],alone:false,id:'cut 1',text:'還原做到一半，工作台就關了。請再輸入一次密碼，按「還原勾選的」就會接著做。'}})):real(u,...r);await backups.watch();})()`);
     assert.match(await p.run(text('#noticeText')), /^還原做到一半/); assert.deepEqual([await p.run(how), (await p.run(folded))[2]], ['很久沒有備份', '還原沒有做完'], 'it hides no other warning'); await p.click('#noticeAction');
-    await p.until(`document.querySelector('#backupBack').open&&/^還原做到一半.*再輸入一次密碼/.test(${text('#backupDone')})&&document.querySelectorAll('#backupPick input').length>1`, 'the way back is open');
+    await p.until(`document.querySelector('#backupBack').open&&/^還原做到一半.*再輸入一次密碼/.test(${text('#backupDone')})&&document.querySelectorAll('#backupPick input').length>1&&document.querySelectorAll('#backupPick input:checked').length===1`, 'the way back is open, with what was chosen');
     assert.deepEqual(await p.run(`[document.querySelector('#backupDate').value===cutDate,document.querySelector('#backupDone').className,...[...document.querySelectorAll('#backupPick input:checked')].map(b=>b.dataset.wanted)]`), [true, 'error', '["設定"]']);
     await p.size(390, 844); await tidy('a restore that was cut off, on a phone'); await p.run(`document.querySelector('#backupPick').scrollIntoView()`); await look('cut-phone');
     const gives = '#backupGiveUp'; assert.equal(await p.run(how), '還原沒有做完'); assert.deepEqual(await p.run(`[document.querySelector('${gives}').textContent,document.querySelector('${gives}').hidden]`), ['放棄還原', false]);

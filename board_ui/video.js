@@ -116,7 +116,7 @@
  }
  async function put(which,data){
   const img=by(which+'Shown');
-  if(data){if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/jpeg'}));await img.decode();}
+  if(data){if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/jpeg'}));await img.decode().catch(()=>{});}
   pictures[which]=data;img.hidden=!data;by(which).classList.toggle('full',!!data);
   const name=which==='first'?'開頭圖':'最後一格';by(which).title=by(which).ariaLabel=data?'換'+name:name;
   videoDummy.refresh();
