@@ -658,22 +658,25 @@
     <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
     <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
     <div id="backupItems"></div>
-    <p class="quiet">歷史紀錄、參考圖<span id="backupVideoItem"></span>和畫好的圖會先加密，所以要先在下面設密碼。</p>
+    <p id="backupItemsLock" class="quiet"></p>
     <p class="quiet">模型檔太大，不會放進去。備份裡有一份「重新安裝清單」，寫了要下載哪些。</p>
+    <label class="backup-row" for="backupOld">舊的備份<select id="backupOld" aria-describedby="backupOldSays"><option value="same">只清掉重複的</option><option value="newest">只留最新一份</option><option value="all">每一次都留著</option></select></label>
+    <p id="backupOldSays" class="quiet" role="status"></p>
    </details>
    <details class="fold" id="backupPrivate"><summary><span>密碼與私人的內容</span><small id="backupPrivateNow"></small></summary>
-    <p class="quiet">歷史紀錄、參考圖<span id="backupVideoPrivate"></span>和畫好的圖，一律先用密碼加密再放過去，檔名也看不出內容。沒有密碼就不會備份這些。</p>
+    <p id="backupPrivateLock" class="quiet"></p>
     <label class="backup-row" for="backupPassword">密碼<input id="backupPassword" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
     <div class="backup-deeds"><button type="button" class="button" id="backupKeep">存下密碼</button><button type="button" class="text-action" id="backupMake">產生密碼</button></div>
     <p id="backupSecret" class="quiet" role="status"></p>
     <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
-    <p class="quiet">私人的畫風和訓練請在這裡勾起來，也會用同一個密碼加密。沒勾的不加密，雲端硬碟的公司讀得到。</p>
+    <p id="backupNamesSay" class="quiet"></p>
     <div id="backupNames"></div>
     <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
    </details>
    <details class="fold" id="backupBack"><summary><span>還原</span><small id="backupBackNow"></small></summary>
     <div class="backup-date"><label for="backupDate">日期</label><select id="backupDate"></select><button type="button" class="ghost danger-outline" id="backupDateTrash" hidden></button></div>
     <p id="backupGone" class="error" hidden></p>
+    <p id="backupCleared" class="quiet" hidden></p>
     <div id="backupPick"></div>
     <label class="backup-row" for="backupOpen" id="backupOpenRow" hidden>密碼<input id="backupOpen" type="password" autocomplete="off"></label>
     <p class="quiet">只補回現在沒有的。<span id="backupVideoSkip"></span>名稱相同但內容不同的，會存成「名稱-2」，不會蓋掉現在的。</p>
@@ -687,6 +690,7 @@
     </div>
     <p id="backupFileNote" class="quiet" role="status" hidden></p>
     <div id="backupList"></div>
+    <div class="backup-deeds" id="backupAnewRow" hidden><button type="button" class="button danger-outline" id="backupAnew">全部刪掉，重新備份</button></div>
    </details>
   </div>
  </section>
