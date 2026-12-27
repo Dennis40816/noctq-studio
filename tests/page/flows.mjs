@@ -5994,7 +5994,7 @@ const flows = {
     assert.equal(files().length, 153); assert.match(files()[0], /夜景-002-/, 'the first shared file survived');
     // The page of a workbench with a password. Its answers are made here, so no backup has to run for them.
     await p.run(`(()=>{
-      const real=window.fetch;window.sent=[];window.made={old:'same',password:true,lost:false,bare:false,where:'google',exposed:['LoRA/a.safetensors','LoRA/b.safetensors','水彩.zip'],done:{time:'2026-12-28 04:00',files:3,bytes:5e6,used:4e9,missed:[],busy:null,exposed:3,cleared:1234,bared:0,freed:5e9,unknown:7}};
+      const real=window.fetch;window.sent=[];window.made={old:'same',password:true,lost:false,bare:false,where:'google',exposed:['LoRA/a.safetensors','LoRA/b.safetensors','水彩.zip'],done:{time:'2026-12-28 04:00',files:3,bytes:5e6,used:4e9,missed:[],busy:null,exposed:3,cleared:1234,bared:0,freed:5e9,unknown:7,checked:9,damaged:2,hurt:'x'}};
       window.madeInside={missing:0,gone:[],cleared:12,later:'2026-12-27 040000',kinds:[{kind:'歷史紀錄',files:1,bytes:2e6,names:[],locked:true},{kind:'LoRA',files:2,bytes:3e8,names:[]},{kind:'圖片',files:40,bytes:6e7,names:[],locked:true}],
         private:[{at:'私人/1.zip',name:'畫風/水彩',bytes:4e4},{at:'私人/2.zip',name:'訓練/一個名字很長的訓練，用來看換行',bytes:9e6},{at:'私人/3.zip',name:'LoRA/水彩-v1-600.safetensors',bytes:3e8},{at:'私人/4.zip',name:'設定/',bytes:2e3},{at:'私人/5.zip',name:'',bytes:3e3}]};
       window.madePlan={begun:true,files:1290,bytes:9e9,dates:['2026-12-28 040000','2026-12-27 040000'],gone:['圖片「舊的.png」','畫風「夜景」'],unreadable:[],index:true,lists:false,unknown:5,confirm:'yes'};
@@ -6011,9 +6011,9 @@ const flows = {
     const folds = async on => p.run(`for(const id of ['backupMore','backupPrivate','backupBack','backupFiles'])document.querySelector('#'+id).open=${on}`), box = text('#backupBox');
     // Whatever can be pressed has room for a finger, and is no closer than 8 px to the next one below or beside it. What lies behind the question cannot be pressed.
     const roomy = async name => assert.deepEqual(await p.run(`(()=>{
-      const bad=[],all=[...document.querySelectorAll(${question}?'#purgeDialog button':'#backupMore :is(select,button,label),#backupBack :is(select,button),#backupFiles :is(button,summary),#backupNow,#backupBare')].filter(e=>e.checkVisibility()&&!e.matches('.backup-row')&&!e.querySelector('select')).map(e=>[e.id||e.textContent.slice(0,12),e.getBoundingClientRect()]);
+      const bad=[],all=[...document.querySelectorAll(${question}?'#purgeDialog button':'#backupMore :is(select,button,label),#backupBack :is(select,button),#backupFiles :is(button,summary),#backupNow,#backupBare,#backupHurt')].filter(e=>e.checkVisibility()&&!e.matches('.backup-row')&&!e.querySelector('select')).map(e=>[e.id||e.textContent.slice(0,12),e.getBoundingClientRect()]);
       for(const [id,r] of all)if(r.height<43.9)bad.push([id,r.height]);
-      const own=all.filter(([id])=>/^(backup(Old|Now|Bare|Anew|Up)|purge)/.test(id));
+      const own=all.filter(([id])=>/^(backup(Old|Now|Bare|Hurt|Anew|Up)|purge)/.test(id));
       for(const [a,r] of own)for(const [b,q] of own)if(a<b){const x=Math.max(q.left-r.right,r.left-q.right),y=Math.max(q.top-r.bottom,r.top-q.bottom);if(Math.max(x,y)<7.9)bad.push([a,b,x,y]);}
       return bad;})()`), [], name);
     await reopen(); await p.until(`${text('#backupNote')}.includes('清掉 1,234 個舊檔案，騰出 ')`, 'what the backup cleared away');
@@ -6033,6 +6033,16 @@ const flows = {
     await but({exposed: []}, {exposed: 0, named: 2, bared: 4}); assert.match(await p.run(where), /有 2 份舊清單沒有加密，Google 讀得到裡面的畫風、訓練和 LoRA 名稱。要清掉，把「舊的備份」改成「只留最新一份」/); assert.match(await p.run(text('#backupNote')), /騰出 .*雲端的垃圾桶裡還有沒加密的舊檔，記得清空。/);
     await p.phone(412, 836); await p.run(`document.querySelector('#backupTitle').scrollIntoView()`); await tidy('older lists with names'); await look('new-names'); await p.touch(false); await p.size(1400, 900);
     await but({exposed: [], away: true}, {exposed: 0, named: 0}); assert.match(await p.run(where), /現在連不上這個資料夾，所以不知道/); assert.doesNotMatch(await p.run(where), /讀不到/);
+    // Older files that were read again. Two are damaged: the button leads to them, and only the person deletes them.
+    await but({}); assert.match(await p.run(text('#backupNote')), /抽查了 9 個舊檔案。/); assert.match(await p.run(text('#backupDamaged')), /^有 2 個備份檔案壞了.*下次備份就會重存/);
+    const lora = files().slice(0, 2), about = name => fs.statSync(path.join(there, 'LoRA', name), {bigint: true});
+    fs.writeFileSync(path.join(folder, 'main', 'data', 'backup', 'checked.json'), JSON.stringify({folder: there, lists: [], files: Object.fromEntries(lora.map(name => [`lora/${name}`.toLowerCase(), {at: `LoRA/${name}`, sha256: 'x', size: 3000, when: 0, seen: `${about(name).size}-${about(name).mtimeNs}`, bad: true}]))}));
+    await p.phone(390, 844); await p.run(`document.querySelector('#backupTitle').scrollIntoView()`); await look('new-damaged'); await roomy('damaged files'); await p.run(`document.querySelector('#backupDamaged').scrollIntoView({block:'center'})`); await look('new-damaged-said'); await p.click('#backupHurt');
+    await p.until(`${text('#backupKind')}==='壞掉的檔案'&&${rows}.length===2`, 'the button leads to the damaged files'); await p.until(`(r=>r.top>=0&&r.bottom<=innerHeight-60)(${rows}[1].getBoundingClientRect())`, 'and they are in sight'); await look('new-damaged-files'); assert.ok(lora.every(name => files().includes(name)));
+    await p.click('#backupUp'); await p.until(`${text('#backupList')}.startsWith('壞掉的檔案')`, 'they come first');
+    fs.rmSync(path.join(folder, 'main', 'data', 'backup', 'checked.json')); await p.touch(false); await p.size(1400, 900);
+    await but({exposed: []}, {exposed: 0, damaged: 0}); assert.match(await p.run(text('#backupNote')), /抽查了 9 個舊檔案，都沒有壞。/); assert.deepEqual(await p.run(`['#backupDamaged','#backupHurt'].map(s=>document.querySelector(s).hidden)`), [true, true]);
+    await but({exposed: [], before: {id: 'before 1', text: '程式換了版本，但更新前的歷史紀錄沒有存下來：磁碟空間不夠。'}}, {exposed: 0}); assert.match(await p.run(text('#backupNote')), /沒有存下來：磁碟空間不夠/); await p.run(`delete made.before`);
     // The style that was taken into use last, when its item is not ticked.
     const style = text('#backupStyles'); await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['styles', 'loras']}}); assert.equal(await p.run(style), '最近選用的畫風 夜景-v1 沒有備份，因為沒有勾選自訂畫風和選用中的 LoRA。');
     await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['loras']}}); assert.equal(await p.run(style), '最近選用的畫風：夜景-v1，2026-12-28 04:00。沒有勾選選用中的 LoRA，所以少了這一項。');

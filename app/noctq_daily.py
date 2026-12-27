@@ -1484,6 +1484,8 @@ class Broom:
     the same name and is another training. And all that the newest list of another one names stays as it is. Otherwise each of them would take
     away the copy of the other, in turn or at the same moment.
 
+    A file that was found damaged, see read_again(), stays too: the person was told about it and decides. It never counts as the copy that makes another one needless.
+
     A history goes by what is in it, whoever made it: when every picture, conversation and sentence in it is in the history of today or in a newer one that stays.
 
     A place is a path in the folder in small letters. A thing is (kind, name), or (kind, name, file) for one file of a video. A line says what lies where, see Told."""
@@ -1493,7 +1495,7 @@ class Broom:
         self.shelf, self.pieces, self.new, self.looked, self.stop = shelf, {p.key: p for p in pieces}, new, looked, stop
         self.mode, self.out, self.sums = shelf.choices.now.get('old', OLD[0]), {**NOTHING, 'bare': 0}, {}
         self.locked, self.told = shelf.choices.everything, Told(shelf.name, shelf.lock, shelf.password)
-        self.note = note_of(shelf.name)
+        self.note, self.hurt = note_of(shelf.name), {*damaged(shelf.name)}
         self.swept, self.removed, self.late, self.asked = {**self.note.get('places', {})}, {*self.note.get('removed', ())}, False, {}
 
     def tick(self, **news):
@@ -1531,7 +1533,7 @@ class Broom:
     def read(self):
         """What the new backup has, and what the lists, the indexes and the book of this computer say about all other files."""
         new, parts, told = self.new, [part for e in self.new['files'] for part in archives(e)], self.told
-        whole = {part['at'].lower() for part in parts if self.shelf.whole(part)}
+        whole = {part['at'].lower() for part in parts if self.shelf.whole(part)} - self.hurt
         self.kept = {new['at'].lower(), new['index_at'].lower(), *(part['at'].lower() for part in parts)}
         self.have, self.facts, self.days, self.masks = {}, {}, {}, {}  # have: {thing: {content: {places}}}
         self.newest = [*(told_in(new['index']) if self.locked else told_openly(new['files']))]
@@ -1595,7 +1597,7 @@ class Broom:
 
     # ---------- which files can go ----------
     def judge(self):
-        aside = self.kept | {day.index for day in self.days.values() if day}
+        aside = self.kept | self.hurt | {day.index for day in self.days.values() if day}
         named = self.here | self.foreign | {e['at'].lower() for e in self.shelf.entries.values()}
         self.gone, self.strays, self.words = set(), [], set()
         for place, (at, info) in self.files.items():
@@ -1776,7 +1778,7 @@ class Broom:
                 continue
             self.old_lists.add(place)
             self.old_indexes |= {day.index} & self.files.keys()
-        self.old_indexes -= self.kept | indexes
+        self.old_indexes -= self.kept | indexes | self.hurt
         for place in self.strays:  # Locked files that no list knows. A backup that a power cut ended leaves an index without its list.
             if place not in self.shelf.loose and self.young(self.files[place][1]):
                 continue
@@ -1927,11 +1929,119 @@ def backup(job, say=lambda told: None, stop=None):
         traceback.print_exc()
     finally:
         tidy(shelf.work)
+
+    def going_on(**news):
+        if stop.is_set():
+            raise Stopped
+        shelf.tick(**news)
+    looked = {}
+    try:
+        if new and not (problem or halted or changed or job.get('others')):  # Not after a small one: a person waits for it, and the page does not tell how it went.
+            looked = read_again(shelf.name, going_on)
+    except (OSError, Trouble):  # The backup is done all the same. The next one tries it again.
+        pass
+    except Exception:
+        traceback.print_exc()
     named = None
     with contextlib.suppress(OSError):
         named = open_lists(shelf.name, shelf.lock, shelf.password) if shelf.choices.everything else None
-    return {**(broom.out if broom else NOTHING), 'named': named, 'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
+    return {**(broom.out if broom else NOTHING), **looked, 'named': named, 'files': shelf.progress['files'], 'bytes': shelf.progress['bytes'], 'used': sum(shelf.there.values()), 'waits': len(waits), 'busy': busy,
             'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now), shelf.choices.everything)}
+
+
+# ---------- older files are read again ----------
+# A copy is read when it is made. A disk or a cloud drive can damage it later, and otherwise only a restore would find out.
+# Nothing here changes or deletes a file of the backup. The person is told, and decides.
+CHECKED = 'checked.json'
+CHECK, REREAD = 256 << 20, 30 * 86400  # Bytes that are read again after one backup, and the seconds until it is the turn of the same file.
+
+
+def checks(folder):
+    """What is known from reading again: {'lists': the dates whose files are in it, 'files': {place: {'at', 'sha256', 'size', 'when', 'seen', 'bad'}}}.
+
+    when: it was read or stored then. seen: which file it was, by its size and time. bad: it does not hold what its list says."""
+    kept = known(PLACE / CHECKED)
+    return kept if kept.get('folder') == str(folder) else {'folder': str(folder), 'lists': [], 'files': {}}
+
+
+def damaged(folder):
+    """{place: how it is written} of the files that do not hold what their list says. One that was deleted or replaced since does not count."""
+    found = {}
+    for place, about in checks(folder)['files'].items():
+        with contextlib.suppress(OSError):
+            if about.get('bad') and (path := regular(folder, about['at'])) and version(path.stat()) == about['seen']:
+                found[place] = about['at']
+    return found
+
+
+def learned(folder, there):
+    """checks() with the files of every list that is new since. there: {place: stat}. Only a list tells what a file has to hold.
+    So a copy of a style that lies directly in the folder is not looked at."""
+    kept = checks(folder)
+    files, lists, now = kept['files'], {*kept['lists']}, {*dates(folder)}
+    for date in sorted(now - lists):
+        with contextlib.suppress(Trouble, KeyError, TypeError, AttributeError, ValueError):
+            told, made = list_of(folder, date), time.mktime(time.strptime(date[:17], '%Y-%m-%d %H%M%S'))
+            for part in (*(part for e in told['files'] for part in archives(e)), *([told['index']] if 'index' in told else [])):
+                if files.get(part['at'].lower(), {}).get('sha256') != part['sha256']:  # Or something new has this name now.
+                    files[part['at'].lower()] = {'at': part['at'], 'sha256': part['sha256'], 'size': part['size'], 'when': made}
+            lists.add(date)
+    kept['lists'] = sorted(lists & now)
+    for place, about in [*files.items()]:
+        if place not in there:  # A cloud drive may not show it for a moment, and its list is not read again.
+            if time.time() - about.setdefault('gone', time.time()) > REREAD:
+                del files[place]
+            continue
+        about.pop('gone', None)
+        if about.get('seen', version(there[place])) != version(there[place]):  # Somebody replaced it.
+            about.update(when=0)
+            about.pop('bad', None)
+            about.pop('seen')
+    return kept
+
+
+def holds_its_own(folder, about, tick):
+    """Whether this file holds what its list says, or None when nobody can tell now. It is damaged only when a second look says so too."""
+    for _ in range(2):
+        try:
+            if not (source := regular(folder, about['at'])):
+                return None
+            sha = hashlib.sha256()
+            with source.open('rb') as file, eased(file):
+                for part in pieces_of(file):
+                    tick()
+                    sha.update(part)
+        except (OSError, Unreadable):
+            return None
+        if sha.hexdigest() == about['sha256']:
+            return True
+    return False
+
+
+def read_again(folder, tick=lambda **news: None):
+    """Read some of the older files again, first those that nobody read for the longest time. Returns {'checked', 'damaged'}: how many each.
+
+    tick(text=, done=, total=) may raise Stopped. What was read until then counts."""
+    there = {at.lower(): info for at, info in stored(far(folder))}
+    kept, now, count, read = learned(folder, there), time.time(), 0, 0
+    files = {place: about for place, about in kept['files'].items() if place in there}
+    odd = {place for place, about in files.items() if about['size'] != there[place].st_size and not about.get('bad')}  # Most likely cut off.
+    turn = sorted((place not in odd, about['when'], place) for place, about in files.items() if place in odd or now - about['when'] > REREAD)
+    try:
+        for n, (*_, place) in enumerate(turn):
+            if n and read + there[place].st_size > CHECK:
+                break
+            tick(text='抽查舊的檔案', done=n, total=len(turn))
+            read += there[place].st_size
+            if (whole := holds_its_own(folder, files[place], tick)) is None:  # It keeps its turn.
+                continue
+            kept['files'][place] = {**{k: files[place][k] for k in ('at', 'sha256', 'size')}, 'when': now, 'seen': version(there[place]), **({} if whole else {'bad': True})}
+            count += 1
+    except Stopped:
+        pass
+    PLACE.mkdir(parents=True, exist_ok=True)
+    put(PLACE / CHECKED, json.dumps(kept, ensure_ascii=False))
+    return {'checked': count, 'damaged': len(damaged(folder))}
 
 
 # ---------- the way back ----------
