@@ -913,17 +913,21 @@ function createTalk(){
  el('talkNew').onclick=()=>{if(now.turns.length){now=fresh();render();}caret(box);};
  let press=null;
  el('talkFree').onclick=()=>{press?.();back();};
- function tick(){
-  if(panel.hidden)return;
+ // What the card means for the next question, whoever asks it: the conversation, or the window of a diagnosis.
+ function cardNow(){
   // The reading of the card trails the end of an answer by up to two seconds, and the server needs a moment to see that it was stopped.
   // The model is still there then, or it is on its way out. A picture that waited for the answer takes the card at once.
   const lease=hardware?.lease,busy=lease?.state==='busy',ending=busy&&lease.mine&&lease.task==='talk'&&Date.now()<ended?.at+15000,next=(!busy||ending)&&(data.active?'image':data.analyzing?'vision':'');
   const stays=!!ended?.warm&&ended.model===model.value&&(ending||!busy&&!(Date.parse(hardware?.sampled_at)>ended.at)),tag=LARGE.find(([id])=>id===model.value)?.[1].split('/').pop();
-  const line=cardLine({offline:pollingError,running:!!run,ending,outside:outsideNow(),lease:next?{state:'busy',mine:true,task:next}:stays?{state:'warm',mine:true,kept:'talk'}:lease,
+  return cardLine({offline:pollingError,running:!!run,ending,outside:outsideNow(),lease:next?{state:'busy',mine:true,task:next}:stays?{state:'warm',mine:true,kept:'talk'}:lease,
    loaded:stays||!!hardware?.loaded?.some(name=>name===tag||name===tag+':latest'),seconds:usual()});
-  const text=el('talkCardText'),b=el('talkFree');if(text.textContent!==line.text)text.textContent=line.text;
+ }
+ const free=line=>line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
+ function tick(){
+  if(panel.hidden)return;
+  const line=cardNow(),text=el('talkCardText'),b=el('talkFree');if(text.textContent!==line.text)text.textContent=line.text;
   el('talkCard').classList.toggle('warn',!!line.warn);b.hidden=!line.button;if(b.textContent!==(line.button??''))b.textContent=line.button;b.disabled=releasing||freeing;
-  press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
+  press=free(line);
  }
  model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));fitNames(model);model.hidden=LARGE.length<2;
  {const kept=helperNamed(read(localStorage,'noctq.talkModel'));
@@ -967,6 +971,6 @@ function createTalk(){
  // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
  {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {going,tick,bring,bulk,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
+ return {going,tick,card(){const line=cardNow();return {...line,press:free(line),busy:releasing||freeing};},bring,bulk,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }
 if(LARGE.length)talk=createTalk();

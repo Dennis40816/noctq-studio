@@ -4128,6 +4128,10 @@ const flows = {
     await p.click('#previewDiagnose'); await p.until(open); assert.deepEqual(await p.run(names), ['版本 1', '版本 2', '版本 3 · 目前', '版本 4']);
     await p.key('Escape', 27); await p.until(`!${open}`); await p.until(`document.activeElement===canvasLarge&&canvasLarge.checkVisibility()&&!imagePreviewMenu.open&&!imagePreview.open`, 'focus returns to the button that opened the picture', 3000); await previewAction('#previewDiagnose'); await p.until(open);
     assert.deepEqual(await p.run(`[${text(tile(4, 'words span'))},document.querySelector('${tile(4, 'picture')}').nodeName,${text('#diagnoseTitle')},document.querySelector('#diagnoseWay').hidden]`), ['風箏再大一點', 'DIV', '診斷這組圖', false]);
+    // Who answers stands there, and what that means. The choice is the one of the conversation.
+    const by = text('#diagnoseCard'); await p.until(`/要先載入模型|模型已載入|送出後/.test(${by})`, 'what the card means'); assert.equal(await p.run(`document.querySelector('#diagnoseModel').value===document.querySelector('#talkModel').value&&/ · (Ollama|Basalt)$/.test(document.querySelector('#diagnoseModel').selectedOptions[0].text)`), true, 'the name in English');
+    { const both = `[document.querySelector('#diagnoseModel').value,document.querySelector('#talkModel').value]`, [was] = await p.run(both), other = await p.run(`[...document.querySelector('#diagnoseModel').options].map(o=>o.value).find(v=>v!=='${was}')??''`); if (other) { await p.pick('#diagnoseModel', other); assert.deepEqual(await p.run(both), [other, other], 'a change shows in the conversation'); await p.pick('#diagnoseModel', was); assert.deepEqual(await p.run(both), [was, was]); } }
+    for (const [w, h] of [[412, 836], [360, 740], [1920, 1080]]) { await p.size(w, h); await sleep(150); assert.deepEqual(await p.run(OVERLAPS), []); assert.ok(await p.run(`(()=>{const g=document.querySelector('#diagnoseGo').getBoundingClientRect(),b=document.querySelector('#diagnoseBy').getBoundingClientRect();return g.top-b.bottom>=15.5&&g.bottom<=innerHeight-15.5})()`), 'room around the button at ' + w); await look('by-' + w); } await p.size(1440, 900);
     await tidy('the window of the diagnosis'); await weights('the window of the diagnosis'); await look('window-desktop');
     // A press marks a favourite. That is the star of the history, and it goes when the mark is taken back.
     const star = id => `!!data.jobs.find(j=>j.id==='${id}').starred`; await p.click(tile(2, 'picture')); await p.until(star(same), 'the mark is the star'); await p.click(tile(2, 'picture')); await p.until(`!${star(same)}`, 'and it goes again');
@@ -4425,12 +4429,14 @@ const flows = {
     assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#settingsOpen').title]`), ['還缺 5 項：生圖模型、VAE、Qwen3-VL 8B · ComfyUI…。補好會自己變綠。', true, '設定\n模型：還缺 5 項'], 'seen from outside');
     assert.equal(await p.run(rows), '✗生圖模型,✗VAE,✗Qwen3-VL 8B · ComfyUI,✗Qwen3-VL 8B Uncensored · ComfyUI,✗Fast · Basalt,✓helper:test · Ollama,✓Second · Ollama', 'what is missing comes first'); assert.deepEqual(await p.run(`[document.querySelector('#modelStyle').selectedOptions[0].text,document.querySelector('#modelWriter').value,${text('#modelFresh')}]`), ['新的訓練', 'ollama', '之後新建的訓練會用這兩個。已經有的訓練不會變。'], 'without a training there is what a new one begins with');
     assert.match(await p.run(`${row('生圖模型')}.innerText`), /用在：畫圖、去背、訓練[^]*NoctQ_V4_int8_convrot\.safetensors[^]*找不到這個檔案。請放進 .*diffusion_models.*下載頁[^]*7\.3 GB/); assert.match(await p.run(`${row('Second · Ollama')}.innerText`), /現在沒有用到[^]*second:35b[^]*23\.9 GB/);
+    // One press leads to the first one that is missing, and the list keeps all of them.
+    for (const [w, h] of [[360, 740], [1440, 900]]) { await p.size(w, h); await p.run(`document.querySelector('#modelBox').scrollTop=0`); assert.equal(await p.run(shown('#modelMissing')), true); await look('missing-button-' + w); await p.click('#modelMissing'); await sleep(200); assert.deepEqual(await p.run(`(()=>{const first=document.querySelector('#modelList li'),r=first.getBoundingClientRect();return [first.dataset.verdict,document.activeElement===first,r.top>0&&r.top<innerHeight*.6,document.querySelectorAll('#modelList li').length]})()`), ['no', true, true, 7], 'at ' + w); await tidy('what is missing at ' + w); await look('missing-first-' + w); }
     await tidy('models are missing'); await look('missing'); await p.run(`document.querySelector('#modelFiles').scrollIntoView()`); await tidy('the list'); await look('missing-list');
     // Put there, they are seen without a click. A half one is told as well.
     for (const [place, name] of [['diffusion_models', 'NoctQ_V4_int8_convrot'], ['vae', 'qwen_image_2.1_vae_bf16'], ['text_encoders', 'qwen3vl_8b_int8_convrot']]) put(`comfy/models/${place}/${name}.safetensors`, whole);
     put('comfy/models/text_encoders/other_uncensored.safetensors', whole.subarray(0, 40)); put('models/Fast-35B-Uncensored.basalt', 'x');
     await p.until(`${how}==='還缺 1 項'`, 'the files have come', 20000); assert.match(await p.run(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText`), /檔案不完整。還在複製就等它做完/);
-    put('comfy/models/text_encoders/other_uncensored.safetensors', whole); await p.run(`models.open()`); await p.until(`${how}==='都準備好了'`, 'all of them are there'); assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#modelState').dataset.verdict]`), ['需要的模型都準備好了。', false, 'yes']); await look('all');
+    put('comfy/models/text_encoders/other_uncensored.safetensors', whole); await p.run(`models.open()`); await p.until(`${how}==='都準備好了'`, 'all of them are there'); assert.equal(await p.run(shown('#modelMissing')), false, 'nothing is missing, so there is no button'); assert.deepEqual(await p.run(`[${state},${warned},document.querySelector('#modelState').dataset.verdict]`), ['需要的模型都準備好了。', false, 'yes']); await look('all');
     // The workbench does not answer: that is told, the list stays, and it comes back by itself.
     await p.run(`answer['/api/models']=null;models.open()`); await p.until(`/^讀不到模型的狀態，會自己再試/.test(${state})&&${how}==='讀不到模型的狀態'`, 'no answer'); assert.equal((await p.run(rows)).split(',').length, 7, 'what was known stays'); await tidy('no answer'); await look('no-answer');
     await p.run(`delete answer['/api/models'];models.open()`); await p.until(`${how}==='都準備好了'`, 'it answers again');
@@ -5830,16 +5836,17 @@ const flows = {
     // The check marks a phrase, and a click takes over what the picture shows.
     await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 1 張'`, 'what the model wrote was checked at once, and only the typed words are left');
     await change(words(1), '第二張的描述'); await control({verdicts: '1｜錯', instead: '1｜模型看到的'});
-    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`);
+    await p.until(`document.querySelector('#trainCheck').textContent==='檢查有沒有寫錯 · 2 張'`); assert.deepEqual(await p.run(`[${shown('#trainCheck')},!!document.querySelector('#trainCheck').closest('.train-foot'),document.querySelectorAll('#trainAll .deed').length]`), [true, true, 4], 'in the line at the bottom, and in no menu');
+    for (const [w, h] of [[412, 836], [360, 740], [1440, 900]]) { await p.size(w, h); await sleep(150); await tidy('the check at ' + w); await look('check-' + w); } await p.size(1400, 900);
     // Answers arrive while the page is read. What is being read stays where it is, however much appears above it.
     await p.size(390, 844); await p.until(`${words(1)}.checkVisibility()`, 'a phone shows the pictures first'); await p.run(`${words(1)}.focus()`); await sleep(100);
     const places = () => p.run(`[document.querySelector('.train-card').offsetHeight,Math.round(${words(1)}.getBoundingClientRect().top)]`), [tall, top] = await places();
     await p.run(`document.querySelector('#trainCheck').click()`);
     const doubt = `document.querySelector('.train-doubts button')`, only = `document.querySelector('#trainDoubts')`;
-    await p.until(`document.querySelectorAll('.train-doubts button').length===2&&document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'both pictures have something to look at');
+    await p.until(`document.querySelectorAll('.train-doubts button').length===2&&document.querySelector('#trainCheck').hidden`, 'both pictures have something to look at');
     const [taller, now] = await places(); assert.ok(taller > tall, `the card above grew, ${tall} to ${taller}`); assert.ok(Math.abs(now - top) <= 1, `the card that is read moved from ${top} to ${now}`);
     await look('doubts-phone'); await p.size(1400, 900);
-    assert.equal(await p.run(`${doubt}.textContent`), '我寫的描述 → 模型看到的'); await tidy('phrases that may be wrong'); await look('doubts');
+    assert.equal(await p.run(`${doubt}.textContent`), '我寫的描述 → 模型看到的'); assert.equal(await p.run(shown('#trainCheck')), false, 'nothing is left to check'); await tidy('phrases that may be wrong'); await look('doubts');
     await p.click('.train-doubts button'); await p.until(`${words(0)}.value==='模型看到的'&&${only}.textContent==='只看可能寫錯的 · 1 張'`, 'the phrase is changed');
     await p.click('#trainDoubts'); assert.deepEqual(await p.run(`[...document.querySelectorAll('.train-card')].map(c=>c.checkVisibility())`), [false, true], 'only what may be wrong');
     await p.click('#trainDoubts');
@@ -5860,7 +5867,7 @@ const flows = {
     // All of them can be written again, after a second click. The old words come back as before.
     await all('#trainAgain'); assert.match(await p.run(text('#trainAgain')), /^再按一次，2 張都重寫/);
     await all('#trainAgain'); await p.until(`${words(0)}.value!=='我寫的描述'&&!document.querySelector('#trainGo').hidden`, 'all of them were written again');
-    await p.until(`document.querySelector('#trainCheck').textContent==='都檢查過了'`, 'and checked');
+    await p.until(`document.querySelector('#trainCheck').hidden`, 'and checked');
     // To begin anew the words of one picture, or of all of them, can be emptied. One click brings them back.
     const wordsNow = () => p.run(`[${words(0)}.value,${words(1)}.value]`), kept = await wordsNow(), undo = `document.querySelector('#undoArchive')`; assert.ok(kept.every(Boolean));
     await p.click('.train-card .train-menu summary'); await p.run(`[...document.querySelectorAll('.train-card .deed')].find(b=>b.textContent==='清空描述').click()`);
