@@ -50,7 +50,7 @@ const noctqHow=(()=>{
  }
  document.addEventListener('DOMContentLoaded',watchBox,{once:true});
  const shapeNow=()=>{const said=noctqPlan.now('shape');return said===undefined?aspect.value:said.includes('x')?said===PHONE_SIZE?'phone':'own':said;};
- const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?wantedNegative.trim().replace(/\s+/g,' '):null;
+ const ownWords=()=>!usesText()?wantedAvoid.trim()&&wantedAvoid.trim().replace(/\s+/g,' ')+(avoidWaits()&&!writesDetails()?'（補寫關著）':'')||null:wantedNegative!==null&&wantedNegative!==negativePrompt?addedOut(wantedNegative,negativePrompt.trim()).replace(/\s+/g,' ')||(wantedNegative.trim()?null:''):null; // The usual ones stand there every time, so the sign names what came to them.
  const RESET={
   quality(){preset.value='quality';preset.onchange();},
   way(){noctqWays.reset();},

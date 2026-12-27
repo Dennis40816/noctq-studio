@@ -72,14 +72,60 @@ function blocksOf(text,open=false){
  return out;
 }
 const PLAIN_CODE=/^(?:text|txt|plaintext|plain|prompt|markdown|md)?$/i; // Says nothing that a person needs to know.
+// What a block of the answer has: the words of the picture, and what must not be seen in it. {text, avoid, only}. only: there is nothing but exclusions.
+const partsIn=block=>{const text=block.text;if(!PLAIN_CODE.test(block.lang)&&outHead(block.lang)?.rest!=='')return {text,avoid:[]};const {avoid=[],...parts}=promptParts(text);return {text:parts.text,avoid,only:!parts.text&&!!avoid.length};};
+// Exclusions can stand below their prompt: in a block of their own, or as a line or a list. They belong to the last prompt above them, or else to the first one below.
+// below: the words are in the next block, which is there to be read. more: words of the answer outside of any block.
+function markPrompts(blocks,open=false){
+ const marks=new Map(),has=at=>marks.get(at),late=[];let last=-1;
+ blocks.forEach((b,at)=>{
+  if(open&&at===blocks.length-1)return; // It is still written.
+  const out=onlyOut(blocks,at);
+  if(b.kind==='code'){
+   marks.set(at,out?{text:'',avoid:out,only:true,near:''}:{...partsIn(b),near:''});
+   if(!out){last=at;for(const n of late.splice(0))join(at,n);return;}
+  }else if(b.kind==='next'){last=at;marks.set(at,{next:true,avoid:[...b.avoid??[]]});return;}
+  if(!out?.length)return;
+  if(last<0)late.push(at);else join(last,at);
+ });
+ function join(to,from){const words=blocks[from].kind==='code'?has(from).avoid:onlyOut(blocks,from),into=has(to),had=new Set(into.avoid.map(w=>w.toLowerCase()));into.avoid=[...into.avoid,...words.filter(w=>!had.has(w.toLowerCase()))];into.near=from<to?'上面':'下面';}
+ return blocks.map((b,at)=>{
+  const said=has(at);if(!said||said.next&&(!said.near||b.avoid))return b;
+  return said.next?{...b,avoid:said.avoid,src:b.src+'\n'+said.avoid.join('、')}:{...b,said,src:b.src+(said.near?'\n'+JSON.stringify(said):'')};
+ });
+}
+// The one prompt of an answer without a block. null: there is a block, or more than one could be meant. whole: nothing tells it apart from the rest.
+const LEADS=/(?:提示[詞词]|prompt|這樣寫|这样写|寫成|写成|改成|改寫|改写|可以用|試試|试试|描述)[^。\n]{0,40}[:：][\s*_]*$/i,plainWords=text=>text.replace(/\*\*(.+?)\*\*/g,'$1').replace(/`([^`\n]+)`/g,'$1');
+function promptIn(blocks){
+ const inner=b=>['code','next'].includes(b.kind)||b.kind==='quote'&&b.blocks.some(inner);if(!blocks.length||blocks.some(inner))return null;
+ const found=[],avoid=[],labelled=text=>/[:：][\s*_】]*$/.test(labelOf(text))&&!isLabel(text.split('\n')[0]);
+ blocks.forEach((b,at)=>{
+  const out=onlyOut(blocks,at);if(out)return void avoid.push(...out);
+  const line=plainEnd(blocks[at-1]),led=isLabel(line)||LEADS.test(line);
+  if(b.kind==='words'){
+   const [first,...more]=b.text.split('\n'),lead=more.length&&(isLabel(first)||LEADS.test(first));
+   if(lead)found.push(more.join('\n'));else if(labelled(b.text)||led&&!isLabel(b.text)&&!LEADS.test(b.text))found.push(b.text);
+  }else if(b.kind==='quote'&&b.blocks.every(x=>x.kind==='words'))found.push(b.blocks.map(x=>x.text).join('\n\n'));
+  else if(b.kind==='list')for(const {text} of b.items){const out=promptParts(text);if(out.avoid&&!out.text)avoid.push(...out.avoid);else if(labelled(text))found.push(text);}
+ });
+ if(found.length>1)return null;
+ const only=blocks.length===1&&blocks[0].kind==='words',{text='',avoid:own=[]}=found.length||only?promptParts(plainWords(found[0]??blocks[0].text)):{};
+ return {text,avoid:[...new Set([...own,...avoid])],whole:!found.length&&!only};
+}
 function treeOf(block,open=false){
  const list=(x,open)=>[x.ordered?'ol':'ul',x.items.map((item,n)=>{
   const grows=open&&n===x.items.length-1;return ['li',[...inlineOf(item.text,grows&&!item.list),...(item.list?[list(item.list,grows)]:[])]];
  }),x.ordered?{start:String(x.start)}:{}];
  switch(block.kind){
-  case 'code':return ['div',[
-   ['div',[['span',PLAIN_CODE.test(block.lang)?[]:[block.lang]],...(open&&!block.closed?[]:[['button',['複製'],{type:'button',class:'text-action','data-do':'copy'}],['button',['放進提示詞'],{type:'button',class:'text-action','data-do':'prompt'}]])],{class:'code-head'}],
-   ['pre',[block.text]]],{class:'code'}];
+  case 'code':{
+   // Before somebody presses he sees what goes where. The buttons come from the page, see aim(). Copying gives the words as the model wrote them.
+   const grows=open&&!block.closed,{text,avoid,only,near=''}=grows?{text:block.text,avoid:[]}:block.said??partsIn(block),own=only||!near;
+   return ['div',[
+    ['div',[['span',PLAIN_CODE.test(block.lang)?[]:[block.lang]],...(grows?[]:[['button',['複製'],{type:'button',class:'text-action','data-do':'copy'}]])],{class:'code-head'}],
+    ...only?[]:[['pre',[text||block.text]]],
+    ...avoid.length?[['div',[['b',['不要出現']],['p',own?[avoid.join('、')]:[near+'寫的會一起放：'+avoid.join('、')]]],{class:'code-out'}]]:[],
+    ...grows?[]:[['div',[],{class:'code-go'}]]],{class:'code','data-raw':block.text,'data-avoid':avoid.join('、')}];
+  }
   case 'next':return nextTree(block); // The new prompt of a diagnosis, see diagnose.js.
   case 'heading':return [block.level<3?'h3':'h4',inlineOf(block.text,open)];
   case 'rule':return ['hr',[]];
@@ -379,7 +425,7 @@ function createTalk(){
   read(){
    if(owed||pending)return undefined;
    const all=pictures.map(x=>x.blob?fact(x.blob):x.waits);if(all.includes(undefined))return undefined;
-   const has=all.map((f,i)=>f&&{...f,...(pictures[i].told?{told:pictures[i].told}:{})}).filter(Boolean);
+   const has=all.map((f,i)=>f&&{...f,...(pictures[i].told?{told:pictures[i].told}:{}),...(pictures[i].of?{of:pictures[i].of}:{})}).filter(Boolean);
    return box.value.trim()||has.length?{key:'talk:'+(now.turns.length?now.id:'new'),body:{prompt:box.value,pictures:has,settings:{}}}:null;
   },
   put(row,before,asked){
@@ -388,13 +434,13 @@ function createTalk(){
    box.value=text;if(on)box.setSelectionRange(caretAfter(old,text,from),caretAfter(old,text,to));
    const want=row.body.pictures??[];
    for(const x of [...pictures])if(!want.some(p=>p.name===nameOf(x)))drop(x);
-   for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p);
+   for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p,p.of);
    device=noctqShared.by(row);renderForm();remember();
   },
   clear(){box.value='';letGo();renderForm();remember();},
   // After a reload the pictures of this tab come back from the store of the browser. The ones that were still on their way are only named in the draft.
   restore({body:b}){
-   const want=b.pictures??[],unnamed=()=>pictures.some(x=>x.blob&&fact(x.blob)===undefined),back=()=>{for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p);};
+   const want=b.pictures??[],unnamed=()=>pictures.some(x=>x.blob&&fact(x.blob)===undefined),back=()=>{for(const p of want)if(!pictures.some(x=>nameOf(x)===p.name))hold(null,p.told,p,p.of);};
    if(!want.length)return;if(!pending&&!unnamed())return back(); // Without its name a picture would stand there twice.
    pending++;adding=adding.then(async()=>{while(unnamed())await new Promise(ok=>setTimeout(ok,20));back();}).finally(()=>{pending--;renderForm();noctqShared.touched();});
   },
@@ -411,7 +457,7 @@ function createTalk(){
  const remember=()=>{noctqShared.touched();write(sessionStorage,'noctq.talk',{open:!panel.hidden,id:now.turns.length?now.id:'',draft:box.value,...(owed?{tab:last.tab,pictures:owed}:{tab,pictures:pictures.filter(x=>x.blob).length})});};
  function keepPictures(){
   const id=DRAFT+tab,all=pictures.filter(x=>x.blob);remember();
-  void store('readwrite',s=>all.length?s.put({id,changed:Date.now(),turns:[],pictures:all.map(x=>x.blob),told:all.map(x=>x.told)}):s.delete(id)).catch(()=>{});
+  void store('readwrite',s=>all.length?s.put({id,changed:Date.now(),turns:[],pictures:all.map(x=>x.blob),told:all.map(x=>x.told),of:all.map(x=>x.of)}):s.delete(id)).catch(()=>{});
  }
 
  // ---------- the answer on the page ----------
@@ -435,9 +481,9 @@ function createTalk(){
  }
  const trim=(node,count)=>{while(node.childNodes.length>count)node.lastChild.remove();};
  function paint(view,text,open,turn){
-  const blocks=markNext(blocksOf(text,open),now.turns.slice(0,now.turns.indexOf(turn)+1).findLast(t=>t.cast),turn.end==='stop'),old=view.blocks;
+  const blocks=markPrompts(markNext(blocksOf(text,open),now.turns.slice(0,now.turns.indexOf(turn)+1).findLast(t=>t.cast),turn.end==='stop'),open),old=view.blocks;
   blocks.forEach((b,i)=>{b.grows=open&&i===blocks.length-1;if(old[i]?.src!==b.src||old[i].grows!==b.grows)put(view.answer,i,treeOf(b,b.grows));});
-  trim(view.answer,blocks.length);view.blocks=blocks;
+  trim(view.answer,blocks.length);view.blocks=blocks;view.one=open?null:promptIn(blocks);
  }
  // done: gets the bytes of a picture that was only a name.
  const thumb=(blob,done)=>{
@@ -447,7 +493,7 @@ function createTalk(){
  };
  function build(turn){
   const node=make('article','turn'),asked=make('div','asked'),answer=make('div','answer'),wait=make('div','talk-wait'),more=make('i','dot'),note=make('p','talk-note'),deeds=make('div','talk-deeds'),fit=make('div','talk-fit');
-  if(turn.pictures.length){const row=make('div','asked-pictures');row.append(...turn.pictures.map((p,i)=>{const t=thumb(p,blob=>{if(turn.pictures[i]===p){turn.pictures[i]=blob;const talk=now.turns.includes(turn)&&now;if(talk)void keepAll(talk);}});if(isBlob(p))urls.push(t.firstChild.src);return t;}));asked.append(row);}
+  if(turn.pictures.length){const row=make('div','asked-pictures');row.append(...turn.pictures.map((p,i)=>{const t=thumb(p,blob=>{if(turn.pictures[i]===p){turn.pictures[i]=blob;const talk=now.turns.includes(turn)&&now;if(talk){void keepAll(talk);aim(turn);}}});if(isBlob(p))urls.push(t.firstChild.src);return t;}));asked.append(row);}
   if(turn.cast)asked.append(noctqDiagnose.card(turn));
   else if(turn.question){
    const words=make('p','',turn.question);asked.append(words);
@@ -457,7 +503,7 @@ function createTalk(){
   }
   const title=make('strong'),detail=make('span'),bar=make('progress');title.setAttribute('role','status');bar.setAttribute('aria-label','載入模型的進度');
   wait.append(make('i','dot'),title,detail,bar);more.setAttribute('aria-hidden','true');wait.firstChild.setAttribute('aria-hidden','true');
-  deeds.append(setIcon(btn('',()=>copy(turn.answer.trim(),'已複製。'),'icon'),'複製回答',copyPath),btn('放進提示詞',()=>toPrompt(answer.innerText),'text-action'),btn('再問一次',()=>again(turn),'text-action'));
+  deeds.append(setIcon(btn('',()=>copy(turn.answer.trim(),'已複製。'),'icon'),'複製回答',copyPath),btn('再問一次',()=>again(turn),'text-action'));
   node.append(asked,fit,answer,wait,more,note,deeds);
   const view={node,answer,wait,title,detail,bar,more,note,deeds,fit,blocks:[]};views.set(turn,view);return view;
  }
@@ -472,8 +518,8 @@ function createTalk(){
    v.bar.hidden=w.part===undefined;v.bar.value=w.part??0;
   }
   const note=next||early?'':going?run.lost&&turn.answer?'連線斷了，正在接回去。電腦上會繼續寫。':'':theirs&&turn.end==='cut'?'另一個分頁正在回答這一題。':endNote(turn,last);v.note.textContent=note;v.note.hidden=!note;v.note.classList.toggle('error',turn.end==='error');
-  const [copies,prompts,asks]=v.deeds.children;v.deeds.hidden=going||next;copies.hidden=!turn.answer;
-  prompts.hidden=!turn.answer||v.blocks.some(b=>['code','next'].includes(b.kind));asks.hidden=!last||!!run||theirs;
+  const copies=v.deeds.firstChild,asks=v.deeds.lastChild;v.deeds.hidden=going||next;copies.hidden=!turn.answer;
+  asks.hidden=!last||!!run||theirs;aim(turn);
   seeEnd();
  }
  // What did not go along with a question, and what one can do about it.
@@ -515,16 +561,54 @@ function createTalk(){
  log.onclick=e=>{
   seeEnd(); // Something may have been unfolded.
   const b=e.target.closest('[data-do]');if(!b)return;
-  const words=(b.closest('.code')?.querySelector('pre')??b.closest('.next-step').querySelector('p')).textContent;
+  const code=b.closest('.code'),words=b.dataset.do==='copy'&&code?code.dataset.raw:(code?code.querySelector('pre'):b.closest('.next-step')?.querySelector('p'))?.textContent??'';
   if(b.dataset.do==='copy')void copy(words,'已複製。');else if(b.dataset.do==='ask')caret(box);
   else if(b.dataset.do==='set')b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));
   else if(b.dataset.do==='next'){if(matchMedia('(max-width:1180px)').matches)close(false);
    void takeNext(words,b.dataset,[...b.closest('.next-step').querySelectorAll('[data-do=set][aria-pressed=true]')].map(x=>[x.dataset.key,x.dataset.value]));}
-  else toPrompt(words);
+  else{
+   const turn=[...views].find(([,v])=>v.node.contains(b))?.[0],one=views.get(turn)?.one;
+   if(code)toPrompt(words,code.dataset.avoid,aimsOf(turn)[b.dataset.aim]);
+   else if(one?.whole){const {text,avoid=[]}=promptParts(views.get(turn).answer.innerText);toPrompt(text,avoid.join('、'),aimsOf(turn)[b.dataset.aim]);}
+   else if(one)toPrompt(one.text,one.avoid.join('、'),aimsOf(turn)[b.dataset.aim]);
+  }
  };
- function toPrompt(words){
+ // ---------- where a prompt goes ----------
+ // A proposal is for a new picture or for the change of one, and nobody can read that from its words. So each has a button of its own, and it names the picture:
+ // the one that lies in the box or on the canvas, and those that came along with the last question that had some. The first aim is what one looks at.
+ const pictureHere=()=>{const id=studio?.picture()&&studio.current();return id&&data.jobs.find(j=>j.id===id&&j.result&&!j.archived_at)||null;};
+ function aimsOf(turn){
+  const fresh={label:'用來畫新圖',to:{}};if(!studio)return [fresh];
+  const seen=pictureHere(),base=!studio.home()&&!!slots[0]&&!usesText()&&(!studio.onWall()||!!prompt.value.trim()||ownPhoto(slots[0])),id=base?previous?.id:studio.home()?'':seen?.id,out=[];
+  if(base)out.push({label:!seen||seen.id===id?'用來改畫面上的圖':'用來改輸入框的圖',to:{here:true,name:'原本那張'}});
+  else if(id)out.push({label:'用來改畫面上的圖',to:{id,of:'result',family:familyOf(seen),name:'畫面上的圖'}});
+  const at=now.turns.indexOf(turn),asked=now.turns.slice(0,at+1).findLast(t=>t.pictures.length&&!t.cast),many=(asked?.pictures.length??0)>1;
+  asked?.pictures.forEach((picture,n)=>{
+   const from=asked.of?.[n];if(from&&from.id===id||!from&&!isBlob(picture))return; // Its bytes are not here yet.
+   const name='附上的'+(many?'第 '+(n+1)+' 張圖':'圖');out.push({label:'用來改'+name,to:{...from?{id:from.id,of:'result',family:from.family}:{},photo:isBlob(picture)?picture:null,name}});
+  });
+  return [...out,fresh];
+ }
+ // Fills the rows of buttons. They change with what lies in the box.
+ function aim(turn){
+  const v=views.get(turn);if(!v)return;
+  const aims=aimsOf(turn),words=(what,n)=>{const b=btn(what,()=>{},'button');b.dataset.do='prompt';b.dataset.aim=n;return b;};
+  for(const row of v.answer.querySelectorAll('.code-go')){
+   const only=!row.closest('.code').querySelector('pre'),key=JSON.stringify(only?'only':aims.map(a=>a.label));if(row.dataset.key===key&&row.childElementCount)continue;
+   row.dataset.key=key;if(only)row.replaceChildren(words('加進「不要出現」',0));
+   else if(aims.length<5)row.replaceChildren(...aims.map((a,n)=>words(a.label,n)));
+   else{const more=make('details'),say=make('summary','button','改附上的圖…');more.append(say,...aims.map((a,n)=>words(a.label,n)).filter((_,n)=>aims[n].label.includes('附上')));row.replaceChildren(...aims.map((a,n)=>words(a.label,n)).filter((_,n)=>!aims[n].label.includes('附上')),more);}
+  }
+  // An answer without a block: the one prompt in it, in the words that will be taken. Of a whole answer nobody knows for which picture it is, so it goes where one is.
+  const one=turn.answer&&!v.deeds.hidden?v.one:null,told=!one||one.whole?'':[one.text&&'提示詞：'+one.text,one.avoid.length?'不要出現：'+one.avoid.join('、'):''].filter(Boolean).join('　'),labels=!one?[]:one.whole?['整段放進提示詞']:!one.text?['加進「不要出現」']:aims.map(a=>a.label),key=JSON.stringify([labels,v.blocks.length>1&&told]);
+  if(v.deeds.dataset.key===key)return;v.deeds.dataset.key=key;for(const e of [...v.deeds.children].slice(1,-1))e.remove();
+  const say=v.blocks.length>1&&told?[make('p','quiet',shorten(told,60))]:[];
+  v.deeds.firstChild.after(...say,...labels.map((label,n)=>{const b=words(label,n);b.className='text-action';return b;}));
+ }
+ const aimAll=()=>{if(!panel.hidden)for(const turn of views.keys())aim(turn);};
+ function toPrompt(text,avoid,aim){
   if(matchMedia('(max-width:1180px)').matches)close(false); // The panel lies over the box there.
-  studio.toBox();replacePrompt(words.trim(),'已放進提示詞，還沒開始畫。',null);caret();prompt.scrollTop=0;
+  if(text.trim())void takeNext(text.trim(),{chat:true,...aim?.to},avoid?[['avoid',avoid]]:[]).then(()=>{prompt.scrollTop=0;});else if(avoid)moreToAvoid(avoid);
  }
  // Puts the conversation of the moment on the panel.
  function render(){
@@ -713,7 +797,7 @@ function createTalk(){
   const soonest=nobody&&Date.now()-since.get(turn.ask)<60000;
   if(!turn.answer&&before&&!soonest)fallBack(turn,before,stopped||cut||nobody&&since.has(turn.ask)); // It brings the id of the earlier answer back too. The one that has to be stopped is in asked.
   else if(!turn.answer&&stopped&&signal.aborted&&!turn.cast&&now===talk&&!box.value.trim()&&!pictures.length&&!pending){ // As if it had not been sent.
-   gone=true;talk.turns.splice(talk.turns.indexOf(turn),1);views.get(turn)?.node.remove();views.delete(turn);box.value=turn.question;turn.pictures.forEach((blob,i)=>hold(blob,turn.told?.[i]));
+   gone=true;talk.turns.splice(talk.turns.indexOf(turn),1);views.get(turn)?.node.remove();views.delete(turn);box.value=turn.question;turn.pictures.forEach((blob,i)=>hold(blob,turn.told?.[i],null,turn.of?.[i]));
   }
   live.add(turn);const kept=keep(talk,turn,gone).then(ok=>{if(ok||gone)live.delete(turn);free();});
   if(next){void ask(next,null,false,talk,whole?[]:[asked,...mine.instead]);return;}
@@ -768,7 +852,7 @@ function createTalk(){
   pressed=null;
   const question=box.value.trim();if(!question&&!pictures.length)return;
   if(pictures.some(x=>x.waits&&!noctqShared.pictures.here(x.waits.name))){toast('照片還沒傳到。等它出現，或先移除它再送出。');return;}
-  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob??{name:x.waits.name,w:x.waits.w,h:x.waits.h}),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
+  const turn={id:crypto.randomUUID(),question,pictures:pictures.map(x=>x.blob??{name:x.waits.name,w:x.waits.w,h:x.waits.h}),...(pictures.some(x=>x.told)?{told:pictures.map(x=>x.told)}:{}),...(pictures.some(x=>x.of)?{of:pictures.map(x=>x.of)}:{}),model:model.value,think:talkLevels.sent(model.value),...(whole?{whole}:{})};
   whole=false;
   if(!now.turns.length){log.replaceChildren();listing++;}
   words.asked();now.turns.push(turn);box.value='';letGo();log.append(build(turn).node);if(run)cutIn(turn);else void ask(turn);toTop(turn);remember();back();
@@ -824,14 +908,15 @@ function createTalk(){
   const ghosts=sources.map(()=>make('div','ref is-coming'));el('talkPictures').append(...ghosts);
   pending++;renderForm();showTiles();
   adding=adding.then(async()=>{
-   let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob,s.told);}catch{bad++;ghosts[n].remove();}}
+   let bad=0;for(const [n,s] of sources.entries()){try{const blob=await smaller(typeof s==='function'?await s():s);ghosts[n].remove();hold(blob,s.told,null,s.of);}catch{bad++;ghosts[n].remove();}}
    pending--;misses+=bad;showTiles();if(bad)toastError('有 '+bad+' '+what+'讀不到，沒有加入。');renderForm();caret(box);
   });
  }
  // told: what was asked for when it was drawn. That stands for the picture when it has no room any more.
  // waits: its name and size, when the bytes are still on another device or on the workbench.
- function hold(blob,told='',waits=null){
-  const x={blob,told:told??'',waits,at:Date.now()},tile=x.tile=make('div','ref has-file'),view=thumb(blob??waits,got=>{x.blob=got;x.waits=null;if(pictures.includes(x)){keepPictures();noctqShared.tell();}}),off=btn('×',()=>{drop(x);caret(box);},'ref-remove');
+ // of: {id, family} of the job that drew it, so that a proposal can change this very picture.
+ function hold(blob,told='',waits=null,of=null){
+  const x={blob,told:told??'',waits,of:of??null,at:Date.now()},tile=x.tile=make('div','ref has-file'),view=thumb(blob??waits,got=>{x.blob=got;x.waits=null;if(pictures.includes(x)){keepPictures();noctqShared.tell();}}),off=btn('×',()=>{drop(x);caret(box);},'ref-remove');
   off.ariaLabel=off.title='移除這張圖';tile.append(view,off);pictures.push(x);el('talkPictures').append(tile);showTiles();keepPictures();
  }
  function drop(x){pictures=pictures.filter(p=>p!==x);URL.revokeObjectURL(x.tile.querySelector('img').src);x.tile.remove();showTiles();keepPictures();}
@@ -839,11 +924,12 @@ function createTalk(){
  function letGo(){for(const x of pictures)URL.revokeObjectURL(x.tile.querySelector('img').src);pictures=[];el('talkPictures').replaceChildren();showTiles();keepPictures();}
  const shownPicture=()=>{const photo=el('canvasPhoto');return !photo.hidden&&photo.complete&&photo.naturalWidth?photo:null;},add=el('talkAdd');
  add.addEventListener('toggle',()=>{if(add.open)el('talkCanvas').disabled=!shownPicture();});
- el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo)attach([photo.getAttribute('src')===photo.dataset.of?photo:photo.dataset.of]);};
+ el('talkCanvas').onclick=()=>{const photo=shownPicture();add.open=false;if(photo){const source=photo.getAttribute('src')===photo.dataset.of?photo:photo.dataset.of;attach([Object.assign(()=>source,{of:placeIn(pictureHere())})]);}};
+ const placeIn=j=>j?{id:j.id,family:familyOf(j)}:null;
  // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
  function bring(ids){
   const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();
-  if(some.length)attach(some.map(id=>{const j=everyJob().find(x=>x.id===id);return Object.assign(async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();},{told:j?asked(j):''});}),'張圖');
+  if(some.length)attach(some.map(id=>{const j=everyJob().find(x=>x.id===id);return Object.assign(async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();},{told:j?asked(j):'',of:placeIn(j)});}),'張圖');
   if(some.length<ids.length)toast('沒畫成的沒有圖，所以沒有加入。');
  }
  // The library is where they are chosen, with its search, its folders and all that is older.
@@ -879,7 +965,7 @@ function createTalk(){
  function open(focus=true){
   studio.info(false);studio.library(false);el('styleAnswer').hidden=true;
   if(panel.hidden){panel.hidden=false;if(log.childElementCount){log.scrollTop=place;seeEnd();look();}else render();}
-  opener.classList.remove('news');metricsNext=0;void refreshHardware();tick();light();remember();count();if(focus)caret(box,el('talkClose'));
+  opener.classList.remove('news');metricsNext=0;void refreshHardware();tick();light();remember();count();aimAll();if(focus)caret(box,el('talkClose'));
  }
  function close(focus=true){place=log.scrollTop;panel.hidden=true;light();remember();leave();if(focus)opener.focus({preventScroll:true});}
  // The model leaves the card with the panel. An answer that is still written comes to its end first.
@@ -925,7 +1011,7 @@ function createTalk(){
  if(owed){
   pending++;
   adding=(async()=>{
-   const left=await store('readonly',s=>s.get(DRAFT+last.tab)).catch(()=>null),kept=left?.pictures??[],had=owed;pending--;owed=0;kept.forEach((blob,i)=>hold(blob,left.told?.[i]));
+   const left=await store('readonly',s=>s.get(DRAFT+last.tab)).catch(()=>null),kept=left?.pictures??[],had=owed;pending--;owed=0;kept.forEach((blob,i)=>hold(blob,left.told?.[i],null,left.of?.[i]));
    if(kept.length<had)void noctqShared.ready.then(()=>adding).then(()=>{if(pictures.length<had)toastError('剛才附上的圖片沒有留下來，請再加一次。');});renderForm();
   })();
  }
@@ -949,6 +1035,6 @@ function createTalk(){
  // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
  {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {going,tick,bring,bulk,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
+ return {going,tick,bring,bulk,aim:aimAll,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }
 if(LARGE.length)talk=createTalk();

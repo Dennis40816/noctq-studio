@@ -130,15 +130,106 @@ function baseOf(line){
 }
 const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩两三四五六七八九十]|[圖图]|[無无])[\s*_」』】)）]*(?:[，,。；;｜|]|\s(?!的底))[\s*_]*(.+)$/i; // Some models write all of it in one line.
 // A line that only says what comes next, and the same words in front of the prompt itself.
-const LABEL=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:新的?|new\s+)?(?:提示[詞词]|prompt)(?:如下)?[\s*_]*[:：]?[\s*_]*/i,isLabel=line=>LABEL.test(line)&&!line.replace(LABEL,'').trim();
-const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
-// The line that names what is to be left out. It stands first or last among the words of the block.
-const AVOID_LINE=/^[\s>*_`#•-]*(?:不要出[現现]|排除[詞词]|negative(?: prompt)?|exclude)[\s*_]*[:：][\s*_]*(.*)$/i;
-function avoidOf(text){
- const lines=text.split('\n'),at=[0,lines.length-1].find(n=>AVOID_LINE.test(lines[n])),rest=lines.filter((_,n)=>n!==at).join('\n').trim();
- if(at===undefined||!rest)return {text};
- const said=AVOID_LINE.exec(lines[at])[1].replace(/[。.*_`\s]+$/,'');
- return {text:rest,avoid:/^(?:無|无|没有|沒有|不用|不需要|none|-)?$/i.test(said)?[]:said.split(/[、,，;；]/).map(w=>w.trim()).filter(Boolean)};
+const LABEL=/^[\s>*_`#•【-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:(?:新的?|new|正面|正向|主要?|完整|最終|最终|生圖|生图|繪圖|绘图|畫圖|画图|中文|英文|positive|main|final)\s*)*(?:提示[詞词](?:主[體体])?|prompt)(?:\s?[（(][^（()）\n]{0,30}[)）])?(?:如下)?[\s*_】]*[:：]?[\s*_]*/i;
+const labelOf=text=>LABEL.exec(text.slice(0,120))?.[0]??'',isLabel=line=>{const said=labelOf(line);return !!said&&!line.slice(said.length).trim();};
+const bare=text=>{const at=text.indexOf('\n'),said=labelOf(text);return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
+// Reads what a model proposes: the words of the picture, and apart from them what must not be seen in it. The chat and the diagnosis use this one reader.
+// A label counts at the start of a line, with a colon, alone on its line, or in brackets. So a sentence that only has such words in it stays whole.
+const OUT_NOUN='(?:(?:負面|负面|反向|負向|负向|反面|拒絕|拒绝|排除)(?:的)?(?:提示)?(?:關鍵|关键)?[詞词字]|(?:負面|负面|反向|負向|负向)(?:提示|描述)|(?:提示[詞词]|prompt)\\s?[（(](?:負面|负面|反向|negative)[)）]|negative[ _-]?(?:prompts?|words|terms))';
+const OUT_VERB='(?:(?:不要|避免|禁止|不希望|不想看到)出[現现](?:的)?(?:東西|东西|內容|内容|元素|[詞词])?|避免|排除(?:項目|项目|內容|内容)?|負面|负面|反向|negatives?|excludes?|avoid)';
+const OUT_NAME=OUT_NOUN+'|'+OUT_VERB,ASIDE='(?:\\s?[（(【][^（()）【】\\n]{0,30}[)）】])?',COLON='[:：﹕]';
+const OUT_HEAD=new RegExp('^[\\s>*_`#•\\-【\\[]*(?:\\d{1,3}[.)、]\\s*)?([\\s*_`#【\\[]*)(?:(?:以下|下面)是?)?(?:('+OUT_NOUN+')|'+OUT_VERB+')'+ASIDE+'(?:如下)?([\\s*_`】\\]]*)('+COLON+'?)[\\s*_`]*','i');
+const OUT_INSIDE=new RegExp('(?:[。.！!；;][\\s*_【]{0,6}(?:'+OUT_NAME+')|[，,、\\s][*_【]{0,4}'+OUT_NOUN+')'+ASIDE+'[\\s*_】]{0,6}'+COLON,'gi');
+// The label at the start of this line, or null. noun: no picture has such a word by itself. rest: what follows it.
+function outHead(line){
+ const text=line.trim(),m=OUT_HEAD.exec(text.slice(0,100));if(!m)return null;
+ const rest=text.slice(m[0].length).trim(),noun=!!m[2],closed=!!m[4]||m[3].includes('】')||m[3].includes(']')||noun&&/\*\*|__/.test(m[1]+text.slice(0,4))&&/\*\*|__/.test(m[3]);
+ return closed||!rest?{noun,rest,colon:closed}:null;
+}
+const signsIn=(text,sign)=>text.split(sign).length-1;
+// Words in quotation marks that did not end yet: they stand in the picture.
+const inQuotes=(before,after)=>[['「','」'],['『','』'],['“','”'],['《','》']].some(([a,b])=>signsIn(before,a)>signsIn(before,b)&&after.includes(b))||signsIn(before,'"')%2===1&&after.includes('"');
+const WRITTEN=/(?:寫|写|字|標語|标语|牌|說|说|says?|reads?|sign|words|text)[^。.]{0,30}[:：]\s*$/i; // What follows such a line is written in the picture.
+const OTHER_LABEL=/^[\s*#>_\-]*(?:[^\s:：,，、。()（）[\]*]{1,8}|[a-z][a-z ]{0,20})[\s*_]{0,4}[:：]/i,isBullet=line=>/^\s*(?:[-*+•]|\d{1,2}[.)])\s/.test(line),goesOn=line=>/[、,，;；]\s*$/.test(line);
+function itemsOf(text){
+ const clean=text.trim().replace(/^[\s*_`]+|[\s*_`。.]+$/g,'');if(/^(?:無|无|没有|沒有|不用|不需要|none|n\/a|-)?$/i.test(clean))return [];
+ const seen=new Set();
+ return clean.split(/[、,，;；。\n]/).map(part=>{
+  let word=part.trim().replace(/^[-*+•>_`\s]+|^\d{1,2}[.)]\s+|[*_`\s]+$/g,'').replace(/^(?:以及|或是|或者|and |or )/i,'').replace(/[.\s]+$/,'');
+  if(/^[「『“"].*[」』”"]$/.test(word))word=word.slice(1,-1);
+  if(signsIn(word,'(')!==signsIn(word,')')||/^\(.*\)$/.test(word))word=word.replace(/^\(+|(?::\d*\.?\d+)?\)+$/g,''); // Weights such as (text, logo:1.3) are of other programs.
+  return word.trim();
+ }).filter(word=>word&&!/^\d+$/.test(word)&&!seen.has(word.toLowerCase())&&seen.add(word.toLowerCase()));
+}
+// A short sentence behind the list can belong to it. One that says how something is to look belongs to the picture.
+function listEnd(text){
+ const at=text.search(/。(?=\s*[^\s*_`。])/),rest=at<0?'':text.slice(at+1).trim();
+ return at<0||rest.length<=8&&!/要|保持|維持|维持|是|有|呈/.test(rest)?[text,'']:[text.slice(0,at),rest];
+}
+// {text, avoid}. avoid is missing when nothing is said about it, and [] when it says that there is nothing. text is empty when these are nothing but exclusions.
+function promptParts(text){
+ const lines=text.split('\n'),kept=[],out=[];let found=false;
+ for(let at=0;at<lines.length;){
+  const line=lines[at],head=outHead(line),said=kept.some(l=>l.trim());let taken=0,rest='';
+  if(head&&!inQuotes(kept.join('\n'),lines.slice(at).join('\n'))){
+   let end=at+1,words=[head.rest];const next=()=>{let k=end;while(k<lines.length&&!lines[k].trim())k++;return k;};
+   if(!head.rest){
+    const from=next();
+    if(from<lines.length&&!outHead(lines[from])&&!isLabel(lines[from])){
+     const list=isBullet(lines[from]);end=from+1;words=[lines[from]];
+     // With a list, or behind the words of the picture, all lines up to the next gap belong to it. In front of them one line does, unless it goes on.
+     for(let k=list?next():end;k<lines.length&&lines[k].trim()&&!outHead(lines[k])&&(list?isBullet(lines[k]):(said||goesOn(words.at(-1)))&&!OTHER_LABEL.test(lines[k]));k=list?next():end){words.push(lines[k]);end=k+1;}
+    }
+   }else while(goesOn(words.at(-1))&&end<lines.length&&lines[end].trim()&&!outHead(lines[end]))words.push(lines[end++]);
+   if(!head.rest&&words.length===1&&!words[0]&&!head.colon)words=null;
+   // "不要出現：狗" can also be written on a sign.
+   if(words&&!head.noun){
+    let k=kept.length-1;while(k>=0&&kept[k].trim()&&!WRITTEN.test(kept[k]))k--;
+    const after=lines[end];
+    if(k>=0&&kept[k].trim()||kept.at(-1)?.trim()&&after?.trim()&&!OTHER_LABEL.test(after)&&!isLabel(after))words=null;
+   }
+   if(words){const [list,more]=words.length===1?listEnd(words[0]):[words.join('\n'),''];out.push(...itemsOf(list));rest=more;taken=end-at;}
+  }
+  if(taken){found=true;if(rest)kept.push(rest);at+=taken;continue;}
+  // All of it in one line, as some models write it: a sentence, and then the label.
+  let cut=-1;for(const m of line.matchAll(OUT_INSIDE)){
+   const from=m.index+1,before=line.slice(0,from);if(inQuotes(kept.join('\n')+before,line.slice(from))||/(?:寫|写|標|标|牌|說|说|says?|reads?)[^。.「『“"]{0,20}[:：][^」』”"]*$/i.test(before))continue;
+   cut=from;break;
+  }
+  if(cut>=0){
+   let end=at+1;const words=[line.slice(cut).replace(/^[\s*_]+/,'')];words[0]=words[0].slice(words[0].search(/[:：﹕]/)+1);while(goesOn(words.at(-1))&&end<lines.length&&lines[end].trim()&&!outHead(lines[end]))words.push(lines[end++]);
+   const [list,more]=words.length===1?listEnd(words[0]):[words.join('\n'),''];out.push(...itemsOf(list));found=true;
+   kept.push((line.slice(0,cut).replace(/[\s*_，,、]+$/,'')+(more?' '+more:'')).trim());at=end;continue;
+  }
+  kept.push(line);at++;
+ }
+ if(!found)return {text:bare(text.trim())};
+ const rest=bare(kept.join('\n').replace(/\n{3,}/g,'\n\n').trim()).replace(/^[\s*_【]*(?:正面|正向|positive)[\s*_】]*[:：][\s*_]*/i,''),seen=new Set();
+ return {text:isLabel(rest)?'':rest,avoid:out.filter(w=>!seen.has(w.toLowerCase())&&seen.add(w.toLowerCase()))};
+}
+// The field of a new picture. now: what stands there, null for the usual words. The usual ones that are still there stay, and nothing is there twice. add: his own stay too, else the new ones take their place.
+function leftOut(now,usual,words,add=false){
+ const parts=text=>text.split(/[,，、;；\n]/).map(w=>w.trim()).filter(Boolean),low=w=>w.toLowerCase(),mine=now??usual,known=new Set(parts(usual).map(low)),there=new Set(parts(mine).map(low));
+ const base=add?mine.trim():[...known].every(w=>there.has(w))?usual:parts(mine).filter(w=>known.has(low(w))).join('，'),had=new Set(parts(base).map(low));
+ const all=[base,...words.filter(w=>!had.has(low(w)))].filter(Boolean).join('，');return all===usual?null:all;
+}
+// What was added to the usual words, or all of it when they were changed.
+const addedOut=(now,usual)=>now===null?'':(usual&&now.trim().startsWith(usual)?now.trim().slice(usual.length).replace(/^[\s,，、;；]+/,'').replaceAll('，','、'):now.trim());
+// Of a diagnosis: a block with nothing else in it is the prompt itself.
+const avoidOf=text=>{const parts=promptParts(text);return parts.text?parts:{text};};
+// A block that has only exclusions, by its own words, its name, or the line right above it. Gives them, or null.
+const plainEnd=block=>['words','heading'].includes(block?.kind)?block.text.split('\n').at(-1).trim():'';
+const callsOut=line=>{const head=outHead(line);return !!head&&!head.rest||/[:：][\s*_]*$/.test(line)&&new RegExp(OUT_NOUN,'i').test(line)&&!new RegExp('(?:沒有|没有|不用|不需要|without|no)\\s?(?:'+OUT_NOUN+')','i').test(line)&&!/提示[詞词]|prompt/i.test(line.replace(new RegExp(OUT_NOUN,'gi'),''));}; // A line that names both says what the next words are of neither.
+const EXPLAINS=/因為|因为|可以|如果|所以|工作台|欄|栏|建議|建议|because|you can|\bif\b/i; // Not a list, but a sentence about it.
+function onlyOut(blocks,at){
+ const block=blocks[at],above=callsOut(plainEnd(blocks[at-1])),list=words=>words.length&&words.every(w=>w.length<=40&&!EXPLAINS.test(w))?words:null;
+ if(block.kind==='code'){
+  const named=!!block.lang&&outHead(block.lang)?.rest==='';if(!named&&!PLAIN_CODE.test(block.lang))return null; // Some other file.
+  const parts=promptParts(block.text);if(parts.avoid)return parts.text?null:parts.avoid;
+  return parts.text===block.text.trim()&&(above||named)?itemsOf(block.text):null;
+ }
+ if(block.kind==='words'){const parts=promptParts(block.text);return parts.avoid&&!parts.text&&(parts.avoid.length||!callsOut(plainEnd(block)))?parts.avoid.length?list(parts.avoid):[]:above&&!parts.avoid&&!/[。！？!?].*\S/.test(block.text)?list(itemsOf(block.text)):null;}
+ return block.kind==='list'&&above?list(itemsOf(block.items.map(i=>i.text).join('\n'))):null;
 }
 // The line with the settings to change. They come as [key, value], and what cannot be read comes back as it was written.
 const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
@@ -173,7 +264,7 @@ function advice(text){
 // Finds the new prompt in an answer: the last block that begins with the line about the base, or has that line above it, or else the last block.
 // cast: {tag: {id, of}} of the pictures one can go on from. now: the one that was looked at. ended: no more words come, so a block without its end counts too.
 function nextOf(blocks,{cast={},now='',ended=true}={}){
- const codes=blocks.map((b,at)=>({b,at})).filter(({b})=>b.kind==='code'&&(b.closed||ended)&&b.text.trim()).reverse();
+ const codes=blocks.map((b,at)=>({b,at})).filter(({b,at})=>b.kind==='code'&&(b.closed||ended)&&b.text.trim()&&!onlyOut(blocks,at)).reverse();
  const found=(at,said,text)=>{
   if(said==='0'&&!cast[0]&&cast[1])said='1'; // The first picture was made here.
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.

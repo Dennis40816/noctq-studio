@@ -3476,7 +3476,10 @@ const stepsBack=()=>!!wordsBack&&prompt.value===wordsBack.now&&(!!wordsBack.draf
 // Also after a change by hand or a reload: the sentence that a written text was made from is never lost.
 const cameFrom=()=>written?.from&&reviewed()&&written.from!==prompt.value.trim()?written.from:'',canGoBack=()=>stepsBack()||!!cameFrom();
 function putWords(text,mark){wordsBack={text:prompt.value,mark:written,now:text,undone:false};written=mark;prompt.value=text;prompt.dispatchEvent(new Event('input',{bubbles:true}));}
-function goBack(){if(!stepsBack()){putWords(cameFrom(),null);wordsBack.undone=true;fitWriting();return;}const {text,mark,undone,draft}=wordsBack;if(draft)return studio.exchange(draft,!undone);putWords(text,mark);wordsBack.undone=!undone;fitWriting();}
+function goBack(){if(!stepsBack()){putWords(cameFrom(),null);wordsBack.undone=true;fitWriting();return;}const {text,mark,undone,draft,fields}=wordsBack;if(draft)return studio.exchange(draft,!undone);const had=avoidFields();putWords(text,mark);wordsBack.undone=!undone;if(fields){wordsBack.fields=had;putFields(fields);}fitWriting();}
+// What must not be seen came along with the words, so it goes back with them.
+const avoidFields=()=>({negative:wantedNegative,avoid:wantedAvoid,write:writes.avoid});
+function putFields(f){wantedNegative=f.negative;wantedAvoid=f.avoid;writes.avoid=f.write;renderNegative();count();save();}
 function replacePrompt(text,message,mark=written){
  const old=prompt.value,before=written;
  putWords(text,mark);toast(message,()=>{if(prompt.value!==text)return toast('提示詞已再次修改，沒有復原。');putWords(old,before);wordsBack.undone=true;fitWriting();});
@@ -3500,7 +3503,7 @@ function takeSettings(set){
   shape:v=>{const key=Object.keys(ASPECT_NAMES).find(k=>k===v||ASPECT_NAMES[k]===v);if(!key||!news)return false;noctqPlan.tap('shape');wantedAspect=key;renderChoices();},
   avoid:v=>{const words=v.split('、').filter(Boolean);
    if(!news){wantedAvoid=words.join('、');writes.avoid=true;return;}
-   const usual=new Set(negativePrompt.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase())),more=words.filter(w=>!usual.has(w.toLowerCase()));wantedNegative=more.length?[negativePrompt.trim(),...more].filter(Boolean).join('，'):null;},
+   wantedNegative=leftOut(wantedNegative,negativePrompt.trim(),words);},
   write:()=>{},
  };
  const ORDER=['style','strength'],at=key=>ORDER.indexOf(key); // The strength is of the style that comes with it.
@@ -3509,37 +3512,56 @@ function takeSettings(set){
 }
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
 // name, id, of, family: which picture. Without an id a new picture is drawn. set: the settings that go along, as [key, value] of settingsOf(). All others stay.
-async function takeNext(text,{name='',id='',of='',family=''}={},set=[]){
+// chat: any prompt of the conversation. here: for the picture that lies in the box, which stays with all that belongs to it. photo: a picture that was attached, when no job is known for it.
+async function takeNext(text,{name='',id='',of='',family='',chat=false,here=false,photo=null}={},set=[]){
  if(id&&!data.jobs.some(j=>j.id===id))await wholeFamily(family).catch(()=>{}); // It is older than what is loaded.
  let file=null,job=id&&of==='result'?data.jobs.find(j=>j.id===id&&j.result&&!j.missing&&!j.archived_at):null,gone='';
- if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
+ if(!job&&photo){file=new File([photo],name+'.png',{type:photo.type});id='';}
+ else if(id&&!job)try{if(of==='result')throw Error();file=await priorFile('/'+of+'/'+id,name+'.png');}catch{gone=name;}
  const before=snapshotDraft(),was=studio.current(),wall=studio.onWall(),writing=studio.making();
- const change=!!(job||file||gone&&slots[0]&&!studio.home());studio.goFor(change?'change':'new');const other=studio.box(change?'new':'change'),mine=snapshotDraft(),area=!!regionFile;epoch++; // Each kind has its own sentence, and the other one is not touched.
+ const change=!!(job||file||here||gone&&slots[0]&&!studio.home()),fields=avoidFields();studio.goFor(change?'change':'new');const other=studio.box(change?'new':'change'),mine=snapshotDraft(),area=!!regionFile;epoch++; // Each kind has its own sentence, and the other one is not touched.
  // The words are written for this one picture. A second picture and a wider format of an older draft would make another edit of it.
- const rest=!id||gone?[]:[slots[1]&&'參考圖',size.value&&'延伸的範圍'].filter(Boolean);if(rest.length){setSlot(1);el('file2').value='';size.value='';}
+ const rest=!id&&!file||gone?[]:[slots[1]&&'參考圖',size.value&&'延伸的範圍'].filter(Boolean);if(rest.length){setSlot(1);el('file2').value='';size.value='';}
  if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
  else if(file){
   // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
   const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
- }else if(!change)intent='edit';
+ }else if(here){if(!studio.making()&&studio.onWall())studio.toBase();}else if(!change&&!chat)intent='edit';
  const wish=Object.fromEntries(set),{done,missed}=takeSettings(set);
  // Its words are finished, so nobody writes more, unless that is what it proposes. What an edit leaves out is in them already.
- putWords(text,wish.write==='on'?null:{text,...(change&&'avoid' in wish&&wantedAvoid.trim()?{avoid:wantedAvoid.trim()}:{})});
- if(wish.write){writes[writeKind()]=wish.write==='on';wroteAs=null;if(change)writes.avoid=wish.write==='on';}controls(true);renderNegative();count();save();
+ // A prompt of the conversation is no more than what somebody typed: the writer does with it, and with what an edit leaves out, what it always does.
+ putWords(text,chat||wish.write==='on'?null:{text,...(change&&'avoid' in wish&&wantedAvoid.trim()?{avoid:wantedAvoid.trim()}:{})});
+ if(wish.write){writes[writeKind()]=wish.write==='on';wroteAs=null;if(change)writes.avoid=wish.write==='on';}if('avoid' in wish)wordsBack.fields=fields;controls(true);renderNegative();count();save();
  studio.library(false);studio.info(false);if(file)studio.source();else studio.make(true);
  if(caret())prompt.setSelectionRange(text.length,text.length);
- toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(done.length?'設定改了：'+done.join('、')+'。':'')+(missed.length?'沒有改到：'+missed.join('、')+'。':''),back);
+ if(chat)toast((gone?after(gone)+'已經不在。':'')+(change?here?'已放進輸入框，底圖沒有換。':'已放進輸入框，底圖是'+name+'。':'已放進輸入框，會畫新圖。')+avoidSaid(wish.avoid,change)+'還沒開始畫。'+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':''),back);
+ else toast((gone?after(gone)+(change?'已經不在，底圖沒有換。文字已放進輸入框。':'已經不在。文字已放進輸入框，會畫新圖。'):name?'已放進輸入框，底圖是'+name+'。還沒開始畫。':'已放進輸入框，會畫新圖。還沒開始畫。')+(rest.length?'原本的'+rest.join('和')+'先拿掉了。':'')+(area&&!regionFile?'舊選區已移除。':'')+(done.length?'設定改了：'+done.join('、')+'。':'')+(missed.length?'沒有改到：'+missed.join('、')+'。':''),back);
  el('form').addEventListener('submit',()=>{if(undoAction===back)hideToast();},{once:true}); // Now it is drawn.
  // The draft of before, and the screen of before: all pictures, the one that was looked at, or the box.
  // Words that were typed since then stay one press away, in the box that they were typed in.
  function back(){
-  const typed=studio.box(mine.kind),aside=studio.box(other.kind),later=(d,now)=>({text:d.text,mark:d.written,now,undone:true}),more=typed.text.trim()&&typed.text!==text;
-  putDraft(mine);if(more)wordsBack=later(typed,mine.text);
+  const had=avoidFields(),typed=studio.box(mine.kind),aside=studio.box(other.kind),later=(d,now)=>({text:d.text,mark:d.written,now,undone:true}),more=typed.text.trim()&&typed.text!==text;
+  putDraft(mine);if(more){wordsBack=later(typed,mine.text);if('avoid' in wish)wordsBack.fields=had;}
   studio.lay(aside.text!==other.text?{...other,back:later(aside,other.text)}:other);
   if(before.kind==='new')studio.goFor('new');else{const j=data.jobs.find(j=>j.id===was);if(wall)studio.toWall();else if(j)studio.show(j);if(writing)studio.make(true);}
   fitWriting();toast('已復原原本的草稿。'+(more?'剛才多寫的字，在'+(studio.kind()===mine.kind?'':mine.kind==='new'?'主頁的':'改圖的')+'輸入框按「重做」就會回來。':''));
  }
+}
+// Says where the exclusions went, and when they do nothing. Without new ones, those of before still count.
+function avoidSaid(words,change){
+ const now=change?wantedAvoid.trim():addedOut(wantedNegative,negativePrompt.trim());
+ if(!words)return now?'原本寫的「不要出現」還在：'+shorten(now,40)+'。':'';
+ return '不要出現：'+shorten(words,60)+(change?!avoidInEdit()?'（寫了要改什麼才會用到）':avoidWaits()&&!writesDetails()?'（補寫關著，這次用不到）':'，由補寫避開':'')+'。';
+}
+// Exclusions without a prompt: they come to those that are there, and the words in the box stay as they are.
+function moreToAvoid(said){
+ if(!studio.home()&&!slots[0])studio.goFor('new');
+ const had=avoidFields(),words=said.split('、').filter(Boolean),news=usesText();touchComposer();
+ if(news)wantedNegative=leftOut(wantedNegative,negativePrompt.trim(),words,true);
+ else{const own=new Set(wantedAvoid.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase()));wantedAvoid=[wantedAvoid.trim(),...words.filter(w=>!own.has(w.toLowerCase()))].filter(Boolean).join('、');writes.avoid=true;}
+ if(!news)studio.make(true);renderNegative();count();save();planAhead();
+ toast((news?'畫新圖時':'改這張時')+avoidSaid(said,!news),()=>{putFields(had);planAhead();});
 }
 // The body of a job, up to the choices that only matter once a picture is drawn.
 const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():[];
@@ -4673,6 +4695,7 @@ function createStudio(){
  el('circleOpen').onclick=()=>el('drawOpen').click();el('circleOpen').title='只改圈起來的地方';
  // The bar, and what stands above the words. While a picture is edited, the box itself says when it would change another one.
  function renderNext(){
+  talk?.aim();
   const on=resultView&&!job.archived_at,j=editable(),words=shorten(wordsFor(j),120),here=wall||!j||ours(j);
   desktop.classList.toggle('looking',on&&!making);el('backToLook').hidden=!making;
   const editing=!!slots[0]&&intent==='edit',other=editing&&on&&previous?.id!==job.id,why=other&&!pinned()?tied():'';

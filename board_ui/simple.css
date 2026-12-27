@@ -28,6 +28,7 @@
 #setRow .chip:not([hidden]){display:inline-flex;align-items:center;gap:var(--s1)}
 #setRow .chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis} /* The words give way, never the cross behind them. */
 #setRow .chip[data-odd=negative]{max-width:144px} /* A list as long as somebody likes. It is read whole in the settings, and the others keep their room beside it. */
+#setRow #oddThings:not(:has(~.chip:not([hidden])))>.chip[data-odd=negative]:only-child{max-width:100%} /* Alone it has all of the line. */
 /* No room for all of it, see fitBox() in howto.js: first the signs become a number, then the line of the details goes, then the row of pictures. The words stay. */
 [data-low] #oddRow,[data-low]:not([data-low="1"]) #form>#addsRow:not(.ready),:is([data-low="3"],[data-low="4"]) #homeRow,[data-low="4"]>.composer>:is(#homeLow,#nextRow){display:none}
 [data-low="3"] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
