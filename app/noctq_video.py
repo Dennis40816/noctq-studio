@@ -22,6 +22,7 @@ import shutil
 import threading
 import time
 import uuid
+from collections import OrderedDict
 
 from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps
@@ -775,7 +776,8 @@ def render():
 def mount_video(app, board):
     if not CONFIG.video_models:
         return
-    videos = board.videos = Videos(board)
+    videos, covers = Videos(board), OrderedDict()  # {(video, picture, width): (when it was changed, WebP)}
+    board.videos = videos
 
     def one(req):
         item = videos.items.get(req.match_info['id'])
@@ -894,7 +896,22 @@ def mount_video(app, board):
         item = one(req)
         if item['state'] in BUSY:
             return board.error(409, '這支影片正在做，請先停止。')
-        return board.reply({'ok': True, 'gone': await videos.delete(item)})
+        gone = await videos.delete(item)
+        for key in [key for key in covers if key[0] == item['id']]:
+            del covers[key]
+        return board.reply({'ok': True, 'gone': gone})
+
+    async def small(item, place, width):
+        """A copy for the tiles and the poster, in memory only. The picture itself can have many megabytes."""
+        key, changed = (item['id'], place.name, width), place.stat().st_mtime_ns
+        kept = covers.get(key)
+        if not kept or kept[0] != changed:
+            kept = covers[key] = changed, await asyncio.to_thread(board.make_thumb, place, width)
+            while sum(len(data) for _, data in covers.values()) > board.THUMBS_MOST and len(covers) > 1:
+                covers.popitem(last=False)
+        if key in covers:
+            covers.move_to_end(key)
+        return web.Response(body=kept[1], content_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
     async def file(req):
         item, name = one(req), req.match_info['file']
@@ -903,6 +920,8 @@ def mount_video(app, board):
             await asyncio.to_thread(noctq_reel.last, videos.place(item) / 'video.mp4', place)
         if not place.is_file():
             raise web.HTTPNotFound()
+        if name.endswith('.png') and req.query.get('w', '').isdecimal():
+            return await small(item, place, min(2048, max(96, int(req.query['w']))))
         head = {'Content-Disposition': f"attachment; filename=\"noctq-{item['id'][:8]}.mp4\""} if req.query.get('save') == '1' else {}
         return web.FileResponse(place, headers={'Cache-Control': 'private, max-age=3600', **head})
 

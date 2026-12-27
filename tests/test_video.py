@@ -579,6 +579,20 @@ class Page(unittest.TestCase):
         self.assertTrue(wait(home / two), 'the next start does it too')
         self.assertTrue((home / lost / 'video.mp4').is_file(), 'a film that only lost its note stays')
 
+    def test_the_covers_are_small_copies(self):
+        jid = self.ask(way='lively', picture=png((1920, 1440)))
+        self.until(jid, 'done')
+
+        def cover(more=''):
+            code, data = self.lab.call(f'/api/videos/{jid}/first.png{more}', raw=True)
+            self.assertEqual(code, 200)
+            picture = Image.open(io.BytesIO(data))
+            return picture.format, picture.size, len(data)
+        self.assertEqual([cover(more)[:2] for more in ('', '?w=640', '?w=1280')], [('PNG', (1920, 1440)), ('WEBP', (640, 480)), ('WEBP', (1280, 960))])
+        self.assertLess(cover('?w=640')[2], cover()[2])
+        self.lab.call(f'/api/videos/{jid}/delete', {})
+        self.assertEqual(self.lab.call(f'/api/videos/{jid}/first.png?w=640', raw=True)[0], 404)
+
     def test_half_an_emoji_does_not_take_the_page_away(self):
         jid = self.ask(way='lively', picture=None, words='貓 \ud83d')
         found = self.until(jid, 'done', 'failed')

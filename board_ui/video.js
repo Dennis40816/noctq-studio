@@ -169,7 +169,7 @@
  }
  const short=v=>v.state==='drawing'&&v.steps&&!v.note?'第 '+v.step+' / '+v.steps+' 步':{writing:'寫描述中',line:'排隊中',drawing:'製作中',written:'看描述',odd:'看描述',failed:'沒有完成',stopped:'已停止'}[v.state]||lasts(v);
  const part=v=>v.state==='drawing'&&v.steps?v.step/v.steps:0;
- const cover=v=>v.picture?at(v)+'/first.png':v.state==='done'?at(v)+'/end.png':v.ending?at(v)+'/ending.jpg':'';
+ const cover=(v,wide=640)=>v.picture?at(v)+'/first.png?w='+wide:v.state==='done'?at(v)+'/end.png?w='+wide:v.ending?at(v)+'/ending.jpg':''; // A small copy. The picture itself has some megabytes.
  const family=v=>videos.filter(o=>o.family===v.family).sort((a,b)=>a.at-b.at);
  const tiles=new Map();
  function works(){
@@ -245,7 +245,7 @@
  const slides=new Map();let shownMark='';
  function slide(v){
   const mark=v.state+'|'+v.id;let it=slides.get(v.id);if(it?.mark===mark)return it;
-  const box=make('div','slide'),src=cover(v);it={box,mark};
+  const box=make('div','slide'),src=cover(v,1280);it={box,mark};
   if(v.state==='done'){const film=make('video');film.controls=film.loop=film.playsInline=true;film.preload='metadata';if(src)film.poster=src;film.src=at(v)+'/video.mp4';box.append(film);it.film=film;}
   else{if(src){const img=make('img');img.src=src;img.alt='';box.append(img);}const note=make('div','note');it.told=make('p');it.bar=make('progress');note.append(it.told,it.bar);box.append(note);}
   slides.get(v.id)?.box.replaceWith(box);slides.set(v.id,it);return it;
