@@ -165,6 +165,36 @@ class Repository(unittest.TestCase):
         self.assertIn('a.md:1: private-word', out)
         self.assertNotIn('bird', (out + err).lower())
 
+    def commit(self):
+        self.git('add', '.')
+        self.git('-c', 'user.name=x', '-c', f'user.email=1+x{AT}users.noreply.github.com', 'commit', '-qm', 'm')
+
+    def test_a_worktree_uses_the_words_of_the_main_folder(self):
+        self.put('.gitignore', '.private-words.local\n/tree/\n')
+        self.put('a.md', 'project bluebird')
+        self.commit()
+        self.git('worktree', 'add', '-q', str(self.dir / 'tree'))
+        self.put('.private-words.local', 'bluebird\n')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(scan.main(['--root', str(self.dir / 'tree'), '--require-words']), 1)
+        self.assertIn('a.md:1: private-word', out.getvalue())
+
+    def test_a_clean_scan_is_noted_for_the_push(self):
+        note = self.dir / '.git/noctq_scanned'
+        self.put('a.md', 'fine')
+        self.commit()
+        self.run_scan()
+        self.assertFalse(note.exists(), 'the commits were not looked at')
+        self.run_scan('--commits')
+        self.run_scan('--commits')
+        tree = subprocess.run(['git', '-C', str(self.dir), 'rev-parse', 'HEAD^{tree}'], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(note.read_text().split(), [tree])
+        self.put('a.md', f'x{AT}mail.net')
+        self.git('add', '.')
+        self.run_scan('--commits')
+        self.assertEqual(note.read_text().split(), [tree], 'a leak is not noted')
+
     def test_commit_authors_are_checked(self):
         self.put('a.md', 'fine')
         self.git('add', '.')

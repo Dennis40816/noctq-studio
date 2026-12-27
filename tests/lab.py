@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+import alone
 import programs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +27,7 @@ os.environ.update({'NOCTQ_DRIVES': '', 'OneDrive': '', 'OneDriveConsumer': '', '
 claims = []
 # Browsers refuse to open these ports (ERR_UNSAFE_PORT).
 REFUSED = {1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, *range(6665, 6670), 6679, 6697, 10080,
-           18188, 18189, 18190, 18191, 18886, 18222, 18223, 18225}  # Keep stand-ins away from the workbench and GPU service ports.
+           *alone.MAIN, 18222, 18223, 18225}  # Keep stand-ins away from the workbench and GPU service ports.
 
 
 def free_port():
@@ -116,7 +117,7 @@ class Environment:
         self.folder.mkdir(parents=True)
         self.board_port, comfy_port, ollama_port, basalt_port = free_port(), free_port(), free_port(), free_port()
         self.settings = {'environment': name, 'board_port': self.board_port, 'comfy_url': f'http://127.0.0.1:{comfy_port}',
-                         'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'ollama_autostart': False,
+                         'comfy_dir': 'comfy', 'ollama_url': f'http://127.0.0.1:{ollama_port}', 'basalt_url': f'http://127.0.0.1:{basalt_port}', 'ollama_autostart': False,
                          'vision_model': 'helper:test' if ollama else '', 'training_model': 'helper:test' if ollama else '', 'vision_models': {'second:35b': 'Second'} if ollama else {},
                          'helper_clip': 'other_uncensored.safetensors' if ollama else '',
                          'other_ollama_url': '',  # Never the Ollama app of this computer.
@@ -127,11 +128,11 @@ class Environment:
         if basalt:  # The workbench starts it by itself, as it does with the real one.
             engine = self.folder / 'basalt.cmd'
             engine.write_text(f'@"{sys.executable}" -B -X utf8 "{ROOT / "tests/fake_basalt.py"}" %*\n', encoding='utf-8')
-            self.settings.update(basalt_url=f'http://127.0.0.1:{basalt_port}', basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast', **(basalt if isinstance(basalt, dict) else {})})
+            self.settings.update(basalt_exe=str(engine), basalt_models={'models/Fast-35B-Uncensored.basalt': 'Fast', **(basalt if isinstance(basalt, dict) else {})})
         if tailscale is not None:  # What it says at first, see fake_tailscale.py.
             self.settings.update(tailscale_exe=str(stand_in(self.folder, **tailscale)))
         path = self.folder / 'settings.json'
-        path.write_text(json.dumps(self.settings), encoding='utf-8')
+        path.write_text(json.dumps(alone.own_ports(self.settings)), encoding='utf-8')
         self.downloads = self.folder / 'Downloads'
         self.downloads.mkdir()
         env = {'NOCTQ_RESTART': '', **os.environ, 'NOCTQ_CONFIG': str(path), 'NOCTQ_DOWNLOADS': str(self.downloads), 'PYTHONIOENCODING': 'utf-8', **({'NOCTQ_TOGETHER': '1'} if together else {})}  # Whether this computer waits for a restart is no matter of a test, nor is what a person has downloaded.

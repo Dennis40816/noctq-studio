@@ -101,6 +101,29 @@ def load_words(path):
     return words
 
 
+def words_file(root):
+    """The list lies in the main folder. A worktree has none of its own, and would be scanned without it."""
+    own = root / WORDS
+    if own.is_file():
+        return own
+    try:
+        shared = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip())
+    except ScanError:  # An old Git.
+        return own
+    return shared.parent / WORDS
+
+
+def remember(root):
+    """Notes in the folder of Git which files were found clean. tools/guard.py asks for it before a push."""
+    try:
+        tree = git(root, 'write-tree').decode('ascii').strip()
+        note = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode('utf-8').strip()) / 'noctq_scanned'
+        seen = [t for t in (note.read_text('ascii').split() if note.is_file() else []) if t != tree]
+        note.write_text('\n'.join([*seen[-60:], tree]) + '\n', 'ascii')
+    except (ScanError, OSError, UnicodeError):
+        pass  # The scan itself is what counts.
+
+
 def scan_text(text, words=(), login=None):
     """Yield (line, rule). login: the account that publishes. Only its whole name may hold a private word."""
     public = re.compile(rf'(?<![\w-]){re.escape(login)}(?![\w-])') if login else None
@@ -217,7 +240,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(git(args.root, 'rev-parse', '--show-toplevel').decode('utf-8').strip())
-        file = root / WORDS
+        file = words_file(root)
         words = load_words(file) if file.is_file() else []
         if not words:
             print(f'注意：沒有可用的 {WORDS}，這次沒有檢查個人字詞。', file=sys.stderr)
@@ -230,6 +253,8 @@ def main(argv=None):
     for name, line, rule in hits:
         print(f'{name}:{line}: {rule}' if line else f'{name}: {rule}')
     print(f'掃描 {count} 個檔案，命中 {len(hits)} 處。')
+    if not hits and args.commits:
+        remember(root)
     return 1 if hits else 0
 
 

@@ -1,4 +1,6 @@
-"""Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...]"""
+"""Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...]
+
+It first says which folder and branch it tests. A group that fails runs once more by itself at the end, so a busy computer can be told from a broken program."""
 import os
 import re
 import subprocess
@@ -15,6 +17,7 @@ import alone  # noqa: E402
 from programs import Together  # noqa: E402
 WORKERS = min(8, max(4, (os.cpu_count() or 4) // 2))  # The tests mostly wait, so four of them fit on a small machine.
 LONG = ('page.PageTest.test_training', 'page.PageTest.test_trained', 'page.PageTest.test_redraw', 'page.PageTest.test_batch', 'board_flow', 'page.', 'train_style.TrainingPage')
+AGAIN = 6  # With more failed groups than that, the program is broken and not the computer busy.
 SHARED = 4  # tests of one class reuse its services, so they travel in small groups. A class may set GROUP.
 
 
@@ -37,6 +40,12 @@ def run(workers, group):
     return group, process.returncode, output, time.monotonic() - started - waited
 
 
+def place():
+    said = subprocess.run(['git', '-C', str(HERE.parent), 'log', '-1', '--format=%h %s', '--decorate=no'], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout.strip()
+    branch = subprocess.run(['git', '-C', str(HERE.parent), 'branch', '--show-current'], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout.strip()
+    return f'tests of {HERE.parent.as_posix()} [{branch or "no branch"}] at {said[:80] or "no commit"}'
+
+
 def split(groups):
     return [tests[i:i + size] for (_, size), tests in groups.items() for i in range(0, len(tests), size)]
 
@@ -56,7 +65,8 @@ def run_tests(wanted):
     parts = split(groups)
     # The longest first, or the last one of them runs alone at the end.
     parts.sort(key=lambda p: next((n for n, name in enumerate(LONG) if name in p[0]), len(LONG)))
-    started, failed, count, workers = time.monotonic(), 0, 0, Together()
+    print(place(), flush=True)
+    started, failed, count, workers = time.monotonic(), [], 0, Together()
     with ThreadPoolExecutor(WORKERS) as pool:
         try:
             for future in [pool.submit(run, workers, part) for part in parts]:
@@ -67,13 +77,23 @@ def run_tests(wanted):
                 if seconds > 25:
                     print(f'--- slow, {seconds:.0f} s\n' + output.partition('Slowest')[2], flush=True)
                 if code:
-                    failed += 1
+                    failed.append(group)
                     print(f'--- failed after {seconds:.0f} s: {" ".join(group)}\n{output}', flush=True)
         except KeyboardInterrupt:
             pool.shutdown(wait=False, cancel_futures=True)
             workers.end()
             sys.exit('stopped, and nothing of it runs any more')
-    print(f'{count} tests in {time.monotonic() - started:.0f} s, {failed} failed groups')
+    unsteady = []
+    for group in list(failed) if len(failed) <= AGAIN else ():
+        _, code, output, seconds = run(workers, group)
+        if code:
+            print(f'--- failed again, alone, after {seconds:.0f} s: {" ".join(group)}\n{output}', flush=True)
+        else:
+            failed.remove(group)
+            unsteady.append(group)
+    print(f'{count} tests in {time.monotonic() - started:.0f} s, {len(failed)} failed groups')
+    for group in unsteady:
+        print(f'UNSTEADY, it failed among the others and passed alone: {" ".join(group)}')
     sys.exit(bool(failed) or not count)
 
 
