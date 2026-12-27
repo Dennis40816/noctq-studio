@@ -91,7 +91,7 @@ window.noctqDesk=(()=>{
    window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
   ],[
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
-   eligible(j)&&['把這張移到垃圾桶',PATHS.drop,()=>{if(large)imagePreview.close();void archiveNow([j.id],true);}],
+   eligible(j)&&['把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
   ]];
  }
  function close(back=false){

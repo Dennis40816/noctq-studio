@@ -2913,15 +2913,27 @@ el('archiveDialog').addEventListener('close',()=>{
  if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,change.archive,null,change.returnTo);
 });
 // Where the keyboard goes when the control that had it is gone.
-const restingPlace=()=>document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'moreOpen':showTrash?'trash':'gallery');
+const restingPlace=()=>imagePreview.open?imagePreview.querySelector('.image-preview-close'):document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'moreOpen':showTrash?'trash':'gallery');
 // The same button once more, in the row or the card that has come back.
 const cameBack=control=>{const mark=control?.dataset?.batchFocus,row=control?.closest?.('.job');return mark?document.querySelector('[data-batch-focus="'+mark+'"]'):row?el(row.id)?.querySelector('.archive-row'):null;};
+// Which of these somebody looks at: on the page of one picture, and in the large view. There the one beside it comes, and with 復原 it comes back.
+const lookedAt=ids=>{const page=!studio.home()&&!studio.onWall()&&ids.includes(studio.current())?studio.current():null;return {page,beside:page?studio.pictures():[],view:imagePreview.open&&ids.includes(previewJob?.id)?previewJob.id:null,left:false};};
+function goBeside(seen,ids){
+ if(!seen.beside.some(j=>j.id===seen.page)||studio.makeWay(j=>ids.includes(j.id),seen.beside,!!prompt.value.trim()||ownPhoto(slots[0])))return;
+ const library=!el('history').hidden;studio.toWall();if(library)studio.library(true);seen.left=true; // It was the last one.
+}
+function lookAgain({page,view,left}){
+ const back=id=>id&&data.jobs.find(j=>j.id===id&&j.result&&!j.missing),one=back(page),large=back(view),away=studio.home()||studio.onWall();
+ if(one&&!away)studio.advance(studio.current(),one);else if(one&&left&&el('history').hidden&&!prompt.value.trim())studio.show(one);
+ if(large&&imagePreview.open)fillPreview(large);
+}
 async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,kept=0){
  if(!ids.length||archiving&&!atWork)return; // Not while something is deleted for good.
+ const seen=archive?lookedAt(ids):null;
  if(archive&&imagePreview.open&&ids.includes(previewJob?.id))afterDrop(ids);
  const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
  const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(archive&&!unread)toast(done(ids.length),true);
+ for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page)goBeside(seen,ids);if(archive&&!unread)toast(done(ids.length),true);
  let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
@@ -2930,11 +2942,11 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
   const others=ids.filter(id=>!moved.includes(id));if(others.length){atItsPlace(marks,others);listingTag=null;listingBody=null;}
   forget(ids);
   await poll();
-  if(archive&&changed)lastArchive={ids:moved,rows:rows.filter(j=>moved.includes(j.id)),expires:Date.now()+12000};
+  if(archive&&changed)lastArchive={ids:moved,rows:rows.filter(j=>moved.includes(j.id)),seen,expires:Date.now()+12000};
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
   if(!failedSince(since)){if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed,undefined,true);}
   if(document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
- }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
+ }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)lookAgain(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
  finally{atItsPlace(marks);}
  });
 }
@@ -2974,9 +2986,9 @@ async function undoArchive(){
  const since=performance.now();
  return oneByOne(async()=>{
  if(!lastArchive||lastArchive.expires<Date.now())return;
- const {ids,rows}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id)),marks=new Set(rows.map(familyOf)).size===rows.length?sendOff(ids,'trash',rows):new Map(); // How many a group has, only the server knows.
+ const {ids,rows,seen}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id)),marks=new Set(rows.map(familyOf)).size===rows.length?sendOff(ids,'trash',rows):new Map(); // How many a group has, only the server knows.
  try{
-  const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();
+  const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();if(seen)lookAgain(seen);
   if(document.activeElement===el('undoArchive')||document.activeElement===document.body)restingPlace().focus({preventScroll:true});
   if(!failedSince(since))toast('已復原 '+j.changed+' 筆');
  }catch(e){putBack(marks,'trash',gone);toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{atItsPlace(marks);}
@@ -3222,6 +3234,11 @@ imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(detailsSheet.open||!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
 },true);
+// Delete does what the bin does, with its question for a group. The answer that takes one picture has the keyboard then.
+imagePreview.addEventListener('keydown',e=>{
+ if(e.key!=='Delete'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||detailsSheet.open||menuOfPicture.open||document.querySelector('#pictureMenu,.context-menu')||isField(e.target)||el('previewDrop').hidden||el('previewDrop').disabled)return;
+ e.preventDefault();e.stopPropagation();el('previewDrop').click();if(!el('previewDelete').hidden)el('previewOnly').focus({preventScroll:true});
+});
 // A single tap hides or shows the controls. Wait for a possible second tap first.
 {
  const box=previewPhoto.parentElement,zoom=el('previewZoom');let was='',soon=0;
@@ -3355,7 +3372,7 @@ function bringLarge(mine){
 }
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
 document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]:not(.batch-dialog)'))return;
+ if(e.defaultPrevented||e.isComposing||e.repeat||document.querySelector('dialog[open]:not(.batch-dialog,#imagePreview)'))return; // What was deleted in the large view comes back there.
  const t=e.target;if(!(t instanceof Element)||t.closest('textarea,select,[contenteditable]:not([contenteditable="false"]),input:not([type=checkbox])'))return;
  const ctrl=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
  // The offer to undo also comes from the strip and from the sheet of versions. What the message on the screen offers comes first.
@@ -4695,10 +4712,11 @@ function createStudio(){
   if(batchOf!==job?.id){batchOf=job?.id;window.noctqBatchView?.sync();} // 只留這張 always means the picture that is looked at.
  }
  el('newPicture').onclick=()=>toHome();
- // keep: the picture that is changed next stays the same.
+ // keep: the picture that is changed next stays the same. Says whether there was one beside it.
  function makeWay(goes,all=pictures(),keep=false){
   const at=all.findIndex(j=>j.id===job?.id);if(at<0||!goes(job))return;
   const next=all.slice(at+1).find(j=>!goes(j))??all.slice(0,at).reverse().find(j=>!goes(j));if(next)follow(data.jobs.find(j=>j.id===next.id)??next,true,false,keep);
+  return !!next;
  }
  setIcon(el('bigDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
  {const sign=(id,name,path,word)=>named(el(id),name,path,word);
