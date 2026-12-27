@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -592,6 +594,23 @@ class Page(unittest.TestCase):
         self.assertLess(cover('?w=640')[2], cover()[2])
         self.lab.call(f'/api/videos/{jid}/delete', {})
         self.assertEqual(self.lab.call(f'/api/videos/{jid}/first.png?w=640', raw=True)[0], 404)
+
+    def test_the_list_comes_only_when_it_has_changed(self):
+        self.until(self.ask(way='lively'), 'done')
+
+        def look(tag=''):
+            request = urllib.request.Request(f'http://127.0.0.1:{self.lab.board_port}/api/videos', headers={'If-None-Match': tag})
+            try:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as reply:
+                    return reply.status, reply.headers['ETag'], len(reply.read())
+            except urllib.error.HTTPError as exc:
+                return exc.code, exc.headers['ETag'], len(exc.read())
+        code, tag, size = look()
+        self.assertEqual((code, size > 100), (200, True))
+        self.assertEqual(look(tag), (304, tag, 0))
+        self.until(self.ask(way='lively'), 'done')
+        code, other, _ = look(tag)
+        self.assertEqual((code, other != tag), (200, True))
 
     def test_half_an_emoji_does_not_take_the_page_away(self):
         jid = self.ask(way='lively', picture=None, words='貓 \ud83d')

@@ -13,7 +13,9 @@
  let sure=0,sureOf='';const calm=()=>{clearTimeout(sure);sure=0;}; // The first of the two presses that delete, and for which video it was.
 
  async function call(path,body,signal){
-  const reply=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body),signal});
+  return answer(await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body),signal}));
+ }
+ async function answer(reply){
   const said=await reply.json().catch(()=>({}));
   if(!reply.ok)throw new Error(said.error||'工作台沒有正常回應（'+reply.status+'）。');
   return said;
@@ -285,10 +287,17 @@
   calm();const rows=family(v),n=rows.indexOf(v),next=rows[n-1]||rows[n+1];await call(at(v)+'/delete',{});videos=videos.filter(o=>o.id!==v.id);if(next)go('watch',next.id,true);else back();
  });
 
+ // The whole list only comes when something in it has changed.
+ let newest={tag:'',videos:[]};
+ async function list(){
+  const reply=await fetch('/api/videos',{cache:'no-store',headers:newest.tag?{'If-None-Match':newest.tag}:{}});
+  if(reply.status!==304)newest={tag:reply.headers.get('ETag')||'',videos:(await answer(reply)).videos};
+  videos=newest.videos;
+ }
  async function look(){
   clearTimeout(timer);let busy=false;
-  try{videos=(await call('/api/videos')).videos;busy=videos.some(v=>BUSY.includes(v.state));told();show();}
-  finally{timer=setTimeout(()=>look().catch(()=>{}),busy?1500:8000);}
+  try{await list();busy=videos.some(v=>BUSY.includes(v.state));told();show();}
+  finally{if(!document.hidden)timer=setTimeout(()=>look().catch(()=>{}),busy?1500:8000);} // Nobody sees a hidden page. It looks again when it comes back.
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look().catch(()=>{});});
  videoDummy.init({call,problem,picture:()=>pictures.first});

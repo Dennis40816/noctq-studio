@@ -12,6 +12,7 @@ A video may have to end with a picture. That one and the poses stay in about.jso
 import asyncio
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import logging
@@ -792,7 +793,9 @@ def mount_video(app, board):
         return web.FileResponse(WEB / req.match_info['name'], headers={'Cache-Control': 'no-cache'})
 
     async def listing(req):
-        return board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
+        said = board.reply({'videos': [videos.shown(item) for item in sorted(videos.items.values(), key=lambda item: -item['at'])]})
+        said.headers['ETag'] = tag = f'"{hashlib.sha256(said.body).hexdigest()[:32]}"'
+        return web.Response(status=304, headers={'ETag': tag}) if req.headers.get('If-None-Match') == tag else said
 
     async def add(req):
         old = None
