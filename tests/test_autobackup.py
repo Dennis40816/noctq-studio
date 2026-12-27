@@ -194,6 +194,26 @@ class AutoBackup(unittest.TestCase):
         with mock.patch.object(auto.secret, 'revealed', return_value='kept'):
             self.assertFalse(auto.view()['bareVideos'])
 
+    def test_a_backup_that_nobody_makes_is_told(self):
+        day, now = 86400, time.time()
+
+        def word(**more):
+            return auto.switched_off({'folder': str(self.there), 'daily': False, 'since': now - 10 * day, 'done': None, **more}, now)
+        self.assertIn('也還沒有備份過', word()['text'])
+        self.assertIn('也還沒有備份過', word(since=0)['text'], 'the folder came from the settings file')
+        self.assertIsNone(word(since=now - day), 'the choice is new')
+        self.assertIsNone(word(done={'moment': now - day, 'time': 'a'}), 'made by hand yesterday')
+        self.assertIsNone(word(folder=''))
+        self.assertIsNone(word(daily=True), 'the page tells that already')
+        late = word(done={'moment': now - 5 * day, 'time': 'a'})
+        self.assertIn('每天自動備份沒有打開，已經 5 天沒有備份。', late['text'])
+        self.assertNotEqual(late['id'], word(done={'moment': now - 4 * day, 'time': 'b'})['id'], 'it is told once for every backup that was the last')
+
+    def test_damaged_files_are_told(self):
+        self.assertIn('有 2 個檔案壞了', auto.damage({'done': {'damaged': 2}})['text'])
+        for done in (None, {}, {'damaged': 0}):
+            self.assertIsNone(auto.damage({'done': done}))
+
 
 if __name__ == '__main__':
     unittest.main()

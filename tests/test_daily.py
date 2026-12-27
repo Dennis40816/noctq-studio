@@ -3425,5 +3425,131 @@ class Served(unittest.TestCase):
         self.assertEqual([p.name for p in self.there.iterdir() if p.is_file()], ['讀我.txt'])
 
 
+
+class Checking(Bench):
+    """Older files are read again, because a disk or a cloud drive can damage them after they were stored. Nothing in the backup changes by that."""
+    PASS = {'password': WORD, 'lock': 'a'}
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(daily, 'REREAD', -1e12))  # Every file has its turn every time.
+
+    def look(self, tick=lambda **news: None):
+        before = tree(self.there)
+        out = daily.read_again(str(self.there), tick)
+        self.assertEqual(tree(self.there), before, 'the backup is as it was')
+        return out['checked'], out['damaged']
+
+    def damage(self, path):
+        """Another byte in the middle. Its size and its time say nothing."""
+        about, data = path.stat(), bytearray(path.read_bytes())
+        data[len(data) // 2] ^= 255
+        path.write_bytes(data)
+        os.utime(path, ns=(about.st_atime_ns, about.st_mtime_ns))
+        return f'{path.parent.name}/{path.name}'
+
+    def pack(self):
+        return self.there / next(iter(self.inside_of('圖片')))
+
+    def test_damage_is_told_until_the_file_is_gone_and_then_a_backup_stores_it_anew(self):
+        self.job(1, '一隻狐狸')
+        self.back_up()
+        many, hurt = self.look()
+        self.assertEqual((many, hurt), (len([name for name in self.names() if not name.startswith(('備份清單', '讀我'))]), 0))
+        pack = self.pack()
+        at = self.damage(pack)
+        for _ in range(2):
+            self.assertEqual(self.look(), (many, 1))
+            self.assertEqual(daily.damaged(str(self.there)), {at.lower(): at})
+        pack.unlink()  # As the person does it on the page.
+        self.assertEqual(daily.damaged(str(self.there)), {})
+        self.back_up()
+        self.assertEqual(self.look()[1], 0)
+        self.move_to('two')
+        self.assertFalse(self.restore()['failed'])
+        self.assertEqual((self.out / f'NoctQ_Wide_{1:032x}_00001_.png').read_bytes(), b'picture 1')
+
+    def test_a_file_without_a_password_and_the_same_name_once_more(self):
+        self.style('水彩', 'a.safetensors')
+        self.back_up(password=None, lock=None)
+        lora = self.there / daily.WEIGHTS / 'a.safetensors'
+        self.damage(lora)
+        self.assertEqual(self.look()[1], 1)
+        lora.unlink()
+        self.back_up(password=None, lock=None)
+        os.utime(lora, ns=(1, 1))  # Another file, whatever the time of the source was.
+        self.assertEqual(daily.damaged(str(self.there)), {}, 'the new one is not taken for the damaged one')
+        self.assertEqual(self.look()[1], 0)
+
+    def test_an_index_and_an_older_date_count_too(self):
+        self.job(1, '一隻狐狸')
+        self.back_up()
+        self.damage(self.there / daily.list_of(self.there, daily.dates(self.there)[0])['index']['at'])
+        self.job(2, '一隻貓')
+        self.back_up(old='all')
+        self.assertEqual(self.look()[1], 1)
+
+    def test_every_file_has_its_turn(self):
+        self.filled()
+        self.back_up()
+        week = time.mktime((2026, 1, 9, 0, 0, 0, 0, 0, -1))
+        with mock.patch.object(daily, 'REREAD', 30 * 86400):
+            with mock.patch.object(daily.time, 'time', return_value=week):
+                self.assertEqual(self.look()[0], 0, 'they were read when they were stored')
+            with mock.patch.object(daily, 'CHECK', 1), mock.patch.object(daily.time, 'time', return_value=week + 30 * 86400):
+                files = len(daily.learned(str(self.there), {at.lower(): info for at, info in daily.stored(self.there)})['files'])
+                self.assertGreater(files, 3)
+                self.assertEqual([self.look()[0] for _ in range(files + 1)], [1] * files + [0], 'also one that is larger than all that may be read')
+
+    def test_a_file_that_was_cut_off_comes_first(self):
+        self.filled()
+        self.back_up()
+        pack = self.pack()
+        pack.write_bytes(pack.read_bytes()[:-9])
+        with mock.patch.multiple(daily, CHECK=1, REREAD=1e12):
+            self.assertEqual(self.look(), (1, 1))
+
+    def test_one_wrong_look_is_no_damage(self):
+        self.job(1, '一隻狐狸')
+        self.back_up()
+        real, seen = daily.pieces_of, []
+
+        def once(file):
+            seen.append(file.name)
+            return iter([b'something else']) if seen.count(file.name) == 1 else real(file)
+        with mock.patch.object(daily, 'pieces_of', once):
+            self.assertEqual(self.look()[1], 0)
+
+    def test_one_that_cannot_be_read_keeps_its_turn(self):
+        self.job(1, '一隻狐狸')
+        self.back_up()
+
+        def away(file):
+            raise daily.Unreadable
+        with mock.patch.object(daily, 'pieces_of', away):
+            self.assertEqual(self.look(), (0, 0))
+        self.assertGreater(self.look()[0], 0)
+
+    def test_a_stop_keeps_what_was_read(self):
+        self.filled()
+        self.back_up()
+        turns = []
+
+        def tick(**news):
+            if news:
+                turns.append(news['done'])
+            if len(turns) == 3:
+                raise daily.Stopped
+        self.assertEqual(self.look(tick), (2, 0))
+        self.assertEqual(sum('seen' in about for about in daily.checks(str(self.there))['files'].values()), 2)
+
+    def test_another_folder_begins_anew(self):
+        self.job(1, '一隻狐狸')
+        self.back_up()
+        self.damage(self.pack())
+        self.assertEqual(self.look()[1], 1)
+        self.assertEqual(daily.damaged(str(self.root / 'other')), {})
+
+
 if __name__ == '__main__':
     unittest.main()

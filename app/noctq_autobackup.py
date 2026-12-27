@@ -245,6 +245,23 @@ def warning(now, moment):
     return {'id': 'failed ' + str(done.get('time', now['folder'])), 'text': (f'已經 {days} 天沒有備份。' if days else '備份連續失敗。') + failed.get('text', '')}
 
 
+
+def switched_off(now, moment):
+    """The same when there is a folder, but nobody makes backups. Somebody who makes them by hand hears nothing as long as they do."""
+    done = now['done'] or {}
+    days = int((moment - max(done.get('moment', 0), now['since'])) / 86400)
+    if not now['folder'] or now['daily'] or days < DAYS:
+        return None
+    return {'id': 'off ' + str(done.get('time', now['folder'])),
+            'text': f"每天自動備份沒有打開，{f'已經 {days} 天沒有備份' if done else '也還沒有備份過'}。到設定打開之後，每天會自動存。"}
+
+
+def damage(now):
+    """The same when files in the backup do not hold any more what was stored. Nothing is repaired or deleted before the person does something."""
+    hurt = (now['done'] or {}).get('damaged')
+    return {'id': f'damaged {hurt}', 'text': f'備份裡有 {hurt:,} 個檔案壞了，還原時會少掉裡面的內容。請到「備份裡的檔案」查看。刪掉壞的檔案，下次備份就會重存電腦上還有的內容。'} if hurt else None
+
+
 def settle(out, items):
     """Keep how a backup ended."""
     now, moment = state(), time.time()

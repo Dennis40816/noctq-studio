@@ -1934,6 +1934,96 @@ def backup(job, say=lambda told: None, stop=None):
             'missed': missed, 'problem': problem, 'stopped': halted, 'changed': changed, 'exposed': exposed(shelf.name, Marks(shelf.choices.now), shelf.choices.everything)}
 
 
+# ---------- older files are read again ----------
+# A copy is read when it is made. A disk or a cloud drive can damage it later, and otherwise only a restore would find out.
+# Nothing here changes or deletes a file of the backup. The person is told, and decides.
+CHECKED = 'checked.json'
+CHECK, REREAD = 256 << 20, 30 * 86400  # Bytes that are read again after one backup, and the seconds until it is the turn of the same file.
+
+
+def checks(folder):
+    """What is known from reading again: {'lists': the dates whose files are in it, 'files': {place: {'at', 'sha256', 'size', 'when', 'seen', 'bad'}}}.
+
+    when: it was read or stored then. seen: which file it was, by its size and time. bad: it does not hold what its list says."""
+    kept = known(PLACE / CHECKED)
+    return kept if kept.get('folder') == str(folder) else {'folder': str(folder), 'lists': [], 'files': {}}
+
+
+def damaged(folder):
+    """{place: how it is written} of the files that do not hold what their list says. One that was deleted or replaced since does not count."""
+    found = {}
+    for place, about in checks(folder)['files'].items():
+        with contextlib.suppress(OSError):
+            if about.get('bad') and (path := regular(folder, about['at'])) and version(path.stat()) == about['seen']:
+                found[place] = about['at']
+    return found
+
+
+def learned(folder, there):
+    """checks() with the files of every list that is new since. there: {place: stat}. Only a list tells what a file has to hold.
+    So a copy of a style that lies directly in the folder is not looked at."""
+    kept = checks(folder)
+    files, lists, now = kept['files'], {*kept['lists']}, {*dates(folder)}
+    for date in sorted(now - lists):
+        with contextlib.suppress(Trouble, KeyError, TypeError, AttributeError, ValueError):
+            told, made = list_of(folder, date), time.mktime(time.strptime(date[:17], '%Y-%m-%d %H%M%S'))
+            for part in (*(part for e in told['files'] for part in archives(e)), *([told['index']] if 'index' in told else [])):
+                if files.get(part['at'].lower(), {}).get('sha256') != part['sha256']:  # Or something new has this name now.
+                    files[part['at'].lower()] = {'at': part['at'], 'sha256': part['sha256'], 'size': part['size'], 'when': made}
+            lists.add(date)
+    kept['lists'], kept['files'] = sorted(lists & now), {place: about for place, about in files.items() if place in there}
+    for place, about in kept['files'].items():
+        if about.get('seen', version(there[place])) != version(there[place]):  # Somebody replaced it.
+            about.update(when=0)
+            about.pop('bad', None)
+            about.pop('seen')
+    return kept
+
+
+def holds_its_own(folder, about, tick):
+    """Whether this file holds what its list says, or None when nobody can tell now. It is damaged only when a second look says so too."""
+    for _ in range(2):
+        try:
+            if not (source := regular(folder, about['at'])):
+                return None
+            sha = hashlib.sha256()
+            with source.open('rb') as file, eased(file):
+                for part in pieces_of(file):
+                    tick()
+                    sha.update(part)
+        except (OSError, Unreadable):
+            return None
+        if sha.hexdigest() == about['sha256']:
+            return True
+    return False
+
+
+def read_again(folder, tick=lambda **news: None):
+    """Read some of the older files again, first those that nobody read for the longest time. Returns {'checked', 'damaged'}: how many each.
+
+    tick(text=, done=, total=) may raise Stopped. What was read until then counts."""
+    there = {at.lower(): info for at, info in stored(far(folder))}
+    kept, now, count, read = learned(folder, there), time.time(), 0, 0
+    files = kept['files']
+    odd = {place for place, about in files.items() if about['size'] != there[place].st_size and not about.get('bad')}  # Most likely cut off.
+    turn = sorted((place not in odd, about['when'], place) for place, about in files.items() if place in odd or now - about['when'] > REREAD)
+    try:
+        for n, (*_, place) in enumerate(turn):
+            if n and read + there[place].st_size > CHECK:
+                break
+            tick(text='抽查舊的檔案', done=n, total=len(turn))
+            read += there[place].st_size
+            if (whole := holds_its_own(folder, files[place], tick)) is None:  # It keeps its turn.
+                continue
+            files[place] = {**{k: files[place][k] for k in ('at', 'sha256', 'size')}, 'when': now, 'seen': version(there[place]), **({} if whole else {'bad': True})}
+            count += 1
+    except Stopped:
+        pass
+    PLACE.mkdir(parents=True, exist_ok=True)
+    put(PLACE / CHECKED, json.dumps(kept, ensure_ascii=False))
+    return {'checked': count, 'damaged': len(damaged(folder))}
+
+
 # ---------- the way back ----------
 def reason(exc):
     exc = exc.__cause__ or exc
