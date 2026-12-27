@@ -31,6 +31,7 @@
 /* No room for all of it, see fitBox() in howto.js: first the signs become a number, then the line of the details goes, then the row of pictures. The words stay. */
 [data-low] #oddRow,[data-low]:not([data-low="1"]) #form>#addsRow:not(.ready),:is([data-low="3"],[data-low="4"]) #homeRow,[data-low="4"]>.composer>:is(#homeLow,#nextRow){display:none}
 [data-low="3"] #homeLow>header{height:var(--round-size);padding-right:calc(var(--round-size) + var(--s2))}
+#desktop:not([data-low],.typing) #setWords>:is([data-part=same],[data-dot=same]){display:none} /* The sign beside it says it, as long as there is room for signs. */
 #oddCount{flex:none;color:var(--dim);font-variant-numeric:tabular-nums}
 #desktop:not([data-low],.typing,[data-odd-more]) #oddCount{display:none}
 .tools #addImage{padding:0 var(--in);font-size:15px}

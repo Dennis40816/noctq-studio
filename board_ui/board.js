@@ -48,10 +48,13 @@ const usualCount=()=>quantity.defaultValue,countOf=s=>!s?.count||s.count===(s.us
 // Words of its own for every picture. An edit has none: all of its pictures show the same change.
 // An edit is sent as it was typed. Of several pictures only the first one is: each of the others gets the same change in other words.
 const VARY_TIP=el('varyRow').querySelector('.tip').getAttribute('aria-label');
-const rewords=()=>!usesText()&&intent==='edit'&&writeKind()==='edit'&&!extendTo()&&!backdropNow()&&canWrite();
-const varyWords=el('varyWords'),varies=()=>usesText()&&writesDetails()||writtenFirst()||rewords();
-// The box holds words that were written and not changed since, and what they were written from is known.
-const writtenFirst=()=>usesText()&&writesNow()&&!!written?.from&&written.text===prompt.value;
+const rewords=()=>!usesText()&&intent==='edit'&&writeKind()==='edit'&&!backdropNow()&&canWrite();
+const varyWords=el('varyWords'),varies=()=>rewords()||(usesText()||writeKind()==='look')&&writesNow()&&canWrite();
+// The box holds words that are drawn as they are. They belong to the first picture, and each of the others gets its own.
+const writtenFirst=()=>varies()&&reviewed()&&!rewords();
+// Several pictures from the same words, although each could have its own. The line below the box says so, see oddParts() in howto.js.
+const sameWords=()=>countNow()>1&&!(varies()&&varyWords.checked)&&(usesText()||writeKind()==='look'&&!extendTo()&&!backdropNow()||rewords())&&canWrite();
+const ownWordsEach=()=>{varyWords.checked=true;if(!varies()){const box=el('writeDetails');box.checked=true;box.onchange();}varyWords.dispatchEvent(new Event('change'));};
 varyWords.onchange=()=>{touchDrawing();save();setButton();planAhead();};
 let candidates=null;
 // How many are drawn: what the sentence says, or what was chosen. NaN while the field holds no number.
@@ -68,7 +71,7 @@ function candidateNotice(){
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.nextSibling;if(name.data!==' '+said){name.data=' '+said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):usesText()&&reviewed()?'每張都用框裡這一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();planAhead();};
@@ -1438,7 +1441,7 @@ let reuse=null;
 const reusable=()=>intent==='edit'&&slots[0]&&reuse&&reuse.slots[0]===slots[0]&&reuse.slots[1]===slots[1]&&reuse.region===regionFile?reuse.id:null;
 function snapshotDraft(){
  return {kind:studio.kind(),text:prompt.value,intent,adoptedStyle,previous,pin,region:regionFile,reach:el('regionReach').checked,slots:slots.map(s=>s&&{file:s.file,url:s.blob?null:s.shut??s.url,label:s.label,look:s.look,result:s.result??s.hid,waits:s.waits,shut:!!s.shut,sent:noctqChain.keep(s)}),
-  negative:wantedNegative,avoid:wantedAvoid,places:noctqPlaces.now(),preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,fineSteps,editSteps,sampling:noctqWays.now(),seed:testSeed.value,lent:noctqChain.lentNow(),quantity:quantity.value,written,
+  negative:wantedNegative,avoid:wantedAvoid,places:noctqPlaces.now(),preset:wantedPreset,aspect:wantedAspect,size:size.value,backdrop,allSteps,fineSteps,editSteps,sampling:noctqWays.now(),seed:testSeed.value,lent:noctqChain.lentNow(),quantity:quantity.value,written,vary:varyWords.checked,
   writes:{...writes},wroteAs,lengths:{...lengths},helper:helper.value,think:helperLevels.of(helper.value),art,artPicked,artBefore};
 }
 function putDraft(d){
@@ -1446,7 +1449,7 @@ function putDraft(d){
  d.slots.forEach((s,i)=>{if(s?.waits)draftBox.photo(i,s);else if(s){setSlot(i,s.file,s.label,s.url,false,s.result);slots[i].look=s.look;noctqChain.back(slots[i],s.sent);if(s.shut)draftBox.close();}});previous=d.previous;pin=d.pin;
  if(d.region){regionFile=d.region;el('regionClear').hidden=false;el('regionStatus').textContent='已還原選區。';}
  el('regionReach').checked=d.reach;
- prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedAvoid=d.avoid??'';noctqPlaces.put(d.places);wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;fineSteps=!!d.fineSteps;editSteps=d.editSteps??editSteps;noctqWays.put(d.sampling);testSeed.value=d.seed;noctqChain.borrow(!!d.lent);quantity.value=d.quantity;
+ prompt.value=d.text;written=d.written;wantedNegative=d.negative;wantedAvoid=d.avoid??'';noctqPlaces.put(d.places);wantedPreset=d.preset;wantedAspect=d.aspect;renderChoices();size.value=d.size;backdrop=d.backdrop;allSteps=d.allSteps;fineSteps=!!d.fineSteps;editSteps=d.editSteps??editSteps;noctqWays.put(d.sampling);testSeed.value=d.seed;noctqChain.borrow(!!d.lent);quantity.value=d.quantity;varyWords.checked=d.vary!==false;
  writes={...d.writes};wroteAs=d.wroteAs;lengths={...d.lengths};setHelper(d.helper,d.think);art=d.art;artPicked=d.artPicked;artBefore=d.artBefore;
  controls(true);count();save();setButton();if(!slots[0])studio.make(false);
 }
@@ -1468,7 +1471,8 @@ async function restore(j,images=0){
   restoreController=null;epoch++;
   intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';}
   const look=j.options?.style_only&&!j.options.expanded&&j.options.style_details||'';
-  prompt.value=look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
+  const given=j.options?.given; // These words of his were the first of several pictures.
+  prompt.value=given?given:look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
   if(styled){intent='style';adoptedStyle=styled.style;}
   const seed=j.result?.seed??j.options?.seed;testSeed.value=Number.isInteger(seed)&&!images?String(seed):'';noctqChain.borrow(!!testSeed.value);if(images)quantity.value=String(images);
   wantedPreset=Object.hasOwn(presets,j.options?.preset??'')?j.options.preset:'quality';
@@ -1480,7 +1484,8 @@ async function restore(j,images=0){
   if(!j.options?.refine){noctqWays.take(j.options);if(usesText()){allSteps=!j.options?.turbo;fineSteps=!!j.options?.fine;}else editSteps=j.options?.turbo?'turbo':j.options?.fine?'fine':'all';} // A picture is always made larger the fast way, so that says nothing about the choice.
   // Words that were drawn as they are give the same picture again only without new details. The switch keeps the user's choice.
   written=null;
-  if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
+  if(given){written={text:given,look:!!j.options.style_only,...(j.options.typed?{from:j.options.typed}:{})};bringWrites(true);if(knownLength(j.options.detail))lengths[writeKind()]=j.options.detail;}
+  else if(j.options?.expanded||j.options?.write_note||j.options?.expand){bringWrites(true);lengths[writeKind()]=knownLength(j.options.detail)?j.options.detail:'usual';}
   else if(prompt.value.trim())written={text:prompt.value.trim(),look:!!look,...(a&&wantedAvoid?{avoid:wantedAvoid}:{})};
   else if(wantsDetails())bringWrites(false);
   if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
@@ -1851,7 +1856,7 @@ function fillParts(j,same){
   else b.textContent=value;
   return [a,b];
  }));
- const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
+ const told=[...(j.options?.notes??[]),j.options?.missed?.length?'這張是補畫的。第一張沒有照做：'+j.options.missed.join('、')+'。':j.options?.round===0?'第一張是壞的，所以換種子重畫了這張。':'',j.options?.write_note,j.options?.same_note,r?.extended?.kept?'只補了外圍，中間是原圖的像素。':'',seedNote(j.options)].filter(Boolean).join('\n');el('infoNotes').textContent=told;el('infoNotes').hidden=!told;
  const extra=el('infoExtra');extra.replaceChildren();
  el('infoTimings').textContent=r?timingText(r):'';
  if(r)extra.append(btn('複製連結',()=>copy(new URL(r.url,location.origin).href,'已複製原圖連結。')),btn('複製檔案路徑',()=>copy(r.image_path,'已複製這個檔案在電腦上的路徑。')),cleanDownload(r));
@@ -2826,16 +2831,18 @@ el('form').onsubmit=async e=>{
   // Reading the pictures takes a while, and the person may go to another page meanwhile. How to draw is what stood here when they pressed.
   const way=noctqWays.add({}),steps=turboNow()?'turbo':fineNow()?'fine':'all';
   const mode=intent,used={slots:[...slots],region:regionFile,size:size.value,backdrop},base=slots[0]?baseSize():null;
-  // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from.
-  const each=total>1&&varyWords.checked&&writtenFirst()?written:null,again=total>1&&varyWords.checked&&rewords(),asTyped=again&&!writesDetails(),details=!!each||again||writesDetails();
-  let body=await draftBody(each?each.from:text);
+  // Words that were read in the box belong to the first picture. Each of the others gets its own, from what they were written from and what was changed in them by hand.
+  const vary=total>1&&varyWords.checked&&varies(),each=vary&&writtenFirst(),look=each&&!usesText(),asTyped=vary&&rewords()&&!writesDetails(),details=vary||writesDetails(),exact=composePrompt(text,intent,adoptedStyle);
+  const wish=each&&!look?noctqPlan.request(written.from,written.text,prompt.value.trim()):'',own=wish===prompt.value.trim(),wants=look?(noctqPlan.changes('',written.text,prompt.value.trim())??[]).join('，'):'';
+  let body=await draftBody(!each||own?text:look?'':noctqPlaces.sent(wish));
   if(details)body=withLength(withHelper({...body,expand:true}));
-  if(each)body.first=prompt.value.trim();
+  if(each){body.first=exact;body.given=raw;}
+  if(look){delete body.look;if(wants)body.wants=wants;}
   else if(asTyped)body.first=body.prompt;
   else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
-  if(!each&&typed!==body.prompt&&typed.length<=limits.prompt)body.typed=typed;
+  const name=each&&!own?wish:typed;if(name&&name!==body.prompt&&name.length<=limits.prompt)body.typed=name;
   if(after)body.after=after;
-  if(total>1){body.count=total;if(details&&(usesText()||again)&&varyWords.checked)body.vary=true;}
+  if(total>1){body.count=total;if(vary)body.vary=true;}
   body=noctqRepair.ask({...withSteps(withFollow(withKeepWarm(body,Number(keepWarm.value))),steps),...way});
   await box.named();const ends=box.box.leave();left=true;if(ends)body.draft=ends; // The job itself ends this sentence on the workbench.
   const j=await postCandidate(body).catch(e=>{reuse=null;throw e;});

@@ -118,8 +118,9 @@ class Pictures(Workbench):
         """The page sends his sentence with what he changed as the request, and what stands in the box as the first text."""
         self.lab.control(writer=MANY)
         box = '一碗麵，放在石桌上。碗是青色的，熱氣往上。'
-        jobs = self.batch(self.lab.submit(prompt='一碗麵。碗是青色的', first=box, expand=True, vary=True, count=3))
+        jobs = self.batch(self.lab.submit(prompt='一碗麵。碗是青色的', first=box, given=box, expand=True, vary=True, count=3))
         self.all_differ(jobs, 3)
+        self.assertEqual([j['options'].get('given') for j in jobs], [box, None, None], 'its settings bring back his words')
         self.assertEqual(self.texts(jobs)[0], box)
         self.assertTrue(all('碗是青色的' in asked for asked in self.asked()[-2:]), 'his change is part of what the others are written from')
         # Nobody knows any more what they were written from. Then all of it is his.
@@ -156,6 +157,8 @@ class Pictures(Workbench):
         self.lab.control(writer=MANY)
         first = self.lab.submit(prompt='換成藍色', first='換成藍色', upload=png(picture()), expand=True, vary=True, count=3)
         self.all_differ(self.batch(first), 3)
+        wider = self.lab.submit(prompt='換成藍色', first='換成藍色', upload=png(picture()), extend='9:16', expand=True, vary=True, count=2)
+        self.all_differ(self.batch(wider), 2)
 
     def test_a_text_like_another_one_is_written_again_and_then_drawn_with_a_note(self):
         same = '一碗麵放在木桌上，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'

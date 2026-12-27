@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const {read, without, letters} = new Function(source + 'return {read,without,letters};')();
+const {read, without, letters, changes, request} = new Function(source + 'return {read,without,letters,changes,request};')();
 const NAMES = [...['水墨畫', '水彩', '油畫', '鉛筆素描', '童書繪本', '浮世繪', '黑白漫畫', '日系動畫', '紙雕', '像素畫', '復古海報', '底片攝影'].map(name => ({name, key: 's:' + name})), {name: '狐狸', key: 'm:狐狸', own: true}, {name: '夏日', key: 'm:夏日', own: true}];
 const said = text => { const {pieces, ...rest} = read(text, NAMES); return rest; };
 
@@ -34,3 +34,16 @@ test('added words are no wish of the person', () => {
   assert.deepEqual(read(text, NAMES, 0).pieces, []);
 });
 test('what is written in the picture', () => { assert.deepEqual(letters('招牌寫著「晨光」，門上「歡迎光臨」'), ['晨光', '歡迎光臨']); assert.deepEqual(letters('沒有字'), []); });
+test('what was changed by hand in written words goes to the ones who write the other pictures', () => {
+  const from = '一碗拉麵', was = '一碗拉麵放在木桌上，旁邊有一雙筷子，光線從左邊照來，牆是白色的。';
+  assert.equal(request(from, was, was), from, 'nothing was changed');
+  assert.equal(request(from, was, was.replace('木桌', '石桌')), '一碗拉麵。一碗拉麵放在石桌上。');
+  assert.equal(request(from, was, was.replace('從左邊', '從窗外').replace('白色', '藍色')), '一碗拉麵。光線從窗外照來，牆是藍色的。', 'only his own clauses, and not what the model wrote beside them');
+  assert.equal(request(from + '。', was, was + '窗外在下雪。'), '一碗拉麵。窗外在下雪。', 'something more at the end');
+  // Then his sentence does not say it any more, and nobody but the text knows what he wants.
+  const gone = was.replace('旁邊有一雙筷子，', ''), other = was.replace('拉麵', '炒飯');
+  assert.equal(request(from, was, gone), gone, 'something was taken out'); assert.equal(request(from, was, other), other, 'his own sentence was changed');
+  assert.equal(request(undefined, was, was), was, 'nobody knows what it was written from'); assert.equal(request('', '', was), was);
+  assert.equal(request('a red boat', 'a red boat on a lake, soft light from the left.', 'a red boat on a lake, hard light from the left.'), 'a red boat. hard light from the left.');
+  assert.deepEqual(changes('', '貓的毛是灰色，背景留白。', '貓的毛是藍色，背景留白。'), ['貓的毛是藍色']); assert.deepEqual(changes('', was, was), []);
+});

@@ -1625,7 +1625,7 @@ def following(batch):
         for key in ('expand', 'vary'):
             opts.pop(key, None)
         opts.update(ready)
-    for key in ('asked_seed', *(('first', 'wants') if 'expand' not in opts else ('first',))):  # They belong to the first one.
+    for key in ('asked_seed', 'given', *(('first', 'wants') if 'expand' not in opts else ('first',))):  # They belong to the first one.
         opts.pop(key, None)
     opts['series'] = batch['id']
     # One after the other they differ by themselves. A number that is drawn by lot could come twice.
@@ -2924,6 +2924,7 @@ def check_request(b):
     # The eight step model has no second pass that could avoid something. Own words to avoid still reach whoever writes the details.
     # No way of editing has that pass, so there only the writer reads them.
     turbo = b.get('turbo') is True and bool(CONFIG.turbo_lora)
+    given = b.get('given') if first and isinstance(b.get('given'), str) else None  # The words in the box that the first picture is drawn from. Its settings bring them back.
     first = first or (prompt if writes and not style_only and long_enough(prompt, detail) and not is_short(prompt, bool(helpers)) else None)  # See _details_for(): the others get a few more words of their own.
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
@@ -2935,7 +2936,7 @@ def check_request(b):
            if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         **({'own_words': True} if b.get('own_words') is True and (writes or wish) else {}),
         # Every picture of an edit shows the same change, each from another wording of it. With a style alone each one gets another description of how things look in it.
-        **({'vary': True, **({'first': first} if first else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes else {}), **({'style_details': look} if look else {}),
+        **({'vary': True, **({'first': first} if first else {}), **({'given': given} if given else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if b.get('vary') is True and count > 1 and b.get('expand') is True and writes else {}), **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({} if refining else sizes.picked(b)), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
