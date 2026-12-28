@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -1231,6 +1232,19 @@ print(heard, clock.name)"""
         self.assertFalse((self.main.folder / f"data/references/board-{job['id']}-roi.png").exists())
         for file in (self.main.folder / 'data').glob('board-history.sqlite3*'):
             self.assertNotIn(secret.encode(), file.read_bytes())
+
+    def test_deleting_forever_counts_the_files_that_are_still_there(self):
+        output, jobs = self.main.folder / 'comfy/output', [self.main.wait(self.main.submit()) for _ in range(3)]
+        drawn, back, lost = (next(output.glob(f"*{job['id']}*")) for job in jobs)
+        shutil.copy2(back, copy := self.main.folder / 'copy.png')  # The same bytes and the same time, as after a restore.
+        copy.replace(back)
+        lost.unlink()
+        ids = [job['id'] for job in jobs]
+        self.main.call('/api/archive', {'ids': ids, 'archive': True})
+        code, done = self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': self.main.call('/api/jobs')[1]['trash_revision'],
+                                                         'confirm': True, 'delete_owned_png': True})
+        self.assertEqual((code, done['changed'], done['removed_png'], done['kept_png']), (200, 3, 1, 1))
+        self.assertEqual([path.exists() for path in (drawn, back, lost)], [False, True, False])
 
     def test_a_second_copy_does_not_touch_the_running_one(self):
         self.main.control(steps_delay=.05)
