@@ -30,6 +30,12 @@ const noctqHow=(()=>{
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
  const oddParts=d=>[d.same&&['same','同一份字'],d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed]].filter(Boolean);
+ // The time below the words, shorter with every step: without the word for the whole set, without 約, and in whole hours. So its unit is always there.
+ function timeWords(text,all,step=0){
+  if(!step)return (all?'全部':'')+text;
+  const short=step<2?text:text.replace(/^約 /,'').replace(/^等待/,'等');
+  return step<3?short:short.replace(/^(\d+) 小時 (\d+) 分$/,(_,h,m)=>Math.round(+h+m/60)+' 小時');
+ }
  // Old names and new ones lead to the same place.
  const finds=(list,text)=>{const words=text.trim().toLowerCase().split(/\s+/).filter(Boolean);return words.length?list.filter(x=>words.every(w=>(x.name+' '+x.also).toLowerCase().includes(w))):[];};
  // END PURE
@@ -42,21 +48,11 @@ const noctqHow=(()=>{
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
    by('setWords').toggleAttribute('data-change',!news);by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+brief(from,9)+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
-   if(!news&&now.extend)by('setWords').firstChild.replaceChildren(node('span','','延伸到 '),now.extend);fitLine();
+   if(!news&&now.extend)by('setWords').firstChild.replaceChildren(node('span','','延伸到 '),now.extend);
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常';return b;}));
+   fitSoon();
   }
   picks();
- }
- // The row of a change has a sign more, so its line has little room. What is as usual gives way first, and what he chose stays to be read.
- function fitLine(){
-  const line=by('setWords'),part=what=>line.querySelector('[data-part='+what+']');for(const e of line.querySelectorAll('[hidden]'))e.hidden=false;
-  if(!line.hasAttribute('data-change'))return;
-  const shape=part('shape'),count=part('count'),to=shape.firstElementChild;
-  for(const e of [count.textContent==='1 張'&&count,!to&&shape,to,part('style'),shape]){
-   if(line.scrollWidth<=line.clientWidth)return;
-   if(!e||e!==to&&[...line.children].filter(x=>x.dataset.part&&!x.hidden).length<2)continue; // The last one stays.
-   e.hidden=true;let before=false;for(const x of line.children)if(x.dataset.dot)x.hidden=!before||x.nextSibling.hidden;else before||=!x.hidden;
-  }
  }
  // ---- the room of the page where somebody writes. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
  const over=()=>{const card=by('paper');if(!card.hidden&&card.dataset.size!=='all'&&card.getBoundingClientRect().bottom>by('setOpen').getBoundingClientRect().top-12)return true; // The card would come too close to the row below it.
@@ -65,7 +61,6 @@ const noctqHow=(()=>{
   // In the panel the words give way first, down to three lines of them, and the button that starts has to stay in sight.
   const style=getComputedStyle(prompt),room=prompt.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),line=parseFloat(style.lineHeight);return by('submit').getBoundingClientRect().bottom>box.bottom-1||prompt.scrollHeight>prompt.clientHeight+1&&room<3*line-1;};
  function fitBox(){
-  fitLine();
   const page=by('desktop'),many=[...by('oddRow').querySelectorAll('.chip')].filter(e=>!e.hidden).length;
   by('oddCount').hidden=!many;if(many)by('oddCount').textContent='＋'+many;by('oddCount').title='另外有 '+many+' 項設定';
   delete page.dataset.low;delete page.dataset.tight;delete page.dataset.oddMore;const row=by('oddRow');if(row.scrollWidth>row.clientWidth+1)page.dataset.oddMore=''; // Some of them are out of sight at the side.
@@ -73,9 +68,28 @@ const noctqHow=(()=>{
   if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
   for(let n=1;n<=(by('paper').hidden?home?4:2:5)&&over();n++)page.dataset.low=n;
  }
- let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
+ // The line says what fits into it, see paper.css. The number of pictures and the one of the other settings stay to the end, and nothing is cut in the middle of a word.
+ // The row of a change has a sign more, so its line has little room. What is as usual gives way first there, and what he chose stays to be read.
+ let paced=['',false];
+ function fitLine(){
+  const line=by('setOpen'),words=by('setWords'),time=by('setTime'),part=what=>words.querySelector('[data-part='+what+']'),end=e=>e.getBoundingClientRect().right;if(!words.firstElementChild||!line.checkVisibility())return;
+  delete line.dataset.short;for(const e of words.querySelectorAll('[hidden]'))e.hidden=false;
+  if(words.hasAttribute('data-change')){
+   const shape=part('shape'),count=part('count'),to=shape.firstElementChild;
+   for(const e of [count.textContent==='1 張'&&count,!to&&shape,to,part('style'),shape]){
+    if(words.scrollWidth<=words.clientWidth)break;
+    if(!e||e!==to&&[...words.children].filter(x=>x.dataset.part&&!x.hidden).length<2)continue; // The last one stays.
+    e.hidden=true;let before=false;for(const x of words.children)if(x.dataset.dot)x.hidden=!before||x.nextSibling.hidden;else before||=!x.hidden;
+   }
+  }
+  const kept=[part('count'),...words.children].find(e=>e&&!e.hidden);
+  for(let n=0;n<(by('oddCount').checkVisibility()?5:4);n++){if(n)line.dataset.short=n;if(end(kept)<=end(words)+.5)break;}
+  const whole=()=>{const r=document.createRange();r.selectNodeContents(time);return r.getBoundingClientRect().width<=time.getBoundingClientRect().width+.5;};
+  for(let n=0;n<4;n++){const now=timeWords(...paced,n);if(time.textContent!==now)time.textContent=now;if(whole())break;}
+ }
+ let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();fitLine();});};
  function watchBox(){
-  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','setOpen','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow','setWords'])sizes.observe(by(id));sizes.observe(by('setOpen'),{box:'border-box'});
   new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
   addEventListener('resize',fitSoon);fitSoon();
@@ -88,7 +102,7 @@ const noctqHow=(()=>{
   way(){noctqWays.reset();},
   seed(){by('seedClear').click();},
  };
- const pace=(text,all=false)=>{const box=by('setTime'),now=(all?'全部':'')+text;if(box.textContent===now)return;const whole=document.createElement('i');whole.textContent=all?'全部':'';box.replaceChildren(...all?[whole]:[],text);};
+ const pace=(text,all=false)=>{if(paced[0]===text&&paced[1]===all)return;paced=[text,all];by('setTime').textContent=timeWords(text,all);fitSoon();};
 
  // ---- the sheet: what is chosen most, one press each. The rest of it lies behind the last button of the row.
  function choices(box,list,now,pick){

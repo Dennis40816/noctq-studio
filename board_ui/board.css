@@ -369,6 +369,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .told b{margin-right:var(--s2);font-size:13px;color:var(--dim)}
 .told-row{display:flex;align-items:center;gap:var(--s2);font-size:13px;color:var(--dim)}
 .told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.told-row>span.goes{white-space:normal} /* What goes on with a picture, and why, is never cut. */
 .told-row>button{flex:none;min-width:44px;height:44px}
 #previewAbout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:center;gap:var(--s4);padding-top:var(--s2)}
 /* A pull from the top, see board.js. */

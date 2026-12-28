@@ -595,7 +595,7 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:saysOf(job),sub:/^等待顯卡/.test(job.stage??'')?'畫圖，等顯示卡空下來':'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:saysOf(job),sub:/^等待顯卡/.test(job.stage??'')?'畫圖，等顯示卡空下來':'畫圖，'+(doing(job).pen<0?'正在做':doing(job).says),word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
@@ -1745,11 +1745,34 @@ async function drawAgain(j,route='/api/redraw'){
  }catch(e){toast(reason(e,'無法確認是否已開始，請先看圖庫。'));}
  finally{sending=false;setButton();void poll();}
 }
-// The server names the sampling stage after the algorithm. The page says what it means.
-const plainStage=stage=>stage==='取樣中'?'繪製中':stage;
 // BEGIN PURE
 const wasStopped=j=>j.status==='failed'&&/^(已停止|停止後)/.test(j.stage||'');
+// What goes on is said in the same words everywhere: in the cell of the picture, in the line below it, on the island, on the card with the words and in the large view.
+const penName=(at=0,many=1)=>many>1?'補寫第 '+(at+1)+' 份，共 '+many+' 份':'補寫中'; // Which text is written.
+// says: all of it. short: its beginning, for a place with little room. of: how many texts there are. pen: whose words are written, -1 while none are. why: what it waits for.
+const doingAs=(says,pen=-1,why='')=>({says,short:says.split(/，|（| · /)[0],of:/共 \d+ 份$/.exec(says)?.[0]??'',pen,why});
+// What a writer tells of itself. n: whose words came last. many: how many texts there will be. Nothing while it only waits.
+const writerDoes=({state,model='',n=0},many=1)=>state==='load'?doingAs(model?'載入 '+model:'載入模型'):['look','think','write'].includes(state)?doingAs(penName(n,many),n):null;
+// A stage of the server, in those words. heard: what its writer tells, see watch() in paper.js. nth: which picture of its set the job is.
+function doingOf(stage,{heard=null,nth=0,many=1}={}){
+ const set=/^補寫第 (\d+) 份，共 (\d+) 份/.exec(stage),wait=/^等待顯卡：([\s\S]+)$/.exec(stage);
+ if(set){const at=Math.max(set[1]-1,heard?.n??0);return doingAs(penName(at,+set[2]),at);} // The words know of the next text before the next look at the workbench does.
+ if(stage==='補寫畫面細節')return doingAs(penName(),nth);
+ if(stage==='等補寫寫完')return heard&&writerDoes(heard,many)||doingAs(stage,-1,heard?.why);
+ return wait?doingAs('等待顯卡',-1,wait[1]):doingAs({取樣中:'繪製中',檢查顯卡與工作佇列:'準備中'}[stage]??stage);
+}
 // END PURE
+// The running job of this page, with the words that it writes. words: those of a picture of the set, as far as they are there. far: how much of a text there is, or what the writer does before its first letter. ran: its seconds. again: why it writes once more.
+function doing(j){
+ const b=data.batch?.ids.includes(j.id)?data.batch:null,nth=b?b.ids.indexOf(j.id):0,heard=noctqPaper.heard(j),d=doingOf(j.stage||'',{heard,nth,many:b?.vary?b.total:1}),words=i=>heard?.texts[i===nth?0:i]??'';
+ return {...d,nth,words,...(d.pen<0?{far:'',ran:0,again:''}:{far:heard?.far(words(d.pen).length)??'',ran:heard?.ran??0,again:heard?.again??''})};
+}
+const waitsFor=d=>d.says+(d.why&&'：'+d.why),plainStage=stage=>stage&&waitsFor(doingOf(stage));
+// New letters came. Only what shows them is set anew.
+function wordsCame(){
+ if(!noctqFour.tell())studio?.setOut();
+ about.tell();const j=imagePreview.open&&previewJob?.id===data.active&&data.jobs.find(j=>j.id===data.active);if(j&&!j.result)previewProgress(j);
+}
 const stateName=j=>j.status==='failed'&&!wasStopped(j)?modes.failed:plainStage(j.stage)||modes[j.status]||'未知';
 const troubles=j=>[j.damaged?'這筆記錄的資料已損壞，只能看到提示詞。':j.error||(j.missing?'原檔已移走或刪除。':''),j.unmerged?'模型原圖還在輸出資料夾：'+j.unmerged:''].filter(Boolean).join('\n');
 function groupNumber(b,size){
@@ -1859,14 +1882,20 @@ const about=(()=>{
  function line(j){
   const b=btn('',()=>openImagePreview(j,b,()=>studio.pictures(placeOf(j))),'version'),img=document.createElement('img'),said=document.createElement('span');img.alt='';img.draggable=false;setPicture(img,j);said.textContent=(j.id===job?.options?.previous?'改之前 · ':'')+(noPicture(j)&&noPicture(j)+'：')+saysOf(j);b.append(img,said);b.dataset.job=j.id;if(j===job){b.setAttribute('aria-current','true');said.textContent='這張';}return b;
  }
+ // While words are written the line says how far they are. That goes on with every letter, so it is set by itself.
+ function tell(){
+  if(!job)return;const j=job,d=j.status==='running'&&!j.result?doing(j):null;
+  const says=d?.pen>=0?[d.says,d.far,d.ran>0&&d.ran+' 秒',d.again]:[j.result?'':j.status==='failed'?noPicture(j):d?d.says||'正在畫':'排隊中',d?.why,kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})];
+  const text=says.filter(Boolean).join(' · ');if(el('aboutFacts').textContent!==text)el('aboutFacts').textContent=text;el('aboutFacts').classList.toggle('goes',!!d);
+ }
  function show(j){
   if(j?.id!==job?.id&&familyOf(j??{})!==familyOf(job??{}))all=false;
   job=j;box.hidden=!j;if(!j){key='';return;}
+  tell();
   const group=data.jobs.filter(x=>x===j||familyOf(x)===familyOf(j)&&placeOf(x)===placeOf(j)&&!x.archived_at),size=j.archived_at?1:Math.max(groupAt(familyOf(j),placeOf(j)),group.length),series=j.archived_at?null:seriesOf(j);
   const beside=el('desktop').matches('.roomy,.column'),now=JSON.stringify([j.id,!!j.result,j.status,all,size,beside,saysOf(j),missedPoints(j),noctqFolders.name(j),group.map(x=>[x.id,saysOf(x),noPicture(x)]),series?.jobs.map(x=>[x.id,!!x.result]),series?.total]);if(now===key)return;key=now;
   place.hidden=!placeOf(j);if(placeOf(j)){named(place,'打開資料夾「'+noctqFolders.name(j)+'」',FOLDER,noctqFolders.name(j)).title='打開資料夾';place.onclick=()=>noctqFolders.show(placeOf(j));}
   const lineOfText=document.createElement('p');showRequest(lineOfText,j,saysOf(j));words.replaceChildren(lineOfText);requestAnimationFrame(fit);
-  el('aboutFacts').textContent=[j.result?'':j.status==='failed'?noPicture(j):j.status==='running'?'正在畫':'排隊中',kindName(j),j.options?.style?.name,new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ');
   const many=group.length>1&&!j.archived_at,like=x=>saysOf(x)===saysOf(j)&&(x.options?.previous??'')===(j.options?.previous??'');
   // Several pictures from one sentence stand side by side, and the sentence is told once.
   const mates=series?.jobs??(many?group.filter(like).reverse():[]),row=mates.length>1||series?.total>1;
@@ -1885,7 +1914,7 @@ const about=(()=>{
   for(const [i,id] of ['aboutBefore','aboutAfter'].entries())el(id).replaceChildren(...lists[i]);
  }
  readFrom(words,more,()=>job);
- return {show};
+ return {show,tell};
 })();
 const infoRow={node:el('infoMore'),q:()=>el('infoMore')};
 let infoKey=null;
@@ -2051,7 +2080,7 @@ function renderReel(){
    groupNumber(count,f.size);
    drop.title=many?groupToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',(many?allToTrash(f.size):drop.title)+'：'+words.slice(0,20));
   }
-  if(run){tile.style.setProperty('--done',part);const far=part?Math.round(part*100)+'%':'…';if(tile.lastChild.textContent!==far)tile.lastChild.textContent=far;}
+  if(run){tile.style.setProperty('--done',part);const far=part?Math.round(part*100)+'%':doing(run).pen<0?'…':'補寫';if(tile.lastChild.textContent!==far)tile.lastChild.textContent=far;}
   if(shown===f.id)tile.setAttribute('aria-current','true');else tile.removeAttribute('aria-current');
  });
  reelTabStop(document.activeElement.closest('#reel .tile-slot')?.dataset.family??(tiles.has(shown)?shown:list[0]?.id));
@@ -2722,8 +2751,8 @@ function showRuntime(wallDone=false){
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
  const q=sample?.queue;
  const put=(id,value)=>{const x=el(id);if(x.textContent!==value)x.textContent=value;};
- const phase=splitStage(current?.stage),lease=stale?null:leaseView(hardware?.lease,Math.floor((Date.now()-hardware?.at)/1000));
- document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
+ const does=current&&doing(current),lease=stale?null:leaseView(hardware?.lease,Math.floor((Date.now()-hardware?.at)/1000));
+ document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ',''):does?.pen>=0?does.short:'處理中')+' · ':titleMark)+pageTitle;
  put('runtimeTime',stale&&lastBoardRead?'最後回報 '+time(lastBoardRead):sample?'更新於 '+time(sampleTime):lastBoardRead?'工作台回報 '+time(lastBoardRead):'尚未連線');
  if(!stale)samplingEstimate(current,Date.now()); // It keeps the countdown, which the island shows.
  {const own=noctqPaper.watch(current);if(centered){const e=el('canvasAsked');e.classList.toggle('writes',!!own);put('canvasAsked',own||(current?saysOf(current):''));}}
@@ -2734,7 +2763,7 @@ function showRuntime(wallDone=false){
  const checking=!mine&&!stale&&!!data.looking?.now;
  const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
  const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
- put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
+ put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(does?.says||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
  const soon=!hardware&&!cardSilent&&!pollingError,numbers=cardNumbers(sample,soon);
  const loaded=sample?.loaded??[];
@@ -3310,7 +3339,11 @@ readFrom(el('previewWords'),el('previewMore'),()=>previewJob);
 function previewProgress(job){
  const step=job.status==='running'&&job.preview>0?'/api/preview/'+job.id+'?n='+job.preview:'';
  const src=step||job.reference_url;
- previewState.textContent=job.status==='failed'?(wasStopped(job)?'已停止，沒有成品。':job.error?.replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'')||'沒畫成。'):job.status==='waiting'?'排隊中，輪到後會自動開始。':[plainStage(job.stage)||'正在畫',job.total?job.step+' / '+job.total:''].filter(Boolean).join(' · ');
+ // The words that are written stand there too, and it goes along with their end as long as nobody reads further up. own: its own ones are ready, and it writes those of the pictures behind it.
+ const d=doing(job),own=d.pen<0||d.pen===d.nth?'':d.words(d.nth)||job.prompt,words=own||(d.pen<0?'':d.words(d.pen)),end=!own&&previewState.scrollHeight-previewState.clientHeight-previewState.scrollTop<30;
+ const says=job.status==='failed'?(wasStopped(job)?'已停止，沒有成品。':job.error?.replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'')||'沒畫成。'):job.status==='waiting'?'排隊中，輪到後會自動開始。':[(own&&'寫好了 · '+noctqPaper.letters(own.length)+'\n')+[waitsFor(d)||'正在畫',job.total?job.step+' / '+job.total:d.far,d.ran>0&&d.ran+' 秒',d.again].filter(Boolean).join(' · '),words].filter(Boolean).join('\n\n');
+ if(previewState.textContent!==says)previewState.textContent=says;
+ previewState.classList.toggle('writes',!!words);if(words&&end)previewState.scrollTop=previewState.scrollHeight;
  previewState.classList.toggle('over-picture',!!src);
  if(src&&previewPhoto.getAttribute('src')!==src)bringIn(previewPhoto,[src]);
  if(!src&&!previewPhoto.hidden){previewPhoto.hidden=true;previewPhoto.removeAttribute('src');}
@@ -4515,10 +4548,11 @@ function createStudio(){
   const H=upright?innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140:surface.clientHeight;
   const few=noctqFour.fit(onWall()?'wall':'canvas',Math.min(n,4),setShape(s),W,H,spacing('s2')),left=Math.round((W-few.width)/2),top=upright?0:Math.round((H-few.height)/2);
   if(upright)desktop.style.setProperty('--set-h',few.height+'px');
+  noctqFour.rest(el('setMore'),n,few,left,top); // It takes room from the words in the fourth cell, so it comes first.
   noctqFour.fill(cells,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i]})),(cell,{job:j,i})=>{
    cell.onclick=()=>j?pick(j.id,cell):noctqRead.open(Array.from({length:n},(_,k)=>data.batch?.ids[k]??''),'',i);
   },few,left,top);
-  noctqFour.rest(el('setMore'),n,few,left,top);if(!was&&!onWall())renderNext();
+  if(!was&&!onWall())renderNext();
  }
  new ResizeObserver(()=>{if(!cells.hidden)setOut();}).observe(el('canvasSurface'));
  // One of them, large. The way back leads to the others.
@@ -7132,13 +7166,13 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  function why(j){
   if(!j)return '';
   if(j.status==='failed')return j.error||(wasStopped(j)?'已停止，沒有畫完。':'沒有回報原因。');
-  if(j.status==='running')return plainStage(j.stage)||'正在畫';
+  if(j.status==='running'){const at=live()?series.ids.indexOf(j.id):-1;return at<0?waitsFor(doing(j))||'正在畫':noctqFour.says(at);}
   if(!['queued','waiting'].includes(j.status))return '';
   const row=lineNow().find(x=>x.id===j.id);
   return j.error||(row?.stuck?'等的那張沒畫成':j.options?.needs?'等上一張畫好':plainStage(j.stage)||'輪到就開始畫');
  }
  function stateKey(ids,here){
-  return JSON.stringify([here,view,gold,choosing,railed,single,innerWidth,versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,data.batch?.ids.length,!!loading,lost&&short(),everyId().length,series?null:sizeOfGroup(ids),ids.map(id=>{
+  return JSON.stringify([here,view,gold,choosing,railed,single,innerWidth,versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,data.batch?.ids.length,live()&&Array.from({length:series.total},(_,i)=>i<series.ids.length||noctqFour.says(i)),!!loading,lost&&short(),everyId().length,series?null:sizeOfGroup(ids),ids.map(id=>{
    const j=find(id);return [id,j.status,j.stage,j.step,j.total,j.preview,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.reference_url,j.options?.previous,j.starred];
   }),[...selected]]);
  }
@@ -7156,7 +7190,9 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const j=job.id?find(job.id):job;if(!j||j.archived_at){lastKey='';render();return}
   openImagePreview(j,trigger,pictures);
  }
- function waiting(i){
+ // What goes on with a picture of the set that is made now is said in the words of its cell, see four.js.
+ const signSays=(show,says)=>{show.querySelector('small').textContent=says.startsWith('補寫')?'補寫中':says.split(/ · |：|（|，/)[0];};
+ function waiting(i,says){
   const card=document.createElement('article');card.className='batch-card';
   const thumb=document.createElement('div');thumb.className='batch-thumb';
   const show=btn('',()=>{
@@ -7166,9 +7202,9 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
     if(!show.isConnected&&dialog.open&&series?.id===request)grid.querySelector('[data-batch-focus="view-'+series.ids[i]+'"]')?.focus();
    },{once:true});
   },'batch-open none');
-  show.ariaLabel=show.title='第 '+(i+1)+' 張，等待中，看它的字';show.dataset.batchFocus='slot-'+i;
+  show.ariaLabel='第 '+(i+1)+' 張，'+says+'，看它的字';show.title='看它的字';show.dataset.batchFocus='slot-'+i;
   const cap=part('p','quiet batch-cap'),number=part('span','batch-no'),reason=part('span','batch-reason');number.textContent=i+1;
-  show.append(...lacking({status:'waiting'}));thumb.append(show);reason.textContent='等前面的圖畫好';cap.append(number,reason);
+  show.append(...lacking({status:says.startsWith('補寫')?'running':'waiting'}));signSays(show,says);thumb.append(show);reason.textContent=says==='等待中'?'等前面的圖畫好':says;cap.append(number,reason);
   card.append(thumb,cap);return card;
  }
  // own: what this one has that the others of its request have not.
@@ -7181,7 +7217,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   else{
    show.classList.add('none');show.append(...lacking(j));
    if(j.status==='running'){
-    const progress=document.createElement('span');progress.className='batch-progress';show.querySelector('.lack').append(progress);
+    const progress=document.createElement('span');progress.className='batch-progress';show.querySelector('.lack').append(progress);signSays(show,why(j));
    }
   }
   const number=part('span','batch-no');if(j.starred){const s=setIcon(part('span','vstar'),'',STAR);s.removeAttribute('title');s.removeAttribute('aria-label');number.append(s);}number.append(document.createElement('span'));
@@ -7287,12 +7323,12 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
    if(current)node.setAttribute('aria-current','true');else node.removeAttribute('aria-current');
    const progress=node.querySelector('.batch-progress');
    if(progress)progress.textContent=j.total&&j.step?Math.round(100*j.step/j.total)+'%':'…';
-   const state=noPicture(j),show=node.querySelector('.batch-open');
+   const state=j.status==='running'?why(j):noPicture(j),show=node.querySelector('.batch-open');
    show.ariaLabel=name+(state?'，'+state:'')+(j.starred?'，已收藏':'')+'：'+saysOf(j);if(choosing)show.setAttribute('aria-pressed',String(taken));else show.removeAttribute('aria-pressed');
    return node;
   });
   if(live()&&!gold)for(let i=series.ids.length;i<series.total;i++){
-   const entry=cards.get(i)??{node:waiting(i)};keep.set(i,entry);nodes.push(entry.node);
+   const says=noctqFour.says(i),old=cards.get(i),entry=old?.own===says?old:{own:says,node:waiting(i,says)};keep.set(i,entry);nodes.push(entry.node);
   }
   // The older ones belong before the first that is here.
   if(loading){const entry=cards.get('loading')??{node:part('p','quiet batch-loading')};entry.node.textContent='正在載入更早的…';keep.set('loading',entry);nodes.unshift(entry.node);}
