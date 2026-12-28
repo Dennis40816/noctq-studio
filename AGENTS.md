@@ -7,7 +7,7 @@
 開始前要知道的事：
 
 1. 每個指令先 `cd "<你的工作樹的絕對路徑>" || exit 1`。shell 的目前資料夾會自動換回主資料夾，那裡是另一個分支。
-2. 不連、不讀、不結束正式版。它的埠是 18188、18189、18190、18191、18886。只查訓練進度時，用 `python tools/training_progress.py 18189`。
+2. 不連、不讀、不結束正式版。它的埠是 18188、18189、18190、18191、18886。只查訓練進度和不含內容的設定時，用 `python tools/training_progress.py 18189`。後面加 `stop` 是停止，加 `go` 是接著做上次那一個。
 3. 標題有「Claude do not read」的提交，不看內容、檔名和統計。含有它的分支（例如 `main`），檔案也不讀、不搜尋。
 4. `app/noctq_prompt.py` 和 `app/noctq_expand.py` 有 OWNER-LOCK 段落，不讀也不改。搜尋也算讀取。看這兩個檔用 `python tools/open_lines.py <檔案> --find "<正規表示式>" -C 3`。
 5. 不用沒有標記的 `git stash`，也不用 `git stash pop`。所有工作樹共用同一疊。改成先提交一個 WIP commit。

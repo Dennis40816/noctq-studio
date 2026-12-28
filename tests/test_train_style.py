@@ -34,6 +34,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import alone  # noqa: E402, F401
 import noctq_basalt
 import noctq_body
+import noctq_effort
 import noctq_english
 import noctq_gpu
 import noctq_harness
@@ -80,16 +81,89 @@ class TrainStyle(unittest.TestCase):
     def test_who_asks_how_far_it_is_hears_numbers_and_nothing_else(self):
         self.assertEqual(training.how_far(), {'going': False}, 'nothing ran yet')
         me = {'pid': os.getpid(), 'key': training.process_key(os.getpid())}
+        (training.HOME / 'stop').touch()
         training.note(**me, name='秘密', step='train', phase='train', done=424, total=2000, left=9000, after=420, began=time.time() - 3900, away=300, gone=None, curve=[[10, .315], [424, .243]],
                       text='秘密的句子', tells='秘密', file='秘密.png', missed={'秘密.png': ['秘密', 'late', '']}, mark='秘密', old=['秘密.png'], odd=['秘密.png'], trying='秘密')
         told = training.how_far()
         self.assertAlmostEqual(told.pop('elapsed'), 3600, delta=5)
         self.assertAlmostEqual(told.pop('began'), time.time() - 3900, delta=5)
         self.assertEqual(told, {'going': True, 'ended': False, 'failed': False, 'stopped': False, 'step': 'train', 'phase': 'train', 'done': 424, 'total': 2000, 'left': 9000, 'after': 420,
-                                'loss': [424, .243], 'curve': [[10, .315], [424, .243]]})
+                                'loss': [424, .243], 'curve': [[10, .315], [424, .243]], 'stopping': True, 'settings': None}, 'there is no such training any more')
         training.note(step='秘密', phase='秘密', done='秘密', left='秘密', curve=[['秘密', '秘密']], ended='秘密', text='已停止。秘密')
         self.assertNotIn('秘密', json.dumps(training.how_far(), ensure_ascii=False), 'also when a field holds what does not belong there')
         self.assertEqual([training.how_far()[k] for k in ('going', 'ended', 'stopped', 'step', 'elapsed')], [False, True, True, None, None])
+
+    def test_of_the_settings_only_those_are_told_that_say_nothing_of_the_pictures(self):
+        private = {'代號': '秘密', '畫風說明': '秘密', '描述方向': '秘密', '必寫項目': '秘密', '試畫': ['秘密'], '考題': ['秘密.png'], '不去背': ['秘密.png'], '試畫種子': 4711, '新的一項': '秘密'}
+        plain = {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'rich', '偏重': '平衡', '寫幾份': 3, '步數': 1200, '自動修正': True, '去背': False, '學習速度': .0001}
+        large = mock.Mock(large={'ollama': 'large:35b'})
+        with mock.patch.object(training, 'CONFIG', large):
+            training.put(self.folder / training.SETTINGS, json.dumps({**plain, **private, '描述思考': {'large:35b': 'low', '秘密': 'high'}, '檢查思考': {'large:35b': 'high'}, '略過的指示': ['骨架', '秘密']}))
+            training.note(name='我的', step='describe', pid=4)
+            told = training.how_far()['settings']
+            self.assertEqual({k: told[k] for k in plain}, plain)
+            self.assertEqual((told['描述思考'], told['檢查思考'], told['略過的指示']), ('low', 'high', ['骨架']))
+            self.assertEqual(set(told), {*training.CHOICES, '寫幾份', '補寫句數', '步數', '每幾步存一份', '圖片邊長', '學習速度', '容量', '自動修正', '純提示', '去背', '寫完就訓練', '描述思考', '檢查思考', '略過的指示'},
+                             'whoever adds one here tells the person: it leaves the workbench')
+            self.assertEqual(set(private) & set(told), set())
+            self.assertNotRegex(json.dumps(told, ensure_ascii=False), '秘密|4711')
+            wrong = {key: '秘密' for key in told}  # Somebody wrote into the file by hand.
+            training.put(self.folder / training.SETTINGS, json.dumps(wrong))
+            self.assertNotIn('秘密', json.dumps(training.how_far(), ensure_ascii=False))
+            training.put(self.folder / training.SETTINGS, '{秘密')
+            self.assertIsNone(training.how_far()['settings'])
+            (self.folder / training.SETTINGS).unlink()
+            self.assertIsNone(training.how_far()['settings'])
+            for name in ('../秘密', '秘密', None, 5):
+                training.note(name=name)
+                self.assertNotIn('秘密', json.dumps(training.how_far(), ensure_ascii=False))
+
+    def test_who_looks_after_the_workbench_can_stop_a_run_and_go_on_with_it(self):
+        def go():
+            with mock.patch.object(training, 'start') as start:
+                why = training.steer('go')
+            self.assertEqual(start.called, not why)
+            return why or (*start.call_args.args, start.call_args.kwargs['phase'])
+
+        def begun(*files, step='describe', **more):
+            training.begin('我的', step, os.getpid(), files=files)
+            training.note(**{'pid': 4, 'ended': True, 'text': '已停止。', **more})  # Another program has this number.
+        self.assertEqual((training.steer('stop'), go()), ('still', 'nothing'), 'nothing ran yet')
+        self.add('a.png', words='一位少年')
+        self.add('b.png')
+        training.begin('我的', 'describe', os.getpid())
+        self.assertEqual((go(), training.how_far()['stopping']), ('going', False))
+        training.ask_for('describe', 'a.png')
+        self.assertEqual((training.steer('stop'), training.how_far()['stopping'], go()), ('', True, 'going'), 'it has not come to its end yet')
+        training.note(ended=True, text='已停止。')
+        self.assertEqual((training.steer('stop'), go()), ('still', ('我的', 'describe', None)))
+        self.assertEqual([(training.HOME / f).exists() for f in ('stop', 'asked')], [False, False], 'as after a press of the person')
+        begun(training.ALL)
+        self.assertEqual(go(), ('我的', 'describe', training.ALL, None), 'those that still have the old words are made anew, and no others')
+        begun('a.png')
+        self.assertEqual(go(), 'nothing', 'a single picture is asked for by the person')
+        begun(text='做好 2 張。')
+        self.assertEqual(go(), 'done')
+        begun(failed=True, text='連不上模型。')
+        self.assertEqual(go(), ('我的', 'describe', None), 'a run that failed is not done')
+        self.broken_off(ended=True, text='已停止。')
+        self.assertEqual(go(), ('我的', 'train', training.ONWARD, 'ready'), 'from the last copy')
+        training.change(self.folder, {'容量': 8})
+        self.assertEqual(go(), 'changed', 'it would learn something else')
+        shutil.rmtree(self.folder)
+        self.assertEqual(go(), 'nothing')
+
+    def test_a_training_that_was_stopped_from_outside_goes_on_from_its_last_copy(self):
+        self.add(words='一位少年')
+        until, seen = self.processes('hang', 'go on')
+        training.start('我的', 'train')
+        until(lambda now: now.get('done') == 29)
+        self.assertEqual((training.steer('go'), training.steer('stop')), ('going', ''))
+        self.assertRegex(until(lambda now: now.get('ended'))['text'], '^已停止')
+        self.assertEqual(training.steer('go'), '')
+        end = until(lambda now: now.get('ended'))
+        self.assertEqual(([s['first'] for s in seen()], end['failed'], end['text']), ([1, 26], False, tool.TRIED))
+        self.assertEqual(training.steer('go'), 'done')
 
     def test_the_line_about_how_far_it_is(self):
         now = {'going': True, 'ended': False, 'failed': False, 'stopped': False, 'step': 'train', 'phase': 'train', 'done': 424, 'total': 2000, 'left': 9000, 'after': 600, 'elapsed': 3600, 'loss': [420, .2434]}
@@ -101,6 +175,28 @@ class TrainStyle(unittest.TestCase):
         self.assertIn('訓練中斷了', training_progress.told({**now, 'going': False}))
         self.assertIn('第 3 / 16 張', training_progress.told({**now, 'phase': 'try', 'done': 3, 'total': 16}))
         self.assertEqual(training_progress.told({'going': False}), '沒有訓練的紀錄。')
+
+    def test_what_a_training_is_made_with_is_told_in_words(self):
+        said = {'描述模型': 'basalt:Qwen4-35B', '檢查模型': 'builtin', '描述思考': 'off', '檢查思考': 'high', '寫幾份': 3, '去背': False, '自動修正': True, '略過的指示': []}
+        self.assertEqual(training_progress.made_with({'settings': said}).splitlines(),
+                         ['寫描述：Qwen4-35B（不思考）', '檢查與合成：builtin（思考：高）', '寫幾份 3 · 去背 否 · 自動修正 是 · 略過的指示 沒有'])
+        self.assertEqual([training_progress.made_with(now) for now in ({}, {'settings': None})], ['', ''], 'an older workbench, or no training')
+        self.assertEqual({*training_progress.THINKS}, {*noctq_effort.ORDER})
+
+    def test_the_tool_stops_and_goes_on_and_says_what_came_of_it(self):
+        now = {'going': True, 'ended': False, 'step': 'describe', 'done': 3, 'total': 16}
+        for args, answer, code, line in ((['1', 'stop'], {'did': True, 'why': None}, 0, '已請它停止。做到一半的會留著。'), (['go', '1'], {'did': True, 'why': None}, 0, '接著做了。'),
+                                         (['1', 'go'], {'did': False, 'why': 'changed'}, 1, training_progress.WHY['changed'])):
+            with self.subTest(args=args), mock.patch.object(training_progress, 'ask', return_value={**now, **answer}) as ask, mock.patch('builtins.print') as said:
+                self.assertEqual(training_progress.main(args), code)
+                self.assertEqual(ask.call_args.args, ('1', next(a for a in args if a != '1')))
+                self.assertEqual([c.args[0].splitlines()[0] for c in said.call_args_list], [line, '寫描述進行中 · 第 3 / 16 張'])
+        with mock.patch.object(training_progress, 'ask') as ask, mock.patch('builtins.print'):
+            self.assertEqual([training_progress.main(a) for a in (['stop'], ['1', 'stop', 'go'], ['1', 'start'])], [2, 2, 2])
+            ask.assert_not_called()
+        with mock.patch.object(training_progress, 'ask', side_effect=urllib.error.HTTPError('', 405, '', {}, None)), mock.patch('builtins.print') as said:
+            self.assertEqual(training_progress.main(['1', 'stop']), 1)
+        self.assertIn('更新之後才可以', said.call_args[0][0])
 
     def test_the_noise_of_a_training_changes_only_when_a_comparison_asks_for_it(self):
         self.assertEqual((tool.SHIFT, tool.SEED), (0, 7))
@@ -4555,10 +4651,25 @@ class TrainingPage(unittest.TestCase):
         self.send('只有我知道/words', {'file': 'a.png', 'words': '不給別人看的描述'})
         code, answer = self.main.call('/api/training-progress')
         self.assertEqual((code, answer['step'], answer['going'], answer['ended']), (200, 'describe', False, True))
-        self.assertLessEqual(set(answer), {'going', 'ended', 'failed', 'stopped', 'step', 'phase', 'done', 'total', 'left', 'after', 'began', 'elapsed', 'loss', 'curve'})
+        self.assertLessEqual(set(answer), {'going', 'ended', 'failed', 'stopped', 'step', 'phase', 'done', 'total', 'left', 'after', 'began', 'elapsed', 'loss', 'curve', 'stopping', 'settings'})
+        self.assertEqual([answer['settings'][k] for k in ('描述模型', '檢查模型', '描述長度', '寫幾份', '檢查思考')], ['ollama', 'ollama', 'usual', 1, 'off'])
         for private in ('只有我知道', '不給別人看的描述', 'a.png'):
             self.assertNotIn(private, json.dumps(answer, ensure_ascii=False))
         self.assertEqual(training_progress.ask(self.main.board_port), answer)
+        said = training_progress.ask(self.main.board_port, 'stop')
+        self.assertEqual((said.pop('did'), said.pop('why'), said), (False, 'still', answer), 'it is over, so nothing changes')
+        self.assertTrue(answer['failed'], 'the model had no answer')
+        said = training_progress.ask(self.main.board_port, 'go')
+        self.assertEqual([said[k] for k in ('did', 'why', 'going', 'step')], [True, None, True, 'describe'])
+        self.assertNotIn('只有我知道', json.dumps(said, ensure_ascii=False))
+        self.wait('只有我知道')
+        self.assertEqual((self.home / '只有我知道/a.txt').read_text('utf-8'), '不給別人看的描述', 'what the person wrote meanwhile stays')
+        for wrong in ({}, {'do': 'train'}, {'do': ['go']}, {'do': None}):
+            self.assertEqual(self.main.call('/api/training-progress', wrong)[0], 400, wrong)
+        plain = urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/api/training-progress', b'{"do": "stop"}', {'Content-Type': 'application/json'})
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(plain, timeout=10)
+        self.assertEqual(refused.exception.code, 403, 'another page in the browser cannot stop it')
 
     def test_half_an_emoji_does_not_empty_the_words(self):
         self.style('半個', 'ollama')
