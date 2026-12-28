@@ -316,8 +316,8 @@ button.cell{cursor:pointer}
 #panelHead>#counter{flex:0 99 auto;min-width:0;overflow:hidden}
 #panelHead>#modeSwitch{flex:0 1 auto;min-width:0}
 #modeSwitch>button{min-width:0;white-space:nowrap;overflow:hidden}
-#modeSwitch{margin-right:auto;border-radius:999px}
-#modeSwitch>button{display:flex;align-items:center;gap:var(--s1);min-height:calc(var(--tool-size) - 2*var(--join));padding:0 var(--in);border-radius:999px}
+#modeSwitch{gap:var(--s2);margin-right:auto;padding-block:0;border-radius:999px}
+#modeSwitch>button{display:flex;align-items:center;gap:var(--s1);min-height:var(--tool-size);padding:0 var(--in);border:0 solid transparent;border-block-width:var(--join);border-radius:999px;background-clip:padding-box} /* A finger gets its whole height, and what is seen of it keeps clear of the edge. */
 #modeEdit:has(>img:not([hidden])){padding-left:var(--s1)!important}
 #modeSwitch img{width:30px;height:30px;border-radius:15px;object-fit:cover}
 #counter{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 var(--s1)}

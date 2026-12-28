@@ -145,6 +145,10 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       await until(`desktop.classList.contains('abreast')&&${shown('#reel .tile')}&&${text('#reel .tile')}==='補寫'&&/^補寫第 [0-9] 份/.test(${text('#aboutFacts')})`, 'its tile says that the words are written', 30000); await engine({pace: 0}); await until(`data.jobs.find(j=>j.id===data.active)?.step>0`, 'it is drawn', 60000);
       await every('fits-few', async as => assert.deepEqual(await p.run(`(()=>{const row=document.querySelector('#reel'),facts=document.querySelector('#aboutFacts').getBoundingClientRect(),far=row.querySelector('.tile').getBoundingClientRect().top-facts.bottom;return [desktop.classList.contains('few'),row.checkVisibility({visibilityProperty:true}),far>0&&far<=24||far];})()`), [true, true, true], as + ': the row of the others'), SEEN);
       await control({mode: 'ok', steps_delay: .004}); await until(finished(6), 'the set', 90000);
+      // A change: its two ways are far enough apart, each as high as a finger needs, and the number is there as well.
+      await p.click('#canvasEdit'); await until(shown('#modeSwitch'), 'the change'); await number(4); await every('fits-switch', async as => {
+        await sleep(300); await told(4, as); await rule(as + ': the switch', /#mode/); const [one, two] = await p.run(`['#modeEdit','#modeNew'].map(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.left,r.right,r.height];})`); assert.equal(Math.round(two[0] - one[1]), 8, as); if (as !== '1440x900') assert.ok(one[2] >= 44 && two[2] >= 44, as);
+      }, SEEN); await number(1);
     },
     // Every text stays, and one gets back to each of them.
     async versions() {

@@ -22,7 +22,7 @@
 /* ---- the card */
 #paper{--lines:5;--line-high:1.7;display:flex;flex-direction:column;min-width:0;min-height:auto;border-radius:12px;background:color-mix(in srgb,var(--hue) 13%,transparent);color:var(--text);cursor:default}
 #paper[hidden],#paper [hidden]{display:none}
-#paperHead{flex:none;display:flex;align-items:center;min-width:0;min-height:var(--tap);touch-action:pan-x}
+#paperHead{flex:none;display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--tap);touch-action:pan-x}
 #paperTitle{flex:1;display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--tap);padding:0 var(--s2) 0 var(--in);border:0;background:none;color:inherit;font-size:14px;text-align:left;cursor:pointer}
 #paperSays{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--hue);font-variant-numeric:tabular-nums}
 #paperSays.over{color:var(--error)}
@@ -61,16 +61,16 @@
 #canvasAsked.writes{display:block;-webkit-line-clamp:none;margin:0;max-height:min(38dvh,14em,60cqh);line-height:1.7;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;white-space:pre-wrap;text-align:left}
 
 /* ---- the pictures of a set */
-#paperSet{flex:none;display:flex;gap:var(--s1);padding:0 var(--in) var(--s1);overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+#paperSet{flex:none;display:flex;gap:var(--s2);padding:0 var(--in) var(--s1);overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
 #paperSet>button{flex:none;min-width:var(--tap);height:var(--tap);padding:0;border:0;border-radius:10px;background:none;color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums;cursor:pointer}
 #paperSet>button[aria-pressed=true]{background:#ffffff1f;color:var(--text);font-weight:600}
 #paperSet>.none{opacity:.55}
 
 /* ---- the foot: the versions, and what is to be different */
-#paperFoot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s1);min-width:0;padding:0 0 0 var(--s1)}
+#paperFoot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;padding:0 0 0 var(--s1)}
 #paper[data-kind=live] :is(#paperHint,#paperAgain),#paper[data-kind=coming] #paperHint{visibility:hidden}
 #paperFoot>#paperHint{order:2}#paperFoot>#paperAgain{order:3}
-#paperTurn{display:flex;align-items:center;flex:none}
+#paperTurn{display:flex;align-items:center;gap:var(--s2);flex:none}
 :is(#paperFoot,#paperTurn) .ghost{flex:none;min-width:var(--tap);height:var(--tap);padding:0;color:var(--dim)}
 :is(#paperFoot,#paperTurn) .ghost:not(:disabled):is(:hover,[aria-expanded=true]){color:var(--text)}
 #paperTurn #paperNow{width:max-content;padding:0 var(--s1);font-size:14px;font-variant-numeric:tabular-nums}
