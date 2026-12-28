@@ -1738,10 +1738,15 @@ function groupNumber(b,size){
 // group: {size, whole, busy}. whole: the card stands for all of its group. Else it is one picture of it, found by a search.
 function updateRow(t,j,group={}){
  const {size=1,whole=false}=group,going=group.busy&&group.busy!==j?group.busy:null,many=whole&&size>1;
- const q=t.q,dk=JSON.stringify([j.stage,j.status,j.error,j.missing,j.damaged,j.unmerged,going?.stage,going?.status]);
+ const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
+ const q=t.q,dk=JSON.stringify([j.stage,j.status,j.error,j.missing,j.damaged,j.unmerged,going?.stage,going?.status,!!picture]);
  if(dk!==t.dynKey){
   t.dynKey=dk;q('.state').textContent=stateName(going??j);q('.state').dataset.state=going?.status??(wasStopped(j)?'stopped':j.status);
   const wrong=wasStopped(j)&&!j.unmerged?'':troubles(j);q('.failure').hidden=!wrong;q('.failure').textContent=wrong;
+  // Where no picture is, its place says why, and nothing below says it again.
+  const told=!picture&&j.status==='failed'&&!going,name=document.createElement('strong'),why=document.createElement('span');name.textContent=noPicture(j);why.textContent=wrong;
+  t.node.classList.toggle('no-picture',told);q('.job-blank').replaceChildren(...told&&wrong?[name,why]:[name]);
+  if(told&&wrong)q('.preview').setAttribute('aria-description',name.textContent+'。'+wrong);else q('.preview').removeAttribute('aria-description');
  }
  t.node.dataset.family=familyOf(j);t.node.dataset.place=placeOf(j);noctqFolders.card(t.node,j,many);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
  // A group is known by its first picture. The last change alone says little about it.
@@ -1749,10 +1754,9 @@ function updateRow(t,j,group={}){
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole,placeOf(j)]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
- const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
  const parts=group?.whole&&size>1&&!showTrash?coverFor(group):[],cut=parts.length>1?parts.map(x=>x.id).join():'';
  if(trigger.dataset.cut!==cut){trigger.dataset.cut=cut;trigger.querySelector('.mosaic')?.remove();if(cut)trigger.append(cutCover(parts,j.result?.size,result=>result.thumb_url));}
- image.hidden=!picture||!!cut;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
+ image.hidden=!picture||!!cut;blank.hidden=!!picture;
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');groupNumber(family,size);family.onclick=e=>managing?trigger.click():window.noctqGroup.open(j.id,family,e.detail===0);
