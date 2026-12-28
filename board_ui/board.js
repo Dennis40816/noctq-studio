@@ -401,7 +401,7 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
    if(model()===id&&!select.hidden)select.focus({preventScroll:true});
   }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
   ask.disabled=false;ask.textContent='查思考強度';
- },'text-action');
+ },select.closest('.rows')?'text-action button':'text-action');
  none.textContent='這個模型沒有思考強度';box.append(none,ask);
  let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
  const draw=()=>{

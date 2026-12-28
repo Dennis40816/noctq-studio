@@ -5036,6 +5036,7 @@ const flows = {
     const open = `document.querySelector('#settingsDialog').open`, at = `document.activeElement.getAttribute('aria-controls')||document.activeElement.id`, groups = ['drawBox', 'modelBox', 'backupBox', 'phoneBox', 'settingsMore'];
     const seen = `[...document.querySelectorAll('#settingsDialog .layer')].filter(e=>e.checkVisibility()).map(e=>e.id).join()`, chosen = `[...document.querySelectorAll('[aria-current]')].map(e=>e.getAttribute('aria-controls')).join()`, list = shown('.layer-list');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layers details details')].length`), 0, 'nothing folds away inside something that folds away');
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('select')].filter(e=>getComputedStyle(e).appearance!=='base-select').map(e=>e.id)`), [], 'every list opens in the look of the page');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('.layer')].filter(e=>e.querySelectorAll('.primary').length).length`), 0, 'the one filled button of the window is below its groups');
     await p.click('#settingsOpen'); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), ['drawBox', 'drawBox', 'drawBox'], 'what is used most comes first');
     for (const [key, code, id] of [['ArrowDown', 40, 'modelBox'], ['End', 35, 'settingsMore'], ['ArrowUp', 38, 'phoneBox'], ['ArrowUp', 38, 'backupBox'], ['Home', 36, 'drawBox'], ['ArrowUp', 38, 'drawBox'], ['End', 35, 'settingsMore']]) { await p.key(key, code); assert.deepEqual(await p.run(`[${at},${seen},${chosen}]`), [id, id, id], key); }
@@ -5088,7 +5089,7 @@ const flows = {
     // What is chosen here is what the other windows have, and the list says what each one is for.
     await p.pick('#helper', 'clip'); assert.match(await p.run(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText`), /用在：補寫、讀圖、看圖核對/); assert.match(await p.run(`${row('Qwen3-VL 8B · ComfyUI')}.innerText`), /用在：畫圖、訓練\n/); assert.equal(await p.run(`withHelper({}).helper`), 'clip'); await p.pick('#helper', 'builtin');
     for (const name of ['水彩', '厚塗人物']) { await ask(name, 'create', {}); await sleep(50); }
-    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===3`, 'the trainings are listed'); assert.deepEqual(await p.run(`[...document.querySelectorAll('#modelTraining .choice>select')].map(s=>s.value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one is open'); assert.equal(await p.run(text('#modelFresh')), '只改「厚塗人物」。新的訓練用「helper:test · Ollama」寫描述和檢查。');
+    await p.run(`models.open()`); await p.until(`document.querySelectorAll('#modelStyle option').length===3`, 'the trainings are listed'); assert.deepEqual(await p.run(`['modelStyle','modelWriter','modelChecker'].map(id=>document.getElementById(id).value)`), ['厚塗人物', 'ollama', 'ollama'], 'the newest one is open'); assert.equal(await p.run(text('#modelFresh')), '只改「厚塗人物」。新的訓練用「helper:test · Ollama」寫描述和檢查。');
     await p.pick('#modelStyle', '水彩'); await p.pick('#modelWriter', 'basalt:Fast-35B-Uncensored'); await p.until(`document.querySelector('#modelChecker').value==='basalt:Fast-35B-Uncensored'`, 'one model does both until another one is chosen');
     await p.pick('#modelChecker', 'clip'); await p.until(`${row('Qwen3-VL 8B Uncensored · ComfyUI')}.innerText.includes('檢查描述（水彩）')`); const chosen = async name => { const {settings} = await ask(name); return [settings['描述模型'], settings['檢查模型']]; };
     assert.deepEqual([await chosen('水彩'), await chosen('厚塗人物')], [['basalt:Fast-35B-Uncensored', 'clip'], ['ollama', 'ollama']], 'each training has its own'); assert.match(await p.run(`${row('Fast · Basalt')}.innerText`), /用在：對話、寫描述（水彩）/);
@@ -6703,7 +6704,7 @@ const flows = {
     assert.match(await p.run(text('#backupExposed')), /^備份的資料夾裡有 3 個檔案沒有加密：\n「LoRA」資料夾裡的 2 個檔案\n水彩\.zip\n.*重複的舊檔會自動清掉/);
     assert.match(await p.run(text('#backupWhere')), /之後放過去的內容都會加密。$/); assert.match(await p.run(text('#backupPrivateNow')), /^密碼已設好 · 全部加密$/);
     await folds(true); await p.until(`${text('#backupPick')}.includes('水彩')&&${shown('#backupAnew')}`, 'all groups are open');
-    assert.doesNotMatch(await p.run(box), /沒勾的不加密|只有你確認刪除時/); assert.match(await p.run(text('#backupPrivate')), /全部都會加密.*勾選現在用不到，但會記住/s);
+    assert.doesNotMatch(await p.run(box), /沒勾的不加密|只有你確認刪除時/); assert.match(await p.run(text('#backupPrivate')), /全部都會加密.*開關現在用不到，但會記住/s);
     assert.equal(await p.run(`[...document.querySelectorAll('#backupPick .pack-row')].map(x=>x.querySelector('span').textContent+'='+x.querySelector('small').textContent).join('|')`),
       '工作台設定（放在旁邊，不會套用）=加密 · 2 KB|畫風=加密 · 1 個 · 40 KB|水彩=40 KB|訓練資料=加密 · 1 個 · 9 MB|一個名字很長的訓練，用來看換行=9 MB|LoRA=部分加密 · 3 個 · 600 MB|沒有加密的=2 個|水彩-v1-600.safetensors=300 MB|歷史紀錄=加密 · 2 MB|畫好的圖=加密 · 40 個 · 60 MB|畫風、訓練和其他加密的內容=1 份 · 3 KB');
     assert.deepEqual(await p.run(`[...document.querySelectorAll('#backupPick input')].flatMap(b=>JSON.parse(b.dataset.wanted))`), ['私人/4.zip', '私人/1.zip', '私人/2.zip', 'LoRA', '私人/3.zip', '歷史紀錄', '圖片', '私人/5.zip'], 'each thing is asked for once');
@@ -6726,8 +6727,8 @@ const flows = {
     await but({exposed: []}, {exposed: 0, damaged: 0}); assert.match(await p.run(text('#backupNote')), /抽查了 9 個舊檔案，都沒有壞。/); assert.deepEqual(await p.run(`['#backupDamaged','#backupHurt'].map(s=>document.querySelector(s).hidden)`), [true, true]);
     await but({exposed: [], before: {id: 'before 1', text: '程式換了版本，但更新前的歷史紀錄沒有存下來：磁碟空間不夠。'}}, {exposed: 0}); assert.match(await p.run(text('#backupNote')), /沒有存下來：磁碟空間不夠/); await p.run(`delete made.before`);
     // The style that was taken into use last, when its item is not ticked.
-    const style = text('#backupStyles'); await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['styles', 'loras']}}); assert.equal(await p.run(style), '最近選用的畫風 夜景-v1 沒有備份，因為沒有勾選自訂畫風和選用中的 LoRA。');
-    await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['loras']}}); assert.equal(await p.run(style), '最近選用的畫風：夜景-v1，2026-12-28 04:00。沒有勾選選用中的 LoRA，所以少了這一項。');
+    const style = text('#backupStyles'); await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['styles', 'loras']}}); assert.equal(await p.run(style), '最近選用的畫風 夜景-v1 沒有備份，因為沒有打開自訂畫風和選用中的 LoRA。');
+    await but({last: {file: '夜景-v1', time: '2026-12-28 04:00', left: ['loras']}}); assert.equal(await p.run(style), '最近選用的畫風：夜景-v1，2026-12-28 04:00。沒有打開選用中的 LoRA，所以少了這一項。');
     // While the older files are looked at there may be nothing to count.
     const says = async r => p.run(`(()=>{const real=window.fetch;window.fetch=async(...x)=>Response.json({...await(await real(...x)).json(),running:${JSON.stringify({do: 'backup', bytes: 0, ...r})}});return backups.watch().then(()=>{window.fetch=real;});})()`);
     await says({text: '整理舊的檔案', done: 0, total: 0}); await reopen(); await p.run(`made.running=${JSON.stringify({do: 'backup', bytes: 0, text: '整理舊的檔案', done: 0, total: 0})}`); await reopen(); await p.until(`${text('#backupNote')}==='正在備份：整理舊的檔案。'`); await p.run(`delete made.running`); await p.until(`/^上次備份/.test(${text('#backupNote')})`);
@@ -6763,21 +6764,21 @@ const flows = {
     await asked(); assert.match(await p.run(text('#purgeDialog')), /密碼讀不出來了。再輸入一次，新的備份才會開始。/); assert.doesNotMatch(await p.run(text('#purgeDialog')), /沒有加密/); await look('new-lost-question', false); await p.click('#purgeDialog [value=cancel]'); await p.until('!' + question); await sleep(400);
     // Without a password the page says that the styles go there as they are, and that the rest stays here.
     await p.run(`Object.assign(made,{password:false,lost:false,bare:true,old:'newest'})`); await reopen(); await folds(true); await p.until(`${shown('#backupAnew')}&&${text('#backupPrivate')}.includes('還沒有密碼')`);
-    assert.match(await p.run(text('#backupMore')), /現在沒有密碼：歷史紀錄、參考圖和畫好的圖不會備份，其他的會直接放過去，沒有加密。/); assert.match(await p.run(text('#backupPrivate')), /沒勾的會直接放過去，沒有加密/); await tidy('no password'); await look('new-no-password', false);
+    assert.match(await p.run(text('#backupMore')), /現在沒有密碼：歷史紀錄、參考圖和畫好的圖不會備份，其他的會直接放過去，沒有加密。/); assert.match(await p.run(text('#backupPrivate')), /沒打開的會直接放過去，沒有加密/); await tidy('no password'); await look('new-no-password', false);
     await asked(); const words = await p.run(text('#purgeDialog')); assert.match(words, /現在沒有密碼，所以畫風和訓練會直接放過去，沒有加密。/); assert.doesNotMatch(words, /比較安全/); await look('new-no-password-question', false);
     await p.click('#purgeConfirm'); await p.until('!' + question); await p.until(`/開始重新備份/.test(${text('#toastText')})`);
     assert.deepEqual((await p.run(`sent.at(-1)`)), ['/api/backup/delete', {all: true, folder: there, again: true, confirm: 'yes'}], 'the workbench goes on by itself');
     // Nothing is ticked, so nothing begins, and nobody says that it does.
     await p.run(`Object.assign(made,{items:[{id:'styles',on:false,files:2,bytes:9}]});madePlan.begun=false`); await sleep(400); await reopen(); await folds(true); await p.until(shown('#backupAnew')); await asked();
-    assert.match(await p.run(text('#purgeDialog')), /現在沒有勾選任何項目，所以不會有新的備份。/); assert.doesNotMatch(await p.run(text('#purgeDialog')), /新的備份做好之前/); await look('new-nothing-ticked', false);
-    await p.click('#purgeConfirm'); await p.until(`/沒有勾選任何項目，所以沒有新的備份。/.test(${text('#toastText')})`);
+    assert.match(await p.run(text('#purgeDialog')), /現在一項都沒有打開，所以不會有新的備份。/); assert.doesNotMatch(await p.run(text('#purgeDialog')), /新的備份做好之前/); await look('new-nothing-ticked', false);
+    await p.click('#purgeConfirm'); await p.until(`/一項都沒有打開，所以沒有新的備份。/.test(${text('#toastText')})`);
   },
   // From the finished files to a look that draws, and a copy that brings everything back.
   // Backups from the settings: where to, what of it is private, now, and back again.
   async backup() {
     const PATIENT = 90000; // A backup is a program of its own, and gives way to all others. On a busy computer it takes its time.
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `backup-${name}.png`)); } };
-    const there = path.join(folder, '備份 #1'), note = text('#backupNote'), box = name => `[...document.querySelectorAll('#backupBox .pack-row')].find(x=>x.querySelector('span').textContent==='${name}').querySelector('input')`;
+    const there = path.join(folder, '備份 #1'), note = text('#backupNote'), box = name => `[...document.querySelectorAll(':is(#backupItems,#backupNames) .on-off')].find(x=>x.querySelector('span>span').textContent==='${name}').querySelector('input')`;
     const ask = (where, body) => p.run(`fetch('/api/${where}',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status)`);
     const files = () => fs.readdirSync(there, {recursive: true}).join(), idle = `!document.querySelector('#backupNow').disabled`, open = async () => { await p.run(`document.querySelector('#exampleMenu').open=true;document.querySelector('#settingsOpen').click();document.querySelector('#settingsDialog').scrollTop=0;document.querySelector('[aria-controls=backupBox]').click();window.places=()=>['#settingsDialog','[aria-controls=settingsMore]','#backupTitle'].map(s=>document.querySelector(s).getBoundingClientRect()).map(r=>[r.top,r.height]).join();window.wasAt=places()`); await p.until(`document.querySelectorAll('#backupPlace option').length>1`); assert.equal(await p.run(`places()===wasAt`), true, 'nothing beside or above the backups moves when they arrive'); };
     const how = text('[aria-controls=backupBox] small'), folded = `['More','Private','Back'].map(x=>document.querySelector('#backup'+x+'Now').textContent)`, warned = `[/備份：/.test(document.querySelector('#settingsOpen').getAttribute('aria-description')),...['[aria-controls=backupBox]','#backupPrivate'].map(s=>document.querySelector(s).classList.contains('warned'))]`; // The models are missing here too, and the button says that as well.
@@ -6790,7 +6791,15 @@ const flows = {
     await p.until(`${videos}.then(v=>v[0]?.state==='done')`, 'the stand-in has finished the video');
     const [film] = await p.run(videos);
     await open(); assert.match(await p.run(note), /^還沒有備份。選一個位置就會開始/); assert.equal(await p.run(`document.querySelector('#backupNow').disabled`), true); assert.deepEqual([await p.run(how), await p.run(folded)], ['還沒設定', ['選好位置就會做 · 8 項', '還沒有密碼', '還沒有備份過']], 'what is folded away says how it is'); await tidy('no backup yet'); await look('none');
-    await p.pick('#backupPlace', 'own'); await p.type('#backupFolder', there); await p.key('Enter', 13);
+    // The window of the folders gives the place. In a folder with other things the backup gets one of its own, and nothing is made before a backup is.
+    const picker = `document.querySelector('#pickDialog').open`, stands = text('.pick-trail [aria-current]'), hint = text('.pick-body>.quiet'), into = path.join(folder, 'main', 'Downloads'); fs.mkdirSync(path.join(into, '空的'), {recursive: true}); fs.writeFileSync(path.join(into, 'letter.pdf'), 'x');
+    await p.pick('#backupPlace', 'own'); await p.until(`${picker}&&${stands}==='這台電腦'&&document.querySelector('.pick-list button')`); assert.deepEqual(await p.run(`[${text('#pickTitle')},${text('#pickUse')},document.querySelector('#pickUse').disabled,${shown('.pick-below')},${shown('.pick-shots')}]`), ['選放備份的資料夾', '放在這裡', true, false, false]); await tidy('where the backup goes'); await look('pick');
+    await p.key('Escape', 27); await p.until(`!${picker}`); assert.deepEqual(await p.run(`[document.querySelector('#backupPlace').value,document.querySelector('#settingsDialog').open]`), ['', true], 'nothing was chosen, and nothing has changed');
+    await p.pick('#backupPlace', 'own'); await p.until(`${picker}&&document.querySelector('.pick-list button')`); await p.click('.pick-list button'); await p.until(`${stands}==='Downloads'`); assert.match(await p.run(hint), /會放進裡面的「NoctQ 備份」/); await look('pick-inside');
+    await p.click('text=空的'); await p.until(`${stands}==='空的'`); assert.match(await p.run(hint), /會直接放在這裡/); await p.click('.pick-way>button'); await p.until(`${stands}==='Downloads'`);
+    await p.click('#pickUse'); await p.until(`!${picker}&&${text('#backupWhere')}.includes('NoctQ 備份')`, 'the folder is the place'); assert.equal(await p.run(`document.querySelector('#backupPlace').value`), path.join(into, 'NoctQ 備份')); assert.equal(fs.existsSync(path.join(into, 'NoctQ 備份')), false); await tidy('a folder of its own'); await look('own');
+    // A place in the network has no drive. So the path can be typed too.
+    await p.pick('#backupPlace', 'own'); await p.until(shown('#pickOwn')); await p.click('#pickOwn'); await p.until(shown('#backupFolder')); await p.type('#backupFolder', there); await p.key('Enter', 13);
     await p.until(`/^還沒有備份過。每天 04:00 會自動做/.test(${note})`, 'the place is kept'); assert.equal(await p.run(`document.querySelector('#settingsDialog').open`), true, 'Enter does not close the window');
     assert.match(await p.run(note), /還沒有密碼，所以沒有備份歷史紀錄、參考圖、草稿和對話、畫好的圖、影片。.*設好密碼.*其他的照常備份，但沒有加密。/);
     await p.click('#backupMore summary');
@@ -6870,7 +6879,7 @@ const flows = {
     // What is older goes away in the way that was chosen. Then everything goes, and the workbench makes a new one by itself. A file of somebody else stays.
     await p.run(`document.querySelector('#backupMore').open=true`); await p.pick('#backupOld', 'newest'); await p.until(`fetch('/api/backup').then(r=>r.json()).then(x=>x.old==='newest')`, 'the choice is kept');
     fs.writeFileSync(path.join(there, '我的筆記.txt'), 'mine'); const locks = () => fs.readdirSync(path.join(there, '私人')), old = locks(); assert.ok(old.length);
-    await p.until(shown('#backupAnew')); await p.click('#backupAnew'); await p.until(`document.querySelector('#purgeDialog').open`); assert.match(await p.run(text('#purgeDialog')), /全部刪掉.*不會有任何備份.*沒有勾選的不會再備份：畫好的圖/s); await look('anew');
+    await p.until(shown('#backupAnew')); await p.click('#backupAnew'); await p.until(`document.querySelector('#purgeDialog').open`); assert.match(await p.run(text('#purgeDialog')), /全部刪掉.*不會有任何備份.*沒有打開的不會再備份：畫好的圖/s); await look('anew');
     await p.click('#purgeConfirm'); await p.until(`/開始重新備份/.test(${text('#toastText')})`, 'the old one is gone');
     await p.until(`${idle}&&/^上次備份：20.*多了 \\d+ 個檔案/.test(${note})&&fetch('/api/backup/dates').then(r=>r.json()).then(x=>x.dates.length===1)`, 'a new backup is there', PATIENT);
     assert.ok(locks().length && !locks().some(x => old.includes(x)), 'nothing of the old one is left'); assert.equal(fs.readFileSync(path.join(there, '我的筆記.txt'), 'utf8'), 'mine'); await p.key('Escape', 27);
@@ -6949,7 +6958,7 @@ const flows = {
     const drawn = `document.querySelector('#trainScenes .drawn').src`, before = await p.run(drawn);
     await p.click('text=350 步'); await p.until(`${drawn}!==${JSON.stringify(before)}`, 'another result shows its own pictures');
     // A result that is taken into use is copied to the folder that the settings name.
-    const copies = path.join(folder, 'copies'), backedUp = text('#backupNote'), ownPlace = async () => { await p.until(`document.querySelectorAll('#backupPlace option').length>1`); await p.pick('#backupPlace', 'own'); };
+    const copies = path.join(folder, 'copies'), backedUp = text('#backupNote'), ownPlace = async () => { await p.until(`document.querySelectorAll('#backupPlace option').length>1`); await p.pick('#backupPlace', 'own'); await p.click('#pickOwn'); };
     await p.run(`openSettings('backupBox')`); await ownPlace();
     await p.type('#backupFolder', 'copies'); await p.run(`document.querySelector('#backupFolder').blur()`); await p.until(`/完整路徑/.test(${backedUp})`, 'a folder needs its whole path');
     assert.match(p.problems.splice(0).join(), /^[^,]*400[^,]*api\/backup[^,]*$/, 'and the browser logs that answer alone');

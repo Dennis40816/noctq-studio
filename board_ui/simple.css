@@ -414,17 +414,15 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 .switch.batch-places>button{display:flex;flex:none}
 @media(pointer:coarse){
  .tip{min-width:40px;min-height:40px}
- .choice{grid-template-columns:minmax(0,1fr) 40px}
 }
 #diagnoseDialog[open]{overflow:auto}
 @media(min-height:560px){#diagnoseDialog>#diagnosePictures,#diagnoseWords:not([hidden]){min-height:28dvh}} /* Not beside a keyboard. */
 @media(max-width:345px){#talkForm .effort>.text-action{white-space:normal;max-width:4.5em;font-size:13px;line-height:1.25}}
 #diagnoseWay{min-width:0;max-width:100%}
 #diagnoseWay button{white-space:normal;min-width:0}
-#drawBox .with-tip.under{flex-wrap:wrap}
-#modelTraining,.fold[open]::details-content{grid-template-columns:minmax(0,1fr)}
+.fold[open]::details-content{grid-template-columns:minmax(0,1fr)}
 #modelFresh{overflow-wrap:anywhere}
-@container(max-width:400px){.way-uses .c{grid-area:3/1/4/-1;justify-self:start;flex-wrap:wrap}}
+@container(max-width:400px){.way-uses .c{grid-area:3/2/4/-1;justify-self:start;flex-wrap:wrap}}
 #backupBox .pack-row{flex-wrap:wrap}
 #backupBox .pack-row span{flex:1 1 8em}
 #backupBox .pack-row small{max-width:100%;overflow-wrap:anywhere}

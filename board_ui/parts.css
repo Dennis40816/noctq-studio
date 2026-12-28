@@ -22,6 +22,22 @@ input[type=checkbox]:not(.toggle):indeterminate::before{content:"";width:10px;he
 input[type=checkbox]:not(.toggle):disabled{opacity:.4;cursor:default}
 input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--text);background:#0c0c0da6} /* It lies on a picture. */
 
+/* A list to choose from. All of them open the same way, and the whole name is read: what tells two of them apart is often at the end. */
+@supports (appearance:base-select){
+ select,.plain-select,select::picker(select){appearance:base-select}
+ select:not(.plain-select){display:inline-flex;align-items:center;justify-content:space-between;gap:var(--s2);overflow:hidden;white-space:nowrap}
+ select:not(.plain-select,:disabled):is(:hover,:open){border-color:var(--faint)}
+ select::picker-icon{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+ select::picker(select){min-width:anchor-size(width);max-width:min(420px,calc(100vw - 16px));max-height:var(--menu);margin:var(--s2) 0;padding:var(--s2);border:0;border-radius:14px;background:var(--raised2);color:var(--text);box-shadow:var(--lift);overflow:auto;scrollbar-width:thin}
+ .rows .line select::picker(select){position-area:block-end span-inline-start} /* It stands at the right edge of the card, so it opens to the left. */
+ option{gap:var(--s2);padding:var(--s2) var(--s4);border-radius:9px;background:none;white-space:normal;overflow-wrap:anywhere}
+ option:is(:hover,:focus-visible){background:var(--hover);outline:0}
+ option:checked{color:var(--moon);font-weight:600}
+ option:disabled{color:var(--faint)}
+ option::checkmark{color:var(--hue)}
+ #recipeLora option::checkmark{display:none} /* Each of them does something. None of them stays chosen. */
+}
+
 /* A card with one line for each thing: what it is at the left, what it is set to at the right. */
 .rows{--high:40px;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:0 var(--s4);border-radius:var(--card-radius);background:var(--card)}
 @media(pointer:coarse){.rows{--high:var(--tap)}}
@@ -47,13 +63,13 @@ input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--
 .rows :is(.line,.on-off)>small{flex:1 0 100%;margin-top:calc(-1*var(--s2));padding-bottom:var(--s2)}
 
 /* What is written stands in the card itself, without a box in the box. The card shows that somebody writes in it, and a press anywhere on it begins. */
-.rows .field{padding:var(--s1) 0 var(--s2)}
-.rows>.field{position:relative}
-.rows>.field label{font-size:14px;color:var(--dim)}
-.rows>.field label::after{content:"";position:absolute;inset:0 calc(-1*var(--s4));cursor:text}
-.rows>.field>:is(input,textarea){position:relative;min-height:calc(var(--high) - var(--s1));padding:0;border:0;border-radius:0;background:none;outline:0}
-.rows>.field>textarea{field-sizing:content;max-height:220px;padding:var(--s1) 0;resize:none}
+.rows .field{position:relative;padding:var(--s1) 0 var(--s2)}
+.rows .field label{font-size:14px;color:var(--dim)}
+.rows .field label::after{content:"";position:absolute;inset:0 calc(-1*var(--s4));cursor:text}
+.rows .field>:is(input,textarea){position:relative;width:100%;min-height:calc(var(--high) - var(--s1));padding:0;border:0;border-radius:0;background:none;outline:0}
+.rows .field>textarea{field-sizing:content;max-height:220px;padding:var(--s1) 0;resize:none}
 .rows:has(>.field>:is(input,textarea):focus-visible){outline:2px solid var(--hue);outline-offset:-2px}
+.rows>.fold>.field:has(>:is(input,textarea):focus-visible){outline:2px solid var(--hue);outline-offset:var(--s1);border-radius:var(--s1)}
 
 /* What is folded away is one line. All of it opens, and its arrow stands at the right end. */
 :is(.more,.fold)>summary{position:relative;display:block;align-content:center;min-height:var(--control);padding-right:var(--s5);color:var(--dim);list-style:none;cursor:pointer}

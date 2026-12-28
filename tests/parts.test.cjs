@@ -14,7 +14,6 @@ const TICKS = ['select-job', 'packTraining', 'backupAll'];
 // Only on or off, but still a tick or without the shared line. They change together with the page that they stand on.
 const LATER = {
   'the sheet 怎麼畫, which gets a new order': ['writeDetails', 'keepWords', 'varyWords', 'regionReach'],
-  'the settings, which get cards and a head': ['followCheck', 'redrawCheck', 'mendCheck', 'aheadCheck', 'promptToggle', 'backupDaily', 'motionOff', 'phoneOn', 'alongOn'],
 };
 // How many ticks a script makes, and for which list.
 const MADE_TICKS = {'backup.js': [2, 'what goes into a backup, and what comes back'], 'board.js': [2, 'the files of a style, and the parts of an analysis'], 'pick.js': [1, 'the folders inside of a folder']};
@@ -24,7 +23,6 @@ const MADE_FOLDS = {"more=make('details'),say=make('summary','button'": 'a butto
 const HEADS = {
   reader: 'it takes in a whole section, and that one has its head',
   wayDialog: 'the plan in it is drawn with its title',
-  settingsDialog: 'it gets its × together with its cards',
   readDialog: 'a page of its own: ‹ goes back',
   archiveDialog: 'a question, and its answers close it',
   purgeDialog: 'a question, and its answers close it',
@@ -75,6 +73,12 @@ test('what is on or off is a switch, and a tick chooses some out of many', () =>
     const ticks = made(read(file), /type\s*[:=]\s*'checkbox'/).filter(([, line]) => !line.includes('toggle')), [most = 0] = MADE_TICKS[file] ?? [];
     assert.ok(ticks.length <= most, `${file} makes ${ticks.length} ticks and ${most} are known: lines ${ticks.map(([n]) => n).join(', ')}. A single one is a switch with the class toggle`);
   }
+});
+
+test('every list to choose from opens the same way', () => {
+  const own = fs.readdirSync(UI).filter(f => f.endsWith('.css') && !f.startsWith('video') && f !== 'parts.css').flatMap(f => made(read(f), /::picker[(]|::checkmark|appearance:base-select[}]/).filter(([, line]) => !line.startsWith('@supports')).map(([n]) => `${f}:${n}`));
+  assert.deepEqual(own, [], 'the look of the lists stands in parts.css, for all of them');
+  assert.match(read('parts.css'), /select,select::picker\(select\)\{appearance:base-select\}/);
 });
 
 test('what is folded away has the shared arrow', () => {

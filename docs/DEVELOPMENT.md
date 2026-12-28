@@ -94,6 +94,7 @@ and does not draw it again.
 | Text in a card | `.rows > .field` | A field without a box of its own |
 | Switch | `.on-off` with `input.toggle` | One thing that is on or off |
 | Tick | `input[type=checkbox]` without `toggle` | Some out of a list |
+| List to choose from | `select` | It opens the same way everywhere. `plain-select` is the one without a box |
 | Fold | `details.more`, `details.fold` | One line, or a part of a page, that opens |
 | Quiet button | `.text-action.button` | What can be done besides the main thing |
 | Empty place | `.empty` | A sign, what it means, and one button that helps |
@@ -230,7 +231,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 | 機制 | 檔案 | 重點 |
 | --- | --- | --- |
-| 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
+| 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers`、`settings.css` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
 | 模型的清單 | `noctq_needs.py`、`board_ui/models.js` | `every()` 列出設定檔裡的每個模型，和訓練前的檢查用同一套判斷。只讀檔頭和大小，不載入模型。`GET /api/models` 另外附上每個訓練選了哪些。用在哪裡、有沒有占著顯示卡，由網頁照現在的選擇和 `/api/gpu-status` 算出來 |
 | 每一步和它的模型 | `noctq_steps.py`、`board_ui/steps.js`、`steps.css` | 見下面的[步驟和模型](#步驟和模型) |
 | 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取。改圖加了別的圖時，`options.helper_size` 決定成品多大：`original` 跟著底圖，是預設。`small` 比較小也比較快，是以前的尺寸。沒有這一欄的是舊工作，重畫時照舊的尺寸 |
