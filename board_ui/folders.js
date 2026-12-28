@@ -8,11 +8,15 @@ function fitNames(menu,most=60){
  const probe=document.createElement('span');probe.textContent='永'.repeat(10);probe.setAttribute('aria-hidden','true');probe.className='name-probe';
  const fit=()=>{
   if(!menu.clientWidth)return;
-  menu.after(probe);const css=getComputedStyle(menu);probe.style.font=css.font;const sign=probe.offsetWidth/20;probe.remove();if(!sign)return;
-  const arrow=menu.classList.contains('plain-select')?16:24,room=Math.max(8,Math.min(most,Math.floor((menu.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow)/sign)));
-  for(const o of menu.options){const short=nameOption(o.textContent,'',room).dataset.short;if(short===o.dataset.short)continue;if(short)o.dataset.short=o.label=short;else{delete o.dataset.short;o.removeAttribute('label');}}
+  // Some menus are as wide as their name. There a short name must not decide how much room there is, so the whole ones are measured.
+  const cut=new Set([...menu.options].filter(o=>o.hasAttribute('label')));for(const o of cut)o.removeAttribute('label');
+  menu.after(probe);const css=getComputedStyle(menu);probe.style.font=css.font;const sign=probe.offsetWidth/20*parseFloat(css.fontSize)/parseFloat(getComputedStyle(probe).fontSize);probe.remove(); // A phone with large letters makes the copied size larger once more.
+  const width=menu.clientWidth,own=menu.style.cssText;menu.style.cssText+=';position:absolute;flex:none;width:max-content;max-width:none';const whole=menu.clientWidth<=width+1,every=css.fieldSizing!=='content';menu.style.cssText=own; // every: the menu is as wide as its longest name, not as the chosen one.
+  if(!sign){for(const o of cut)o.label=o.dataset.short;return;}
+  const arrow=menu.classList.contains('plain-select')?16:24,room=Math.max(8,Math.min(most,Math.floor((width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow)/sign)));
+  for(const o of menu.options){const short=whole&&(every||o.selected)?undefined:nameOption(o.textContent,'',room).dataset.short;if(!short)delete o.dataset.short;else if(short!==o.dataset.short)o.dataset.short=o.label=short;else if(cut.has(o))o.label=short;}
  };
- new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});
+ new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});menu.addEventListener('change',fit);
 }
 {const wholeNames=(menu,whole)=>{for(const o of menu.options)if(o.dataset.short){if(whole)o.removeAttribute('label');else o.label=o.dataset.short;}},menuOf=e=>e.target?.tagName==='SELECT'?e.target:e.target?.closest?.('select');
  for(const kind of ['pointerdown','keydown'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu)wholeNames(menu,true);},true);

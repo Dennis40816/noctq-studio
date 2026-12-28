@@ -200,6 +200,10 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home]:has(#setBox:not([hidden])){--set-room:clamp(0px,calc(3*var(--control) + 7*var(--s4)) - clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))),90px)}
  #desktop[data-view=home]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px) - var(--set-room))}
  #desktop[data-view=home][data-tight]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(2lh + 16px)} /* What was chosen stays in sight, in the row above the words. */
+ /* A list that opens in them has more to show, so the box keeps two lines and lends it the rest. */
+ #desktop#desktop[data-view=home]:has(#setBox .pop[open]){--set-room:clamp(0px,100dvh - var(--rest) - 79px,158px)}
+ #desktop#desktop[data-view=home][data-tight]:has(#setBox .pop[open]){--set-room:63px}
+ #desktop#desktop[data-view=home]:has(#setBox .pop[open]) #form>#prompt{min-height:calc(2lh + 16px);max-height:calc(2lh + 16px)}
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#paper,#negativeBox){display:none} /* The settings open below the box and need the height. */

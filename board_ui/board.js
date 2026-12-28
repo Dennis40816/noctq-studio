@@ -3836,10 +3836,10 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
   // Something may stand above the bar. The page ends above that, so everything on it can be brought into sight.
   const told=composer.querySelector('.said').getBoundingClientRect();root.setProperty('--low',Math.max(0,Math.round(innerHeight-(told.height?Math.min(top,told.top):top)))+'px');
   // On home they stand above the title, and nothing below them moves.
-  const home=studio?.home(),tight=innerHeight<=500,gap=spacing('s2'),edge=spacing('s4');
-  if(home?f.width:r.width)for(const [name,v] of home?[['--say-x',f.left],['--say-w',f.width],['--say-b',innerHeight-(told.height?told.top:f.top)+(tight?spacing('s1'):gap)],['--say-h',44]]:making?[['--say-x',f.left+gap],['--say-w',f.width-2*gap],['--say-b',innerHeight-f.top-46-gap],['--say-h',46]]:turned.matches&&!el('lost').hidden&&composer.getBoundingClientRect().left>400?[['--say-x',edge],['--say-w',composer.getBoundingClientRect().left-2*edge],['--say-b',edge],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+gap],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
+  const home=studio?.home(),tight=innerHeight<=500,gap=spacing('s2'),edge=spacing('s4'),sheet=el('setBox').getBoundingClientRect(); // The open settings of a phone lie over the panel. A message stands above them.
+  if(home?f.width:r.width)for(const [name,v] of home?[['--say-x',f.left],['--say-w',f.width],['--say-b',innerHeight-(told.height?told.top:f.top)+(tight?spacing('s1'):gap)],['--say-h',44]]:making?[['--say-x',f.left+gap],['--say-w',f.width-2*gap],['--say-b',sheet.height&&sheet.top<f.top+46+gap&&sheet.bottom>f.top?innerHeight-Math.max(sheet.top,46+gap)+gap:innerHeight-f.top-46-gap],['--say-h',46]]:turned.matches&&!el('lost').hidden&&composer.getBoundingClientRect().left>400?[['--say-x',edge],['--say-w',composer.getBoundingClientRect().left-2*edge],['--say-b',edge],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+gap],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
  };
- placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
+ placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));watch.observe(el('setBox'));addEventListener('resize',look);
 }
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
@@ -5286,7 +5286,7 @@ controls(true);count();studio.rest();poll();
    if(clear)throw Error('這張圖的背景是透明的，還不能圈選。可以關掉這裡，直接寫要改什麼。');
    base.src=address;
    if(!ready||paint.width!==w||paint.height!==h){draws(false);lay(w,h);await begin();if(!here())return;}
-   showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');
+   showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'畫錯可以擦掉或復原。');
   }catch(e){if(token===serial&&dialog.open){
    const keeps=ready&&dirty&&!came;if(keeps)layBy(); // The line was gone. What was drawn is there again the next time.
    draws(false);drawing=false;path=null;el('drawApply').disabled=true;say((e.message||'無法讀取底圖。')+(keeps?'畫好的選區留著，再開一次畫布就會帶回。':''));

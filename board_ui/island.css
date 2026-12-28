@@ -161,7 +161,7 @@
 .now>.i-m::before{width:10px;height:10px;box-shadow:none;background:var(--hue);outline:3px solid #b3a6ff40}
 #isle[data-tone=lost] .now>.i-m::before{background:var(--faint);outline-color:#ffffff20}
 #isleWay .bad{color:var(--warn)}
-.i-n{white-space:nowrap}
+.i-n{overflow-wrap:anywhere} /* With large letters it takes a second line, and never lies on the time. */
 .i-t{color:var(--dim);font-size:14px;white-space:nowrap}
 .now>.i-t{color:var(--text)}
 .i-x{grid-column:2/-1;font-weight:400;font-size:13px;line-height:18px;color:var(--dim);overflow-wrap:anywhere}
