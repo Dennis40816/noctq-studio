@@ -36,15 +36,19 @@ const noctqPaper=(()=>{
  }
  // The texts of a job: as many as there are pictures, null for one that gets its own when it is its turn. nth: which one is on the page.
  const textsFor=(texts,total,vary,nth)=>total>1&&vary?Array.from({length:total},(_,n)=>texts[n]??null):[texts[nth]||texts.find(Boolean)];
- // What counts as his own in a version: the pictures of a set that have no words yet are written from it. It is his sentence with what he changed by hand, or for a look only what he wanted of it.
- // find: the version with an id. plan: request() and wishes() of plan.js.
- function his(v,find,plan){
-  const from=v.from?find(v.from):null,text=v.texts.find(Boolean)??'',before=()=>from?his(from,find,plan):v.look?'':v.typed??v.sentence;
+ // What counts as his own in a version: the pictures of a set that get their words now are written from it. It is his sentence with what he changed by hand, or for a look only what he wanted of it.
+ // find: the version with an id. plan: request() and wishes() of plan.js. ns: the pictures that get their words now, by number. A set has one request for all of them.
+ // What he changed in one picture was not for another one that had words then. So it counts only when none of these had any.
+ function his(v,find,plan,ns=[]){
+  const from=v.from?find(v.from):null,text=v.texts.find(Boolean)??'',before=()=>from?his(from,find,plan,ns):v.look?'':v.typed??v.sentence;
   if(v.how==='hand'){
-   const n=v.texts.findIndex((t,i)=>t&&t!==from?.texts[i]),was=from?.texts[n];if(!was)return v.look?before():v.texts[n]??text;
+   if(ns.some(n=>v.texts[n]&&v.texts[n]===from?.texts[n]))return before();
+   const n=v.texts.findIndex((t,i)=>t&&from?.texts[i]&&t!==from.texts[i]),was=from?.texts[n];if(!was)return v.look?before():text; // Words that came to an empty place are none of his.
    return v.look?plan.wishes(before(),was,v.texts[n]):plan.request(before(),was,v.texts[n]);
   }
-  if(v.hint)return v.look?[before(),v.hint].filter(Boolean).join('，'):text; // Nobody can tell which words of it the hint is in.
+  if(v.hint){ // Nobody can tell which words of it the hint is in, so a whole text counts: rather one of these pictures, and one that he had not changed before.
+   if(v.look)return [before(),v.hint].filter(Boolean).join('，');const had=ns.filter(n=>v.texts[n]),mine=from?byHand(from,find):[];return v.texts[had.find(n=>!mine[n])??had[0]]??text;
+  }
   return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&from&&text.startsWith(from.texts.find(Boolean)??text+' ')?before():v.look?'':v.typed??v.sentence;
  }
  // Whether this version was written on from the words before it, and not from the sentence. A stop does not say which. When all that was left of them is the sentence, any text may begin like that.
@@ -132,17 +136,17 @@ const noctqPaper=(()=>{
  const varied=()=>(countNow()||1)>1&&varyWords.checked&&varies(),nth=()=>mark()?.nth??0;
  // The workbench has to know a writing before the job that waits for it comes.
  const begun=id=>[...runs.values()].find(r=>r.id===id)?.begun;
- // What the pictures without words of their own are written from, see his(). A writing that goes on from a version has what counts there, and the hint.
- function ownOf(p){
-  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,noctqPlan):'';if(!how?.hint)return own;
+ // What the pictures that get their words now are written from, see his(). ns: which ones they are. A writing that goes on from a version has what counts there, and the hint.
+ function ownOf(p,ns){
+  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,noctqPlan,ns):'';if(!how?.hint)return own;
   return writeKind()==='look'?[own,how.hint].filter(Boolean).join('，'):noctqPlan.request(own||prompt.value.trim(),'',how.hint);
  }
  // What a job is sent with. Words that were changed by hand are a version from here on.
  function take(total){
   keepHand();const p=picked(),m=mark();if(!p)return usesText()||writesDetails()?{sheet:need()}:m?{sheet:m.sheet}:null;
   if(p.plain)return {plain:true,sheet:m.sheet};
-  const out=p.texts?{texts:textsFor(p.texts,total,varied(),nth()),version:p.v.id,look:!!p.v.look}:{};
-  return {...out,sheet:m.sheet,own:ownOf(p),...(p.run?{writing:p.run.id,look:false}:{})};
+  const texts=p.texts?textsFor(p.texts,total,varied(),nth()):[],out=p.texts?{texts,version:p.v.id,look:!!p.v.look}:{};
+  return {...out,sheet:m.sheet,own:ownOf(p,texts.flatMap((t,n)=>t?[]:[n])),...(p.run?{writing:p.run.id,look:false}:{})};
  }
  // A picture that is taken back brings its sheet. Which one of a set it was is known as soon as its versions are here.
  const markOf=j=>j?.options?.sheet&&j.options.version?{sheet:j.options.sheet,at:j.options.version,...(j.options.expanded||j.options.expand?{of:j.options.style_only&&j.options.style_details||j.prompt}:{})}:j?.options?.sheet&&!j.options.expanded&&!j.options.expand?{sheet:j.options.sheet,zero:true}:null; // zero: it was drawn from the sentence alone, which is a choice only when there are versions.

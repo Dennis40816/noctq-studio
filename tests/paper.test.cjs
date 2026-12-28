@@ -99,6 +99,28 @@ test('the other pictures of a set are written from what is his own in a version'
   assert.equal(own(second), '一碗拉麵。旁邊有狗。', 'also when he changed the second one');
   assert.equal(own({...added, from: 'gone'}), added.texts[0], 'the version before is not known here');
 });
+test('what he put to one picture is not for another one that had words then', () => {
+  const rows = [], add = v => (rows.push(v = {sentence: '一碗拉麵', ...v}), v), own = (v, ns) => paper.his(v, id => rows.find(x => x.id === id), plan, ns);
+  const [A, B, C] = ['一碗拉麵放在木桌上。', '拉麵冒著熱氣。', '湯裡有半顆蛋。'], SHE = '旁邊坐著外婆。', SNOW = '窗外在下雪。', SAID = '一碗拉麵', BOTH = '一碗拉麵。旁邊坐著外婆。';
+  // Every picture had words, and he changed the second one. The others are written again from what counted for them.
+  add({id: 'a', how: 'first', texts: [A, B, C]}); const b = add({id: 'b', how: 'hand', from: 'a', texts: [A, B + SHE, C]});
+  assert.equal(own(b, [0, 2]), SAID); for (const words of ['拉麵冒著白煙。', '拉麵。']) assert.equal(own({...b, texts: [A, words, C]}, [0, 2]), SAID, 'other words, or fewer');
+  assert.equal(own({id: 'x', how: 'more', from: 'b', sentence: SAID, texts: [A + '有光。', B + SHE + '有光。', C + '有光。']}, [0, 2]), SAID, 'they were written longer after that');
+  assert.equal(own(add({id: 'c', how: 'hand', from: 'b', texts: [A + SNOW, B + SHE, C]}), [2]), SAID, 'he changed two of them');
+  // The others had none. They take over what he put to it, and it stays with them when they are written once more.
+  add({id: 'd', how: 'first', texts: [A, null, null]}); const e = add({id: 'e', how: 'hand', from: 'd', texts: [A + SHE, null, null]}); assert.equal(own(e, [1, 2]), BOTH);
+  assert.equal(own({...e, texts: [A + SHE, B, C]}, [1, 2]), BOTH, 'they got theirs in the same version'); const f = add({id: 'f', how: 'auto', from: 'e', texts: [A + SHE, B, C]}); assert.equal(own(f, [1, 2]), BOTH, 'or in one that goes on from it');
+  const g = add({id: 'g', how: 'hand', from: 'f', texts: [A + SHE + SNOW, B, C]}); assert.equal(own(g, [1, 2]), BOTH, 'what he puts to it after that is not for them'); assert.equal(own({...g, texts: [A + SHE + SNOW, B, C]}, [3]), BOTH + SNOW, 'but for one that has none yet');
+  assert.equal(own(b, [3, 4]), BOTH, 'more pictures than words');
+  // Some of them had words, and some had none: a set has one request, so none of them hears of it.
+  assert.equal(own({...b, texts: [A, B + SHE, null]}, [0, 2]), SAID); assert.equal(own(b, [0, 2, 3]), SAID);
+  // The first one was drawn from the sentence as it was typed. It has words by now, and they are none of his.
+  add({id: 'h', how: 'first', texts: [null, B]}); const i = {id: 'i', how: 'hand', from: 'h', sentence: SAID, texts: [null, B + SHE]}; assert.equal(own(i, [0]), BOTH); assert.equal(own({...i, texts: [A, B + SHE]}, [0]), BOTH); assert.equal(own({...i, texts: [A, B + SHE]}), BOTH);
+  // A wish was for all of them, and nobody can tell which words it is in. So a whole text counts, but none with what he put to another picture.
+  const night = add({id: 'j', how: 'hint', hint: '換成夜裡', from: 'b', texts: ['夜裡的一碗拉麵。', '夜裡的熱氣。' + SHE, '夜裡的半顆蛋。']}); assert.equal(own(night, [0, 2]), night.texts[0]); assert.equal(own(night, []), night.texts[0]);
+  const last = add({id: 'k', how: 'hand', from: 'j', texts: [night.texts[0] + SNOW, night.texts[1], night.texts[2]]}); assert.equal(own(last, [1, 2]), night.texts[2]); assert.equal(own(last, [2]), night.texts[2]); assert.equal(own(last, [1]), night.texts[1], 'its own');
+  assert.equal(own({...night, texts: [night.texts[0], null, null]}, [1, 2]), night.texts[0], 'they had none');
+});
 test('of a look only what he wanted of it is his own', () => {
   const first = {id: 'a', how: 'first', look: true, sentence: '', texts: ['陶碗的邊緣是細線，碗身平塗成灰色。']}, find = id => id === 'a' ? first : null, own = v => paper.his(v, find, plan);
   assert.equal(own(first), '');
