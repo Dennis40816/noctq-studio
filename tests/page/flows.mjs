@@ -306,6 +306,8 @@ const diagnosis = async (tap, menu = async () => {}) => {
   await tap(deed); await p.until('diagnoseDialog.open', 'the window of the diagnosis');
   assert.deepEqual(await p.run(`[${menuOpen},imagePreview.open]`), [false, false], 'the menu and viewer make way');
 };
+// How much room the line around a changed place leaves at each side of the thing. row: of the list of steps. The thing: left, top, right, bottom in parts of the picture.
+const LINE_ROOM = (row, ...thing) => `(u=>{const l=u.getBoundingClientRect(),r=u.parentElement.getBoundingClientRect(),[x,y,X,Y]=${JSON.stringify(thing)},own=u.clientLeft;return [r.x+x*r.width-l.x-own,r.y+y*r.height-l.y-own,l.right-own-r.x-X*r.width,l.bottom-own-r.y-Y*r.height];})(document.querySelector('${row} .vwhole>u'))`;
 // What the menu of the picture offers.
 const deeds = `[...document.querySelectorAll('#pictureMenu .menu-row')].map(b=>b.textContent)`;
 // A new training with these pictures. From then on it runs as window.run says, and nothing is really trained. Returns the folder of its trial pictures.
@@ -3768,10 +3770,9 @@ const flows = {
     assert.deepEqual(await p.run(told), [['7', '黑色方塊拿掉', '從一張已刪除的圖改的'], ['6', '換成夜晚', '沒畫成：顯示卡記憶體不夠，請把尺寸調小一點再試。'], ['5', '天上放一個白色的月亮', '從 2 改的'],
       ['4', '船身再乾淨一點', ''], ['3', '方塊換成綠色', '步數 完整 25 步 → 加速 8 步；不要有 +人物'], ['2', '左邊放一個紅色方塊', ''], ['1', '湖邊的一艘紙船', '']]);
     assert.equal(await p.run(text('.batch-told>:last-child')), '共同：640 × 480', 'what all have in common is said once, and only that');
-    // The frame stands where the red square is, and the pair shows that place before and after.
+    // The line stands beside the red square and covers nothing of it, and the pair shows that place before and after.
     await p.run(`document.querySelector('${row(chain[1])}').scrollIntoView({block:'center'})`); await p.until(`document.querySelectorAll('${row(chain[1])} .vpair canvas').length===2`, 'the place is found');
-    const frame = await p.run(`(u=>[u.offsetLeft/u.offsetParent.clientWidth,u.offsetTop/u.offsetParent.clientHeight,u.offsetWidth/u.offsetParent.clientWidth,u.offsetHeight/u.offsetParent.clientHeight])(document.querySelector('${row(chain[1])} .vwhole>u'))`);
-    for (const [n, want] of [.15, .2, .15, .2].entries()) assert.ok(Math.abs(frame[n] - want) < .06, 'the frame is at the square: ' + frame);
+    const room = await p.run(LINE_ROOM(row(chain[1]), .15, .2, .3, .4)); assert.ok(room.every(n => n > 0 && n < 9), 'the line is at the square: ' + room);
     const sheet = n => `document.querySelectorAll('${row(chain[1])} .vpair canvas')[${n}]`; assert.deepEqual([reddish(await p.run(colour(sheet(0), .5, .5))), reddish(await p.run(colour(sheet(1), .5, .5)))], [false, true], 'before it was not there');
     await p.run(`document.querySelector('${row(chain[3])}').scrollIntoView({block:'center'})`); await p.until(`${text(row(chain[3]) + ' .vkind')}==='看不出改變'`, 'an unchanged picture is called so'); assert.deepEqual(await p.run(`['u','img'].map(e=>document.querySelectorAll('${row(chain[3])} '+e).length)`), [0, 2], 'both stand there, so that he can see for himself');
     await calm('the steps of a chain'); await look('steps');
@@ -3857,6 +3858,18 @@ const flows = {
     assert.equal(new Set(lefts).size, 1, 'one left edge: ' + lefts); assert.ok(await p.run(`[...document.querySelectorAll('.vkind')].every(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth)`), 'nothing is cut off');
     assert.ok(await p.run(`[...document.querySelectorAll('.vstrip small')].every(e=>e.getBoundingClientRect().top>=e.parentElement.querySelector('.vcell').getBoundingClientRect().bottom)`), 'the numbers do not lie on the pictures');
     await p.run(`${list}.scrollTop=0`); await calm('upright steps'); await look('upright');
+
+    // A small thing in a wide, a square and an upright picture. The whole picture is as large in each of them, and the line leaves the thing free.
+    for (const [w, h] of [[412, 836], [1440, 900]]) {
+      const large = []; await (w > 1000 ? p.size(w, h) : p.phone(w, h));
+      for (const shape of ['wide', 'square', 'upright']) {
+        const boat = row(ids[shape][1]), high = `document.querySelector('${boat}').offsetHeight`; await open(ids[shape][1]); await p.until(stepsOf(2)); const before = await p.run(high); await p.until(`!!document.querySelector('${boat} .vwhole>u')`, 'the place is found');
+        const room = await p.run(LINE_ROOM(boat, 1 / 8, 1 / 2, 3 / 16, 9 / 16)); assert.ok(room.every(n => n > 0 && n < 9), `the line stands beside the boat, ${shape} at ${w}: ` + room); assert.equal(await p.run(high), before, 'the row keeps its height');
+        large.push(await p.run(`(e=>e.offsetWidth*e.offsetHeight)(document.querySelector('${boat} .vwhole'))`)); await calm(`${shape} steps at ${w}`); await look(`${shape}-${w}`);
+      }
+      assert.ok(Math.min(...large) > Math.max(...large) * .9, `as large in each of them at ${w}: ` + large);
+    }
+    await p.phone(412, 836); await open(tall[6]); await p.until(stepsOf(7));
 
     // Turning keeps the picture at its place, and the list knows where he was.
     await p.run(`document.querySelector('${row(tall[6])}').click()`); await p.until('imagePreview.open'); const place = `(r=>[Math.round(r.top),Math.round(r.height)].join())(document.querySelector('.image-preview-frame').getBoundingClientRect())`;

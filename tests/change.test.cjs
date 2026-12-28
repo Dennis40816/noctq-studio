@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
-const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach, foundWords})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
+const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, linesOf, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach, foundWords})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ
@@ -77,6 +77,15 @@ test('a reader who sees no frame is told how much is another one now, and where'
   assert.match(ui.foundWords(is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30]), 0, 12))), /^畫面中間約 \d+% 的範圍變了，整張的色調或明暗也變了$/);
   // Nothing is claimed that was not measured.
   for (const none of [null, undefined, {kind: 'apart', places: []}]) assert.equal(ui.foundWords(none), '');
+});
+test('a line stands beside a small thing and not on it, and two small ones that would touch are one', () => {
+  const lines = (w, h, ...list) => plain(ui.linesOf(list.map(([x, y, pw, ph]) => ({x, y, w: pw, h: ph})), w, h)).map(b => b.map(v => Math.round(v * 10) / 10));
+  assert.deepEqual(lines(100, 100, [.4, .5, .1, .2]), [[36, 46, 54, 74]], 'two points of room and two of line at each side');
+  assert.deepEqual(lines(100, 100, [0, 0, .1, .1], [.8, .9, .2, .1]), [[0, 0, 14, 14], [76, 86, 100, 100]], 'it stays in the picture');
+  // Measured in real pictures: two stripes of a lighthouse, whose two frames looked like an 8, and a larger cup with a small place beside it.
+  assert.deepEqual(lines(92, 123, [.6875, .5349, .1563, .1395], [.6875, .4419, .1563, .0698]), [[59.3, 50.4, 81.6, 87]]);
+  assert.equal(lines(142, 80, [.2326, .36, .4186, .64], [.1395, .56, .0465, .08]).length, 2, 'a large one keeps its own line');
+  assert.deepEqual(lines(100, 100, [.1, .1, .05, .05], [.3, .1, .05, .05], [.2, .1, .05, .05], [.8, .8, .1, .1]), [[6, 6, 39, 19], [76, 76, 94, 94]], 'three in a row are one, a far one is alone');
 });
 test('far places are left out of the pair and counted', () => assert.equal(ui.together([{x: 0, y: 0, w: .2, h: .2}, {x: .8, y: .8, w: .1, h: .1}]).rest, 1));
 test('a cut fills its frame, and what was asked for lies in it', () => {

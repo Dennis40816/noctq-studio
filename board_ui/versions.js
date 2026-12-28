@@ -10,7 +10,7 @@ window.noctqVersions=(()=>{
  const whyOf=j=>j.status==='failed'?j.error?.replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'').trim()||(wasStopped(j)?'':'沒有回報原因。'):'';
 
  function create(box,{open}){
-  const rows=new Map();let look='',nearby=null,shape=1,width=0,em=15,high=96;
+  const rows=new Map();let look='',nearby=null,shape=1,width=0,em=15,least=96,roomy=true; // least: how high the pictures of a row stand.
   // ---- the pictures of a row. They are asked for when it comes near, and nothing moves when they arrive.
   function near(node,go){node.arrive=go;nearby.observe(node);}
   function watch(){
@@ -21,11 +21,16 @@ window.noctqVersions=(()=>{
   async function found(node,j,a,b,go){const what=await noctqChange.seen(j,a,b,()=>inSight(node));if(what)go(what);else if(node.isConnected)near(node,()=>void found(node,j,a,b,go));}
   const frame=(w,h,cls='vwhole')=>{const s=make('span',cls);s.style.width=w+'px';s.style.height=h+'px';return s;};
   const show=(holder,img)=>{img.alt='';img.draggable=false;holder.querySelector('img')?.remove();holder.prepend(img);};
-  const mark=(holder,places)=>holder.append(...places.slice(0,3).map(p=>{const u=make('u');Object.assign(u.style,{left:p.x*100+'%',top:p.y*100+'%',width:p.w*100+'%',height:p.h*100+'%'});return u;}));
+  const mark=(holder,places,w,h)=>holder.append(...noctqChange.linesOf(places,w,h).slice(0,3).map(([x,y,X,Y])=>{const u=make('u');Object.assign(u.style,{left:x+'px',top:y+'px',width:X-x+'px',height:Y-y+'px'});return u;}));
+  // A square or an upright picture is narrow, and beside it there is room. Its row is higher, until the whole picture is about as large as a wide one. A low window keeps its low rows. shown: width to height.
+  function highOf(node,shown){
+   const wide=Math.min(least*16/9,width*.4),high=roomy?Math.round(Math.max(least,Math.min(least*1.5,wide*.75/Math.sqrt(shown)))):least;
+   if(high>least)node.style.setProperty('--more',high-least+'px');return high;
+  }
   // It lies on the picture, or beside a narrow one, where all of it can be read. So the row keeps its height.
   const note=(line,holder,kind)=>{const say=noctqChange.SAYS[kind];if(!say)return;const on=holder.offsetWidth>=say.length*em*.8+24;(on?holder:line).append(make('span','vkind'+(on?'':' beside'),say));};
   function onePicture(node,step){
-   const {j}=step.pics[0],line=make('span','vpics'),mine=j.result?.size?j.result.size[0]/j.result.size[1]:shape;
+   const {j}=step.pics[0],line=make('span','vpics'),mine=j.result?.size?j.result.size[0]/j.result.size[1]:shape,high=highOf(node,mine);
    line.style.height=high+'px';
    const both=Math.min(high*mine,(width-28)/2),before=j.reference_url&&!noctqChange.refined(j);
    const was=before?frame(both,both/mine):null,to=before?make('i','vto','›'):null,is=frame(before?both:Math.min(high*mine,width),before?both/mine:Math.min(high,width/mine));
@@ -39,7 +44,7 @@ window.noctqVersions=(()=>{
       // The cuts are as wide as the place asks for, so nothing of it is cut off: from .6 of the height to all the room there is.
       const {box:place}=noctqChange.together(what.places),w=Math.min(high*mine,width*.4),tall=noctqChange.around(place,.01),each=Math.max(high*.6,Math.min((width-w-10)/2,high*Math.max(tall.w,.17)*mine/tall.h));
       const two=make('span','vpair'),cuts=[make('canvas'),make('canvas')],q=noctqChange.around(place,each/high/mine);two.append(...cuts);
-      is.style.width=w+'px';is.style.height=w/mine+'px';mark(is,what.places);line.replaceChildren(two,is);
+      is.style.width=w+'px';is.style.height=w/mine+'px';mark(is,what.places,w,w/mine);line.replaceChildren(two,is);
       noctqChange.sharpCut(cuts[0],a.value,n=>noctqChange.beforeOf(j,n),q,each,high);noctqChange.sharpCut(cuts[1],b.value,n=>noctqChange.afterOf(j,n),q,each,high);
      });
     });
@@ -115,7 +120,7 @@ window.noctqVersions=(()=>{
   const stateOf=j=>j.status==='running'?'正在畫':plainStage(j.stage)||'排隊中';
   // The photo that everything began with.
   function photo(j){
-   const node=btn('',()=>open(ownPhotoOf(j),node),'vstep'),line=make('span','vpics'),is=frame(high*Math.min(1.6,shape),high),head=make('span','vsaid');line.style.height=high+'px';line.append(is);head.append(make('b','','你的照片'));node.append(head,line);node.dataset.own='1';
+   const node=btn('',()=>open(ownPhotoOf(j),node),'vstep'),high=highOf(node,shape),line=make('span','vpics'),is=frame(high*Math.min(1.6,shape),high),head=make('span','vsaid');line.style.height=high+'px';line.append(is);head.append(make('b','','你的照片'));node.append(head,line);node.dataset.own='1';
    near(node,()=>void noctqChange.load(noctqChange.beforeOf(j)).then(a=>{const shape=a.naturalWidth/a.naturalHeight,w=Math.min(high*shape,width*.6);is.style.width=w+'px';is.style.height=w/shape+'px';show(is,a);},()=>is.classList.add('lost')));return node;
   }
   const dayOf=j=>new Date(j.created).toLocaleDateString('zh-TW',{month:'long',day:'numeric'});
@@ -123,8 +128,8 @@ window.noctqVersions=(()=>{
   function draw(steps,{own:base=null,now='',loading=false,missing=0,again=null}={}){
    if(!box.clientWidth)return; // It is not on the page, so there is nothing to measure.
    const style=getComputedStyle(box);const room=box.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),cols=style.gridTemplateColumns.split(' ').length;
-   const size=steps.flatMap(s=>s.pics).find(p=>p.j.result?.size)?.j.result.size,to=[cols>1?(room-parseFloat(style.columnGap)*(cols-1))/cols:room,parseFloat(style.fontSize),WIDE.matches?84:96,size?size[0]/size[1]:1];
-   const laid=JSON.stringify(to);if(laid!==look||!nearby){look=laid;[width,em,high,shape]=to;rows.clear();box.replaceChildren();watch();}
+   const size=steps.flatMap(s=>s.pics).find(p=>p.j.result?.size)?.j.result.size,to=[cols>1?(room-parseFloat(style.columnGap)*(cols-1))/cols:room,parseFloat(style.fontSize),WIDE.matches?84:96,size?size[0]/size[1]:1,innerHeight>=560];
+   const laid=JSON.stringify(to);if(laid!==look||!nearby){look=laid;[width,em,least,shape,roomy]=to;rows.clear();box.replaceChildren();watch();}
    const keep=new Map(),nodes=[],days=steps.length>DAYS;let day='';
    for(const [i,s] of steps.entries()){
     const next=steps.slice(i+1).find(x=>!x.lost)??(base?'own':null);

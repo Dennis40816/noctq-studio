@@ -101,7 +101,11 @@ def histories(folder, note):
         {'words': '門口的一位老人', 'image': plain}, {'words': '整張調冷一點', 'image': colder, 'base': 0}, {'words': '戴一頂紅帽子', 'image': hat, 'base': 1},
         *({'words': '換成雪景', 'image': other, 'base': 2, 'batch': 'e' * 32, 'nth': n} for n in range(3)), {'words': '重新畫過', 'image': plain, 'base': 5}])
     own = a_group(folder, 7, [{'words': '左邊放一個紅色方塊', 'image': scene(red), 'base': scene()}, {'words': '方塊換成綠色', 'image': scene(green), 'base': 0}])
-    note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more, 'same': same, 'tall': tall, 'own': own}), encoding='utf-8')
+    # A small thing that is new, in a wide, a square and an upright picture. It takes the same part of each.
+    new = {}
+    for number, (shape, (w, h)) in enumerate({'wide': (960, 540), 'square': (720, 720), 'upright': (600, 800)}.items(), 8):
+        new[shape] = a_group(folder, number, [{'words': '平靜的海面', 'image': scene(size=(w, h))}, {'words': '遠處加一艘紅色小船', 'image': scene((w // 8, h // 2, w * 3 // 16, h * 9 // 16, (220, 30, 30)), size=(w, h)), 'base': 0}])
+    note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more, 'same': same, 'tall': tall, 'own': own, **new}), encoding='utf-8')
 
 
 def backup_files(folder):

@@ -72,6 +72,15 @@ function together(places,most=.25){
  for(const p of places.slice(1)){const x=Math.min(box.x,p.x),y=Math.min(box.y,p.y),both={x,y,w:Math.max(box.x+box.w,p.x+p.w)-x,h:Math.max(box.y+box.h,p.y+p.h)-y};if(both.w*both.h<=Math.max(most,box.w*box.h*1.25))box=both;else rest++;}
  return {box,rest};
 }
+// The lines around the places on a whole picture that stands w by h points small, as [left, top, right, bottom]. They stand beside a place and not on it, or nobody could see a small thing. Two small ones that would touch are one.
+function linesOf(places,w,h,out=4){
+ const all=places.map(p=>[Math.max(0,p.x*w-out),Math.max(0,p.y*h-out),Math.min(w,(p.x+p.w)*w+out),Math.min(h,(p.y+p.h)*h+out)]);
+ for(let i=0;i<all.length;i++)for(let k=i+1;k<all.length;k++){
+  const a=all[i],b=all[k],both=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])],touch=Math.max(a[0],b[0])<=Math.min(a[2],b[2])+1&&Math.max(a[1],b[1])<=Math.min(a[3],b[3])+1;
+  if(touch&&(both[2]-both[0])*(both[3]-both[1])<=w*h/4){all[i]=both;all.splice(k,1);i=-1;break;} // The larger one can touch another now.
+ }
+ return all;
+}
 // The part of a picture that fills a frame of W to H and holds all of q. shape: of the picture. In parts of the picture again.
 function partFor(q,W,H,shape){
  const tall=Math.max(W/(q.w*shape),H/q.h),wide=tall*shape,at=(middle,size,room)=>Math.max(0,Math.min(size-room,middle*size-room/2))/size; // tall, wide: how large the whole picture would be then
@@ -323,5 +332,5 @@ function foundWords(found){
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
  return Object.freeze({of,fromOf,seen,compared,pair,show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
-  differenceOf,around,together,partFor,factsOf,factWords,tight,sharedOf,factShort,stepsIn,fromWords,numberOf,ownEach,refined:j=>!!j.options?.refine,SAYS,foundWords});
+  differenceOf,around,together,linesOf,partFor,factsOf,factWords,tight,sharedOf,factShort,stepsIn,fromWords,numberOf,ownEach,refined:j=>!!j.options?.refine,SAYS,foundWords});
 })();

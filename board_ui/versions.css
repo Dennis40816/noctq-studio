@@ -26,7 +26,7 @@
 
 /* ---- the steps. A row keeps its height from the beginning, so nothing moves when a picture arrives. */
 .batch-steps{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:thin;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--s2);margin-inline:calc(-1*var(--s2));padding-inline:var(--s2);font-size:15px}
-.vstep{display:flex;flex-direction:column;gap:var(--s2);width:calc(100% + 2*var(--s2));min-width:0;margin-inline:calc(-1*var(--s2));padding:var(--s2);border:0;border-radius:var(--card-radius);background:none;color:var(--text);text-align:left;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 148px}
+.vstep{display:flex;flex-direction:column;gap:var(--s2);width:calc(100% + 2*var(--s2));min-width:0;margin-inline:calc(-1*var(--s2));padding:var(--s2);border:0;border-radius:var(--card-radius);background:none;color:var(--text);text-align:left;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto calc(148px + var(--more,0px))}
 .vstep.several{cursor:default}
 .vstep.now{background:var(--raised2)}
 @media(hover:hover){button.vstep:hover{background:var(--hover)}button.vstep.now:hover{background:var(--press)}}
