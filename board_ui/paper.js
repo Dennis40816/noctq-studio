@@ -479,15 +479,16 @@ const noctqPaper=(()=>{
   if(end)away(false);else if(top>from+24)away(true);else if(top<from-6)away(false);if(top<from||top>from+24)from=top;
  }
  const faded=()=>{const box=by('paperText');box.classList.toggle('more',box.scrollHeight-box.clientHeight-box.scrollTop>8);}; // There is more of it below.
- let menu=null;
- function shut(){menu?.remove();menu=null;by('paperMore').setAttribute('aria-expanded','false');}
- function more(at=null){
-  if(menu)return shut();const x=view();if(!x||x.kind==='live')return;menu=document.createElement('div');menu.id='paperMenu';menu.className='menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','補寫的做法');
-  const one=(name,path,press,off=false)=>{const b=setIcon(btn('',()=>{shut();press();},'menu-row'),name,path),s=document.createElement('span');b.removeAttribute('title');s.textContent=name;b.append(s);b.setAttribute('role','menuitem');b.disabled=off;return b;};
-  const about=x.v?[howOf(x.v),madeOf(x.v,HELPERS[x.v.helper]),letters(x.text.length)].filter(Boolean).join(' · '):'';if(about){const p=document.createElement('p');p.className='menu-says';p.textContent=about;menu.append(p);}
-  menu.append(one('複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!x.text),one('接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),!can()||!x.text||x.kept||x.kind==='plain'||x.kind==='old'),one('實際送出的字','M4 12h13M12 6l6 6-6 6',()=>{open=true;if(size==='line')size='some';by('paperSent').dataset.key='';draw();by('sentBody').scrollTop=0;if(!finger.matches)by('sentOpen').focus({preventScroll:true});},x.kind==='old'||x.kind==='failed'||x.kind==='coming'),document.createElement('hr'),one('不補寫','M6 6l12 12M18 6L6 18',none));
-  document.body.append(menu);const b=(at??by('paperMore').getBoundingClientRect()),w=menu.offsetWidth,h=menu.offsetHeight,right=at?at.x:b.right-w,top=at?at.y:b.bottom+4;
-  menu.style.left=Math.max(8,Math.min(right,innerWidth-w-8))+'px';menu.style.top=(top+h>innerHeight-8?Math.max(8,(at?at.y:b.top)-h-4):top)+'px';by('paperMore').setAttribute('aria-expanded','true');menu.querySelector('button').focus({preventScroll:true});
+ // What the three dots, the right button and a finger that rests on the head offer.
+ function deeds(){
+  const x=view();if(!x||x.kind==='live')return null;
+  const about=x.v?[howOf(x.v),madeOf(x.v,HELPERS[x.v.helper]),letters(x.text.length)].filter(Boolean).join(' · '):'';
+  const sent=()=>{open=true;if(size==='line')size='some';by('paperSent').dataset.key='';draw();by('sentBody').scrollTop=0;if(!finger.matches)by('sentOpen').focus({preventScroll:true});};
+  return {id:'paperMenu',label:'補寫的做法',groups:[
+   [about&&[about,'M12 11v5M12 8h.01M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18',null]],
+   [['複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!!x.text],['接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),can()&&!!x.text&&!x.kept&&x.kind!=='plain'&&x.kind!=='old'],['實際送出的字','M4 12h13M12 6l6 6-6 6',sent,!['old','failed','coming'].includes(x.kind)]],
+   [['不補寫','M6 6l12 12M18 6L6 18',none]],
+  ]};
  }
  // Where the words on the page are none that a wish could go on from, the wish stays in its field until they are there.
  const again=()=>{const x=view(),first=!!x?.kept||['old','failed'].includes(x?.kind),hint=!first&&x?.kind!=='coming'&&by('paperHint').value.trim();if(by('paperAgain').disabled)return;if(hint)by('paperHint').value='';if(finger.matches)by('paperHint').blur();void write(first?{}:hint?{hint}:{other:true});};
@@ -502,7 +503,7 @@ const noctqPaper=(()=>{
   const card=by('paper'),box=by('paperText'),hand=by('paperHand'),hint=by('paperHint');
   if(history.state?.paper)history.replaceState(plainState(),'');by('addsRow').after(by('negativeBox'));by('avoidOpen').onclick=()=>avoid();
   by('writeFirst').onmousedown=e=>e.preventDefault();by('writeFirst').onclick=()=>{prompt.blur();const x=view();if(aheadHere()){size=size==='line'?'some':'line';draw();}else if(x&&(x.kept||!['coming','old','failed'].includes(x.kind)))grow();else void write();}; // The keyboard goes, and what is written has the room.
-  by('paperTitle').onclick=grow;by('paperStop').onclick=()=>stop();by('paperEdit').onmousedown=e=>e.preventDefault();by('paperEdit').onclick=edit;by('paperMore').onclick=()=>more();
+  by('paperTitle').onclick=grow;by('paperStop').onclick=()=>stop();by('paperEdit').onmousedown=e=>e.preventDefault();by('paperEdit').onclick=edit;noctqMenu.dots(by('paperMore'),deeds);noctqMenu.of(by('paperHead'),deeds);
   by('paperPrev').onclick=()=>turn(-1);by('paperNext').onclick=()=>turn(1);by('paperNow').onclick=()=>{leave();list=!list;if(size==='line')size='some';by('paperList').dataset.key='';draw();by('paperList').scrollTop=0;};by('paperFresh').onclick=()=>{go({v:rowOf(fresh)});draw();};
   by('paperAgain').onmousedown=e=>{if(document.activeElement===hint)e.preventDefault();};by('paperAgain').onclick=again;hint.oninput=()=>draw();hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.ctrlKey&&!e.metaKey){e.preventDefault();again();}};
   // A finger that taps opens the text to read it. A mouse puts the cursor where it pressed.
@@ -510,15 +511,13 @@ const noctqPaper=(()=>{
   box.onkeydown=e=>{if(e.key==='Enter'&&view()?.kind!=='live'){e.preventDefault();edit();}};box.addEventListener('scroll',()=>{scrolled();faded();},{passive:true});by('paperWide').onclick=()=>size==='all'?void smaller():wide();
   hand.oninput=()=>{const m=mark(),v=m?.at&&rowOf(m.at);if(!v)return;const all={...m.hand,[nth()]:hand.value};if(hand.value===v.texts[nth()]||!hand.value.trim())delete all[nth()];set({hand:Object.keys(all).length?all:undefined});after();};
   hand.onblur=()=>{if(document.hasFocus())setTimeout(()=>{if(editing&&document.activeElement!==hand)leave();},0);};
-  card.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){if(menu){shut();e.preventDefault();e.stopPropagation();return;}if(editing){leave();box.focus({preventScroll:true});}else if(!smaller())return;e.preventDefault();e.stopPropagation();}else if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing&&!submit.disabled){e.preventDefault();by('form').requestSubmit(submit);}});
+  card.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){if(editing){leave();box.focus({preventScroll:true});}else if(!smaller())return;e.preventDefault();e.stopPropagation();}else if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing&&!submit.disabled){e.preventDefault();by('form').requestSubmit(submit);}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&(list||size==='all')&&!card.hidden&&card.checkVisibility()&&by('setBox').hidden&&!document.querySelector('dialog[open]')&&smaller())e.preventDefault();});
   by('paperTurn').addEventListener('keydown',e=>{const step={ArrowLeft:-1,ArrowRight:1}[e.key];if(!step||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;e.preventDefault();e.stopPropagation();turn(step);});
-  by('paperHead').addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();more({x:e.clientX,y:e.clientY});});
   // A pull at the head makes the card one size smaller.
   let pulled=null;by('paperHead').addEventListener('pointerdown',e=>{pulled=e.pointerType==='touch'?{y:e.clientY,done:false}:null;});
   by('paperHead').addEventListener('pointermove',e=>{if(pulled&&!pulled.done&&e.clientY-pulled.y>28){pulled.done=true;smaller();}});
   by('paperHead').addEventListener('click',e=>{if(pulled?.done){pulled=null;e.preventDefault();e.stopPropagation();}},true);
-  document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target)&&!by('paperMore').contains(e.target))shut();},true);document.addEventListener('keydown',e=>{if(!menu)return;const all=[...menu.querySelectorAll('button:not(:disabled)')],at=all.indexOf(document.activeElement),to={ArrowDown:at+1,ArrowUp:at-1}[e.key];if(e.key==='Escape'||e.key==='Tab'){shut();by('paperMore').focus({preventScroll:true});}else if(to!==undefined)all.at(to%all.length).focus();else return;e.preventDefault();e.stopImmediatePropagation();},true);
   by('sentOpen').onclick=()=>{open=false;draw();if(!finger.matches)by('paperMore').focus({preventScroll:true});};setIcon(by('sentCopy'),'複製送出的字','M9 9h11v11H9zM15 9V4H4v11h5');by('sentCopy').onclick=()=>void copy(sent.said?.text??'','已複製實際送出的字。');
   prompt.addEventListener('focus',()=>{if(size==='all'){size='some';step(false);}away(false);draw();});prompt.addEventListener('blur',()=>setTimeout(draw,0));
   for(const q of [LOW,narrow])q.addEventListener('change',()=>draw());

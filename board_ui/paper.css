@@ -118,11 +118,6 @@
 #sentBody small{display:block;color:var(--dim);font-size:12px}
 #paperSent.waits>#sentBody{opacity:.45}
 
-/* ---- the menu */
-.menu#paperMenu{position:fixed;z-index:70;display:grid;min-width:200px;padding:var(--s1);border-radius:14px;background:var(--raised2);box-shadow:var(--lift)}
-.menu-says{margin:0;padding:var(--s2) var(--s4) var(--s1);max-width:min(300px,100vw - 32px);color:var(--dim);font-size:14px;line-height:1.5}
-#paperMenu>hr{width:100%;margin:var(--s1) 0;border:0;border-top:1px solid var(--hair)}
-
 /* ---- the pen: one place for a new picture and for a change, beside the button that starts */
 #desktop:not([data-view=home],.making) #writeFirst,.wide #writeFirst{display:none}
 :is([data-view=home],.making):not(.wide) #writeFirst:not([hidden]){order:5;grid-column:4;display:grid;place-items:center;width:var(--control);min-width:var(--tap);height:var(--control);margin-top:var(--s2);padding:0;border-radius:14px;background:#ffffff0a}
