@@ -46,7 +46,7 @@
   if(!trigger||timer)return;
   const holder=trigger.closest('[data-family]'),id=holder?.dataset.family,where=holder?.dataset.place??'';
   if(!trigger.checkVisibility()||!id||groupAt(id,where)<2||document.querySelector('dialog[open]'))return close();
-  const recent=members(id,where).filter(j=>j.result&&!j.missing).slice(0,MOST);
+  const recent=members(id,where).filter(j=>j.result&&!j.missing).slice(0,MOST).reverse(); // The newest ones, from the first of them to the last as in every row.
   if(!recent.length)return hide();
   const key=JSON.stringify([studio.current(),recent.map(j=>[j.id,j.result.url])]);if(shown===key)return;shown=key;
   fan.replaceChildren(...recent.map(j=>{

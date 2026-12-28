@@ -54,19 +54,19 @@ window.noctqVersions=(()=>{
    if(src){if(!img){img=make('img');show(holder,img);}if(img.getAttribute('src')!==src)img.src=src;}
    const say=j.status==='running'?j.total&&j.step?j.step+' / '+j.total:'…':'等候',at=holder.querySelector('.vsay');if(at.textContent!==say)at.textContent=say;
   }
-  // Several pictures of one request, the newest first as everywhere. All of them are cut to the same place, so that one look compares them. What is said of one stands below it, and nothing lies on it.
+  // Several pictures of one request, from the first to the last as in every row, behind what was there before. All of them are cut to the same place, so that one look compares them. What is said of one stands below it, and nothing lies on it.
   function strip(node,step){
    const list=make('div','vstrip'),{pics}=step,first=pics.find(p=>p.j.result)??pics[0],size=first.j.result?.size,mine=Math.max(.56,Math.min(1.8,size?size[0]/size[1]:shape)),before=!!first.j.reference_url&&!noctqChange.refined(first.j);
    const cols=mine>1.2?3:width>=300?5:4,W=(width-8*(cols-1))/cols,H=W/mine;list.style.setProperty('--cols',cols);
    const cell=()=>{const c=make('span','vcell');c.style.height=H+'px';return c;};
    const was=before?make('span','vwas'):null,wasCell=was&&cell();if(was){was.append(wasCell,make('small','','之前'));list.append(was);}
-   for(let i=toCome(step);i>0;i--){const e=make('span','vwas');const c=cell();c.classList.add('vgoing');c.append(make('span','vsay','等候'));e.append(c);list.append(e);} // The next one takes the last of these places.
-   const cells=pics.map(({j,n,own})=>{
+   const cells=[...pics].reverse().map(({j,n,own})=>{
     const b=btn('',e=>{e.stopPropagation();open(j,b);},'vpic'),c=cell(),cap=make('small');b.dataset.id=j.id;b.dataset.batchFocus='view-'+j.id;
     if(j.starred)cap.append(star());cap.append(make('span','vn',String(n)));if(own)cap.append(' '+own);b.append(c,cap);
     b.setAttribute('aria-label','第 '+n+' 張'+(j.starred?'，已收藏':'')+(own?'，'+own:'')+(j.result?'':'，'+noPicture(j)));
     if(!j.result)going(c,j);list.append(b);return {j,c};
    });
+   for(let i=toCome(step);i>0;i--){const e=make('span','vwas');const c=cell();c.classList.add('vgoing');c.append(make('span','vsay','等候'));e.append(c);list.append(e);} // The next one takes the first of these places.
    near(node,()=>{
     const drawn=cells.filter(x=>x.j.result);
     void Promise.allSettled([was?noctqChange.load(noctqChange.beforeOf(first.j)):null,...drawn.map(x=>noctqChange.load(noctqChange.afterOf(x.j)))]).then(([a,...rest])=>{
