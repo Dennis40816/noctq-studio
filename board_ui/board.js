@@ -1759,7 +1759,7 @@ function updateRow(t,j,group={}){
  }
  t.node.dataset.family=familyOf(j);t.node.dataset.place=placeOf(j);noctqFolders.card(t.node,j,many);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
  // A group is known by its first picture. The last change alone says little about it.
- const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):saysOf(j),shown=foundIn(words,supplied(j)?'':j.prompt);if(q('.prompt-preview').textContent!==shown)q('.prompt-preview').textContent=shown;
+ const way=many?stepsTo(j):[],name=saysOf(j),words=way.length>1?saysOf(way[0])+' → '+name:name;nameCard(q('.prompt-preview'),foundIn(words,supplied(j)?'':j.prompt),way.length>1&&name===kindName(j)?name:'');q('.kind').hidden=words===kindName(j); // A step without words is called by its kind, which is said once.
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole,placeOf(j)]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
@@ -1784,6 +1784,11 @@ function updateRow(t,j,group={}){
  for(const x of [family,...a.children])x.setAttribute('aria-label',(x===family?x.title:x.getAttribute('aria-label')||x.textContent)+'：'+saysOf(j).replace(/\s+/g,' ').slice(0,20));
 }
 // One place for everything known about one picture.
+// The plain name of a step stays in one piece at the end of a card. What he wrote may go on in the next line at any letter.
+function nameCard(e,text,step){
+ if(e.textContent===text)return;if(!step||!text.endsWith(' → '+step)){e.textContent=text;return;}
+ const whole=document.createElement('span');whole.textContent=step;e.replaceChildren(text.slice(0,-step.length),whole);
+}
 // What was asked for, from the first picture of a group to this one.
 function stepsTo(j){const all=[];for(let at=j;at&&!all.includes(at);at=everyJob().find(x=>x.id===at.options?.previous))all.unshift(at);return all;}
 const saysOf=j=>{const o=j.options??{};return o.refine||o.extend_only||o.cutout_only?kindName(j):asked(j).trim()||kindName(j)+(o.style?.name?'：'+o.style.name:'');};
@@ -2276,8 +2281,8 @@ function foundIn(words,sent){
 function markFound(){
  if(!globalThis.CSS?.highlights)return;
  const wanted=el('search').value.toLowerCase().split(/\s+/).filter(Boolean).slice(0,8),found=[];
- if(wanted.length)for(const e of document.querySelectorAll('#jobs .prompt-preview')){
-  const text=e.firstChild,low=e.textContent.toLowerCase();if(!text||low.length!==text.data.length)continue;
+ if(wanted.length)for(const text of [...document.querySelectorAll('#jobs .prompt-preview')].flatMap(e=>[...e.childNodes].map(n=>n.firstChild??n))){
+  const low=text.data.toLowerCase();if(low.length!==text.data.length)continue;
   for(const w of wanted)for(let at=low.indexOf(w);at>=0;at=low.indexOf(w,at+w.length)){const r=new Range();r.setStart(text,at);r.setEnd(text,at+w.length);found.push(r);}
  }
  if(found.length)CSS.highlights.set('found',new Highlight(...found));else CSS.highlights.delete('found');
@@ -4404,12 +4409,12 @@ function createStudio(){
  // A photo comes in on home: the words go along to it. A change that waited is one press away.
  function carry(){
   if(!home)return false;draftBox.look();const was={...aside,row:draftBox.of('change').shelve()},words=pack();noctqApart.put(was);openSet(false);noctqHome.samples(false);home=false;aside={...EMPTY,kind:'new',revision:++revisions};draftBox.move('new','change');
+  if(guests.came.length)writes.avoid=true; // What came with the words stays out of the changed picture too, and there the writer looks after it.
   wordsBack=was.text.trim()||ownPhoto(was.slots[0])?{text:was.text,mark:was.written,now:words.text,undone:false,draft:was}:null;return true;
  }
  // Is what stands in the box about this picture? With a pin, and while only the look is borrowed, it always is.
  const ours=j=>!slots[0]||intent==='style'||pin===true||(ownPhoto(slots[0])?!job||!job.result&&reuse?.id===job.id:previous?.id===j?.id);
  // The words that wait for this picture, wherever they lie. Among all pictures it is the sentence in the box, with the picture it was written for.
-  if(guests.came.length)writes.avoid=true; // What came with the words stays out of the changed picture too, and there the writer looks after it.
  const wordsFor=j=>wall||!j||ours(j)?prompt.value.trim()||(!wall&&j&&noctqApart.at(j.id)?.text.trim())||'':noctqApart.at(j.id)?.text.trim()||'';
  // The sentence in the box is put away for its picture, and another one comes. On the workbench the first one stays open. Without d the box is empty.
  function apart(d,always=true){

@@ -682,6 +682,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .job.selected .preview{box-shadow:0 0 0 3px var(--hue)}
 .job :is(.prompt-preview,.failure){cursor:pointer}
 .job .prompt-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job .prompt-preview>span{white-space:nowrap}
 ::highlight(found){color:var(--hue)}
 .job-meta{display:flex;gap:var(--s2);font-size:13px;color:var(--dim)}
 .job-meta .state{font-weight:450}

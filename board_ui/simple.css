@@ -394,7 +394,8 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
   #countMenu .switch{grid-column:1/5}
   #countMenu>label{grid-column:5}
   #countMenu>#varyRow{grid-column:1/-1}
-  .job.ready>.job-meta{grid-area:3/1/4/3}
+  .job.ready>.job-meta{grid-area:3/1/4/3;flex-wrap:wrap;row-gap:0} /* The time has a line of its own where large letters leave no room beside a long name. */
+  .job.ready>.job-meta>time{flex-basis:auto}
   .job.ready>.actions{grid-area:4/1/5/3;justify-content:flex-end}
   .job.ready>.actions>.button{width:40px}
   #talkForm{grid-template-columns:minmax(0,1fr)}

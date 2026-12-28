@@ -8,8 +8,14 @@
 #avoidOpen[hidden]{display:none}
 #addsSays[hidden]+#avoidOpen{margin-left:0}
 #avoidOpen:is(.set,:hover,[aria-expanded=true]){background:none;color:var(--text)}
-/* Open, it is the heading of the field, and its sign closes it. */
-#avoidOpen[aria-expanded=true]{display:flex;align-items:center;gap:var(--s1)}
+/* What the picture will say gives way first. The name of the button is always whole, and the list behind it may end anywhere. */
+#avoidOpen:is(:not(.set),[aria-expanded=true]){flex-shrink:0}
+#avoidOpen.set{min-width:6em}
+/* Open, it is the heading of the field, and its sign closes it. What it tells beside its name is there whole or not at all, as in the note of the card below. */
+#avoidOpen[aria-expanded=true]{display:flex;align-items:center;justify-content:flex-start;gap:var(--s1)}
+#avoidSays:has(>bdi){display:flex;flex-wrap:wrap;min-width:0;height:1lh;overflow:hidden}
+#avoidSays>bdi{flex:none;white-space:pre}
+@media(max-width:599px){#addsSays:has(+#avoidOpen[aria-expanded=true]){display:none}#avoidOpen[aria-expanded=true]{flex-shrink:1;margin-left:0}} /* A phone has room for one of them. */
 #avoidOpen>svg{flex:none;width:16px;height:16px}
 #avoidOpen:not([aria-expanded=true])>svg{display:none}
 #addsRow>.tip[hidden]{display:none}
