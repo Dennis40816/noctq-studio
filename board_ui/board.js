@@ -3892,6 +3892,8 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
  const sign=document.createElement('button'),says=document.createElement('span'),word=new Text(' ');says.append(word);sign.type='button';sign.className='zoom-sign';sign.hidden=true;sign.append(says);
  sign.insertAdjacentHTML('beforeend','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/></svg>');stage.append(sign);
  sign.onclick=()=>{go(null);frame.focus({preventScroll:true});};
+ const mark=()=>frame.toggleAttribute('data-fit',select.value==='fit'); // For the styles. A rule that asks the list itself, with :has(), makes the browser look at the whole page after every change of any list.
+ mark();
  // moving: the fingers still hold it. Then only the words on the sign follow, for a change in the list makes the browser look at the whole page again.
  function tell(next,value='wheel',moving=false){
   const large=next!==null&&next>1.005,text=large?(next<9.95?next.toFixed(1):Math.round(next))+' 倍':'';
@@ -3899,11 +3901,11 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
   if(moving&&sign.hidden!==large&&select.value==='wheel')return;
   if(sign.hidden===large)sign.hidden=!large;
   if(large)sign.setAttribute('aria-label','放大 '+text+'，按一下看整張');
-  if(next===null||value!=='wheel'){select.value=next===null?'fit':value;return;}
+  if(next===null||value!=='wheel'){select.value=next===null?'fit':value;mark();return;}
   let opt=select.querySelector('[data-wheel]');
   if(!opt){opt=new Option('','wheel');opt.dataset.wheel='';opt.hidden=true;select.add(opt);}
   const share=next*first*100,percent=(share<10?share.toFixed(1):Math.round(share))+'%';
-  if(opt.textContent!==percent)opt.textContent=percent;if(select.value!=='wheel')select.value='wheel';
+  if(opt.textContent!==percent)opt.textContent=percent;if(select.value!=='wheel')select.value='wheel';mark();
  }
  // large: as times. Never a scale of the pixels, because a better picture with more of them can come while this one moves.
  // A scale out of the list stays what it is while the picture is only moved.
@@ -4023,7 +4025,7 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
   taken={times:at.w/g.nw/g.lead,px:at.x-b.x,py:at.y-b.y,leave};
   put(panes[0],taken.times,taken.px,taken.py);for(const p of points)down(p.id,{x:p.x,y:p.y,pane:panes[0]});
  }
- select.addEventListener('change',()=>{halt();select.querySelector('[data-wheel]')?.remove();times=null;boxes.clear();const g=geometry(panes[0]);if(g)tell(select.value==='fit'?null:g.ratio/g.lead,select.value);refresh();settled(panes[0]);});
+ select.addEventListener('change',()=>{halt();select.querySelector('[data-wheel]')?.remove();times=null;boxes.clear();const g=geometry(panes[0]);if(g)tell(select.value==='fit'?null:g.ratio/g.lead,select.value);mark();refresh();settled(panes[0]);});
  const observer=new ResizeObserver(()=>refresh());
  // idle: something that lies on the picture and has a use of its own. A second finger makes the two of them hold the picture.
  function listen(node,pane,idle=false){
