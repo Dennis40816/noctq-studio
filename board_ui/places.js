@@ -38,7 +38,7 @@ const noctqPlaces=(()=>{
  function change(next,list=true){touchComposer();rows=next;say();if(list)fill();count();save();planAhead();}
  const sent=text=>usesText()&&intent!=='style'?withLines(text,rows):text;
  function say(){
-  const n=many();el('placesSay').textContent=n?'排好 '+n+' 處':'誰在前面，沒有排';el('placesOpen').classList.toggle('chosen',!!n);
+  const n=many();sayRow(el('placesSay'),n?'排好 '+n+' 處':'沒有排',!n);
   el('placesRow').hidden=!usesText()||intent==='style';
   const said=lines(rows);el('placesWords').hidden=!said;el('placesText').textContent=said;el('placesClear').hidden=!rows.length;
   el('placesHint').textContent=finding?'':rows.length?'每一處由前到後排。按 ↑ 往前移。':'東西疊在一起時，先說好誰在前面，畫出來比較準。';

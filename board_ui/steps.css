@@ -3,11 +3,6 @@
 .way-line,.way-list,.way-uses{--hatch:repeating-linear-gradient(135deg,currentColor 0 1.5px,transparent 1.5px 5px);font-variant-numeric:tabular-nums}
 
 /* ---- The line in the settings, below the size. Its room stays while it is empty, so nothing jumps. */
-#setBox>#wayBox{display:block;flex:none;min-width:0;height:44px;padding:0} /* The settings are never wider because of it, see fit(). */
-#wayBox>.way-line{width:100%;padding-inline:var(--s1)}
-@media(min-width:960px) and (min-height:501px){[data-view=home] #setBox>#wayBox{grid-column:1/-1}}
-/* A turned phone: it stands beside the last row, so the button that starts covers nothing of it. The size comes below both. */
-@media(min-width:600px) and (max-height:500px){[data-view=home] #setBox>.foot{order:1;grid-column:1/-1}[data-view=home] #setBox>#setEnd{order:2}}
 .way-line{display:flex;align-items:stretch;gap:var(--s1);max-width:100%;height:44px;padding:var(--s1) var(--in);border:0;border-radius:14px;background:none;text-align:left;color:var(--text);font-size:13px;white-space:nowrap}
 button.way-line:hover{background:var(--hover)}
 button.way-line:active{background:var(--press)}

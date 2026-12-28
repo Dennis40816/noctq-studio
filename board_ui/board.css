@@ -219,9 +219,6 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .own-size{gap:var(--s2);color:var(--faint)}.own-size[hidden]{display:none}
 .own-size input{width:64px;height:32px;padding:0 var(--s1);border:1px solid var(--hair);border-radius:8px;color:var(--text);background:none;text-align:center;appearance:textfield}
 .own-size input::-webkit-inner-spin-button{appearance:none}.own-size input[aria-invalid=true]{border-color:var(--error)}
-#varyRow{justify-content:space-between}
-#varyRow .opt{gap:var(--s2)}
-#varyRow input{width:17px;min-width:17px;flex:none}
 #artLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arts{width:min(660px,calc(100vw - 32px));max-height:min(var(--menu),62dvh)}
 .art-head #artNote{flex:1;margin:0}

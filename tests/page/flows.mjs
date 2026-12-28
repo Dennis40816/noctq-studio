@@ -5141,7 +5141,7 @@ const flows = {
     const thing = (name, how = 'part', seen = '') => ({name, how, seen}), found = [{things: [thing('藍色花瓶'), thing('黃色檸檬', 'part', '露出來的半顆')]}, {things: [thing('木桌'), thing('黑貓', 'all')]}];
     await p.pick('#helper', 'ollama'); await control({answer: JSON.stringify({places: found})}, ollama);
     await p.phone(390, 844); await p.go(HOME); await p.type('#prompt', '藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面'); await p.run('prompt.blur()');
-    await p.click('#setOpen'); await p.until(shown('#placesRow')); assert.equal(await p.run(say), '誰在前面，沒有排'); await look('row');
+    await p.click('#setOpen'); await p.until(shown('#placesRow')); assert.equal(await p.run(say), '沒有排'); await look('row');
     await p.click('#placesOpen'); await p.until(opened); assert.equal(await p.run(cards), 0); await tidy('places, empty'); await look('empty');
     await p.click('#placesFind'); await p.until(`${cards}===2`, 'both places are there');
     assert.deepEqual(await p.run(fields), ['藍色花瓶', '黃色檸檬', '露出來的半顆', '木桌', '黑貓']); assert.match(await p.run(state), /找到 2 處/); await tidy('places'); await phones('places'); await look('found');
@@ -5589,9 +5589,9 @@ const flows = {
     await p.size(390, 844); await tidy('a typed size on a phone'); await look('own-phone'); await p.size(1366, 768);
     // A second picture makes the result no smaller, and the settings say the size that comes.
     await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
-    await p.until(`/原圖 1280 × 960 → 輸出約 1280 × 960$/.test(${text('#sizenote')})`, 'alone');
+    await p.until(`/^1280 × 960 → 約 1280 × 960$/.test(${text('#sizenote')})`, 'alone');
     await p.file('#file2', [path.join(folder, 'small.png')]); await p.until(shown('#thumb2')); await sleep(100);
-    assert.match(await note(), /原圖 1280 × 960 → 輸出約 1280 × 960/);
+    assert.match(await note(), /^1280 × 960 → 約 1280 × 960$/);
     // The clock while it is drawn starts at the time that stood there, or tells none where none is known.
     const clocks = [];
     for (const value of ['quality', 'draft']) {

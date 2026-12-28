@@ -1,8 +1,4 @@
 /* Who is in front: one card for each place where two things overlap. Distances are 4, 8, 16 and 24 pixels. */
-#placesRow>.picks{display:grid}
-#placesOpen{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s2);width:100%;min-height:44px;padding:0 var(--s2);border-radius:12px;font-size:14px;text-align:left;color:var(--dim)}
-#placesOpen::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:1.5px 1.5px 0 0;rotate:45deg}
-#placesOpen.chosen{color:var(--text)}
 #placesDialog{width:min(520px,calc(100vw - 28px))}
 #placesDialog[open]{display:grid;gap:var(--s4);align-content:start}
 #placesDialog p{margin:0}

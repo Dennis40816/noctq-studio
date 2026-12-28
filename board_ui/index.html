@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="/static/island.css?v={{assets}}">
 <link rel="stylesheet" href="/static/four.css?v={{assets}}">
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
+<link rel="stylesheet" href="/static/how.css?v={{assets}}">
 <link rel="stylesheet" href="/static/places.css?v={{assets}}">
 <link rel="stylesheet" href="/static/paper.css?v={{assets}}">
 <link rel="stylesheet" href="/static/versions.css?v={{assets}}">
@@ -264,11 +265,14 @@
   <div id="setShade"></div>
   <div id="setBox" class="drawer" role="group" aria-label="怎麼畫" hidden>
    <h2 id="setTitle">怎麼畫</h2>
-   <h3 class="set-group always">一直用</h3>
-   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">形狀</strong></div><div id="shapeQuick" class="switch" role="group" aria-labelledby="shapeTitle"></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div><p id="shapeFixed" class="quiet" hidden>有參考圖或圈了一塊時，畫面大小和底圖一樣。</p>
+   <section id="shapeBox"><div class="with-tip"><strong id="shapeTitle">形狀</strong></div><span id="sizenote"></span><div id="shapeQuick" class="switch" role="group" aria-labelledby="shapeTitle"></div><div id="shapes" role="group" aria-labelledby="shapeTitle"></div><p id="shapeFixed" class="quiet" hidden>有參考圖或圈了一塊時，畫面大小和底圖一樣。</p>
    <label class="opt" id="aspectRow"><span class="visually-hidden">比例</span><select id="aspect" class="plain-select"><option value="16:9">16:9</option></select></label>
    <span class="opt own-size" id="ownRow" hidden><input type="number" id="ownWidth" inputmode="numeric" step="1" aria-label="寬，像素"><span aria-hidden="true">×</span><input type="number" id="ownHeight" inputmode="numeric" step="1" aria-label="高，像素"></span>
    <label class="opt" id="sizeRow" hidden><span class="visually-hidden">畫面範圍</span><select id="size" class="plain-select"><option value="">原圖比例</option><option value="16:9">延伸到 16:9</option><option value="9:16">延伸到 9:16</option><option value="1:1">延伸到 1:1</option><option value="4:3">延伸到 4:3</option><option value="3:4">延伸到 3:4</option><option value="3:2">延伸到 3:2</option><option value="2:3">延伸到 2:3</option></select></label>
+   </section>
+   <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
+     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="{{pictures-at-once}}" autocomplete="off" id="candidateCount" aria-describedby="candidateState"></label>
+     <div class="on-off" id="varyRow" hidden><div><label for="varyWords">每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div><input type="checkbox" role="switch" class="toggle" id="varyWords" checked></div>
    </section>
    <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks">
    <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><span id="artLabel" class="visually-hidden">不套用</span></summary>
@@ -286,11 +290,6 @@
    <section id="writeRow"><div class="with-tip"><strong>補寫</strong></div><div class="picks">
    <details id="writeMenu" class="pop"><summary class="ghost" title="補寫"><span id="writeSay"></span><span id="writeLabel">補寫</span></summary><div class="sheet" id="writeBox"><div class="with-tip sheet-head"><strong>補寫</strong></div><div id="writeQuick" class="switch" role="group" aria-label="補寫多少"></div><div class="with-tip" id="keepRow"><label class="prompt-option"><input type="checkbox" id="keepWords"> 原話也放進去</label><button type="button" class="tip" aria-label="說明：關著：模型把你的句子整段重寫，只拿重寫的結果去畫。&#10;打開：你的原句一字不改放在最前面，後面接補寫的細節。&#10;重寫偶爾會漏掉動作或數量，漏掉時打開它。"></button></div><p class="quiet" id="writeNone">先寫幾個字，才知道要補什麼。</p></div></details>
    </div></section>
-   <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
-     <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="{{pictures-at-once}}" autocomplete="off" id="candidateCount" aria-describedby="candidateState"></label>
-     <div class="with-tip" id="varyRow" hidden><label class="opt"><input type="checkbox" id="varyWords" checked> 每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div>
-   </section>
-   <h3 class="set-group this-time">只有這次</h3>
    <section id="placesRow"><div class="with-tip"><strong>前後</strong></div><div class="picks"><button type="button" id="placesOpen" class="ghost" aria-haspopup="dialog"><span id="placesSay">沒有排</span></button></div></section>
    <details id="exampleMenu" class="pop"><summary class="ghost named"><strong>進階</strong><span id="moreLabel">更多</span></summary>
     <div class="sheet extras">
@@ -306,8 +305,8 @@
      <section id="exampleBox"><strong>範例</strong><div class="row"><button type="button" id="example" class="text-action">帶入範例</button><button type="button" id="realExample" class="text-action">寫實範例</button></div></section>
     </div>
    </details>
-   <p class="foot"><button type="button" id="setUsual" class="text-action">全部照平常</button><span id="sizenote"></span><span id="draftNote"></span></p>
    <div id="wayBox"></div>
+   <p class="foot"><button type="button" id="setUsual" class="text-action">全部照平常</button><span id="draftNote" class="visually-hidden"></span></p>
    <div id="setEnd"><button type="button" id="setOk" class="text-action" hidden>好</button><button type="button" id="setGo" class="primary">開始畫</button></div>
   </div>
 
