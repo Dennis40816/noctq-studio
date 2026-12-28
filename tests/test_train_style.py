@@ -4542,7 +4542,7 @@ class TrainingPage(unittest.TestCase):
                 self.assertEqual(self.main.call('/api/models', bad)[0], 400)
         self.assertEqual(choose()[1]['checker'], fast, 'and nothing of a wrong request is kept')
         (self.home / training.FRESH).write_text('{"描述模型": "ollama:gone", "檢查模型": "builtin", "描述思考": 3}', 'utf-8')
-        self.assertEqual(choose()[1], {'writer': 'ollama', 'checker': 'builtin', 'writer_thinks': {}, 'checker_thinks': {}}, 'a model that has left the settings is no choice any more')
+        self.assertEqual(choose()[1], {'writer': fast, 'checker': 'builtin', 'writer_thinks': {}, 'checker_thinks': {}}, 'a model that has left the settings gives its place to the first one on Basalt')
 
     def test_an_engine_is_asked_how_much_a_model_can_think(self):
         levels = lambda out: {m['name']: m.get('levels') for m in out['models']}
