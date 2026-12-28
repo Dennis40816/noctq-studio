@@ -55,9 +55,9 @@ jobs:
           $bad | ForEach-Object { "$($_.Extent.File):$($_.Extent.StartLineNumber): $($_.Message)" }
           if ($bad) { exit 1 }
 
-      - name: JavaScript syntax
+      - name: JavaScript syntax and what is often forgotten
         if: ${{ !cancelled() }}
-        run: node --check board_ui/board.js
+        run: python tools/check_repo.py --syntax
 
       - name: Python tests
         if: ${{ !cancelled() }}

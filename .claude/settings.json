@@ -1,0 +1,86 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Read|Grep|Edit|Write|WebFetch|mcp__claude-in-chrome__navigate|mcp__claude-in-chrome__browser_batch|mcp__claude-in-chrome__javascript_tool|mcp__Claude_Browser__navigate|mcp__browse__execute|mcp__plugin_desktop-commander_desktop-commander__start_process|mcp__plugin_desktop-commander_desktop-commander__interact_with_process|mcp__plugin_desktop-commander_desktop-commander__read_file|mcp__plugin_desktop-commander_desktop-commander__read_multiple_files|mcp__plugin_desktop-commander_desktop-commander__start_search|mcp__plugin_desktop-commander_desktop-commander__edit_block|mcp__plugin_desktop-commander_desktop-commander__write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "-I",
+              "-B",
+              "-X",
+              "utf8",
+              "-c",
+              "import pathlib,runpy,sys;d=pathlib.Path(sys.argv[1]);f=next((p for p in (x/'tools/guard.py' for x in (d,*d.parents)) if p.is_file()),None);f and runpy.run_path(str(f),run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

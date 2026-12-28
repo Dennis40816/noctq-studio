@@ -1,3 +1,4 @@
+// The dialog of a style on five screens: a draft with missing fields, and a training with pictures.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

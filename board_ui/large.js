@@ -42,10 +42,8 @@ window.noctqLarge=(()=>{
   const many=here?window.noctqBatchView?.position(j.id)?.[1]??groupAll(familyOf(j),placeOf(j)):0;
   const repeatRefine=ready&&j.options?.refine&&!to;
   by('previewRefine').hidden=!to&&!repeatRefine;
-  if(repeatRefine)by('previewRefine').dataset.hint='再精修一次';
-  by('previewRefine').ariaLabel=repeatRefine?'再精修一次':'放大精修';
+  by('previewRefine').ariaLabel=repeatRefine?'再精修一次':'放大精修'+(to?'（'+to.join(' × ')+'）':'');
   by('previewRefine').onclick=repeatRefine?go(redo):send(x=>({refine:true,prompt:x.reference_url?'':x.prompt}));
-  if(to)by('previewRefine').dataset.hint='放大精修：構圖不變，放大到 '+to.join(' × ')+(PAGE.turboLora?'。約 20 秒。':'。約 1 分鐘。');
   by('previewCut').hidden=!plain;
   by('previewRedo').hidden=by('previewStyle').hidden=!ready;
   // Failed jobs already have their retry in the row. The others can reuse their settings, even while waiting.
@@ -64,7 +62,7 @@ window.noctqLarge=(()=>{
   by('previewExtend').hidden=!sizes.length;
   by('previewRatios').replaceChildren(...sizes.map(r=>{
    const b=btn(r,send(()=>({extend:r})),'button direct');
-   b.dataset.hint='延伸到 '+r+'，只補出畫面以外的內容。';b.setAttribute('aria-label','延伸到 '+r);return b;
+   b.setAttribute('aria-label','延伸到 '+r);return b;
   }));
   setButton();
  }
@@ -79,9 +77,6 @@ window.noctqLarge=(()=>{
  }
  function wire(){
   for(const id of Object.keys(SIGNS))sign(id);
-  by('previewRedo').dataset.hint='再畫一張：設定不變，換一個種子。少了東西時，會特別交代。';
-  by('previewSimilar').dataset.hint='再畫一張很像的：句子和設定都不變，只換種子。';
-  by('previewCut').dataset.hint='去背：只留下主體，存成透明 PNG。位置和大小不變。';
   by('previewCut').onclick=send(()=>({backdrop:'none'}));
   by('previewRedo').onclick=go(j=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again'));
   by('previewSimilar').onclick=go(j=>void drawAgain(j,'/api/again'));
@@ -98,7 +93,6 @@ window.noctqLarge=(()=>{
   for(const [id,own] of [['refineNow','previewRefine'],['cutoutNow','previewCut']]){
    const b=by(id),holder=document.createElement('span');setIcon(holder,'',SIGNS[own][1]);b.prepend(holder.firstElementChild);
    b.setAttribute('aria-label',SIGNS[own][0]);
-   const say=()=>{b.title=b.dataset.hint=b.querySelector('small').textContent||SIGNS[own][0];};say();new MutationObserver(say).observe(b.querySelector('small'),{childList:true,characterData:true,subtree:true});
   }
  }
  return Object.freeze({draw,wire,tiles,leave});

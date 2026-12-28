@@ -222,9 +222,9 @@ const post=async body=>{
 };
 // What stands in the composer, as the server keeps it with a job.
 function draft(){
- const job=plannedJob(),many=countNow()||1,again=many>1&&varyWords.checked&&rewords(),writes=again||willWrite()&&!longEnough(),look=artNow();
+ const job=plannedJob(),many=countNow()||1,vary=many>1&&varyWords.checked&&varies(),read=noctqPaper.version()?.texts,there=!!read&&(!vary||read.filter(Boolean).length>=many),writes=!there&&(vary||willWrite()&&!longEnough()),look=artNow(); // there: words that he read already take no more time.
  return {reference:!!job.reference_url,count:many,ready:writes&&aheadWrites()&&aheadReady(),draw:measuredSeconds()||undefined,
-  options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:many>1&&(usesText()||again)&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
+  options:{...job.options,helpers:job.helpers.map(()=>({})),expand:writes,vary:vary||many>1&&usesText()&&varyWords.checked,follow:followCheck.checked?lookHelper():undefined,...(look?.lora?{style:{lora:look.lora}}:{})}};
 }
 // Anything that may change the answer calls this. It asks once the page is quiet, and only when the question or the card is a different one. While models are kept it asks again after some seconds, see until in noctq_steps.answer().
 function changed(){
@@ -248,7 +248,7 @@ function drawLine(){
  candidateNotice();showPace(); // They name the same time.
 }
 // The time of what stands in the composer: all its pictures, from the moment when the card is free. Every other place takes it from here.
-const expected=()=>plan&&total(plan.steps),pace=()=>plan&&expected()!=null?planned(plan.steps):'';
+const expected=()=>plan&&total(plan.steps);
 const drawBefore=()=>{if(plan)put(el('wayPlan'),beforeHTML(plan.steps,{instead:plan.instead,size:el('sizenote').textContent,from:plan.own?'時間照這台電腦最近的圖估算':'畫圖的時間照 RTX 5060 Ti 16 GB 估算'}));};
 
 // ---------- the table ----------
@@ -284,5 +284,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){asked='';changed();}}); // Nothing was asked meanwhile.
  changed();
 });
-return {of,show,present,remains,expected,pace,total,used,answer,about,changed,table,put,sign,STEPS};
+return {of,show,present,remains,expected,total,used,answer,about,changed,table,put,sign,STEPS};
 })();

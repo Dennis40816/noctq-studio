@@ -1,4 +1,5 @@
 'use strict';
+// The line that says how a picture is drawn, and which place an old name finds. See board_ui/howto.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const how = new Function(source + 'return {lineParts,oddParts,finds};')();
@@ -14,8 +15,9 @@ test('the line says the shape, the style and the number', () => {
 });
 test('only what is unusual has a sign', () => {
   assert.deepEqual(how.oddParts(usual), []);
-  assert.deepEqual(how.oddParts({...usual, quality: '極致', seed: '0', negative: '文字', way: '難動作'}).map(x => x[1]), ['極致', '畫法 難動作', '種子 0', '不要出現：文字']);
-  assert.deepEqual(how.oddParts({...usual, negative: ''}).map(x => x[1]), ['不排除東西'], 'an emptied field is a choice too');
+  assert.deepEqual(how.oddParts({...usual, quality: '極致', seed: '0', way: '難動作'}).map(x => x[1]), ['極致', '畫法 難動作', '種子 0']);
+  assert.deepEqual([how.oddParts({...usual, same: true}), how.lineParts({...usual, count: '2', same: true}).at(-1)], [[['same', '同一份字']], ['same', '同一份字']], 'several pictures from the same words');
+  assert.deepEqual(how.oddParts({...usual, negative: '文字'}), [], 'what is to stay out has a line of its own below the sentence');
 });
 test('old names find the place', () => {
   const list = [{name: '不要出現', also: '排除詞 negative'}, {name: '種子', also: 'seed 42'}];

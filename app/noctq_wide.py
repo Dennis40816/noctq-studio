@@ -20,6 +20,12 @@ def view_url(name):
 CUTOUT = 'RGBA image with transparent background: {} No background, no ground shadow, alpha channel.'
 
 
+def sent(prompt, style, backdrop):
+    """The words for the image model. Nothing else happens in here, so the page can show them before a picture is drawn."""
+    text = compose(prompt, style, editing=False)
+    return CUTOUT.format(text) if backdrop == 'none' else text
+
+
 def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdrop=None, style=None, turbo=False):
     """rewrite(prompt) may return a better text. It runs while the graphics card is ours.
 
@@ -40,8 +46,7 @@ def run(prompt, preset, seed, aspect='16:9', negative=None, rewrite=None, backdr
     sampling = sizes.text_sampling(preset, turbo, bool(style and style.get('soft')))
     negative = '' if turbo else NEGATIVE if negative is None else negative
     with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
-        prompt = compose(rewrite(prompt) if rewrite else prompt, style, editing=False)
-        prompt = CUTOUT.format(prompt) if backdrop == 'none' else prompt
+        prompt = sent(rewrite(prompt) if rewrite else prompt, style, backdrop)
         graph = text_graph(prompt, render=render, output=output, seed=seed, prefix='NoctQ_Wide_' + output_uid(),
                            negative=negative, tile=backdrop == 'tile', alpha=backdrop == 'none', **sampling)
         image, seconds, peak, retried = execute(trained(graph, style), '9')

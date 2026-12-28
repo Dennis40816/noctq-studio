@@ -121,12 +121,14 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
-            if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared'):
+            if name in ('gaps', 'came', 'came2', 'titles', 'titles2', 'proposed', 'proposed2', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared', 'styleform'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('film', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
                 if name in ('filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy'):
                     more['video_dir'] = 'video-models'
+            if name.startswith('paper'):
+                more = {'basalt': True}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
                 more = {'ollama': True, 'basalt': True}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
@@ -155,8 +157,19 @@ class PageTest(unittest.TestCase):
                     env.fill_trash(230)
                 if name in ('reach', 'reach2', 'reach3', 'reach4'):
                     fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
+                if name == 'recent':  # Two pages of the history, with a set, one that failed and one that was stopped among them.
+                    fill(env.folder, 130, prompt='一條很長的老街，雨剛停，石板路上映著兩旁的燈籠和招牌')
+                    fill(env.folder, 1, 131, prompt='山上的小屋', status='failed', stage='失敗', result=None, error='ComfyUI 在 KSampler 步驟停止。顯存不足，請先關閉其他程式。')
+                    fill(env.folder, 1, 132, prompt='會停下來的一張', status='failed', stage='已停止', result=None, error='已停止。')
+                    for n in range(6):
+                        fill(env.folder, 1, 133 + n, family=f'{133:032x}', batch=f'{133:032x}', nth=n, prompt=f'六艘紙船，第 {n + 1} 種寫法',
+                             options=json.dumps({'typed': '六艘紙船', 'negative': '人物、文字', 'preset': 'quality', 'aspect': '4:3', 'expanded': True, 'seed': 133 + n, **({'series': f'{133:032x}'} if n else {})}))
                 if name == 'allofthem':
                     fill(env.folder, 230)
+                if name in ('titles', 'titles2'):
+                    fill(env.folder, 3, 1, prompt='雨後的港口，木棧道上有一位撐紅傘的少年，遠處的燈塔亮著。' * 9)
+                    fill(env.folder, 2, 4, status='failed', result=None, error='顯示卡的記憶體不夠，請關掉其他用到顯示卡的程式再試一次。' * 3)
+                    fill(env.folder, 5, 6, family=f'{6:032x}', prompt='窗邊的桌上放著一艘紙船，旁邊有一本打開的筆記本，光從左邊照進來。' * 9)
                 if name == 'gaps':
                     # Different prompts keep the single picture out of the series below it.
                     for n in range(1, 9):
@@ -183,7 +196,7 @@ class PageTest(unittest.TestCase):
                 (whole / 'notes.pdf').write_bytes(b'x')
                 with restarts(env, folder):
                     done = family.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
-                                      timeout=240, among=OURS, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else ''})
+                                      timeout=240, among=OURS, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else '', 'NOCTQ_BASALT': env.settings.get('basalt_url', '').rpartition(':')[2]})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             finally:
                 env.stop()
@@ -191,7 +204,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperwide', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))

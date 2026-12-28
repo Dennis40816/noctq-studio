@@ -106,7 +106,7 @@ i.mate{cursor:default;background:none;border:1.5px dashed #ffffff26}
 #about img.none{visibility:hidden}
 #about .missed{text-decoration:underline wavy var(--warn) 1.4px;text-underline-offset:5px}
 
-#desktop:has(>#about:not([hidden])) .wait-words{display:none} /* the words stand below the picture */
+#desktop:has(>#about:not([hidden])) .wait-words:not(:has(>.writes)),#desktop:has(>#about:not([hidden])) .step-picture:not([hidden])~.wait-words{display:none} /* the words stand below the picture. Those that a model writes at this moment stand on the empty sheet. */
 #canvasWaiting{max-width:none;width:min(100cqw,calc(100cqh*var(--shape)));height:min(100cqh,calc(100cqw/var(--shape)));align-content:center;border-radius:0;gap:var(--s2);background:var(--raised)} /* a sheet, until there is something on it */
 #growLine{position:absolute;z-index:6;left:calc(50% - var(--pw)/2);bottom:calc(50% - var(--ph)/2);width:calc(var(--pw)*var(--done,0));height:3px;background:var(--hue);transition:width .3s linear}
 #canvasSurface{--pw:min(100cqw,100cqh*var(--shape));--ph:min(100cqh,100cqw/var(--shape))}
@@ -397,9 +397,8 @@ button.cell{cursor:pointer}
 #setBox>.foot{display:flex;flex:none;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
-#writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick,#writePreview){grid-column:1/-1}
+#writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick){grid-column:1/-1}
 :is(#lengthPick,#writerPick) .plain-select{height:44px;background:var(--hover)}
-#writeBox #writePreview{min-height:46px;border-radius:999px;background:var(--hover);color:var(--text);font-weight:600;text-decoration:none}
 .making>:is(#about,#folderRow,#reel,#reelMore),.making #canvasToolbar,.making #said,.making .batch-strip{visibility:hidden}
 /* A long text on the whole screen */
 #desktop.wide #form{height:calc(100dvh - 20px)}

@@ -34,7 +34,8 @@ const noctqRepair=(()=>{
   if(going&&rootOf(going)===rootOf(j))return {says:'正在再畫一張'+(going.options.round>1?'，第 '+going.options.round+' 次':''),word:'不用了',act:()=>void enough(going.id)};
   const other=otherOf(j);
   if(needsLook(j))return fixing(j)?{says:'正在重畫這張',word:''}:{says:'',word:'重畫修正',act:()=>fix(j)};
-  return other?.result.behind?{says:'',word:'看第二張',act:()=>studio.show(other)}:null;
+  if(other?.result.behind)return {says:'',word:'看第二張',act:()=>studio.show(other)};
+  return j.options?.write_note&&!j.missing?{says:'',word:'再寫一次',act:()=>void drawAgain(j,'/api/again')}:null; // It was drawn from the sentence alone, because nothing was written.
  }
  // Wherever 請確認 stands, one press draws that picture anew: with weight on what is missing, or with another seed.
  const fixing=j=>data.jobs.some(x=>x.options?.redraw_of===j.id&&['waiting','queued','running'].includes(x.status));
@@ -58,7 +59,7 @@ const noctqRepair=(()=>{
   button.hidden=!now?.word;if(now){if(button.textContent!==now.word)button.textContent=now.word;button.onclick=now.act;if(says.textContent!==now.says)says.textContent=now.says;}
   says.hidden=!now?.says;if(now)line.hidden=false;
   const broken=['black','flat','noise','unchanged'],first=j?.result?.checks?.items?.[0]?.code,shown=e=>!e.hidden;
-  const parts=[...(broken.includes(first)?[by('canvasChecks')]:[]),...by('saidPoints').querySelectorAll('[data-verdict=no]'),by('canvasChecks'),by('weakEdit'),...by('saidPoints').querySelectorAll('[data-verdict=unsure]')].filter((e,i,all)=>shown(e)&&all.indexOf(e)===i);
+  const parts=[...(broken.includes(first)?[by('canvasChecks')]:[]),...by('saidPoints').querySelectorAll('[data-verdict=no]'),by('canvasChecks'),by('weakEdit'),by('unwritten'),...by('saidPoints').querySelectorAll('[data-verdict=unsure]')].filter((e,i,all)=>shown(e)&&all.indexOf(e)===i);
   const lead=parts.filter((e,i)=>!i||e.dataset.verdict==='no'&&parts[0].dataset.verdict==='no'||e===by('weakEdit')&&parts[0]===by('canvasChecks'));
   for(const e of parts)e.classList.toggle('later',!!now?.says||!lead.includes(e));
   const left=now?.says?0:parts.length-lead.length,more=by('saidMore');more.hidden=!left;if(more.textContent!=='還有 '+left+' 項')more.textContent='還有 '+left+' 項';

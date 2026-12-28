@@ -3,6 +3,10 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/AGENTS.md
+!/.claude/
+/.claude/*
+!/.claude/settings.json
 !/LICENSE
 !/docs/
 !/models.json

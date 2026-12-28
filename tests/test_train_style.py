@@ -1139,6 +1139,14 @@ class TrainStyle(unittest.TestCase):
             with self.subTest(step=step), mock.patch.object(tool, 'ask', side_effect=tool.comfy_service.ComfyError('壞了')), self.assertRaises(SystemExit):
                 tool.run('我的', step)
             self.assertTrue(training.last('我的')['text'].startswith(text), training.last('我的')['text'])
+            self.assertEqual([training.ended()[k] for k in ('failed', 'stopped', 'text')], [True, False, training.last('我的')['text']], 'the list of the last tasks gives the same reason')
+        training.note(ended=False, failed=False, text='正在寫描述')
+        with mock.patch.object(training, 'running', return_value=None):
+            self.assertIn('上次沒有做完就中斷了。', training.ended()['text'], 'one that was cut off as well')
+        training.note(ended=True, text='已停止。')
+        self.assertNotIn('text', training.ended())
+        training.forget(self.folder)
+        self.assertIsNone(training.ended(), 'a training that was deleted is no last task')
 
     def test_somebody_who_looks_closely_gets_all_the_pixels(self):
         path = self.add('large.png', (3000, 1200))
@@ -3704,9 +3712,9 @@ class TrainStyle(unittest.TestCase):
         (place / 'comfy/main.py').write_text(f"import runpy, sys\nsys.argv = ['', sys.argv[sys.argv.index('--port') + 1], {str(place / 'comfy')!r}]\n"
                                              f"runpy.run_path({str(source / 'tests/fake_comfy.py')!r}, run_name='__main__')\n", 'utf-8')
         board, comfy, ollama, basalt = (free_port() for _ in range(4))
-        (place / 'noctq.local.json').write_text(json.dumps({
+        (place / 'noctq.local.json').write_text(json.dumps(alone.own_ports({
             'python': sys.executable, 'board_port': board, 'comfy_url': f'http://127.0.0.1:{comfy}', 'comfy_dir': 'comfy', 'data_dir': str(self.root), 'gpu_lease_dir': str(self.root / 'lease'),
-            'gpu_admission_mib': 0, 'ollama_url': f'http://127.0.0.1:{ollama}', 'ollama_autostart': False, 'other_ollama_url': '', 'basalt_url': f'http://127.0.0.1:{basalt}', 'vision_model': ''}), 'utf-8')
+            'gpu_admission_mib': 0, 'ollama_url': f'http://127.0.0.1:{ollama}', 'ollama_autostart': False, 'other_ollama_url': '', 'basalt_url': f'http://127.0.0.1:{basalt}', 'vision_model': ''})), 'utf-8')
         env, said = {**os.environ, 'NOCTQ_CONFIG': str(place / 'noctq.local.json')}, self.root / 'said.txt'
 
         def script(name, *words):
@@ -4913,8 +4921,12 @@ class TrainingPage(unittest.TestCase):
             code, data = self.main.call('/api/training/' + training_path(path), raw=True)
             self.assertEqual((code, data[:2]), (200, b'\xff\xd8'))
         size = sum(p.stat().st_size for p in (self.home / '厚塗').glob('*.png'))
-        self.assertEqual(self.main.call('/api/training')[1], {'styles': [{'name': '厚塗', 'pictures': 2, 'bytes': size}], 'running': None,
-                                                                 'last': {'name': '厚塗', 'step': 'try', 'failed': False, 'stopped': False}})
+        told = self.main.call('/api/training')[1]
+        # When it was made, when it ended and how long it took are for the list of the last tasks.
+        made, at, seconds = told['styles'][0].pop('made'), told['last'].pop('at'), told['last'].pop('seconds')
+        self.assertTrue(time.time() - 600 < made <= at <= time.time() + 1 and 0 <= seconds < 600, (made, at, seconds))
+        self.assertEqual(told, {'styles': [{'name': '厚塗', 'pictures': 2, 'bytes': size}], 'running': None,
+                                'last': {'name': '厚塗', 'step': 'try', 'failed': False, 'stopped': False}})
         self.assertFalse(self.main.call('/health')[1]['busy'])
 
     def bring(self, file, data, code=200):
