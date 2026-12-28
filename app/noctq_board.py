@@ -709,7 +709,7 @@ def note_words(jid, opts, prompt, texts, run=None):
         return
     typed = opts.get('typed')
     body = {'sentence': '' if opts.get('style_only') else prompt, 'how': 'auto', **({'typed': typed} if typed and typed != prompt else {}), **{k: opts[k] for k in ('helper', 'think', 'seed', 'places') if opts.get(k) is not None},
-            **({'base': opts['previous']} if opts.get('previous') else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
+            **({'base': base} if (base := opts.get('previous') or opts.get('copy_of')) else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
             **({'style': opts['style']['name']} if opts.get('style') else {}), **({'look': True} if opts.get('style_only') else {})}
     try:
         opts['version'] = noctq_writing.filled(sys.modules[__name__], opts['sheet'], opts.get('version'), jid, texts, body)
@@ -3207,7 +3207,7 @@ def check_request(b):
         # Every picture of an edit shows the same change, each from another wording of it. With a style alone each one gets another description of how things look in it.
         **({'vary': True, **({'given': given} if given else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if each else {}),
         **({'first': first} if first and (each or read and read[0]) else {}), **({'texts': read[1:]} if any(read[1:]) else {}),
-        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
+        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version', 'copy_of') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({} if refining else sizes.picked(b)), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
@@ -3337,7 +3337,7 @@ async def store_pictures(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under', *(() if helpers else ('reference2', 'helpers')))
+        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'copy_of', 'under', *(() if helpers else ('reference2', 'helpers')))
         opts.update({k: old.get(k) for k in kept if old.get(k)})
         opts['base_seeds'] = sorted({*(old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))), *seeds_of(helpers)})
         opts['base_key'] = row['family'] or row['id']

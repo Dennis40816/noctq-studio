@@ -1482,7 +1482,7 @@ async function restore(j,images=0){
   studio.goFor(a?'change':'new'); // Into the box of its own kind.
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
   restoreController=null;epoch++;
-  intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;slots[0].of=j.options?.previous;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';}
+  intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;slots[0].of=j.options?.previous??j.options?.copy_of;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';}
   const look=j.options?.style_only&&!j.options.expanded&&j.options.style_details||'';
   const given=j.options?.style_only&&j.options.version?'':j.options?.given; // These words of his were the first of several pictures. Those of a look come back in the card when they are a version.
   prompt.value=given?given:look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
@@ -3543,7 +3543,7 @@ async function takeNext(text,{name='',id='',of='',family='',chat=false,here=fals
  if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
  else if(file){
   // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
-  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;if(of==='reference')slots[0].of=from?.options?.previous;layAside();
+  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;if(of==='reference')slots[0].of=from?.options?.previous??from?.options?.copy_of;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(here){if(!studio.making()&&studio.onWall())studio.toBase();}else if(!change&&!chat)intent='edit';
  const wish=Object.fromEntries(set),news=usesText(),{done,missed}=takeSettings(set),field=fields[news?0:1];
@@ -3591,11 +3591,12 @@ const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():
 // encode: what becomes of a picture. Whoever only asks for the words sends a mark in its place.
 async function draftBody(text,drawn=true,encode=bytes){
  await looksReady;
- const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
+ const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[],copy=slots[0]?.of;
  if(usesText()&&isOwn(aspectNow())&&!ownNow())throw Error(ownRange());
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},encode);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit'){body.region_mask=await encode(mask);if(mask.pose)body.pose=await encode(mask.pose);}
+ if(body.upload&&copy)body.copy_of=copy; // Which finished picture the file is, see baseNow() in paper.js.
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.gaps)body.style_gaps=true;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
