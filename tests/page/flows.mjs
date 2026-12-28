@@ -1102,6 +1102,13 @@ const flows = {
     // The page has it already, an edit keeps the shape of its picture, and usual sentences ask for no setting.
     await p.run(`wantedAspect='1:1';renderChoices()`); await ask('底圖：無\n一張木桌', '形狀 1:1，種子 5'); assert.deepEqual(await p.run(line), ['沒有寫到：種子 5']);
     await ask('底圖：第 1 張\n把檯燈打開', '形狀 16:9，檯燈亮一點'); assert.deepEqual(await p.run(line), []); await ask('底圖：第 1 張\n把檯燈打開', '檯燈的形狀怪怪的，種子 42 那張比較好，補寫打開了還是一樣'); assert.deepEqual(await p.run(line), []);
+    // The page changes below an answer that stands there. What he took out of its set stays out, whatever the line says by then.
+    const first = `document.querySelectorAll('.turn .next-step')[0]`, tells = `[[...${first}.querySelectorAll('.next-set button')].map(b=>b.getAttribute('aria-pressed')),[...${first}.querySelectorAll('.quiet')].map(x=>x.textContent)]`;
+    await p.run(`wantedAspect='16:9';testSeed.value='';renderChoices();renderSeed()`); await ask('底圖：無\n設定：種子 42、張數 4\n一張木桌', '形狀 1:1，種子 42'); assert.deepEqual(await p.run(tells), [['true', 'true'], ['沒有寫到：形狀 1:1']]);
+    await p.click('.next-set [data-key=seed]'); await p.run(`wantedAspect='1:1';renderChoices()`); await model({answer: '好。', pace: 0}); await p.type('#talkText', '謝謝'); await p.click('#talkSend'); await p.until(`document.querySelectorAll('.turn').length===2&&${text('#talkSend')}==='送出'`, 'the next answer'); assert.deepEqual(await p.run(tells), [['false', 'true'], []], 'the seed stays out, and the page has the shape now');
+    // After a reload the same is said of it as before. Of a base that is not on the page nobody knows the shape or the look.
+    await p.run(`wantedAspect='16:9';renderChoices()`); await ask('底圖：第 1 張\n把檯燈打開', '形狀 16:9，畫風 日系 3D 遊戲動畫，檯燈亮一點'); const same = await p.run(tells); assert.deepEqual(same, [[], ['沒有寫到：畫風 日系 3D 遊戲動畫']]); await p.go(HOME); await p.until(`!!${first}`, 'the conversation is back'); await p.until(`JSON.stringify(${tells})===${JSON.stringify(JSON.stringify(same))}`, 'the same line');
+    assert.deepEqual(await p.run(`noctqDiagnose.lacks({question:'形狀 1:1，畫風 日系 3D 遊戲動畫，種子 5'},{text:'',id:'older',of:'result'})`), ['種子 5']);
   },
   async choosing() {
     // A long press on a picture begins to choose, on the wall and in the library. Groups go as one, unless the switch says otherwise.

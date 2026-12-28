@@ -487,8 +487,9 @@ function createTalk(){
    return;
   }
   const [tag,children,attributes={}]=part;let node=old;
+  const pressed=attributes['data-do']==='set'&&old?.localName===tag&&['key','value'].every(k=>old.dataset[k]===attributes['data-'+k]); // A setting that he took out of a card stays out when something else on the card changes.
   if(node?.localName!==tag){node=document.createElement(tag);if(old)old.replaceWith(node);else parent.append(node);}
-  for(const [name,value] of Object.entries(attributes))if(node.getAttribute(name)!==value)node.setAttribute(name,value);
+  for(const [name,value] of Object.entries(attributes))if(node.getAttribute(name)!==value&&!(pressed&&name==='aria-pressed'))node.setAttribute(name,value);
   if(attributes['data-do']==='copy'){
    node.className='icon';
    if(!node.firstElementChild){node.replaceChildren();setIcon(node,'複製這段文字',copyPath);}
