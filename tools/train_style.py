@@ -450,6 +450,18 @@ CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體
 PLAIN = JUDGE, POINT, THERE, WHOSE  # Their answers are numbers and set words.
 
 
+class Shown(bytes):
+    """A whole picture as PNG. Some fifty questions look at it, and all of them at the same smaller copy. For a photo of 24 million pixels each copy takes two seconds."""
+    @functools.cached_property
+    def small(self):
+        return smaller(io.BytesIO(self), 1.5)
+
+
+def small(picture):
+    """As a large model sees it. A part that is cut out for one question is no Shown."""
+    return picture.small if isinstance(picture, Shown) else smaller(io.BytesIO(picture), 1.5)
+
+
 def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     """The model that the person chose looks at a picture.
 
@@ -460,7 +472,7 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     if english:
         requests = noctq_english.CHANGED_SO if requests is CHANGED_SO else noctq_english.ANSWERS
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
-        picture, how = picture and smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
+        picture, how = picture and small(picture), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
     for request in requests:
         answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
         if not english and kind not in PLAIN and not SIMPLIFIED.search(own_words(chosen)):
@@ -786,7 +798,7 @@ def plainly(picture, chosen, again=False, hint='', before=''):
     """(the answer of the model to the words of the person alone, whether it came to its end)."""
     helper, how = helper_of(chosen), {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}
     if is_large(helper):
-        picture, how = smaller(io.BytesIO(picture), 1.5), {**how, 'keep': 60, 'timeout': 600, **effort(chosen)}
+        picture, how = small(picture), {**how, 'keep': 60, 'timeout': 600, **effort(chosen)}
     answer, whole = question('', noctq_harness.sent(chosen, hint, before), raw=True, helper=helper, png=picture, tokens=2048, **how)
     return THINK.sub('', answer).strip(), whole
 
@@ -1919,8 +1931,8 @@ def cut_out(path):
 
 def shown(path):
     data = io.BytesIO()
-    opened(path).save(data, 'PNG')
-    return data.getvalue()
+    opened(path).save(data, 'PNG', compress_level=1)  # It never gets to a disk, and the usual level takes twice as long.
+    return Shown(data.getvalue())
 
 
 def compare(path):
@@ -2111,13 +2123,20 @@ DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'ch
 def measure(folder, files=()):
     """Where the limbs are in these pictures, before the first question, so that ComfyUI and the language model take the card only once each. files: () for those without words, (ALL,) for every one.
 
-    It takes under a second for each. The others in the folder come along for a moment, because a person often asks for them next. Whatever goes wrong here costs only these lines."""
+    What was measured in another training, or before a stop, is taken from there. The others in the folder come along for a moment, because a person often asks for them next.
+    Whatever goes wrong here costs only these lines."""
     chosen = settings(folder)
     if not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
         return
     left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
-    now = [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]
-    if not now:
+    wanted = lambda some: [p for p in some if p.name in files or files == (ALL,) or not files and not words_of(p)]
+    if not wanted(left):
+        return
+    training.note(text='正在找以前量過的手腳', file=None)
+    known, left = len(left), training.recall_bones(left, CONFIG.pose_model)
+    if known > len(left):
+        say(f'{known - len(left)} 張的手腳以前量過，直接用。')
+    if not (now := wanted(left)):
         return
 
     def work():
@@ -2135,7 +2154,7 @@ def measure(folder, files=()):
                     training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
                 if path.is_file() and training.bones(path) is None:
                     seen = shown(path)
-                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model))
+                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
     try:
         patient(work)
     except (Stopped, GpuAdmissionError, LeaseBusy):
