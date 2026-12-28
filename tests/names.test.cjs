@@ -65,6 +65,8 @@ test('the name of a model stays whole where it has the room', () => {
   assert.deepEqual(menuWith(['Fast · Basalt', 'Qwen4 · Basalt'], 140), ['Fast · Basalt', 'Qwen4 · Basalt']);
   const [short, other] = menuWith(['Second-20B-Long · Ollama', 'Fast · Basalt'], 160); assert.equal(other, 'Fast · Basalt'); assert.match(short, /^Second.*….*Ollama$/); assert.ok([...short].length <= 16, short);
   assert.match(menuWith(['WWWWWWWWWWWWWWWW'], 170)[0], /…/, 'it is measured, and not counted');
+  // Names that differ only near their end are told apart by it, also in a narrow menu.
+  const long = 'Muse-Glimmer-1.5-30B-Uncensored-STQ-2.50bpw'; assert.deepEqual([130, 140, 200].map(room => menuWith([long], room)[0]), ['Muse…2.50bpw', 'Muse-…2.50bpw', 'Muse-Glim…Q-2.50bpw']);
   // The menu gives its letters as the phone has enlarged them. Without this the phone enlarges the ones that are measured once more, and whole names seem to have no room.
   assert.match(read('board_ui', 'board.css'), /\.name-probe\{[^}]*;-webkit-text-size-adjust:none;text-size-adjust:none\}/);
 });
