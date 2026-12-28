@@ -142,6 +142,7 @@ async function tidy(where) {
       if(hit?.closest('#purgeAll,#bulkbar')&&e.closest('#jobs')&&history_.scrollTop+history_.clientHeight<history_.scrollHeight-1)continue; // The pictures of the library go by under them, and the last one comes out above.
       if(hit?.closest('#tipBubble'))continue; // it is there while the mouse points at something
       if(hit?.closest('.sheet-head')&&e.closest('.sheet')&&!e.closest('.sheet-head'))continue; // the head of a sheet stays while its settings scroll by
+      if(hit?.closest('.layer-head,.layers-top')&&e.closest('.layer')&&!e.closest('.layer-head'))continue; // the name of a group and the × stay while its settings scroll by
       if(hit?.closest('#trainCutRow')&&e.closest('#trainGrid'))continue; // the slider stays on top while its pictures scroll by
       if(hit?.closest('#artOwnRow')&&e.closest('#artFields')){ // the row of an own style stays at the bottom while the fields scroll by. Each of them has to come out from under it.
         const list=e.closest('.arts'),was=list.scrollTop;e.scrollIntoView({block:'nearest',behavior:'instant'});

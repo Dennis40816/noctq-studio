@@ -29,7 +29,7 @@ input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--
  select:not(.plain-select,:disabled):is(:hover,:open){border-color:var(--faint)}
  select::picker-icon{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
  select::picker(select){min-width:anchor-size(width);max-width:min(420px,calc(100vw - 16px));max-height:var(--menu);margin:var(--s2) 0;padding:var(--s2);border:0;border-radius:14px;background:var(--raised2);color:var(--text);box-shadow:var(--lift);overflow:auto;scrollbar-width:thin}
- .rows .line select::picker(select){position-area:block-end span-inline-start} /* It stands at the right edge of the card, so it opens to the left. */
+ .rows .line select::picker(select){position-area:block-end span-inline-start;position-try-fallbacks:block-start span-inline-start} /* It stands at the right edge of the card, so it opens to the left. */
  option{gap:var(--s2);padding:var(--s2) var(--s4);border-radius:9px;background:none;white-space:normal;overflow-wrap:anywhere}
  option:is(:hover,:focus-visible){background:var(--hover);outline:0}
  option:checked{color:var(--moon);font-weight:600}
