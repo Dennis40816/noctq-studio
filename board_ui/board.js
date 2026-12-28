@@ -2295,6 +2295,8 @@ function coverOf(all,kept=[],gone=new Set()){
 }
 // Every picture of one group, oldest first.
 const familyIds=(jobs,id)=>jobs.filter(j=>familyOf(j)===id).map(j=>j.id).reverse();
+// Which way a list of pictures runs. 1: the later one comes next, as in a set, which begins with its first. -1: it stands before, as on the wall, which begins with the newest. Pictures without a time stand as they are meant to be read.
+const onwards=all=>{const a=all[0],z=all.at(-1);return a&&(a.created!==z.created?a.created>z.created:(a.nth??0)!==(z.nth??0)?(a.nth??0)>(z.nth??0):a.id>z.id)?-1:1;};
 // The rows that sort after the newest page, newest first. A row that a newer one pushed off that page is kept.
 function pastPage(rows,page,key){
  const last=page.at(-1),seen=new Set(page.map(j=>j.id));
@@ -3304,13 +3306,9 @@ function fillPreview(job,open=()=>{},here=''){
  previewState.classList.remove('over-picture');previewState.textContent='正在載入原圖…';
  bringIn(previewPhoto,[here,job.id&&result.thumb_url?result.thumb_url+'?w=640':'',viewOf(result)]);open();
 }
-function turnPreview(by){
- const all=previewList(),at=previewAt(all),next=at<0?null:all[at+by];if(!next)return;
- fillPreview(next);
-}
-const previewBeside=by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by]??null;};
-// To the right lies what was before: an older picture, or the one before in a row that is not sorted by time.
-const backwards=()=>{const all=previewList();return all.length>1&&all[0].created>=all.at(-1).created?1:-1;};
+// The picture beside this one, as every row shows it: 1 is the one at the right, the later one, and -1 the earlier one at the left. It does not matter from which list the view was opened.
+const previewBeside=by=>{const all=previewList(),at=previewAt(all);return at<0?null:all[at+by*onwards(all)]??null;};
+function turnPreview(by){const next=previewBeside(by);if(next)fillPreview(next);}
 // Hold a changed picture to compare it with the original without leaving the viewer.
 let heldBefore=false;
 {
@@ -3327,7 +3325,7 @@ let heldBefore=false;
  for(const name of ['pointerup','pointercancel'])frame.addEventListener(name,end,true);
  imagePreview.addEventListener('close',end);
 }
-const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();else if(y<0)noctqLarge.group();},{image:previewPhoto,down:true,near:by=>{const j=previewBeside(by*backwards());return j?.result?j:null;}});
+const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(-wayOf(x));else if(y>80)imagePreview.close();else if(y<0)noctqLarge.group();},{image:previewPhoto,down:true,near:by=>{const j=previewBeside(-by);return j?.result?j:null;}});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(detailsSheet.open||!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
@@ -4186,8 +4184,8 @@ function lies(img){
 // near: the picture on that side, or null. It comes in beside the one that goes. Where there is none, the picture gives way a little and comes back.
 const calm=matchMedia('(prefers-reduced-motion:reduce)'),smallOf=j=>!j.result.alpha&&j.result.thumb_url&&j.id?j.result.thumb_url+'?w=640':j.result.url;
 // ground: where a finger may start, when that is more than the picture itself.
-// A wipe to the right goes on to the next picture, and it comes in from the left. The arrow keys and buttons keep their sides.
-const wayOf=x=>x>0?1:-1; // The lists of pictures begin with the newest. So a stroke to the right goes back in time.
+// A wipe to the right brings the earlier picture, which stands at the left and comes in from there. A key and a sign name the side itself, so the right one brings the later picture.
+const wayOf=x=>x>0?1:-1; // So 1 goes back in time.
 function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,ground=box}={}){
  const GAP=spacing('s4'),warm=[];
  let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
@@ -4481,21 +4479,22 @@ function createStudio(){
   window.noctqBatchView.openBatch({...view,place:placeOf(j)},trigger,focusIndex);
  }
  const pictures=(place=job?placeOf(job):'')=>families(data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at&&placeOf(j)===place)).flatMap(f=>f.all); // in the order of the strip, group by group. A folder has its own order.
+ // by: 1 is the picture at the right, the later one, as in the large view.
  function turnTo(by){
   const next=beside(by);if(!next)return;
   wall=false;abreast='';follow(next);if(desktop.classList.contains('few'))bringAside(reel,tiles.get(familyOf(next)));
  }
- const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at+by]??null;};
+ const beside=by=>{const all=pictures(),at=all.findIndex(j=>j.id===job?.id);return at<0?null:all[at-by]??null;}; // The list begins with the newest.
  // Is there more than the screen shows? Then a finger on the picture moves the page along, up and down.
  const goesOn=()=>desktop.scrollHeight-desktop.clientHeight>2,tellOn=()=>desktop.classList.toggle('goes-on',goesOn());
  {const ends=new ResizeObserver(tellOn);for(const e of [desktop,...desktop.children,...el('stage').children])ends.observe(e);}
  let peeked=false; // The picture before was looked at: this touch does nothing else.
  // A finger may also start on the words below the picture, where the thumb is.
  const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&el('canvasZoom').value==='fit',(x,y)=>{
-  if(Math.abs(x)>Math.abs(y))return turnTo(wayOf(x));
+  if(Math.abs(x)>Math.abs(y))return turnTo(-wayOf(x));
   // Upwards goes on below the picture, as everywhere, and the browser does that itself, see goesOn(). Where all of it is on the screen, a wipe opens the group.
   if(y<0&&!goesOn()&&resultView&&groupAll(familyOf(job),placeOf(job))>1)window.noctqGroup.open(job.id,frame);
- },{image:photo,near:beside,touch:()=>el('canvasLarge').click(),ground:desktop});
+ },{image:photo,near:by=>beside(-by),touch:()=>el('canvasLarge').click(),ground:desktop});
  // Held down, a changed picture shows what it was before. Let go, and it is itself again.
  {
   const peek=el('beforePeek');let wait=0,at=null;
@@ -4598,7 +4597,7 @@ function createStudio(){
   else return;
   e.preventDefault(); // Else a phone with a keyboard goes back one step more.
  });
- // The arrows turn to the picture before and after, as a wipe does.
+ // The arrows turn to the earlier and to the later picture.
  document.addEventListener('keydown',e=>{
   const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(!by||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||making||home||onWall()||!resultView||el('canvasZoom').value!=='fit'||e.isComposing||document.querySelector('dialog[open]')||!noctqDesk.free(e.target))return;
   e.preventDefault();turnTo(by);
@@ -6931,12 +6930,12 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   }
  }
  // A request keeps its own IDs even when a new one starts. Only its own updates fill future slots.
- const idsAt=place=>[...new Set(familyIds(jobs().filter(j=>placeOf(j)===place).sort(newerFirst),versionRoot))].reverse();
+ // The pictures of a group stand from the first to the last, as those of one sentence do everywhere.
+ const idsAt=place=>[...new Set(familyIds(jobs().filter(j=>placeOf(j)===place).sort(newerFirst),versionRoot))];
  const live=()=>series&&series.id===data.batch?.id;
  function everyId(){
   if(!series)return idsAt(versionPlace);
-  const left=series.ids.filter(id=>{const j=find(id);return j&&!j.archived_at&&placeOf(j)===versionPlace;});
-  return [...left.filter(starred),...left.filter(id=>!starred(id))];
+  return series.ids.filter(id=>{const j=find(id);return j&&!j.archived_at&&placeOf(j)===versionPlace;});
  }
  const currentIds=()=>gold?everyId().filter(starred):everyId();
  // The local list changes before the server acknowledges a deletion.
@@ -6947,15 +6946,15 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const at=series.ids.indexOf(id);return at<0?null:[at+1,live()?series.total:series.ids.length];
  };
  // Which one it is: of its request, or of its group, where the oldest is the first.
- const numberIn=(id,ids)=>series?series.ids.indexOf(id)+1:sizeOfGroup(ids)-ids.indexOf(id);
+ const numberIn=(id,ids)=>series?series.ids.indexOf(id)+1:sizeOfGroup(ids)-ids.length+ids.indexOf(id)+1;
  const nameOf=(id,ids=everyId())=>'第 '+numberIn(id,ids)+' 張';
  // ---- the steps
  // The oldest change of a photo that somebody added. Only when all of the group is here.
- const ownBase=ids=>series||gold||short()?null:ids.map(find).filter(j=>j?.reference_url&&!j.options?.previous).at(-1)??null;
+ const ownBase=ids=>series||gold||short()?null:ids.map(find).find(j=>j?.reference_url&&!j.options?.previous)??null;
  function stepsNow(){
   const all=everyId(),numbers=new Map(all.map(id=>[id,numberIn(id,all)])),at=new Map([...data.trash??[],...jobs()].map(j=>[j.id,j]));
   const fromOf=j=>noctqChange.fromOf(j,{find:id=>at.get(id),nth:job=>numbers.get(job.id)??0});
-  const every=noctqChange.stepsIn(all.map(id=>({j:at.get(id),n:numbers.get(id)})),{says:saysOf,fromOf,why:noctqVersions.whyOf});
+  const every=noctqChange.stepsIn([...all].reverse().map(id=>({j:at.get(id),n:numbers.get(id)})),{says:saysOf,fromOf,why:noctqVersions.whyOf}); // The newest step stands on top.
   owns=new Map(every.flatMap(s=>s.pics).map(p=>[p.j.id,p.own??'']));
   // What is said of a favourite does not depend on whether the others are shown.
   return {list:gold?every.map(s=>({...s,pics:s.pics.filter(p=>p.j.starred)})).filter(s=>s.pics.length):every,own:ownBase(all)};
@@ -6971,7 +6970,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   begin(trigger);single=!!series||oneRequest(stepsNow());view=single?'pictures':'steps';
   if(!series&&wide.matches)return toRail(find(versionId));
   dialog.showModal();render();list().scrollTop=0;
-  if(index!=null)grid.children[index]?.querySelector('.batch-open')?.focus();
+  if(index!=null)grid.querySelectorAll('.batch-open')[index]?.focus();
  }
  // The large picture opens with the list at its left. here: the picture on the page that it grows from.
  function toRail(j){
@@ -7064,7 +7063,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  function pick(id,how={}){if(!isOpen()||!pickable(id))return;if(!choosing){beginChoosing(id);}else toggle(id,how);}
  // This one and everything that was made from it.
  function madeFrom(id){
-  const all=isOpen()?everyId():[],from=new Set([id]);for(const x of [...all].reverse())if(from.has(find(x)?.options?.previous))from.add(x);
+  const all=isOpen()?everyId():[],from=new Set([id]);for(const x of all)if(from.has(find(x)?.options?.previous))from.add(x);
   return all.filter(x=>from.has(x)&&pickable(x));
  }
  function pickAll(ids){if(!choosing)beginChoosing();for(const id of ids)selected.add(id);lastPick=ids.at(-1)??null;render();}
@@ -7096,8 +7095,8 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   img.addEventListener('error',()=>{if(img.src.endsWith(j.result.url)){img.hidden=true;img.parentElement.dataset.error='圖片無法載入'}});
   return img;
  }
- // The steps end with the photo that somebody added, so turning ends there too.
- const pictures=()=>{const all=currentIds().map(find).filter(j=>j&&!j.archived_at),base=view==='steps'?ownBase(everyId()):null;return base?[...all,noctqVersions.ownPhotoOf(base)]:all;};
+ // The steps begin with the photo that somebody added, so turning ends there too.
+ const pictures=()=>{const all=currentIds().map(find).filter(j=>j&&!j.archived_at),base=view==='steps'?ownBase(everyId()):null;return base?[noctqVersions.ownPhotoOf(base),...all]:all;};
  // One press leads to the large picture. In the rail it is there already.
  function showResult(job,trigger){
   if(railed)return void fillPreview(find(job.id)??job);
@@ -7156,8 +7155,8 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
    able.length&&['整組移到資料夾',SIGNS.folder,settled(ids=>family?noctqFolders.group(root,place):noctqFolders.several(ids.filter(pickable)))],
    ready.length&&['整組下載',SIGNS.download,settled(ids=>void saveAll(those(ids)))],
    ready.length&&talk&&['整組加入對話',SIGNS.talk,settled(ids=>talkOf(ids.filter(pickable))())],
-   ready.length>1&&['對照頭尾',SIGNS.compare,settled(ids=>{const list=series?series.ids.map(find).filter(j=>ids.includes(j?.id)&&available(j)):those(ids).reverse();beside(list[0],list.at(-1),more);})],
-   window.noctqDiagnose&&['診斷',SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(ids[0]),more,series?ids:null)],
+   ready.length>1&&['對照頭尾',SIGNS.compare,settled(ids=>{const list=those(ids);beside(list[0],list.at(-1),more);})],
+   window.noctqDiagnose&&['診斷',SIGNS.diagnose,()=>noctqDiagnose.open(find(versionId)??find(ids.at(-1)),more,series?ids:null)],
   ],[
    able.length&&[kept&&kept<able.length?allToTrash(n):'整組 '+n+' 張移到垃圾桶',SIGNS.trash,settled(ids=>{
     const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
@@ -7216,7 +7215,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   else{listed.end();renderGrid(ids,here);}
   renderTools(ids);lay();
   if(focus&&document.activeElement!==active){
-   const filled=focus.startsWith('slot-')&&grid.children[Number(focus.slice(5))]?.querySelector('.batch-open');
+   const filled=focus.startsWith('slot-')&&grid.querySelectorAll('.batch-open')[Number(focus.slice(5))];
    (cameBack(active)||filled||close).focus({preventScroll:true});
   }
  }
@@ -7242,8 +7241,9 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   if(live()&&!gold)for(let i=series.ids.length;i<series.total;i++){
    const entry=cards.get(i)??{node:waiting(i)};keep.set(i,entry);nodes.push(entry.node);
   }
-  if(loading){const entry=cards.get('loading')??{node:part('p','quiet batch-loading')};entry.node.textContent='正在載入更早的…';keep.set('loading',entry);nodes.push(entry.node);}
-  const away=lost&&!series?sizeOfGroup(every)-every.length:0;if(away){const node=noctqVersions.lacksOlder(away,loadAgain);node.classList.add('batch-loading');nodes.push(node);}
+  // The older ones belong before the first that is here.
+  if(loading){const entry=cards.get('loading')??{node:part('p','quiet batch-loading')};entry.node.textContent='正在載入更早的…';keep.set('loading',entry);nodes.unshift(entry.node);}
+  const away=lost&&!series?sizeOfGroup(every)-every.length:0;if(away){const node=noctqVersions.lacksOlder(away,loadAgain);node.classList.add('batch-loading');nodes.unshift(node);}
   // One that goes takes nothing else along: what is looked at stays where it is.
   cards=keep;const stay=new Set(nodes);
   holdPlace(grid,[...grid.children].filter(n=>stay.has(n)),()=>{for(const n of [...grid.children])if(!stay.has(n))n.remove();nodes.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]??null)});});
@@ -7299,10 +7299,11 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  });
  imagePreview.addEventListener('close',()=>{if(imagePreview.open||!isOpen())return;if(!railed)return mark(true);leaveRail();over();opener=null;});
  // Up and down go along the list, and the row that is looked at comes into sight. V and the arrows to the sides belong to the large picture.
+ // Among the steps the newest stands on top, so down is the earlier one. Among the pictures it is the one below, and the first stands on top.
  imagePreview.addEventListener('keydown',e=>{
   if(!railed||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||detailsSheet.open||isField(e.target)||e.target===el('previewZoom'))return;
   const step={ArrowDown:1,ArrowUp:-1}[e.key],edge={Home:0,End:-1}[e.key];if(step===undefined&&edge===undefined)return;
-  e.preventDefault();e.stopPropagation();if(step)return turnPreview(step*(view==='pictures'?getComputedStyle(grid).gridTemplateColumns.split(' ').length:1));const to=pictures().at(edge);if(to&&to.id!==previewJob?.id)fillPreview(to);
+  const inGrid=view==='pictures';e.preventDefault();e.stopPropagation();if(step)return turnPreview(inGrid?step*getComputedStyle(grid).gridTemplateColumns.split(' ').length:-step);const to=pictures().at(inGrid?edge:-1-edge);if(to&&to.id!==previewJob?.id)fillPreview(to);
  });
  imagePreview.addEventListener('keydown',()=>imagePreview.classList.add('by-keys'),true);imagePreview.addEventListener('pointermove',()=>imagePreview.classList.remove('by-keys'),{passive:true});
  // The page got too narrow for the list, or was turned. The large picture stays alone, and turning goes on through the same ones. Whoever is choosing keeps the pictures and the choice instead.

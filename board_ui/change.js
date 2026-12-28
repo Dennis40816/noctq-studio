@@ -267,7 +267,7 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  // to: the picture opened now, and not only its row came anew. lit: show the place as soon as it is known.
  function show(j,{lit=false}={}){
   const drawn=!!j?.id&&!!j.result&&!j.archived_at&&!!j.reference_url,{from,facts}=j?.id?of(j):{from:null,facts:[]},box=node('previewFrom');
-  const mates=j?.id&&!j.archived_at?[...seriesOf(j)?.jobs??[]].reverse():[],own=j?ownEach(mates.length?mates:[j]).get(j.id)??ownOf(j):''; // The newest one at the left, as in the group, so the arrows and the mark go the same way.
+  const mates=j?.id&&!j.archived_at?seriesOf(j)?.jobs??[]:[],own=j?ownEach(mates.length?mates:[j]).get(j.id)??ownOf(j):''; // From the first to the last, as in every row. The key and the sign to the right bring the later one, so the mark goes to the right too.
   const now=JSON.stringify([j?.id,drawn,from?.kind,from?.n,from?.job?.id,facts,mates.map(x=>[x.id,!!x.result]),own]);if(now===key)return;
   const same=shown?.j.id===j?.id&&shown.drawn===drawn;key=now;
   const parts=[];
@@ -277,7 +277,7 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
   for(const f of facts){const s=document.createElement('span');if(f.plus)s.textContent=factWords(f);else{const old=document.createElement('s');old.textContent=tight(f.was);s.append(f.name+' ',old,' → '+tight(f.is));}parts.push(s);}
   const told=box.querySelector('.told-kind');box.replaceChildren(...parts,...same&&told?[told]:[]);box.hidden=!box.children.length;
   const row=node('previewMates');row.hidden=mates.length<2;row.replaceChildren(...mates.map((x,i)=>{
-   const b=btn('',()=>fillPreview(known(x.id)??x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','同一句的第 '+(mates.length-i)+' 張');if(x.id===j.id)b.setAttribute('aria-current','true');
+   const b=btn('',()=>fillPreview(known(x.id)??x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','同一句的第 '+(i+1)+' 張');if(x.id===j.id)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setThumb(img,x.result.thumb_url,x.result.url);b.append(img);}else if(x.status==='failed')b.append(...lacking(x));else b.classList.add('drawn');return b;
   }));if(!row.hidden)requestAnimationFrame(()=>bringAside(row,row.querySelector('[aria-current]')));
   steady();if(same)return;

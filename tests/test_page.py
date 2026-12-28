@@ -241,7 +241,7 @@ class PageTest(unittest.TestCase):
                     fill(env.folder, 1, 13, family=f'{9:032x}', prompt='窗邊的兩艘紙船')
                 if name == 'beside':
                     moving_pictures(env.folder)
-                if name in ('history', 'history2'):
+                if name in ('history', 'history2', 'order'):
                     histories(env.folder, Path(folder) / 'groups.json')
                 if name == 'lying':
                     backup_files(Path(folder) / 'copies')
@@ -281,6 +281,7 @@ setattr(PageTest, 'test_filmlines', lambda self: self.flow('filmlines'))
 setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
+setattr(PageTest, 'test_order', lambda self: self.flow('order'))
 
 if __name__ == '__main__':
     unittest.main()
