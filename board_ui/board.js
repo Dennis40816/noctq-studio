@@ -3543,7 +3543,7 @@ async function takeNext(text,{name='',id='',of='',family='',chat=false,here=fals
  if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
  else if(file){
   // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
-  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;layAside();
+  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;if(of==='reference')slots[0].of=from?.options?.previous;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(here){if(!studio.making()&&studio.onWall())studio.toBase();}else if(!change&&!chat)intent='edit';
  const wish=Object.fromEntries(set),news=usesText(),{done,missed}=takeSettings(set),field=fields[news?0:1];

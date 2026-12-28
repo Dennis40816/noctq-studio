@@ -309,6 +309,8 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // Another finished picture, and the first one again.
       const take = n => p.run(`asPrevious(data.jobs.find(j=>j.id===${JSON.stringify(n)}))`), other = await p.run('data.jobs[0].id'); await some(); await p.click('#paperNow'); await until(shown('#paperList')); await p.run(`[...document.querySelectorAll('#paperList button')].find(b=>b.querySelector('b').textContent==='3').click()`); await until(`${chosen}?.texts[0]===${JSON.stringify(BOAT)}`);
       await take(other); await is(true, [true, true, true, false], 'another finished picture'); await take(first); await is(false, [false, false, false, false], 'the first one again');
+      // The conversation brings back the picture that a change was made from, with words for it.
+      await p.run(`takeNext('加一頂帽子',{name:'底圖',id:data.jobs.find(j=>j.options.previous===${JSON.stringify(first)}).id,of:'reference'})`); await until(`prompt.value==='加一頂帽子'&&!!slots[0]?.file`); await p.run('prompt.blur()'); await engine({answer: FOG}); await p.click('#writeFirst'); await written(FOG); assert.deepEqual(await bases(), [first]);
     },
     // The narrow panel of a computer, and the pencil there.
     async wide() {
