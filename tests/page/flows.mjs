@@ -3840,6 +3840,12 @@ const flows = {
       // A wide letter counts twice. However little room a folder has, the end of its name stays whole and one sign stands for all that is missing.
       const chips = await p.run(`[150,90].map(room=>{const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;z-index:99;display:flex;width:'+room+'px';const s=document.createElement('span');s.className='folder-name';box.append(nameEnds(s,'秋天的湖邊與紅葉和雪山那一批圖'));document.body.append(box);const out=[s.lastChild.textContent,s.lastChild.scrollWidth<=s.lastChild.clientWidth,[...s.children].filter(e=>getComputedStyle(e).textOverflow==='ellipsis'&&e.scrollWidth>e.clientWidth).length];box.remove();return out;})`);
       assert.deepEqual(chips, Array(2).fill([w < 380 ? '批圖' : '那一批圖', true, 1]), 'a long Chinese name at ' + w);
+      // The end with numbers, a date or brackets in it stands on the screen as it was written, with much room and with little. No number is cut in two.
+      const read = await p.run(`${JSON.stringify(['秋天的湖邊 2026 冬天', '老街的夜晚和燈籠 12-25 第二批', '黃昏的港口（第 2 版）', '海邊的燈塔 3 月 5 日', '雪山的早晨 2026-12-25', '山上的 2026 冬天', 'Rainy harbour (2nd set) 7'])}.flatMap(name=>[60,90,170,400].flatMap(room=>{
+        const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;z-index:99;display:flex;width:'+room+'px';const s=document.createElement('span');s.className='folder-name';box.append(nameEnds(s,name));document.body.append(box);
+        const parts=[...s.children].map(e=>{const n=document.createTreeWalker(e,4).nextNode(),r=document.createRange();return [n.data,[...n.data].map((c,i)=>{r.setStart(n,i);r.setEnd(n,i+1);return [r.getBoundingClientRect().left,c];}).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('')];});
+        const wrong=[parts.length!==2&&'not in two parts',parts.map(x=>x[0]).join('')!==name&&'not its letters',parts.some(([a,b])=>a!==b)&&'it reads '+parts.map(x=>x[1]).join('|'),/\\d$/.test(parts[0][0])&&/^\\d/.test(parts[1]?.[0])&&'a number in two: '+parts.map(x=>x[0]).join('|')].filter(Boolean);box.remove();return wrong.map(x=>name+' in '+room+': '+x);}))`);
+      assert.deepEqual(read, [], 'names with numbers at ' + w);
     }
   },
   async number() {
