@@ -7019,9 +7019,9 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   if(!dialog.open)return;
   const ids=currentIds(),now=live()?data.active:versionId;
   if(!ids.length){dialog.close();return}
-  const lost=ids.filter(id=>find(id)?.status==='failed').length,all=series?series.total:sizeOfGroup(ids);
+  const failed=ids.map(find).filter(j=>j?.status==='failed'),halted=failed.filter(wasStopped).length,lost=failed.length-halted,all=series?series.total:sizeOfGroup(ids);
   const count=live()&&series.ids.length<all?'已開始 '+series.ids.length+' / '+all+' 張':(series?ids.length:all)+' 張';
-  const caption=count+(series?'':'，新的在前')+(lost?'，'+lost+' 張沒畫出來':'')+(loading&&ids.length<all?'。正在載入更早的…':'');
+  const caption=count+(series?'':'，新的在前')+(lost?'，'+lost+' 張沒畫成':'')+(halted?'，'+halted+' 張已停止':'')+(loading&&ids.length<all?'。正在載入更早的…':'');
   if(note.textContent!==caption){
    const detail=document.createElement('span');detail.textContent=caption.slice(count.length);
    note.replaceChildren(count,detail);
