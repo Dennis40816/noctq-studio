@@ -472,7 +472,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .diagnose-foot>.row>.text-action{min-height:var(--control)}
 #diagnoseGo{margin-left:auto;border-radius:999px}
 /* A turned phone: the pictures need the height. An upright one is as low when its keyboard is open, but narrow, and there the words need the width. */
-@media(max-height:500px) and (min-width:560px){.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;align-items:center}:is(#diagnoseSize,#diagnoseRulesRow){grid-column:1/-1}}
+@media(max-height:500px) and (min-width:560px){#diagnoseDialog[open]{gap:var(--s2)}.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;row-gap:var(--s2);align-items:center}:is(#diagnoseSize,#diagnoseRulesRow){grid-column:1/-1}}
 /* There who answers stands beside the words, and what the card means stands below the name. */
 @media(max-height:500px) and (min-width:560px){.diagnose-foot:not(:has(#diagnoseNote:focus)){grid-template-columns:auto minmax(0,1fr) auto}:is(#diagnoseSize,#diagnoseRulesRow){order:-2}#diagnoseBy{order:-1;max-width:260px}#diagnoseBy>p{flex:1 1 100%;font-size:13px;line-height:1.35}}
 /* While somebody types on a phone, only the words, the pictures and the buttons stay. */

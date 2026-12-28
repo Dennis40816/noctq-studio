@@ -7817,7 +7817,7 @@ const flows = {
     await p.type('#talkText', '再一題'); await p.key('Enter', 13); assert.deepEqual([await p.run(text('#toastText')), await p.run(box)], ['上一段對話還在回答，答完再送。', '再一題']); await p.type('#talkText', '');
     await p.until(`${text('#toastText')}==='上一段對話回答好了。'&&/\\d/.test(${text('.talk-row small')})`, 'it is told');
     // Several are deleted one after another: only the rows below move, and the message leaves the head of the panel free.
-    const heads = `[...document.querySelectorAll('.talk-start :is(h3,h4),.talk-row:first-of-type')].map(e=>Math.round(e.getBoundingClientRect().top)).join()`, stand = await p.run(heads);
+    const heads = `[...document.querySelectorAll('.talk-start :is(h3,h4),.talk-row:first-of-type')].filter(e=>e.checkVisibility()).map(e=>Math.round(e.getBoundingClientRect().top)).join()`, stand = await p.run(heads);
     await p.hover('.talk-row'); await p.click('.talk-row .icon'); await p.until(`document.querySelectorAll('.talk-row').length===2`); await model({pace: 0}); assert.equal(await p.run(heads), stand, 'the next one is at the same place');
     await p.hover('.talk-row'); await p.click('.talk-row .icon'); await p.until(`document.querySelectorAll('.talk-row').length===1`); await p.size(390, 844); await tidy('a message on a phone'); await look('message-phone'); await p.click('#talkNew'); await p.size(1366, 768); await p.click('#undoArchive'); await p.until(`document.querySelectorAll('.talk-row').length===2`, 'it is back');
     await p.click('.talk-past'); await answered('藍色。'); assert.equal(await p.run(turns), 1);
