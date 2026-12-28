@@ -3816,7 +3816,7 @@ const flows = {
     for (const [w, h] of [[1000, 700], [1440, 900], [1920, 1080]]) {
       await p.size(w, h); await open(chain[7]); await p.until(`imagePreview.open&&previewJob.id==='${chain[7]}'&&${stepsOf(8)}`); await sleep(600); await tidy(`the steps beside the picture at ${w}`); await look('beside-' + w);
       await p.key('ArrowDown', 40); await p.until(`/^顯示卡|沒畫成/.test(${text('#imagePreviewState')})||previewJob.id==='${chain[6]}'`); await p.key('ArrowRight', 39); await p.until(`previewJob.id==='${chain[5]}'&&document.querySelector('.vstep.now').dataset.id==='${chain[5]}'`);
-      for (const type of ['rawKeyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', {type, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86}); assert.equal(await p.run('previewBefore.hidden'), type === 'keyUp', 'V shows the one before for as long as it is held'); }
+      for (const type of ['rawKeyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', {type, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86}); await p.until(type === 'keyUp' ? 'previewBefore.hidden' : '!previewBefore.hidden', 'V shows the one before for as long as it is held'); }
       await p.key('End', 35); await p.until(`previewJob.id==='${chain[0]}'`); await p.key('Home', 36); await p.until(`previewJob.id!=='${chain[0]}'`);
       await p.click('.batch-views>button:last-child'); await p.until(`${seriesPage(8)}&&imagePreview.open&&!!document.querySelector('.preview-rail .batch-card')`, 'the pictures stand at the same place'); await tidy(`the pictures at ${w}`); await look('pictures-' + w); await p.click('.batch-views>button:first-child'); await p.until(`imagePreview.open&&${stepsOf(8)}`); await p.key('Escape', 27); await p.until(`!document.querySelector('dialog[open]')`);
     }
@@ -5328,7 +5328,7 @@ const flows = {
     assert.match(await p.run(text('#canvasSize')), /2736 × 1536/);
     assert.equal(await p.run(`studio.box('new').text`), 'half a thought', 'the draft is left alone');
     await p.click('#canvasCompare');
-    await p.until(shown('#compareWays'), 'a larger version of the same picture gets the slider');
+    await p.until(`${shown('#compareWays')}&&!document.querySelector('#compareAfter').hidden`, 'a larger version of the same picture gets the slider');
     await tidy('refined compare');
     await p.key('Escape', 27);
     await viewCurrent(); await p.until(shown('#previewRefine'), 'the result can be refined again'); await p.click('#previewRefine');
@@ -8455,7 +8455,7 @@ const flows = {
 };
 
 // So does the line over a changed picture.
-flows.curtain = () => curtains.first({p, home: HOME, folder});flows.curtain2 = () => curtains.second({p, home: HOME, folder});
+for (const [name, go] of Object.entries({curtain: curtains.first, curtain2: curtains.second, curtain3: curtains.third, curtain4: curtains.fourth})) flows[name] = () => go({p, home: HOME, folder, board});
 // The card with the written words has a file of its own.
 for (const name of PAPER) flows['paper' + name] = () => paper({p, home: HOME, finished, folder, tidy, person, browser, control})[name]();
 const closeViewer = async () => { await p.key('Escape', 27); await p.until('!imagePreview.open', 'the viewer closes'); };

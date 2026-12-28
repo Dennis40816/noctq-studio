@@ -3136,40 +3136,46 @@ async function regionDifference(before,after,id,signal){
  return {text:summary+' · '+protection+' · '+note,warning:!!outside||!strong};
 }
 function initCompare(){
- const d=el('compareDialog'), z=el('compareZoom'), status=el('compareStatus'), both=d.querySelector('.compare-pair'), ways=el('compareWays');
+ const d=el('compareDialog'), z=el('compareZoom'), status=el('compareStatus'), both=d.querySelector('.compare-pair'), ways=el('compareWays'), note=el('compareNote');
  const images=[el('compareBefore'),el('compareAfter')], tracks=images.map(i=>i.parentElement);
  let marker=0, focusing=null;
  let audit;
  d.addEventListener('close',()=>{if(!d.open)audit?.abort()});
  const pairZoom=wireCanvasZoom(tracks[1],images[1],z,[[tracks[0],images[0]]]);
  const curtain=noctqCurtain.on(tracks[1],images[1],{zoom:pairZoom});
- // line: one large picture with the line over it. side: both of them. diff: only what is not the same.
+ // line: one large picture with the line over it. side: both of them. diff: only what is not the same. one: only the second one, for the first cannot be read.
  function look(way){
   both.dataset.way=way;for(const b of ways.children)b.setAttribute('aria-pressed',String(b.value===way));
-  curtain.difference(way==='diff');curtain.layer.classList.toggle('aside',way==='side');el('compareNote').textContent=way==='diff'?'黑色代表畫面相同':'';pairZoom.refresh();
+  curtain.difference(way==='diff');curtain.layer.classList.toggle('aside',way==='side');note.textContent=way==='diff'?'黑色代表畫面相同':'';pairZoom.refresh();
  }
+ // Where a long name has no room its folder gets shorter, never the number at its end.
+ const call=(node,name)=>{const at=name.lastIndexOf(' · ');node.replaceChildren(...(at>0?[name.slice(0,at),name.slice(at)]:[name]).map(text=>{const s=document.createElement('span');s.textContent=text;return s;}));};
  ways.onclick=e=>{const b=e.target.closest('button');if(b)look(b.value);};
  d.onclose=()=>{if(d.open)return;marker++;curtain.show(null);for(const i of images){i.hidden=true;i.removeAttribute('src')}if(focusing?.isConnected)focusing.focus({preventScroll:true});else caret(el('search'),restingPlace());focusing=null;};
  return async (job, trigger, names)=>{
   if(d.open)return;
-  const [was,is]=names??['改之前','改之後'];el('compareLeft').textContent=was;el('compareRight').textContent=is;
+  const [was,is]=names??['改之前','改之後'];call(el('compareLeft'),was);call(el('compareRight'),is);
   const token=++marker;focusing=trigger;pairZoom.reset();
   audit?.abort();audit=new AbortController();
   status.classList.remove('region-warning');
   for(const i of images)i.hidden=true;
-  status.textContent='載入圖片中…';z.disabled=true;ways.hidden=true;look('side');d.showModal();
+  // It opens as it will stay, with the line in the middle. Side by side and the difference are one press away. Two pictures of another shape can only stand side by side.
+  const told=[wasOf(job)?.size,job.result.size].map(s=>s?s[0]/s[1]:0),apart=told[0]&&told[1]&&!noctqCurtain.fits(...told);
+  status.textContent='載入圖片中…';z.disabled=true;ways.hidden=!!apart;look(apart?'side':'line');d.showModal();
   try{
    const clear=clearBefore(job);showClear(images[0],null);showClear(images[1],job.result);images[0].src=job.reference_url;images[1].src=job.result.url;
-   await Promise.all(images.map(i=>i.decode()));
+   const here=(await Promise.allSettled(images.map(i=>i.decode()))).map(r=>r.status==='fulfilled');
    if(marker!==token||!d.open)return;
-   const [a,b]=images,shape=b.naturalWidth/b.naturalHeight;if(clear)showClear(a,{alpha:true,size:[a.naturalWidth,a.naturalHeight]});
-   const same=a.naturalWidth===b.naturalWidth&&a.naturalHeight===b.naturalHeight,alike=noctqCurtain.fits(a.naturalWidth/a.naturalHeight,shape);
-   status.textContent=same?a.naturalWidth+' × '+a.naturalHeight:a.naturalWidth+' × '+a.naturalHeight+' → '+b.naturalWidth+' × '+b.naturalHeight+(alike?'':'，尺寸不同，請並排比較。');
-   images.forEach(i=>i.hidden=false);z.disabled=false;
-   if(alike){ // The line begins in the middle. Side by side and the difference are one press away.
-    ways.hidden=false;look('line');const src=a.currentSrc,key=src+'|'+b.currentSrc;
-    curtain.show({key,whole:src,shape,alpha:clear,cut:!!job.options?.refine,at:.5,now:true,names:[was,is],places:()=>noctqChange.seen(job.id?job:{...job,id:key},a,b)});
+   const [a,b]=images,sizeOf=i=>i.naturalWidth+' × '+i.naturalHeight;images.forEach((i,n)=>i.hidden=!here[n]);z.disabled=!here.includes(true);
+   if(!here[0]||!here[1]){ // What is there is shown all the same.
+    ways.hidden=true;look(here[1]?'one':'side');pairZoom.refresh();
+    status.textContent=here[1]?sizeOf(b)+'，讀不到「'+was+'」的圖，這裡只有「'+is+'」。':here[0]?sizeOf(a)+'，讀不到「'+is+'」的圖，這裡只有「'+was+'」。':'兩張圖都讀不到，請先確認檔案還在。';return;
    }
+   const shape=b.naturalWidth/b.naturalHeight;if(clear)showClear(a,{alpha:true,size:[a.naturalWidth,a.naturalHeight]});
+   const same=a.naturalWidth===b.naturalWidth&&a.naturalHeight===b.naturalHeight,alike=noctqCurtain.fits(a.naturalWidth/a.naturalHeight,shape);
+   status.textContent=same?sizeOf(a):sizeOf(a)+' → '+sizeOf(b)+(alike?'':'，尺寸不同，請並排比較。');ways.hidden=!alike;
+   if(alike){const key=a.currentSrc+'|'+b.currentSrc;curtain.show({key,img:a,whole:job.reference_url,shape,alpha:clear,cut:!!job.options?.refine,at:.5,now:true,names,places:()=>noctqChange.seen(job.id?job:{...job,id:key},a,b)});}
+   else look('side');
    pairZoom.refresh();
    if(same&&job.options?.region_mask&&!job.archived_at&&job.status==='done'){
     const sizeText=status.textContent;
@@ -3183,16 +3189,16 @@ function initCompare(){
      if(marker===token&&d.open)status.textContent=sizeText+' · 無法核對遮罩，仍可目視對照';
     }
    }
-  }catch{if(marker===token&&d.open)status.textContent='其中一張無法載入，請先確認原圖和成品還在。'}
+  }catch{if(marker===token&&d.open)status.textContent='這兩張圖現在不能對照，請關掉再試一次。'}
  };
 }
-// Whether the picture before is see-through. Only a picture of the workbench tells that.
-const clearBefore=j=>(j.before??(j.options?.previous&&everyJob().find(x=>x.id===j.options.previous)?.result))?.alpha===true;
+// What is known of the picture before: its size, and whether it is see-through. Only a picture of the workbench tells that.
+const wasOf=j=>j.before??(j.options?.previous&&everyJob().find(x=>x.id===j.options.previous)?.result),clearBefore=j=>wasOf(j)?.alpha===true;
 // What the line over a changed picture needs, see curtain.js. null: there is nothing before it.
 function curtainOf(j){
- if(!j?.id||!j.result||!j.reference_url)return null;const size=j.result.size;
- return {key:j.id,small:noctqChange.beforeOf(j,640),sharp:viewOf({...j.result,alpha:false,url:j.reference_url,thumb_url:j.reference_thumb_url}),whole:j.reference_url,shape:size?size[0]/size[1]:null,
-  alpha:clearBefore(j),cut:!!j.options?.refine,places:()=>noctqChange.where(j)};
+ if(!j?.id||!j.result||!j.reference_url||noctqChange.lost(j.id))return null;const size=j.result.size;
+ return {key:j.id,before:wanted=>noctqChange.old(j,640,wanted),sharp:viewOf({...j.result,alpha:false,url:j.reference_url,thumb_url:j.reference_thumb_url}),whole:j.reference_url,shape:size?size[0]/size[1]:null,
+  alpha:clearBefore(j),cut:!!j.options?.refine,places:(a,b,wanted)=>noctqChange.seen(j,a,b,wanted)};
 }
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
@@ -3230,7 +3236,7 @@ const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('pre
  const {whole,size,url}=previewJob?.result??{};if(url&&viewOf(previewJob.result)!==url&&previewPhoto.dataset.whole!==url){previewPhoto.dataset.whole=url;bringIn(previewPhoto,[previewPhoto.currentSrc,viewOf(previewJob.result),url]);}
  if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
 }});
-const previewCurtain=noctqCurtain.on(previewPhoto.parentElement,previewPhoto,{zoom:previewZoom,changed:off=>noctqChange.pulled(off)});
+const previewCurtain=noctqCurtain.on(previewPhoto.parentElement,previewPhoto,{zoom:previewZoom,changed:off=>noctqChange.pulled(off),came:()=>noctqChange.came(),yields:f=>{if(el('previewZoom').value==='fit')previewWiped.begin(f);else previewZoom.grab(f);}});
 let returnToDetails=null,previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewKey='';
 const detailsSheet=el('info');
 function showDetails(){
@@ -3337,12 +3343,12 @@ let heldBefore=false;
 {
  const frame=previewPhoto.parentElement,before=el('previewBefore');
  let from=null,wait=0;
- const end=()=>{clearTimeout(wait);from=null;before.hidden=!noctqChange.pinned();};
+ const end=()=>{clearTimeout(wait);from=null;if(!noctqChange.pinned())before.hidden=true;};
  frame.addEventListener('pointerdown',e=>{
   end();heldBefore=false;
-  if(e.button||!e.isPrimary||!previewJob?.result||!previewJob.reference_url||el('previewZoom').value!=='fit'||e.target.closest('button'))return;
-  from=[e.clientX,e.clientY];const j=previewJob;
-  wait=setTimeout(()=>{if(j.id===previewJob?.id&&imagePreview.open){before.src=j.reference_url;before.hidden=false;heldBefore=true;}},320);
+  if(e.button||!e.isPrimary||!previewJob?.result||!previewJob.reference_url||noctqChange.lost(previewJob.id)||el('previewZoom').value!=='fit'||e.target.closest('button'))return;
+  const mine=from=[e.clientX,e.clientY],j=previewJob;
+  wait=setTimeout(()=>{if(j.id===previewJob?.id&&imagePreview.open){heldBefore=true;noctqChange.lay(before,j,()=>from===mine);}},320);
  },true);
  frame.addEventListener('pointermove',e=>{if(heldBefore&&from)e.stopImmediatePropagation();else if(from&&Math.hypot(e.clientX-from[0],e.clientY-from[1])>10)end();},true);
  for(const name of ['pointerup','pointercancel'])frame.addEventListener(name,end,true);
@@ -3451,7 +3457,7 @@ document.addEventListener('pointerdown',e=>{if(e.isPrimary){pressed.clear();spen
 for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>pressed.delete(e.pointerId),true);
 document.addEventListener('click',e=>{
  if(spent.has(e.pointerId)){e.preventDefault();e.stopImmediatePropagation();return;}
- const img=e.pointerType==='touch'?pictureUnder(e.clientX,e.clientY):null;if(!img)return;
+ const img=e.pointerType==='touch'&&!noctqCurtain.has(e.target)?pictureUnder(e.clientX,e.clientY):null;if(!img)return;
  const r=lies(img);lastPress={t:e.timeStamp,x:e.clientX,y:e.clientY,u:(e.clientX-r.x)/r.w,v:(e.clientY-r.y)/r.h};
 },true);
 // A finger that rests on a picture or a button means nothing by it. The menu of the browser would only be in the way. Words can still be marked.
@@ -3484,10 +3490,10 @@ function onPair(e){
 }
 function bringLarge(mine){
  const {img}=mine;mine.large=true;if(!img.isConnected)return; // It went away under the fingers.
- const at=lies(img);openImagePreview(...largeOf(img));if(!imagePreview.open)return;
+ const at=lies(img),line=img.id==='canvasPhoto'?studio.line():null;openImagePreview(...largeOf(img));if(!imagePreview.open)return;
  if(narrow.matches&&!returnToDetails)imagePreview.classList.add('bare');
  previewZoom.take(at,mine.from,()=>imagePreview.close());
- for(const f of [mine.a,mine.b])previewZoom.move(f.id,f.x,f.y,performance.now());
+ for(const f of [mine.a,mine.b])previewZoom.move(f.id,f.x,f.y,performance.now());previewCurtain.take(line);
 }
 el('keys').onclick=()=>{if(!el('keysDialog').open)el('keysDialog').showModal();};
 el('keysDialog').addEventListener('close',()=>{if(document.activeElement===document.body)restingPlace().focus({preventScroll:true});});
@@ -3953,7 +3959,7 @@ for(const [id,label,d] of [
 }
 // A finger that moves here scrolls nothing. Without this the browser waits for the end of a scroll, and for half a second it hears no press on a button.
 // Where the page goes on below the picture, one finger on it moves the page, as everywhere else.
-const ridesPage=e=>e.touches.length===1&&e.currentTarget.id==='canvasFrame'&&!!e.currentTarget.closest('.goes-on:not(.wall,.making)')&&el('canvasZoom').value==='fit';
+const ridesPage=e=>e.touches.length===1&&!!e.currentTarget.closest('.goes-on:not(.wall,.making) #canvasFrame')&&el('canvasZoom').value==='fit';
 function noScroll(e){if(e.cancelable&&!(e.touches.length>1&&pageLarge())&&!ridesPage(e))e.preventDefault();}
 // Somebody has enlarged the page itself. Then two fingers belong to the browser, wherever they are, or there would be no way back.
 const pageLarge=()=>(window.visualViewport?.scale??1)>1.01;
@@ -4140,6 +4146,8 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
   glide(pane,fast?cap((z.x-a.x)/ms):0,fast?cap((z.y-a.y)/ms):0);
  }
  function drop(){halt();fingers.clear();held=null;two=false;refresh();}
+ // A finger that came down on something else goes on here. The frame has it as soon as the other one has let go of it.
+ function grab({id,at:[px,py]}){frame.addEventListener('gotpointercapture',()=>{boxes.clear();if(geometry(panes[0]))down(id,{x:px,y:py,pane:panes[0]});},{once:true});frame.setPointerCapture(id);}
  // The fingers bring a picture along that they hold elsewhere on the page. at: where its middle lies and how wide it is there. leave: what follows when they put it back.
  function take(at,points,leave){
   reset();boxes.clear();const g=geometry(panes[0]),b=boxOf(frame);if(!g)return;
@@ -4195,7 +4203,7 @@ function wireCanvasZoom(frame,image,select,mirrors=[],{alike=false,size=()=>null
    toggle(pane,{x:e.clientX,y:e.clientY},false);e.preventDefault();
   });
  }
- return {reset,refresh,take,move,lift,join:node=>listen(node,panes[0],true),both:()=>fingers.size>1};
+ return {reset,refresh,take,move,lift,grab,join:node=>listen(node,panes[0],true),both:()=>fingers.size>1};
 }
 // Where a whole picture lies in the window, with what its frame cuts off.
 function lies(img){
@@ -4255,7 +4263,10 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
  ground.addEventListener('pointercancel',()=>{from=null;back();});
  if(ground!==box)ground.addEventListener('touchmove',e=>{if(from&&side&&e.cancelable)e.preventDefault();},{passive:false}); // Else the browser takes the wipe for a push of the page, and swallows the next touch.
  if(touch)box.addEventListener('click',e=>{if(e.pointerType==='touch'&&free(e))touch();});
- return src=>{if(cover&&cover.dataset.of!==src){cover.remove();cover=null;}}; // for whoever puts another picture there
+ const other=src=>{if(cover&&cover.dataset.of!==src){cover.remove();cover=null;}}; // for whoever puts another picture there
+ // A finger that came down on something else, and is meant for the picture after all. It counts from where it began.
+ other.begin=({id,x,y,t})=>{land?.();if(!free({target:ground}))return;from={x,y,t};ground.setPointerCapture(id);ready();};
+ return other;
 }
 // The canvas is a view. Only a deliberate 改這張 can replace the form's reference.
 // Compare only the pair explicitly selected on this canvas. Pixel differences
@@ -4290,7 +4301,7 @@ async function compareVisible(base,output,stillSelected,small=null){
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),glow=el('glowImage');
  const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'),[],{away:()=>narrow.matches,size:()=>reduced()?shownOne()?.size:null,grown:()=>void whole()});
- const curtain=noctqCurtain.on(frame,photo,{zoom});
+ const curtain=noctqCurtain.on(frame,photo,{zoom,yields:f=>{if(el('canvasZoom').value==='fit')wiped.begin(f);else zoom.grab(f);}});
  // of: the picture that stands on the canvas. A phone may show it with fewer pixels, see viewOf().
  const shownOne=()=>resultView?job?.result:job?null:slots[0]?.result,reduced=()=>!!photo.dataset.of&&photo.getAttribute('src')!==photo.dataset.of,trueSize=()=>reduced()&&shownOne()?.size||[photo.naturalWidth,photo.naturalHeight];
  // Enlarged it is the picture itself. The smaller one stays until all of that has come.
@@ -4524,9 +4535,9 @@ function createStudio(){
   const peek=el('beforePeek');let wait=0,at=null;
   const end=()=>{clearTimeout(wait);at=null;peek.hidden=true;};
   frame.addEventListener('pointerdown',e=>{
-   end();peeked=false;if(!e.isPrimary||e.button||noctqCurtain.has(e.target)||!resultView||!job.reference_url||making||el('canvasZoom').value!=='fit')return;
-   const src=job.reference_url;at=[e.clientX,e.clientY];
-   wait=setTimeout(()=>{const img=peek.firstElementChild;if(img.getAttribute('src')!==src)img.src=src;peek.hidden=false;peeked=true;},320);
+   end();peeked=false;if(!e.isPrimary||e.button||noctqCurtain.has(e.target)||!resultView||!job.reference_url||noctqChange.lost(job.id)||making||el('canvasZoom').value!=='fit')return;
+   const j=job,mine=at=[e.clientX,e.clientY];
+   wait=setTimeout(()=>{peeked=true;noctqChange.lay(peek,j,()=>at===mine);},320);
   },true);
   frame.addEventListener('pointermove',e=>{if(peeked&&at)e.stopImmediatePropagation();else if(at&&Math.hypot(e.clientX-at[0],e.clientY-at[1])>10)end();},true);
   for(const kind of ['pointerup','pointercancel'])frame.addEventListener(kind,end,true);
@@ -4718,10 +4729,10 @@ function createStudio(){
   el('deedMake').hidden=el('extendDeed').hidden=!local;
   el('canvasLarge').hidden=!src;
   el('bigDrop').title=related>1?groupToTrash(related):'移到垃圾桶';el('bigDrop').ariaLabel=related>1?allToTrash(related):'移到垃圾桶';
-  wiped(src);curtain.show(resultView&&!making&&!home&&!onWall()?curtainOf(job):null);
-  const view=src&&shownOne()?viewOf(shownOne()):src;
-  if(src&&photo.dataset.of===src&&!photo.hidden){if(reduced()&&photo.getAttribute('src')!==view)photo.src=view;return;}
-  el('canvasSize').textContent='';photo.hidden=true;
+  wiped(src);
+  const view=src&&shownOne()?viewOf(shownOne()):src,line=resultView&&!making&&!home&&!onWall()?curtainOf(job):null;
+  if(src&&photo.dataset.of===src&&!photo.hidden){curtain.show(line);if(reduced()&&photo.getAttribute('src')!==view)photo.src=view;return;}
+  el('canvasSize').textContent='';photo.hidden=true;curtain.show(line); // Not while the picture of a moment ago still stands there.
   el('canvasZoom').disabled=el('canvasLarge').disabled=true;
   // Something of it is there at once, also far from the computer: what was on the screen when it is the same picture, or the small one.
   const same=!resultView&&(job?lastSeen.id&&job.options?.previous===lastSeen.id||base&&lastSeen.of===slots[0]?.url&&reuse?.id===job.id:false),clear=resultView?job.result.alpha:same&&lastSeen.alpha;
@@ -4905,7 +4916,7 @@ function createStudio(){
  const next=by=>making||home||onWall()||!resultView||!cells.hidden||el('canvasZoom').value!=='fit'?null:beside(by);
  // Whether a second picture has one to help: the base of the open panel, and else the picture that the bar means.
  const changes=()=>!home&&!onWall()&&(making||!job?!!slots[0]&&intent==='edit':!!editable());
- return {change,changes,begin,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
+ return {line:curtain.along,change,changes,begin,useHere,refresh,next,turn:turnTo,home:()=>home,place,top:()=>onWall()?desktop.scrollTop:mark,goTo,goFor,goOn,toNew,toAll,toBox,toBase,carry,exchange,lay,amend,inBox,common,setCommon,wake,rebase,kind,box,waiting:()=>shorten(aside.text,60)||(ownPhoto(aside.slots[0])?'你加入的圖':'')||(d=>d?shorten(d.text,60)||'還沒送出的修改':'')(noctqApart.last()?.[1]),stepBack,show,open,make,gather,browse:browseAll,setOut,making:()=>making,reuse:reuse_,toWall,rest:settle,onWall,makeWay,awaits:()=>coming?.id,source,sync,refreshReport,large,pictures,picture:()=>resultView&&photo.complete&&photo.naturalWidth?photo:null,info:openInfo,library:openHistory,current:()=>job?.id??null,waitsFor:id=>!job||job.id===id||id===data.redrawing&&!!data.jobs.find(j=>j.id===id&&j.options?.redraw_of===job.id),onDraft:atBase,maskState,renderNext,advance:(old,j)=>{if(old===job?.id)follow(j)},whole:()=>!!abreast&&!!asWhole()};
 }
 studio=createStudio();
 // Whatever takes somebody to the box shows the box first.
