@@ -654,10 +654,12 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 #selectedCount{margin-right:auto;font-weight:600;white-space:nowrap}
 #selectedCount>b{font-weight:inherit;font-variant-numeric:tabular-nums}
 .bulk svg,.bulk>#bulkEnd{display:none}
+.bulk>#bulkMore{min-width:calc(4em + 2*var(--s4))} /* As wide as 加入對話, whose place it takes. */
 /* On a phone what is chosen has the bar of the picture wall, at the bottom. So nothing above the pictures moves when it comes. */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  .bulk:not([hidden]){order:9;top:auto;bottom:calc(var(--s2) - var(--side));flex:none;margin:auto var(--s2) calc(var(--s2) - var(--side));min-height:56px;padding:0 var(--s2);border-radius:28px;box-shadow:var(--lift)}
  .bulk>button{display:grid;place-items:center;flex:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--text)}
+ .bulk>#bulkMore{min-width:44px}
  .bulk>button:disabled{opacity:.35}
  .bulk svg{display:block;width:var(--icon-size);height:var(--icon-size)}
  .bulk>#bulkEnd{display:grid}

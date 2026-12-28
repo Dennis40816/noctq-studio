@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';
 
-const rows = `[...document.querySelectorAll('.context-menu .menu-row')].map(b=>b.textContent)`, open = `!!document.querySelector('.context-menu')`;
-const tools = (p, name) => ({
+export const rows = `[...document.querySelectorAll('.context-menu .menu-row')].map(b=>b.textContent)`, open = `!!document.querySelector('.context-menu')`;
+export const tools = (p, name) => ({
   look: async what => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(150); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `${name}-${what}.png`)); } },
   at: async ([w, h, letters = '']) => { if (w > 900) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters}')`); await sleep(200); },
   // The finger rests on a thing. right: the right button of a mouse there, and whether the page took the press.

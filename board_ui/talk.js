@@ -956,7 +956,7 @@ function createTalk(){
  function choose(){add.open=false;studio.library(true);if(showTrash)el('gallery').click();if(managing)el('manage').click();choosing=true;el('manage').click();}
  function bulk(){
   if(!managing)choosing=false;const b=el('bulkTalk');el('history').classList.toggle('for-talk',choosing);
-  b.hidden=showTrash;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';b.title='加入對話';
+  b.hidden=showTrash||selected.size===1&&!choosing;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';b.title='加入對話';
  }
  el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});

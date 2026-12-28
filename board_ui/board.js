@@ -2981,6 +2981,7 @@ function bulkUI(){
  const list=visibleJobs.filter(eligible);
  barSays('selectVisible',list.length&&list.every(chosenRow)?'全部不選':'全選');
  el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
+ el('bulkMore').hidden=selected.size!==1||!!talk?.choosing(); // The menu of the one that is chosen takes the place of 加入對話, which is a row in it. So no other button moves.
 }
 // A button of the bar for the chosen ones. On a phone it shows its sign, on a computer its words.
 function barSays(id,words,path){
@@ -3011,6 +3012,7 @@ function confirmArchive(ids,archive){
  dlg.returnValue='cancel';dlg.showModal();
 }
 el('bulkAction').onclick=()=>confirmArchive([...selected],!showTrash);
+el('bulkMore').onclick=()=>{const [id]=selected;noctqDesk.dots(el('bulkMore'),id,el('job-'+id));};
 async function changeArchive(ids,archive){
  const res=await fetch('/api/archive',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids,archive}),signal:AbortSignal.timeout(12000)});
  const j=await res.json();if(!res.ok)throw Error(j.error??'變更未完成。');return j;
