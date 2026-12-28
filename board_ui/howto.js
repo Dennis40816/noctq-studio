@@ -60,7 +60,7 @@ const noctqHow=(()=>{
   way(){noctqWays.reset();},
   seed(){by('seedClear').click();},
  };
- const pace=text=>{if(by('setTime').textContent!==text)by('setTime').textContent=text;};
+ const pace=(text,all=false)=>{const box=by('setTime'),now=(all?'全部':'')+text;if(box.textContent===now)return;const whole=document.createElement('i');whole.textContent=all?'全部':'';box.replaceChildren(...all?[whole]:[],text);};
 
  // ---- the sheet: what is chosen most, one press each. The rest of it lies behind the last button of the row.
  function choices(box,list,now,pick){
@@ -115,21 +115,20 @@ const noctqHow=(()=>{
   ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 每張補寫不同內容 幾張',sheet('countMenu'),'怎麼畫'],
   ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],
   ['前後','遮住 遮擋 擋住 重疊 誰在前面 後面 裡面 順序',sheet('placesRow'),'怎麼畫'],
-  ['訓練畫風','LoRA 訓練 試畫',away(()=>by('wayTrain').click()),'選單'],['對話','問模型 聊天',away(()=>by('talkOpen').click()),'選單'],['圖庫','歷史 記錄 搜尋 收藏 資料夾 垃圾桶',away(()=>by('historyToggle').click()),'選單'],['多選','長按 勾選 一次刪除 一起移動 好幾張',away(()=>by('wayPick').click()),'選單'],['同一組放在一起','疊起來 分開 每張一格 group',away(()=>by('historyToggle').click()),'圖庫，搜尋旁邊'],['排隊清單','佇列 等待 取消',away(()=>by('lineOpen').click()),'選單'],
+  ['訓練畫風','LoRA 訓練 試畫',away(()=>by('wayTrain').click()),'選單'],['對話','問模型 聊天',away(()=>by('talkOpen').click()),'選單'],['圖庫','歷史 記錄 搜尋 收藏 資料夾 垃圾桶',away(()=>by('historyToggle').click()),'選單'],['多選','長按 勾選 一次刪除 一起移動 好幾張',away(()=>by('wayPick').click()),'選單'],['同一組放在一起','疊起來 分開 每張一格 group',away(()=>by('historyToggle').click()),'圖庫，搜尋旁邊'],['影片','做影片 動起來 H3 首圖 聲音',Object.assign(away(()=>location.assign('/video')),{gone:()=>!document.documentElement.dataset.video}),'選單'],['排隊清單','佇列 等待 取消',away(()=>by('lineOpen').click()),'選單'],
   ['看圖核對','畫完就檢查 有沒有照做 核對',away(()=>openSettings('drawBox')),'設定，自動做的事'],['沒畫到就再畫一張','自動補畫 幾次 重畫',away(()=>openSettings('drawBox')),'設定，自動做的事'],['壞掉的圖馬上重畫','全黑 雜訊 單色',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['先補寫','打字停下來 預先',away(()=>openSettings('drawBox')),'設定，自動做的事'],['中英對照','翻譯 英文',away(()=>openSettings('drawBox')),'設定，自動做的事'],
   ['模型','語言模型 補寫模型 讀圖 保留多久 顯存 思考強度 下載',away(()=>openSettings('modelBox')),'設定'],['備份','還原 自動備份',away(()=>openSettings('backupBox')),'設定'],['從手機連線','Tailscale 手機 網址',away(()=>openSettings('phoneBox')),'設定'],['動畫','開發用 其他設定',away(()=>openSettings('settingsMore')),'設定'],
   ['圈一塊','局部 選區 遮罩 姿勢 照片的姿勢 只改一部分',away(()=>part('regionPanel')),'改圖時'],['參考圖','第二張圖 參考圖用途 只借風格 改原圖 學畫風 學姿勢 加進去 底圖 固定底圖',away(()=>part('drop1')),'改圖時'],['分析圖片','風格分析 描述 中英分析 分析重點 寫成文字',away(()=>part('insight')),'改圖時'],
-  ['放大精修','放大 變大 高解析',away(()=>deed('previewRefine')),'圖片下方'],['去背','透明 只留主體',away(()=>deed('previewCut')),'圖片的「⋯」'],['延伸畫面','擴圖 外圍 變寬',away(()=>deed('previewExtend')),'圖片的「⋯」'],['從原圖改','重新改',away(()=>deed('previewRoot')),'圖片的「⋯」'],['診斷','改不好 找原因',away(()=>deed('previewDiagnose')),'圖片的「⋯」'],
+  ['放大精修','放大 變大 高解析',away(()=>deed('放大精修')),'圖片的「⋯」'],['去背','透明 只留主體',away(()=>deed('去背')),'圖片的「⋯」'],['延伸畫面','擴圖 外圍 變寬',away(()=>deed('延伸到')),'圖片的「⋯」'],['從原圖改','重新改',away(()=>deed('從原圖改')),'圖片的「⋯」'],['診斷','改不好 找原因',away(()=>deed('診斷')),'圖片的「⋯」'],
  ].map(([name,also,go,where])=>({name,also,go,where}));
  // These need a picture. Without one it says so.
  function part(id){if(!slots[0]){toast('先打開一張圖，或按「加圖片」。');return;}studio.make(true);refsOpen=true;foldRefs();const box=by(id);if(box.localName==='details')box.open=true;}
- function deed(id){
+ function deed(name){
   const j=data.jobs.find(x=>x.id===studio.current()&&x.result);
   if(!j||studio.home()){toast('先打開一張圖。');return;}
   openImagePreview(j,by('moreOpen'),()=>studio.pictures(placeOf(j)));
-  if(by('imagePreviewMenu').contains(by(id)))by('imagePreviewMenu').open=true;
-  by(id).scrollIntoView({block:'nearest'});
+  noctqDesk.large(name);
  }
  function show(text){
   const box=by('findSaid'),found=finds(PLACES.filter(x=>!x.go.gone?.()),text);if(by('findSetting').value!==text)by('findSetting').value=text;

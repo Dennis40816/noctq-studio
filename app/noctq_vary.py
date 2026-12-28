@@ -28,6 +28,15 @@ MOTIFS = ('a few large motifs with space between them', 'many small motifs, clos
           'motifs in loose diagonal rows', 'motifs that overlap a little')
 OTHERS = ('what comes to mind second', 'something pretty that one does not expect first', 'the plainest kind')
 
+# The same choices as somebody reads them below a picture, in the same order.
+FIRST = '照原句'
+NAMES = {CAMERA: ('遠景', '近景', '低角度', '高角度', '平視側面'),
+         LIGHT: ('黃昏', '陰天', '入夜', '正午', '清晨薄霧', '斑駁陽光', '雨後'),
+         SURROUNDINGS: ('周圍有東西', '開闊', '前中後三層'),
+         COLOURS: ('暖色', '冷色', '灰棕加一個亮色', '明亮淺色'),
+         VIEW: ('側面', '斜側面', '略為俯視', '微側的正面', '略為仰視'),
+         MOTIFS: ('大圖案留白', '小圖案密集', '大小混合', '斜向排列', '圖案重疊')}
+
 COLOURED = {None: 'The background, and clothes that the request does not describe, have', 'tile': 'The motifs and the ground have', 'none': 'Clothes that the request does not describe have'}
 
 # What the request says about a line. Then the line is left out, whatever the helper would make of it.
@@ -60,6 +69,26 @@ def _pick(choices, number):
     return choices[(number - 1) % len(choices)]
 
 
+def _fixed(request, style):
+    """Which of the lines the request decides itself. The words of a style can say how the light and the camera are."""
+    return {name: bool(found.search(request) or style is not None and name in ('camera', 'light') and found.search(style)) for name, found in SAYS.items()}
+
+
+def says(number, request, backdrop=None, style=None, most=2):
+    """Short names of where direction() sends picture number, for the page. They tell what the helper was asked for, and not what the picture shows."""
+    if not number:
+        return [FIRST]
+    fixed = _fixed(request, style)
+    if backdrop == 'tile':
+        lines = [MOTIFS]
+    elif backdrop:
+        lines = [] if fixed['camera'] else [VIEW]
+    else:
+        lines = [choices for name, choices in (('camera', CAMERA), ('light', LIGHT), ('surroundings', SURROUNDINGS)) if not fixed[name]]
+    if style is None and not fixed['colours']:
+        lines.append(COLOURS)
+    return [_pick(NAMES[choices], number) for choices in lines[:most]]
+
 
 def wording(number):
     """What the helper is told for picture number of an edit in several pictures, counted from 0."""
@@ -75,7 +104,7 @@ def direction(number, request, backdrop=None, style=None):
     style: its own words can say how the light and the colours are. They count like the request."""
     if not number:
         return ''
-    fixed = {name: bool(found.search(request) or style is not None and name in ('camera', 'light') and found.search(style)) for name, found in SAYS.items()}
+    fixed = _fixed(request, style)
     lines = []
     if backdrop == 'tile':
         lines.append('The motifs: ' + _pick(MOTIFS, number))

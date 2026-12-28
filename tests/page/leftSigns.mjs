@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';
 
-export async function leftSigns({p, control, ollama, shown, make, isle, send}) {
+export async function leftSigns({p, control, ollama, shown, make, isle, send, deedRow}) {
   const wrong = [], shots = process.env.NOCTQ_PAGE_SHOTS;
   const check = async (where, selectors, visible = true) => {
     await sleep(200);
@@ -59,7 +59,7 @@ export async function leftSigns({p, control, ollama, shown, make, isle, send}) {
   await control({steps_delay: .01}); await make('河邊有一盞燈');
   await p.click('#canvasLarge'); await p.until('imagePreview.open');
   await check('picture', ['#previewStar', '#previewRefine', '#previewRedo', '#previewEdit', '#previewSave', '#previewFolder', '#previewDrop']);
-  await p.click('#imagePreviewMenu summary'); await p.click('#previewInfo'); await p.until(shown('#info'));
+  await p.click('#previewDots'); await p.click(await deedRow('previewInfo')); await p.until(shown('#info'));
   await check('information', ['#infoClose']);
   await p.click('#infoClose'); await p.until('imagePreview.open&&!document.querySelector("#info").open');
   await check('returned', ['#previewDrop']);

@@ -185,6 +185,15 @@ test('a training runs for hours beside other work', () => {
   assert.deepEqual([view(world({trained: {...over, failed: true}})).tone, view(drawn({trained: over})).needs.map(r => r.title)], ['need', ['「水墨」練好了']]);
 });
 
+test('a video has the island for itself, or a row beside a picture', () => {
+  const film = {id: 'v1', words: '海浪', state: 'drawing', says: '第 3 / 8 步', share: .375, left: null, gone: 65, stopping: false, src: '', waits: 0}, alone = view(world({film}));
+  assert.deepEqual([alone.kind, alone.say, alone.big, alone.share, alone.stop, alone.sub, alone.what.asked, deeds(alone)], ['film', '做影片', '做影片', .375, true, ['第 3 / 8 步', '已用 1 分 05 秒'], '海浪', ['stop', 'film']]);
+  const known = view(world({film: {...film, left: 200}})); assert.deepEqual([known.say, known.sub[0]], ['剩 3 分', '做影片，第 3 / 8 步']); assert.deepEqual([view(world({film: {...film, stopping: true}})).say, view(world({film: {...film, stopping: true}})).stop], ['停止中', false]);
+  const beside = view(drawn({film: {...film, waits: 2}})); assert.equal(beside.kind, 'draw'); assert.deepEqual(beside.after.map(r => [r.title, r.act?.do ?? r.open]), [['海浪', 'filmStop'], ['還有 2 支影片在排隊', 'line']]); assert.equal(beside.lined, true);
+  const over = {id: 'v1', words: '海浪', state: 'done', error: '', src: '', age: 1}, done = view(world({filmed: over})); assert.deepEqual([done.kind, done.big, done.tone, deeds(done)], ['filmed', '影片做好了', 'run', ['film', 'filmSeen']]);
+  assert.deepEqual([view(world({filmed: {...over, state: 'failed', error: '記憶體不夠。'}})).sub, view(drawn({filmed: over})).needs.map(r => r.title)], [['記憶體不夠。'], ['影片做好了：海浪']]);
+});
+
 test('without the workbench no number goes on', () => {
   const v = view(drawn({lost: 'gone', left: 40})); assert.deepEqual([v.say, v.tone, v.stop, v.step, v.shape.dash, deeds(v)], ['連不上', 'lost', false, '', true, ['retry']]); assert.equal(v.way.every(r => r.state !== 'now' || !r.time), true);
   assert.equal(view(drawn({lost: '工作台正在升級，請稍候。'})).big, '工作台更新中');
@@ -231,6 +240,15 @@ test('a line of the list', () => {
   assert.deepEqual(line(only(broken('a', 60, '已停止', {reference_url: '/image/z', reference_thumb_url: '/thumb/z'})))[1], ['/thumb/z'], 'what it was made from, when there is no result');
   assert.deepEqual(line(only(old('a', 60, {missing: true})))[2], [['原檔不在', true]]);
   assert.equal(line(only(old('a', 60, {prompt: ' '})))[0], '生圖', 'without words the kind is the title');
+});
+
+test('a change names the settings that differ from its base, as the list of steps does, and says each once', () => {
+  const steps = {words: '步數 加速 8 步 → 完整 25 步', short: '完整 25 步'}, size = {words: '尺寸 800 × 600 → 1200 × 900', short: '1200 × 900'};
+  const w = about({changed: j => ({a: [steps, size], b: [steps]})[j.id] ?? []}), a = old('a', 60), b = old('b', 50, {}, {series: 'a'});
+  assert.deepEqual(plain(ui.lineOf(only(a), w)).sub, ['生圖', '完整 25 步', '1200 × 900', '13:59', '20 秒']);
+  assert.deepEqual(plain(ui.lineOf(only(a, b), w)).sub.slice(0, 2), ['生圖 2 張', '完整 25 步'], 'of several only what all of them have');
+  const facts = plain(ui.pastOf(only(a), w)).what.facts;
+  assert.deepEqual(facts.slice(1, 3), [steps.words, size.words]); assert.equal(facts.filter(f => /步/.test(f)).length, 1, facts.join());
 });
 
 test('the day of a task', () => {

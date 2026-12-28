@@ -3,7 +3,7 @@
 window.noctqRead=(()=>{
  const dialog=el('readDialog'),body=el('readBody'),back=el('readBack'),extras=el('readExtras');
  const jobOf=id=>id?data.jobs.find(j=>j.id===id)??data.trash?.find(j=>j.id===id):null;
- let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null;
+ let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null,fromNewest=false; // fromNewest: single pictures are counted as in the large view, where the newest is the first
  const current=()=>jobOf(ids[at]);
  const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
  function show(figure,src,says){
@@ -59,7 +59,7 @@ window.noctqRead=(()=>{
   const more=!!any?.options?.expand||!!any?.options?.typed,said=any?asked(any).trim():'';
   const sent=(o.style_only&&o.style_details||j?.prompt||own||'').trim();
   const main=later&&!own?said:sent||said,both=!!said&&!!sent&&(!later||!!own)&&!automatic&&said!==sent;
-  put(el('readTitle'),(at+1)+' / '+ids.length);
+  put(el('readTitle'),(fromNewest?ids.length-at:at+1)+' / '+ids.length);
   const step=j?.status==='running'&&j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';
   show('readBase',any?.reference_thumb_url||any?.reference_url||'','底圖');
   show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');
@@ -91,8 +91,8 @@ window.noctqRead=(()=>{
   at=index;panel(false);noctqWords.reset();requestKey='';draw();body.scrollTop=0;
   if(document.activeElement?.disabled)back.focus({preventScroll:true});
  }
- function open(list,id,place=-1){
-  ids=list.length?list:[id];
+ function open(list,id,place=-1,down=false){
+  ids=list.length?list:[id];fromNewest=down;
   batch=ids.includes('')&&ids.some(x=>x&&data.batch?.ids.includes(x))?data.batch.id:'';
   select(place>=0&&place<ids.length?place:Math.max(0,ids.indexOf(id)));
   if(!dialog.open){
@@ -125,7 +125,7 @@ window.noctqRead=(()=>{
    }else{
     // A standalone picture follows the same strip as the canvas, within its folder.
     const alone=job.result&&!job.archived_at&&!job.missing&&size<=1&&members.length===1;
-    open(alone?studio.pictures(place).map(x=>x.id).reverse():members,job.id);
+    open(alone?studio.pictures(place).map(x=>x.id).reverse():members,job.id,-1,!!alone);
     if(size>members.length){
      const opened=ids;
      void wholeFamily(family,place).then(()=>{
@@ -171,7 +171,7 @@ window.noctqRead=(()=>{
   const go=()=>{row.scrollIntoView({block:'start'});row.querySelector('summary')?.focus({preventScroll:true});}; // A row gets its text only when it opens, and there is no room to scroll before that.
   if(row.open)go();else{row.addEventListener('toggle',go,{once:true});row.open=true;}
  };
- el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,()=>ids.map(jobOf).filter(Boolean));
+ el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,Object.assign(()=>ids.map(jobOf).filter(Boolean),{fromNewest}));
  el('readAll').onclick=()=>{
   const all=[...noctqWords.parts.map(p=>[p.name,p.text]),['不要出現',el('readAvoidRow').hidden?'':el('readAvoid').textContent],['實際送出',el('readSentAll').hidden?'':el('readSent').textContent]].filter(p=>p[1]);
   void copy(all.length>1?all.map(([name,text])=>name+'：\n'+text).join('\n\n'):all[0]?.[1]??el('readText').textContent,'已複製這張全部的字。');

@@ -600,6 +600,7 @@ class Writing(unittest.TestCase):
                 self.assertEqual([self.ways(r['id']) for r in rows],
                                  [[(t, [t], False, False), *([(m, [], True, False)] if n == at else [])] for n, (t, m) in enumerate(zip(texts, mine))])
                 self.assertEqual({s['shared'] for r in rows for s in self.record(r['id']) if s['kind'] == 'words'}, {0}, 'and none has the words of another one')
+                self.assertEqual([bool(r['options'].get('apart')) for r in rows], [n != at for n in range(3)], 'what was asked of a text is said below its picture, as long as the text is that one')
 
     def test_a_change_of_an_older_version_names_that_one(self):
         self.engine(answer=LONG)

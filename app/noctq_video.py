@@ -13,6 +13,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import html
 import io
 import json
 import logging
@@ -34,6 +35,7 @@ import noctq_comfy
 import noctq_dummy
 import noctq_helper
 import noctq_louder
+import noctq_names
 import noctq_reel
 import noctq_stop
 import noctq_story
@@ -861,10 +863,18 @@ async def posed(data):
     return noctq_act.keys(said, seconds, ratio, rows)
 
 
+def readers():
+    """The two models that can read the description, by the names of their files. The short names when they are different."""
+    files = [CONFIG.video_models[key] if CONFIG.video_models.get(key) else '' for key in ('clip', 'clip_free')]
+    short = [noctq_names.file_name(file) for file in files]
+    return short if short[0] != short[1] else [noctq_names.last_part(file).removesuffix('.safetensors') for file in files]
+
+
 def render():
     source = (WEB / 'video.html').read_text('utf-8')
-    tag = str(max(int((WEB / name).stat().st_mtime) for name in FILES))
-    return (source.replace('{{assets}}', tag).replace('{{free}}', '1' if CONFIG.video_models.get('clip_free') else '')
+    tag = str(max(int((WEB / name).stat().st_mtime) for name in (*FILES, 'board.css', 'menu.js', 'windows.js')))
+    names = readers()
+    return (source.replace('{{assets}}', tag).replace('{{reader}}', html.escape(names[0])).replace('{{free-reader}}', html.escape(names[1])).replace('{{free}}', '1' if CONFIG.video_models.get('clip_free') else '')
             .replace('{{control}}', '1' if control_model() else '').replace('{{grow}}', '1' if CONFIG.video_models.get('grow') and CONFIG.video_models.get('lora') else ''))
 
 

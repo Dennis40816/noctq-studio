@@ -217,6 +217,7 @@ class BoardFlow(unittest.TestCase):
         self.assertIn('The camera is far away', second)
         for job in self.main.call('/api/jobs')[1]['jobs'][:3]:
             self.assertEqual((job['options']['expanded'], 'vary' in job['options'], 'expand' in job['options']), (True, False, False))
+        self.assertEqual([job['options']['apart'] for job in reversed(self.main.call('/api/jobs')[1]['jobs'][:3])], [['照原句'], ['遠景', '黃昏'], ['近景', '陰天']], 'the page says it below each of them')
 
     def test_words_that_were_read_belong_to_the_first_picture_of_a_batch(self):
         self.main.control(writer=self.ANOTHER)
@@ -249,7 +250,7 @@ class BoardFlow(unittest.TestCase):
             self.assertNotIn('The camera is', told, 'nothing else is left open')
         jobs = [j['options'] for j in self.main.call('/api/jobs')[1]['jobs'][:3]]
         self.assertEqual([bool(o.get('expanded')) for o in jobs], [True, True, False])
-        self.assertFalse(any(k in o for o in jobs for k in ('vary', 'expand', 'first')))
+        self.assertFalse(any(k in o for o in jobs for k in ('vary', 'expand', 'first', 'apart')), 'of an edit only the wording differs')
         self.main.submit(prompt='換成紅色', upload=png(picture()), expand=True, count=2)
         self.batch_end()
         self.assertEqual(len(set(self.words_of('換成紅色', 2))), 1, 'without the choice both have the same words')
@@ -1619,6 +1620,7 @@ class Helpers(unittest.TestCase):
             self.assertEqual({(j['status'], j['options'].get('typed'), 'expand' in j['options'], 'vary' in j['options'], 'line' in j['options']) for j in made[jid] if j['options'].get('typed')}, {('done', text, False, False, False)})
             self.assertEqual(len({j['prompt'] for j in made[jid]}), len(made[jid]), 'words of its own for every picture')
             self.assertEqual(len({j['options']['seed'] for j in made[jid]}), len(made[jid]))
+            self.assertEqual([j['options'].get('apart') for j in reversed(made[jid])], [None] * 2 if jid == edit else [['照原句'], ['遠景', '黃昏'], ['近景', '陰天']][:len(made[jid])])
         self.assertFalse([j for jid in (second, edit) for j in made[jid] if 'write' in j['result']['timing']])
 
     def test_a_batch_in_line_writes_the_rest_when_it_is_its_turn(self):

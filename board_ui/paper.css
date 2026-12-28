@@ -118,7 +118,7 @@
 :is([data-view=home],.making):not(.wide) #form:has(#writeFirst:not([hidden])) .tools>#submit:not(.says){grid-column:5}
 :is([data-view=home],.making):not(.wide) #form:has(#submit.says) #writeFirst{display:none!important}
 #writeFirst.idle{color:var(--dim)}
-@container(max-width:62px){#setOpen>#setWords{display:none}#setOpen>#ratioMark{display:block!important;grid-area:1/1/2/5;justify-self:center}#setOpen>#setTime{grid-column:1/5}} /* The shape says it where the words would be cut. */
+@container(max-width:62px){#setOpen>#setWords{display:none}#setOpen>#ratioMark{display:block!important;grid-area:1/1/2/5;justify-self:center}#setOpen>#setTime{grid-column:1/5}#setTime>i{display:none}} /* The shape says it where the words would be cut, and the time stands without the word for the whole set. */
 /* A narrow phone has no room for one more. The pen has the place of the styles there while it has something to do, and they are in the settings as well. */
 @media(max-width:345px){
  :is([data-view=home],.making):not(.wide)>.composer>#form:has(#writeFirst){grid-template-columns:auto auto minmax(0,1fr) auto}

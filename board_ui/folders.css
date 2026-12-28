@@ -16,7 +16,7 @@
 .folder-count{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #folderEdit svg{stroke-width:3;stroke-linecap:round}
 #foldersOpen{flex:none}
-:is(#folderEdit,#trash,#keys,#reload){flex:none}
+:is(#folderEdit,#trash,#reload){flex:none}
 #trash #trash-count{margin-left:0}
 .job-place{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;padding:0;font-size:13px}
 .job-place svg{width:15px;height:15px}
@@ -41,9 +41,6 @@
 .folder-tile:disabled .folder-cover{opacity:.45}
 .folder-new{display:flex;gap:var(--s2);flex:none}
 .folder-new .button{flex:none}
-.folder-edit{display:grid;gap:var(--s4)}
-.folder-edit label{font-weight:600}
-.folder-edit .actions{justify-content:space-between}
 
 .batch-places{align-self:center;min-width:0;flex-wrap:wrap}
 .batch-places>button{display:flex;gap:var(--s1);max-width:100%;align-items:center}
@@ -71,9 +68,3 @@
  .folder-dialog[open]{margin:auto;max-height:calc(100dvh - 2*var(--s2))}
  .folder-grid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
 }
-@media(max-width:520px){
- .bulk:has(>#bulkFolder:not([hidden])){display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);padding:var(--s2)}
- .bulk #selectedCount{margin:0}
- .bulk:has(>#bulkFolder:not([hidden])) #selectVisible{justify-self:end}
-}
-

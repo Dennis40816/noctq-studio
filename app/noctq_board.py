@@ -64,6 +64,7 @@ import noctq_steps
 import noctq_stop
 import noctq_styles as styles
 import noctq_underway as underway
+import noctq_vary
 import noctq_writing
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, is_short, point_out, restyle, revise, span
 from noctq_gpu import LEASE, OUTSIDE, GpuAdmissionError, image_slot, keep_warm, release_memory
@@ -598,6 +599,11 @@ def own_details(opts, prompt, pictures=(), number=0, others=(), asked=None):
     return noctq_each.of_its_own(write, opts['seed'], number, () if read else others, fixed_words(opts, asked if change else prompt), Unchanged)
 
 
+def shown_as(opts, prompt, number, tries, same, pictures=()):
+    """What the page says below this one of several pictures, see noctq_vary.says(), or None. tries, same: as own_details() returns them. Nothing that draws reads it."""
+    return None if same or pictures or opts.get('style_only') else noctq_vary.says(number + tries * noctq_each.TURNS, prompt, opts.get('backdrop'), (opts.get('style') or {}).get('text'))
+
+
 def nearly_same(tries):
     return f"這份字和同一批的另一張幾乎一樣，{f'再寫 {tries} 次還是很像，' if tries else ''}所以照樣畫了。"
 
@@ -607,8 +613,9 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
 
     others: the texts of the other pictures of the batch, when each one gets words of its own."""
     del opts['expand']
-    opts.pop('avoid_after', None)
-    vary, alone = opts.pop('vary', None), opts.get('style_only')
+    for key in ('avoid_after', 'apart'):
+        opts.pop(key, None)
+    vary, alone, given = opts.pop('vary', None), opts.get('style_only'), None
     try:
         text, tries, same = own_details(opts, prompt, pictures, number, others) if vary else (details_for(opts, prompt, pictures, number), 0, False)
         given = opts.pop('first', None) and not number
@@ -632,6 +639,13 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
     if opts.get('typed'):
         opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
     opts.update(expanded=True, typed=opts.get('typed') or prompt)
+    version = given and version_of(opts)
+    if version:
+        name = noctq_writing.names(version).get('0')
+    else:
+        name = vary and not {'hint', 'write_note'} & opts.keys() and shown_as(opts, prompt, number, tries, same, pictures)
+    if name:
+        opts['apart'] = name
     return text, text
 
 
@@ -652,7 +666,7 @@ def words_in(written):
     return written.get('style_details') or written['prompt'] if written.get('style_only') else written['prompt']
 
 
-WRITTEN = 'expanded', 'typed', 'composed', 'style_details', 'same_note', 'avoid_after'  # What put_details() says about one text that was written before its picture begins.
+WRITTEN = 'expanded', 'typed', 'composed', 'apart', 'style_details', 'same_note', 'avoid_after'  # What put_details() says about one text that was written before its picture begins.
 
 
 def write_details(jid, opts, prompt, pictures=(), clock=None):
@@ -779,7 +793,7 @@ def written_words(name, opts):
     return {'prompt': name, **{k: opts[k] for k in WRITTEN if k in opts}, **({'style_only': True} if opts.get('style_only') else {})}
 
 
-AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed', 'apart'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
 
 
 def seen_by(opts, reference):
@@ -1635,7 +1649,8 @@ def later_words(texts, opts, prompt, left, version=None):
         return {'prompt': text, 'expanded': True, 'typed': opts.get('typed') or prompt, **({'composed': prompt} if opts.get('typed') else {})}
     alike = noctq_writing.still_alike((version or {}).get('alike'), [opts.get('first'), *texts], fixed_words(opts, prompt))
     late = {'avoid_after': True} if avoids_more(opts, version) else {}
-    return [text and {**shape(text), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **late} for n, text in enumerate(texts[:left], 1)]
+    names = noctq_writing.names(version)
+    return [text and {**shape(text), **({'apart': names[str(n)]} if str(n) in names else {}), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **late} for n, text in enumerate(texts[:left], 1)]
 
 
 def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False, plan=None):
@@ -2140,7 +2155,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'paper.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'paper.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'record.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'versions.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'paper.css', 'menu.js', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'paper.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'films.js', 'change.js', 'board.js', 'versions.js', 'draft.js', 'drops.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'record.js', 'read.js', 'curve.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 

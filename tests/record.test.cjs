@@ -73,11 +73,11 @@ test('a diagnosis gets the story of each version once, and the rules once', () =
   const one = {written: {by: 'Qwen4', asked: 2, unused: 1}, taken: ['垂著的手'], extra: ['畫面中必須清楚看到：書。'], choices: ['步數：加速 8 步（你選了加速）'], missed: [['書', 'no'], ['月亮', 'yes']]};
   const found = {records: {a: one, b: one, c: {choices: ['步數：完整 25 步']}}, rules: [{name: '寫新圖的規則', text: '測試的指示', used: ['a', 'b']}, {name: '不在這裡', text: '別的', used: ['x']}]};
   const versions = [{id: 'a', tag: '1'}, {id: 'b', tag: '2'}, {id: 'c', tag: '4'}, {id: 'd', tag: '5'}], text = ui.originText(found, versions);
-  assert.ok(text.includes('版本 1、2\n補寫：Qwen4，問了 2 次，其中 1 次沒有採用。\n工作台從補寫拿掉的：「垂著的手」\n送出時多加的：「畫面中必須清楚看到：書。」\n決定：步數：加速 8 步（你選了加速）。'), text);
+  assert.ok(text.includes('第 1、2 張\n補寫：Qwen4，問了 2 次，其中 1 次沒有採用。\n工作台從補寫拿掉的：「垂著的手」\n送出時多加的：「畫面中必須清楚看到：書。」\n決定：步數：加速 8 步（你選了加速）。'), text);
   // Letters that were compared are no fact about the meaning, so they stand by themselves.
-  const [facts, letters] = text.split('【漏掉的東西有沒有寫到】'); assert.ok(facts.includes('這是工作台記下的事實') && !facts.includes('月亮')); assert.ok(letters.includes('所以這一段不是事實') && letters.includes('版本 1、2：書，沒有找到同樣的字；月亮，有同樣的字。'), letters);
+  const [facts, letters] = text.split('【漏掉的東西有沒有寫到】'); assert.ok(facts.includes('這是工作台記下的事實') && !facts.includes('月亮')); assert.ok(letters.includes('所以這一段不是事實') && letters.includes('第 1、2 張：書，沒有找到同樣的字；月亮，有同樣的字。'), letters);
   assert.ok(ui.originText({records: {a: {unseen: true}}}, versions).includes('看圖核對沒有結果。'));
-  assert.ok(text.includes('版本 4\n決定：步數：完整 25 步。') && !text.includes('版本 5')); assert.ok(text.includes('〈寫新圖的規則〉用在版本 1、2\n測試的指示') && !text.includes('別的'));
+  assert.ok(text.includes('第 4 張\n決定：步數：完整 25 步。') && !text.includes('第 5 張')); assert.ok(text.includes('〈寫新圖的規則〉用在第 1、2 張\n測試的指示') && !text.includes('別的'));
   const short = ui.originText(found, versions, false); assert.ok(!short.includes('測試的指示') && !short.includes('補寫的指示')); assert.equal(ui.originText(null, versions), ''); assert.equal(ui.originText({records: {}}, versions), '');
   // What is kept has the mark, and what is sent has the text. Without a record nothing is left of it.
   const kept = '前面\n\n' + ui.ORIGIN_MARK + '\n\n後面'; assert.equal(ui.withOrigin(kept, '花了 $& 元'), '前面\n\n花了 $& 元\n\n後面'); assert.equal(ui.withOrigin(kept, ''), '前面\n\n後面'); assert.equal(ui.withOrigin('沒有記號', 'x'), '沒有記號');
@@ -87,7 +87,7 @@ test('rules that are nearly the same go to the model once, with the lines that d
   const base = Array.from({length: 12}, (_, n) => `第 ${n + 1} 條：這是一條測試用的指示。`), rule = (name, chars, used) => ({name, text: [...base, `長度：寫 ${chars} 字。`].join('\n'), used});
   const ids = ['a', 'b', 'c', 'd'], found = {records: Object.fromEntries(ids.map(id => [id, {choices: ['步數：完整 25 步']}])), rules: [rule('寫新圖的規則', 100, ['a']), rule('寫新圖的規則', 200, ['b']), rule('寫新圖的規則', 100, ['c']), {name: '寫新圖的規則', text: '完全不同的一份。', used: ['d']}, {name: '改圖的規則', text: base.join('\n'), used: ['a']}]};
   const text = ui.originText(found, ids.map((id, n) => ({id, tag: String(n + 1)}))), count = part => text.split(part).length - 1;
-  assert.equal(count('第 5 條'), 2, 'one whole copy for each name'); assert.ok(text.includes('〈寫新圖的規則〉用在版本 1、3\n第 1 條'), 'the very same text is told of both versions');
-  assert.ok(text.includes('〈寫新圖的規則〉用在版本 2時，只有這幾行不同：\n長度：寫 200 字。\n') || text.includes('〈寫新圖的規則〉用在版本 2 時，只有這幾行不同：\n長度：寫 200 字。'), text); assert.ok(!text.includes('沒有這幾行'), 'a line that was only changed is not told as missing');
-  assert.ok(text.includes('〈寫新圖的規則〉用在版本 4\n完全不同的一份。'), 'one that has little in common stays whole');
+  assert.equal(count('第 5 條'), 2, 'one whole copy for each name'); assert.ok(text.includes('〈寫新圖的規則〉用在第 1、3 張\n第 1 條'), 'the very same text is told of both versions');
+  assert.ok(text.includes('〈寫新圖的規則〉用在第 2 張時，只有這幾行不同：\n長度：寫 200 字。'), text); assert.ok(!text.includes('沒有這幾行'), 'a line that was only changed is not told as missing');
+  assert.ok(text.includes('〈寫新圖的規則〉用在第 4 張\n完全不同的一份。'), 'one that has little in common stays whole');
 });

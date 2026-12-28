@@ -58,6 +58,7 @@ class Writing:
         self.result = None  # The version, or None when nothing came of it.
         self.texts = []  # What is ready of a set.
         self.alike = {}  # {number: how often it was written again} of those that are nearly another one all the same.
+        self.apart = {}  # {number: short names} of what each text of a set was asked to show, for the page.
         self.spent = 0  # Seconds that the model needed.
         self.failed = None  # Why a set has no more texts than these.
 
@@ -148,6 +149,12 @@ def still_alike(alike, texts, fixed):
             and noctq_each.alike(texts[int(n)], [t for m, t in enumerate(texts) if t and m != int(n)], fixed)} if isinstance(alike, dict) else {}
 
 
+def names(version, texts=None):
+    """{number: short names} of what the texts of a version were asked to show. texts: only of those that still stand there as they are in the version."""
+    found, there = (version or {}).get('apart') or {}, (version or {}).get('texts') or []
+    return found if texts is None else {n: said for n, said in found.items() if int(n) < min(len(there), len(texts)) and there[int(n)] == texts[int(n)]}
+
+
 def of_jobs(c, ids):
     """The sheets that these pictures name."""
     found = set()
@@ -225,7 +232,7 @@ def mount_writing(app, board):
                         theirs['style_details'] = prompt
                     try:
                         if len(prompts) > 1:  # Every picture of the set gets words of its own, also when a change makes them alike.
-                            keep_one(w, n, board.own_details(theirs, prompt, names, n, [t for t in texts if t], asked))
+                            keep_one(w, n, board.own_details(theirs, prompt, names, n, [t for t in texts if t], asked), None if asked or names else theirs, sentence)
                         else:
                             texts[n] = board.details_for(theirs, prompt, names)
                     except Unchanged as exc:
@@ -240,11 +247,13 @@ def mount_writing(app, board):
             w.since = None
             clear_staged(uid)
 
-    def keep_one(w, n, found):
-        """found: as own_details() returns it."""
+    def keep_one(w, n, found, opts, sentence):
+        """found: as own_details() returns it. opts: None for a change, which is asked the same for every text."""
         w.texts[n], tries, same = found
         if same:
             w.alike[str(n)] = tries
+        elif opts and (said := board.shown_as(opts, sentence, n, tries, same)):
+            w.apart[str(n)] = said
 
     def cut_off(w, n, prompt, opts, sentence):
         """What a stop leaves of this text, or None: whole sentences of it, or else the whole text that was only too near another one."""
@@ -257,7 +266,7 @@ def mount_writing(app, board):
             w.alike[str(n)] = tries
         return text
 
-    async def from_ahead(w, key, opts, count):
+    async def from_ahead(w, key, opts, count, sentence):
         """The words that were written while he typed, also when they are still on their way."""
         ahead, texts = board.ahead, w.texts
         if not key or ahead.seed(key) is None:
@@ -275,7 +284,7 @@ def mount_writing(app, board):
         ahead.give(key)
         for n in range(count):
             if found := ahead.take(key, (opts['seed'] + n) % 2**32):
-                keep_one(w, n, found)
+                keep_one(w, n, found, opts if count > 1 else None, sentence)
                 w.live.at = n
                 w.live.settled(texts[n])
 
@@ -304,7 +313,7 @@ def mount_writing(app, board):
             await my_turn(w)
             try:
                 noctq_stop.check()
-                await from_ahead(w, key, opts, len(prompts))
+                await from_ahead(w, key, opts, len(prompts), prompt)
                 if any(p is not None and t is None for p, t in zip(prompts, w.texts)):
                     noctq_stop.check()
                     await board.clear_way(key=None)  # What the workbench does by itself makes way. A picture that somebody asked for does not, so this one stands in the line.
@@ -329,7 +338,7 @@ def mount_writing(app, board):
         if any(texts):  # What is there of a set stays, and the version says why there is no more.
             if stayed := [n for n, (text, before) in enumerate(zip(texts, prompts)) if edits and before and not text]:  # A change of several texts that got only so far. The others are still those that he has read.
                 texts, told = [text or before for text, before in zip(texts, prompts)], {'stayed': stayed}
-            told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'failed': failed} if failed else {}), **({'alike': w.alike} if w.alike else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
+            told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'failed': failed} if failed else {}), **({'alike': w.alike} if w.alike else {}), **({'apart': w.apart} if w.apart else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
             try:
                 w.result = await asyncio.to_thread(keep, board, w.sheet, w.id, {**body, **told, 'how': how, 'texts': texts})
                 end = {'done': w.result}
@@ -464,6 +473,8 @@ def mount_writing(app, board):
         body = {k: b[k] for k in ('sentence', 'typed', 'how', 'hint', 'from', 'helper', 'think', 'style', 'seed', 'base', 'look', 'avoid', 'whole', 'places', 'seconds', 'rounds') if b.get(k) is not None}
         if alike := still_alike(b.get('alike'), texts, b['sentence']):  # A change by hand may have made two of them different.
             body['alike'] = alike
+        if apart := names(await asyncio.to_thread(stored, body['from']) if isinstance(body.get('from'), str) else None, texts):
+            body['apart'] = apart
         return board.reply(await asyncio.to_thread(keep, board, sheet, id, {**body, 'texts': texts}))
 
     async def sent(req):
