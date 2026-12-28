@@ -72,8 +72,8 @@ const noctqMenu=(()=>{
   if(!node.children.length)return;
   node.addEventListener('pointerdown',e=>e.stopPropagation()); // What stands behind it does not take the press for one beside itself, and stays open.
   menu=node;spot=spotOf(at);from=focused&&focused!==document.body?focused:at;place=e&&(e.clientX||e.clientY)?{x:e.clientX,y:e.clientY}:{at,beside};opened=performance.now();
-  // A window makes everything outside it deaf, so the menu goes into the one on top.
-  ([...document.querySelectorAll('dialog[open]')].at(-1)??document.body).append(node);
+  // A window makes everything outside it deaf, so the menu goes into the one that the thing stands in. Which of two open windows is on top cannot be told from their order in the page.
+  (at.closest?.('dialog[open]')??document.body).append(node);
   window.noctqPulls?.(node,()=>menu===node&&isSheet(),()=>close(true)); // A pull downwards closes the sheet, see windows.js.
   if(coarse.matches&&window.CloseWatcher){const ear=back=new CloseWatcher();ear.onclose=()=>{if(back===ear){back=null;close(true);}};}
   shape();lay();node.querySelector('.menu-row:not(:disabled)')?.focus({preventScroll:true});
