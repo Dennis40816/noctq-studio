@@ -3481,7 +3481,11 @@ const flows = {
     await p.until(`document.querySelector('#purgeDialog').open`); assert.equal(await p.run(text('#purgeTitle')), '永久刪除垃圾桶裡的 1 張圖？');
     await tidy('purge');
     await p.click('#purgeConfirm');
-    await p.until(`!data.trash_count`, 'the trash is empty');
+    await p.until(`!data.trash_count`, 'the trash is empty'); await p.until(shown('#toast')); assert.equal(await p.run(text('#toastText')), '已永久刪除 1 張圖。', 'no file is left, so none is spoken of');
+    // A picture that was changed is still in use. Its file stays, and the message says so.
+    const post = (at, body) => p.run(`fetch(${JSON.stringify(at)},{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(${body})}).then(r=>r.status)`);
+    assert.equal(await post('/api/jobs', `{prompt:'at night',preset:'draft',previous:data.jobs.at(-1).id}`), 202); await p.until(`!data.active&&data.jobs.length===3&&!!data.jobs[0].result`, 'the change'); await post('/api/archive', `{ids:[data.jobs.at(-1).id],archive:true}`); await p.until(`data.trash_count===1&&document.querySelectorAll('#jobs .job').length===1`, 'its base is in the trash');
+    await p.click('#jobs .job .archive-row[aria-label^=永久刪除]'); await p.until('purgeDialog.open'); assert.equal(await p.run(text('#purgeTitle')), '永久刪除這張圖？'); await p.click('#purgeConfirm'); await p.until(`!data.trash_count&&/永久刪除/.test(${text('#toastText')})`); assert.equal(await p.run(text('#toastText')), '已永久刪除 1 張圖。1 個圖檔沒有刪掉，還在輸出資料夾。'); await tidy('a file that stays'); await p.run('hideToast()');
     await p.click('#gallery');
     await p.press(300, 300);
     assert.equal(await p.run(shown('#history')), false, 'a click outside closes the library');
