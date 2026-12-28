@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
-const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, linesOf, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach, foundWords})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
+const ui = vm.runInNewContext(pure + '\n;({differenceOf, growthOf, around, together, linesOf, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach, foundWords})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ
@@ -53,6 +53,20 @@ test('what covers most of it is much, another picture is whole', () => {
   assert.equal(is(scene(), scene(box(30, 20, 200, 160, [200, 40, 40]))).kind, 'much');
   assert.equal(is(scene(), scene(() => [250, 250, 250])).kind, 'whole');
 });
+test('the same thing in another size is told, and nothing else is called larger', () => {
+  // On a wall and a table. A mug: a light body with a dark band and a red dot, size times as large, on the same foot. A plain box, and a disc.
+  const calm = more => scene((x, y) => more?.(x, y) ?? (y > 110 ? [150, 100, 60] : [200, 185, 160])), body = [235, 230, 225];
+  const mug = (size, dx = 0, colour = c => c) => (x, y) => { const u = (x - 120 - dx) / size, v = (y - 150) / size; return Math.abs(u) < 24 && v < 0 && v > -60 ? colour(v > -34 && v < -22 ? [40, 40, 60] : (u - 8) ** 2 + (v + 46) ** 2 < 36 ? [200, 40, 40] : body) : null; };
+  const plain = (size, high = size, c = body) => (x, y) => Math.abs(x - 120) < 24 * size && y < 150 && y > 150 - 60 * high ? c : null, disc = (size, c = [235, 60, 40]) => (x, y) => (x - 120) ** 2 + (y - 100) ** 2 < (26 * size) ** 2 ? c : null;
+  const smooth = p => { const o = p.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) for (let c = 0; c < 3; c++) { let n = 0; for (let v = -W; v <= W; v += W) for (let u = -1; u < 2; u++) n += p[(y * W + x + u + v) * 4 + c]; o[(y * W + x) * 4 + c] = n / 9; } return o; }; // As soft() does, which is slow in here.
+  const box = (a, b) => { let x = W, y = H, X = 0, Y = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i]) { const u = i / 4 % W, v = (i / 4 - u) / W; x = u < x ? u : x; y = v < y ? v : y; X = u > X ? u : X; Y = v > Y ? v : Y; } return {x: x / W, y: y / H, w: (X + 1 - x) / W, h: (Y + 1 - y) / H}; };
+  const grown = (a, b, A = smooth(calm(a)), B = smooth(calm(b))) => ui.growthOf(A, B, W, H, box(A, B)), near = (n, want) => assert.ok(Math.abs(n / want - 1) < .08, n + ' and not ' + want);
+  for (const size of [.6, .8, 1.2, 1.5]) { near(grown(mug(1), mug(size)), size); near(grown(plain(1), plain(size)), size); near(grown(disc(1), disc(size)), size); } near(grown(mug(1), mug(1.2, 9)), 1.2);
+  const dye = ([r, g, b]) => [b * .4, r * .5, g];
+  for (const [name, a, b] of [['moved', mug(1), mug(1, 14)], ['far away now', mug(1), mug(1, 40)], ['new', undefined, mug(1)], ['gone', mug(1), undefined], ['a plain one is gone', plain(1), undefined], ['in another colour', mug(1), mug(1, 0, dye)], ['larger and in another colour', mug(1), mug(1.4, 0, dye)], ['another thing', plain(1), disc(1, body)], ['only its lower half', plain(1), plain(1, .5)], ['only taller', plain(1), plain(1, 1.5)], ['as it was', mug(1), mug(1)]]) assert.equal(grown(a, b), 1, name);
+  // As the page measures it, and in its words.
+  assert.match(ui.foundWords(is(calm(mug(1)), calm(mug(1.25)))), /^畫面中間約 \d+% 的範圍變了，中間的東西放大了約 2[3-7]%$/); assert.match(ui.foundWords({...is(calm(mug(1)), calm(plain(.8, .8))), grown: .8}), /，中間的東西縮小了約 20%$/);
+});
 test('the frame holds the whole place and stays in the picture', () => {
   for (const p of [{x: 0, y: 0, w: .05, h: .6}, {x: .9, y: .9, w: .1, h: .1}, {x: .2, y: .4, w: .7, h: .1}]) {
     const q = ui.around(p, .8);
@@ -75,6 +89,8 @@ test('a reader who sees no frame is told how much is another one now, and where'
   assert.deepEqual(['none', 'tone', 'whole', 'many'].map(kind => ui.foundWords({kind, places: []})), ['看不出改變', '只有色調或明暗變了', '整張都變了', '很多小地方不同']);
   // As it comes out of two pictures: a thing that is new, and all of it lighter.
   assert.match(ui.foundWords(is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30]), 0, 12))), /^畫面中間約 \d+% 的範圍變了，整張的色調或明暗也變了$/);
+  // And the thing there, when it is the same one in another size.
+  assert.equal(ui.foundWords({kind: 'places', places: [{x: .2326, y: .36, w: .4186, h: .64}, {x: 0, y: .9, w: .2, h: .1}], grown: 1.21, tone: true}), '畫面中間約 27%、左下約 2% 的範圍變了，中間的東西放大了約 21%，整張的色調或明暗也變了');
   // Nothing is claimed that was not measured.
   for (const none of [null, undefined, {kind: 'apart', places: []}]) assert.equal(ui.foundWords(none), '');
 });
