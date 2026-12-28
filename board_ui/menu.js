@@ -144,7 +144,7 @@ const noctqMenu=(()=>{
   e.preventDefault();e.stopImmediatePropagation();
  },true);
  // A window that closes takes the menu along.
- document.addEventListener('close',e=>{if(menu&&e.target.contains?.(menu))close();},true);
+ document.addEventListener('close',e=>{if(menu&&!e.target.open&&e.target.contains?.(menu))close();},true); // It is told a moment later, and the window may be open again.
 
  // ---- a name is asked in a small window, #nameDialog of the page. save(name) tells what is wrong with it, or nothing.
  const node=id=>document.getElementById(id);

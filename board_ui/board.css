@@ -1079,7 +1079,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 /* A long list in a low window of a computer: two columns. */
 .menu-choices{display:flex;flex-wrap:wrap;gap:var(--s2);padding:var(--s1) var(--s2)}
 .menu-choices>span{flex:1 0 100%;font-size:13px;color:var(--dim)}
-.menu-choices>.menu-row{flex:1 0 44px;max-width:88px;justify-content:center;padding:0;background:var(--hover)}
+.menu-choices>.menu-row{flex:1 0 36px;max-width:88px;justify-content:center;padding:0;background:var(--hover)}
 .menu-choices>.menu-row:is(:hover,:focus-visible){background:var(--press)}
 .context-menu.in-two{grid-template-columns:repeat(2,auto);column-gap:var(--s2);max-width:min(480px,calc(100vw - 16px))}
 .in-two>:is(hr,.only-tells,.menu-choices){grid-column:1/-1}
@@ -1092,6 +1092,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .as-sheet>.menu-row.only-tells{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:var(--s2);min-height:24px;padding:0;color:var(--dim);opacity:1;cursor:default}
 .as-sheet>.menu-row.only-tells svg{width:18px;height:18px}
 .as-sheet>.menu-choices{grid-column:1/-1;align-items:center;padding:0}
+.as-sheet>.menu-choices>.menu-row{flex-basis:44px}
 @media(min-width:380px){.as-sheet>.menu-choices>span{flex:none}}
 .as-sheet>hr{grid-column:1/-1;margin:0 var(--s2)}
 @media(min-width:700px) and (max-height:760px){.context-menu.as-sheet{grid-template-columns:repeat(8,minmax(0,1fr));width:min(100%,720px)}}
