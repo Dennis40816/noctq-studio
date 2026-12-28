@@ -122,7 +122,7 @@
 :is([data-view=home],.making):not(.wide) #form:has(#writeFirst:not([hidden])) .tools>#submit:not(.says){grid-column:5}
 :is([data-view=home],.making):not(.wide) #form:has(#submit.says) #writeFirst{display:none!important}
 #writeFirst.idle{color:var(--dim)}
-@container(max-width:62px){#setOpen>#setWords{display:none}#setOpen>#ratioMark{display:block!important;grid-area:1/1/2/5;justify-self:center}#setOpen>#setTime{grid-column:1/5}} /* The shape says it where the words would be cut. */
+@container(max-width:62px){#setOpen>#setWords:not([data-change]){display:none}#setOpen>#ratioMark:has(~#setWords:not([data-change])){display:block!important;grid-area:1/1/2/5;justify-self:center}#setOpen>:is(#setWords,#setTime){grid-column:1/5}} /* The shape says it where the words would be cut. A change keeps one part of them, see fitLine(). */
 /* A narrow phone has no room for one more. The pen has the place of the styles there while it has something to do, and they are in the settings as well. */
 @media(max-width:345px){
  :is([data-view=home],.making):not(.wide)>.composer>#form:has(#writeFirst){grid-template-columns:auto auto minmax(0,1fr) auto}
