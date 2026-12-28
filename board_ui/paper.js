@@ -16,13 +16,13 @@ const noctqPaper=(()=>{
  }
  const differs=(text,old)=>{const had=new Set(clauses(old??'').map(bare));return (clauses(text).find(c=>bare(c)&&!had.has(bare(c)))??text).trim().replace(/[，；,;]$/,'');};
  const letters=n=>n.toLocaleString('en-US')+' 字';
- // What the head says while something is on its way. quiet: how long no letter came, in ms. at, many: which text of a set.
+ // How far a text is: its letters, or what the writer does before the first one. quiet: how long no letter came, in ms.
+ const farOf=(state,n,quiet=0)=>state==='look'?'正在看底圖':state!=='think'&&state!=='write'?'':!n?'正在想':quiet>900?'整理一下':letters(n);
+ // What the head says while something is on its way. at, many: which text of a set.
  function stateOf({state,text='',model='',seconds=0,at=0,many=1},n,quiet=0){
-  const of=many>1?'第 '+(at+1)+' / '+many+' 份 · ':'';
   if(state==='wait')return '排隊中'+(text?' · '+text:'');
   if(state==='load')return '載入'+(model?' '+model:'模型')+(seconds?' · 約 '+seconds+' 秒':'');
-  if(state==='look')return of+'正在看底圖';if(state==='think'&&!n)return of+'正在想';
-  return of+(n?quiet>900?'整理一下':of?letters(n):'正在寫 · '+letters(n):'正在想');
+  return penName(at,many)+' · '+farOf(state,n,quiet);
  }
  // Why there is one more round, for the one who waits.
  const roundOf=({round=1,why='',like})=>round<2?'':why==='again'?'第 '+round+' 次，前一次'+(like?'和另一張太像':'不能用'):'接著寫第 '+round+' 段';
@@ -301,7 +301,7 @@ const noctqPaper=(()=>{
   if(r&&r.watch&&(p?.run||!p)){const text=r.texts[n]??'',at=r.now??0,done=r.texts[at]?.length??0,ran=r.began?Math.floor((Date.now()-r.began)/1000):0,old=!text&&r.old?rowOf(r.old)?.texts[n]??rowOf(r.old)?.texts[0]:'';
    const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':''].filter(Boolean).join(' · ')};}
   if(aheadHere()){const t=ahead.texts?.[n]??(n?'':ahead.text);return {kind:'ahead',text:t,says:'先寫好了'+(size==='line'?'':' · '+letters(t.length))};}
-  if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.live?'先寫著…':'先寫著 · '+stateOf({...ahead.state,model:names(ahead.state.helper)},0)};
+  if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.live?'先寫著…':'先寫著 · '+(farOf(ahead.state.state,0)||stateOf({...ahead.state,model:names(ahead.state.helper)},0))};
   if(m?.at===0)return {kind:'plain',text:asks(),says:'照你寫的畫'};
   const v=m?.at?rowOf(m.at):null;
   const instead=!usesText()?'改':'畫',again=writesDetails()?'送出時會再寫一次':'送出時照原句'+instead;
@@ -325,7 +325,7 @@ const noctqPaper=(()=>{
    const low=avoiding&&LOW.matches||finger.matches&&document.activeElement===prompt||line||x.kind==='plain'&&!list&&!open||!!x.failed&&!x.v||x.kind==='failed',now=low?'line':size;card.dataset.size=desk.dataset.paper=now;card.dataset.kind=x.kind;card.classList.toggle('list',list&&now!=='line');card.classList.toggle('held',!!held&&held===mark()?.at&&x.kind==='done');
    const small=now==='line',going=x.kind==='live',words=small&&!x.failed&&['ahead','coming','done'].includes(x.kind)&&x.text?x.text.replace(/\s+/g,' ').slice(0,80):'';
    label(by('paperSays'),x.says);label(by('paperNote'),words||x.note||'');card.classList.toggle('wrong',!!x.failed||x.kind==='failed');by('paperSays').classList.toggle('over',!!x.long||!!x.failed||x.kind==='failed');by('paperTitle').setAttribute('aria-expanded',String(!small));
-   const told=going?x.says.replace(/ · [\d,]+ 字$/,''):x.kind==='coming'?'':x.says;label(by('paperTell'),told);
+   const told=going?x.says.replace(/ · (?:[\d,]+ 字|整理一下)$/,''):x.kind==='coming'?'':x.says;label(by('paperTell'),told);
    by('paperStop').hidden=!going;by('paperStop').disabled=!!x.run?.stopping;by('paperMore').hidden=going||x.kind==='coming';
    by('paperEdit').hidden=going||small||list||!(x.v||x.kind==='ahead')||!x.text;by('paperEdit').setAttribute('aria-pressed',String(editing));icon(by('paperEdit'),editing?'改好了':'改這些字',editing?'M5 12.500l4.500 4.500L19 7.500':'M4 20h4L19 9l-4-4L4 16zM13 7l4 4');
    const box=by('paperText'),hand=by('paperHand'),atEnd=box.scrollHeight-box.clientHeight-box.scrollTop<30;
@@ -363,7 +363,7 @@ const noctqPaper=(()=>{
   const all=items(),at=where(all),key=JSON.stringify([all.map(x=>[x.v?.id,x.mine?.text,x.hand,x.run?.id,x.ahead,x.v&&picture(x.v)]),at,mark()?.at,mark()?.hand]);if(box.dataset.key===key)return;box.dataset.key=key;
   const row=(num,name,words,size,now,press,src='')=>{const li=document.createElement('li'),b=btn('',press,''),parts=[['b',num],['span',name],['small',words],['i',size]].map(([tag,t])=>{const e=document.createElement(tag);e.textContent=t;return e;});b.append(...parts);if(src){const img=document.createElement('img');img.src=src;img.alt='畫好的圖';img.loading='lazy';b.append(img);}if(now)b.setAttribute('aria-current','true');li.append(b);return li;};
   box.replaceChildren(...all.map((x,i)=>{
-   if(x.run)return row(i+1,'正在寫','',' ',i===at,()=>{go(x);draw();});if(x.ahead)return row(i+1,'先寫好的',ahead.text?.slice(0,60)??'',letters(ahead.text?.length??0),i===at,()=>{list=false;draw();});
+   if(x.run)return row(i+1,'補寫中','',' ',i===at,()=>{go(x);draw();});if(x.ahead)return row(i+1,'先寫好的',ahead.text?.slice(0,60)??'',letters(ahead.text?.length??0),i===at,()=>{list=false;draw();});
    if(x.mine)return row(i+1,'你寫的句子，還沒補寫',x.mine.text.replace(/\s+/g,' ').slice(0,60),letters(x.mine.text.length),i===at,()=>{go(x);draw();});
    const t=(x.hand?texts(x.v):x.v.texts),first=t.find(Boolean)??'',before=all[i-1]?.v?.texts.find(Boolean),other=x.v.sentence.trim()!==asks()?'另一句：'+(x.v.typed??x.v.sentence).slice(0,30):'';
    return row(i+1,[x.hand?HOW.hand:howOf(x.v),styleSaid(x.v),baseSaid(x.v)].filter(Boolean).join(' · '),other||(i?differs(first,before):first).slice(0,60),letters(first.length),i===at,()=>{if(x.hand){list=false;draw();}else{go(x);draw();}},x.hand?'':picture(x.v));
@@ -399,20 +399,28 @@ const noctqPaper=(()=>{
   const used=new Set(marks().map(m=>m.sheet));
   for(const [id,at] of Object.entries(left)){if(Date.now()<at)continue;if(used.has(id)){left[id]=Date.now()+GONE;keep(LEFT,left);continue;}delete left[id];keep(LEFT,left);sheets.delete(id);runs.delete(id);store();void fetch('/api/words/'+id,{method:'POST',headers:HEAD,signal:AbortSignal.timeout(15000),body:'{"gone":true}'}).catch(()=>{left[id]=Date.now()+GONE;keep(LEFT,left);});}
  }
- // The words of a picture that writes for itself, below the place where it will be.
+ // The words of a picture that writes for itself, below the place where it will be. Of a set it writes those of the other pictures too. n: whose words came last. state: what the writer tells of itself, see app/noctq_live.py.
  let job=null;
  function watch(j){
-  const id=j?.status==='running'&&j.options?.expand&&!j.options.expanded?j.id:'';if(j?.step>0){if(job)job.text='';return '';} // It is being drawn, and the words are done.
+  const id=j?.status==='running'&&(j.options?.expand||/^補寫/.test(j.stage??''))?j.id:'';if(j?.step>0){if(job)job.text='';return '';} // It is being drawn, and the words are done.
   if(!id){if(job&&job.id!==j?.id){job.cut?.abort();job=null;}return job?.text??'';}
   if(job?.id!==id){
-   job?.cut?.abort();const mine=job={id,text:'',cut:null,texts:[]};
-   void (async()=>{for(let n=0;n<40&&job===mine&&!mine.end;n++){const cut=mine.cut=new AbortController();try{const r=await fetch('/api/writing/job:'+id,{cache:'no-store',signal:cut.signal});if(!r.ok)throw Error();await lines(r,cut,p=>{if('whole' in p)mine.texts[p.n]=p.whole;else if('add' in p)mine.texts[p.n]=(mine.texts[p.n]??'')+p.add;else if('done' in p||'failed' in p)mine.end=true;if('n' in p){mine.text=mine.texts[p.n]??'';tellJob();}});}catch{}if(job===mine&&!mine.end)await pause(700);}})();
+   job?.cut?.abort();const mine=job={id,text:'',cut:null,texts:[],n:0,state:{},last:Date.now(),began:0};
+   void (async()=>{for(let n=0;n<40&&job===mine&&!mine.end;n++){const cut=mine.cut=new AbortController();try{const r=await fetch('/api/writing/job:'+id,{cache:'no-store',signal:cut.signal});if(!r.ok)throw Error();await lines(r,cut,p=>{if('whole' in p)mine.texts[p.n]=p.whole;else if('add' in p)mine.texts[p.n]=(mine.texts[p.n]??'')+p.add;else if('done' in p||'failed' in p)mine.end=true;if('state' in p){mine.state=p;if(p.ran!==undefined)mine.began=Date.now()-p.ran*1000;}if('n' in p){mine.n=p.n;mine.last=Date.now();mine.text=mine.texts[p.n]??'';}if('n' in p||'state' in p)tellJob();});}catch{}if(job===mine&&!mine.end)await pause(700);}})();
   }
   return job.text;
  }
- let jobAt=0;const tellJob=()=>{jobAt||=requestAnimationFrame(()=>{jobAt=0;const e=by('canvasAsked');if(!job?.text||e.closest('[hidden]'))return;const end=e.scrollHeight-e.clientHeight-e.scrollTop<30;label(e,job.text);e.classList.add('writes');if(end)e.scrollTop=e.scrollHeight;});};
- // For the island: only while somebody asked for it and the card is not in sight.
- const going=()=>{const r=[...runs.values()].find(r=>!r.end),b=data.writing;if(!r&&!b)return null;const n=r?(r.texts[r.now??0]??'').length:0;return {text:n?'補寫 · '+letters(n):'補寫',detail:r?stateOf({...r.state,model:names(r.state.helper),at:r.now??0,many:r.many},n):b.typed?.slice(0,40)??'',stopping:!!r?.stopping||!r&&halting===b.id,seen:!!r&&r===run()&&!by('paper').hidden&&by('paper').checkVisibility()};};
+ let jobAt=0;const tellJob=()=>{jobAt||=requestAnimationFrame(()=>{jobAt=0;const e=by('canvasAsked');if(job?.text&&!e.closest('[hidden]')){const end=e.scrollHeight-e.clientHeight-e.scrollTop<30;label(e,job.text);e.classList.add('writes');if(end)e.scrollTop=e.scrollHeight;}wordsCame();});};
+ // What came of them so far, for doing() in board.js.
+ function heard(j){
+  if(!job||job.id!==j?.id)return null;const {state,helper,text}=job.state,quiet=Date.now()-job.last;
+  return {state,model:names(helper),why:text??'',n:job.n,texts:job.texts,ran:job.began?Math.floor((Date.now()-job.began)/1000):0,again:roundOf(job.state),far:n=>farOf(state,n,quiet)};
+ }
+ // For the island. seen: the card itself is in sight and says it.
+ const going=()=>{
+  const r=[...runs.values()].find(r=>!r.end),b=data.writing;if(!r&&!b)return null;const n=r?(r.texts[r.now??0]??'').length:0,model=names(r?.state.helper);
+  return {...(r&&writerDoes({...r.state,model,n:r.now??0},r.many)||doingAs(r?'補寫排隊中':'補寫中')),far:r?farOf(r.state.state,n,Date.now()-r.last):'',detail:r?stateOf({...r.state,model,at:r.now??0,many:r.many},n):b.typed?.slice(0,40)??'',stopping:!!r?.stopping||!r&&halting===b.id,seen:!!r&&r===run()&&!by('paper').hidden&&by('paper').checkVisibility()};
+ };
  function show(){
   const r=[...runs.values()].find(r=>!r.end),b=data.writing,sheet=r?.sheet??b?.sheet,kind=['new','change'].find(k=>studio.box(k).written?.sheet===sheet);
   if(kind&&kind!==studio.kind())studio.goFor(kind);if(kind==='change')studio.goOn?.(true);
@@ -488,7 +496,7 @@ const noctqPaper=(()=>{
   for(const q of [LOW,narrow])q.addEventListener('change',()=>draw());
   addEventListener('online',()=>{rested?.();void pay();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){for(const r of runs.values())if(!r.end&&Date.now()-r.last>SILENT)r.cut?.abort();rested?.();}});
   noctqShared.parts.push({rows:()=>[],news:(out,about)=>{if(out.words===undefined&&!about.moved)return;for(const id of about.moved?[...sheets.keys()]:out.words)if(sheets.has(id))sheets.get(id).asked=false;draw();},answered(){}});
-  setInterval(()=>{const r=run();if(r&&r.watch&&!document.hidden)draw();sweep();if(!data.writing&&r&&r.off)rested?.();},700);void pay();
+  setInterval(()=>{const r=run();if(r&&r.watch&&!document.hidden)draw();if(job&&!job.end&&!document.hidden)tellJob();sweep();if(!data.writing&&r&&r.off)rested?.();},700);void pay();
  }
- return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,write,none,alone,anew,avoid,ahead:aheadLines,watch,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his});
+ return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,write,none,alone,anew,avoid,ahead:aheadLines,watch,heard,letters,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his});
 })();

@@ -140,6 +140,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  #previewDeeds:has(#previewRefine:not([hidden])){padding-inline:0}
 }
 #imagePreviewState{padding:var(--s4);overflow:auto;overflow-wrap:anywhere;text-align:center;white-space:pre-line}
+#imagePreviewState.writes{grid-template-columns:minmax(0,600px);justify-content:center;place-items:start stretch;text-align:start;font-variant-numeric:tabular-nums} /* To read along while they are written. */
 /* Progress or an error can need several lines at large text sizes. */
 .image-preview-frame:has(>#imagePreviewState.over-picture){display:flex;flex-direction:column-reverse}
 #imagePreviewState.over-picture{position:static;flex:none;max-height:50%;background:var(--raised)}
