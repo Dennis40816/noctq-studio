@@ -84,9 +84,11 @@ const noctqPaper=(()=>{
   catch{setTimeout(()=>void pay(),5000);}finally{paying=false;}
  }
  function add(v,like=about()){const sheet=need(),row={id:newId(),...like,...v};put(sheet,[row]);owed.push({sheet,...row});keep(OWED,owed);void pay();return row;}
+ // Which finished picture is the base now, by its number: the one that he took, or the one whose file came back with the settings of a job, see restore() in board.js, also after a reload. null for a photo of his own and for a new picture.
+ const baseNow=()=>usesText()?null:previous?.id??slots[0]?.of??null;
  // What the version was written for.
  const asks=()=>finalText().trim(),avoids=()=>usesText()||!writes.avoid?'':avoidInEdit();
- const about=()=>({sentence:asks(),typed:prompt.value.trim(),helper:helper.value,...(artNow()?.name?{style:artNow().name}:{}),...(avoids()?{avoid:avoids()}:{}),...(usesText()&&noctqPlaces.count()?{places:noctqPlaces.whole(noctqPlaces.now())}:{}),...(!usesText()&&previous?{base:previous.id}:{})});
+ const about=()=>({sentence:asks(),typed:prompt.value.trim(),helper:helper.value,...(artNow()?.name?{style:artNow().name}:{}),...(avoids()?{avoid:avoids()}:{}),...(usesText()&&noctqPlaces.count()?{places:noctqPlaces.whole(noctqPlaces.now())}:{}),...(baseNow()?{base:baseNow()}:{})});
  const wants=v=>(v.look?'':v.sentence.trim())===asks()&&(usesText()||(v.avoid??'')===avoids()||!avoids()&&!v.avoid);
 
  const onlyAvoid=v=>(v.look?'':v.sentence.trim())===asks(); // Then only what must not appear is another one.
@@ -156,7 +158,7 @@ const noctqPaper=(()=>{
    const m=mark(),v=m?.at?rowOf(m.at):null,had=v&&wants(v)&&(how.hint||how.more)?v.texts:null,sheet=need(),many=usesText()&&varied()&&!how.hint&&!how.more?countNow():1;
    r={id:newId(),sheet,asks:asks(),avoid:avoids(),typed:prompt.value.trim(),how,state:{state:'wait'},texts:[],sure:[],watch:true,at:Date.now(),last:Date.now(),old:v?.id??null,many:had?had.filter(Boolean).length:many,kind:studio.kind(),begun:new Promise(f=>{told=f;})};
    runs.set(sheet,r);set({run:r.id,going:goingOf(r)});if(size==='line')size='some';dropAhead();after();el('paperText').scrollTop=0;
-   const body=await draftBody(effectiveEdit(),false),full=withHelper({...body,typed:r.typed,expand:true,...(many>1?{count:many,vary:true}:{}),id:r.id,sheet,...(v?{from:v.id}:{}),...(previous&&!usesText()?{base:previous.id}:{}),...(had?{texts:had}:{}),...how});
+   const body=await draftBody(effectiveEdit(),false),full=withHelper({...body,typed:r.typed,expand:true,...(many>1?{count:many,vary:true}:{}),id:r.id,sheet,...(v?{from:v.id}:{}),...(baseNow()?{base:baseNow()}:{}),...(had?{texts:had}:{}),...how});
    const answer=await fetch('/api/writing',{method:'POST',headers:HEAD,signal:AbortSignal.timeout(60000),body:JSON.stringify(how.hint?full:withLength(full))});
    if(!answer.ok)throw Error((await answer.json().catch(()=>({}))).error||'工作台沒有接受，請再試一次。');
    void follow(r);
@@ -317,7 +319,7 @@ const noctqPaper=(()=>{
   box.replaceChildren(...(old?changes(text,old).map(p=>{if(!p.fresh)return p.text;const m=document.createElement('mark');m.textContent=p.text;return m;}):[text]));
  }
  const styleSaid=v=>v.style&&v.style!==(artNow()?.name??'')?'照'+v.style+'寫的':!v.style&&artNow()?.name&&usesText()?'沒有照畫風寫':'';
- const baseSaid=v=>v.base&&!usesText()&&previous?.id!==v.base?'另一張底圖':'';
+ const baseSaid=v=>v.base&&!usesText()&&baseNow()!==v.base?'另一張底圖':'';
  // What stands in the card now.
  function view(){
   const m=mark(),r=run(),p=picked(),n=nth();if(failed&&(failed.sheet!==m?.sheet||failed.asks!==asks()))failed=null;

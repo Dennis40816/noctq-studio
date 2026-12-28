@@ -11,7 +11,7 @@ const NIGHT = '夜裡的湖面停著一艘深綠色的小木船，船頭掛著�
 const FOG = '濃霧蓋住整個湖面，小木船只露出船頭和半支木槳。前景是圓潤的鵝卵石，杉樹林在白霧裡一層比一層淡，光線柔和而沒有方向，水面平得像一面鏡子。';
 const text = q => `document.querySelector('${q}').textContent`, shown = q => `!!document.querySelector('${q}')?.checkVisibility()`;
 
-export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'stays', 'wide'];
+export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'stays', 'base', 'wide'];
 export function paper({p, home, finished, folder, tidy, person, browser, control}) {
   const shots = process.env.NOCTQ_PAGE_SHOTS, look = async name => { if (shots) { await sleep(200); await p.shot(path.join(shots, name + '.png')); } };
   const engine = async (values, tries = 40) => { for (;;) { try { return await (await fetch(`http://127.0.0.1:${process.env.NOCTQ_BASALT}/control`, {method: 'POST', body: JSON.stringify(values)})).json(); } catch (e) { if (!tries--) throw e; await sleep(250); } } };
@@ -291,6 +291,24 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       await p.run('promptClear.click()'); await p.click('#modeNew').catch(() => p.click('#newPicture')); await p.run(`negativeReset.click();quantity.value='1';quantity.oninput()`); await p.type('#prompt', '夜裡的湖'); await engine({answer: NIGHT}); await p.click('#writeFirst'); await written(NIGHT); await some(); await hand('岸邊有一盞燈。'); const usual = await p.run('negativePrompt'); await avoid(usual + ', 釣魚的人'); assert.match(await p.run(says), /^你改過/); assert.ok(!(await p.run(note)).includes('不要出現'));
       await p.run(`allSteps=false;fineSteps=false;controls(true);noctqPaper.draw()`); await until(`${note}===${JSON.stringify(NOBODY)}`, 'with few steps'); await calm('a new picture with few steps'); await look('stays-new-fast'); await p.run(`allSteps=true;controls(true);noctqPaper.draw()`); await until(`!${note}.includes('不要出現')`);
       const before = await chats(); await p.click('#submit'); await until(finished(9)); assert.deepEqual([await p.run('data.jobs[0].prompt'), await chats()], [NIGHT + '岸邊有一盞燈。', before]); assert.match(await told(await p.run('data.jobs[0].id')), /^只送進繪圖模型/);
+    },
+    // Words that were written for another base picture say so. Those of this one do not, however it came into the box.
+    async base() {
+      const OTHER = '另一張底圖', note = text('#paperNote'), chosen = `noctqPaper.version()?.v`, sheet = () => p.run('written.sheet'), bases = async () => (await versionsOf(await sheet())).map(v => v.base ?? null);
+      const listed = async () => { await some(); await p.click('#paperNow'); await until(shown('#paperList'), 'the list'); const all = await p.run(`[...document.querySelectorAll('#paperList button')].filter(b=>/^[0-9]+$/.test(b.querySelector('b').textContent)).map(b=>b.querySelector('span').textContent.includes('${OTHER}'))`); await p.click('#paperNow'); return all.reverse(); };
+      const is = async (now, all, what) => { await some(); assert.equal((await p.run(note)).includes(OTHER), now, what); if (all.length > 1) assert.deepEqual(await listed(), all, what + ', in the list'); };
+      const again = async answer => { await some(); await engine({answer}); await p.click('#paperAgain'); await written(answer); };
+      await begin(); await p.phone(412, 836); await p.click('#submit'); await until(finished(1)); await p.click('#canvasEdit'); await p.type('#prompt', '加一條紅色圍巾'); await engine({answer: NIGHT}); await p.click('#writeFirst'); await written(NIGHT); const first = await p.run('data.jobs[0].id'); await is(false, [false], 'the finished picture');
+      await p.click('#submit'); await until(finished(2)); const j = `restore(data.jobs.find(j=>j.id===${JSON.stringify(await p.run('data.jobs[0].id'))}))`, back = async () => { await p.run(j); await until(`slots[0]?.label==='原 pic1.png'&&!!${chosen}&&!restoring`, 'the settings are back'); };
+      // Its settings bring the picture back as a file, and that is still the same picture. So what is written now is for it too.
+      await back(); assert.equal(await p.run('previous'), null); await is(false, [false], 'with the settings of a job'); await look('base-back'); await again(FOG); await is(false, [false, false], 'written after that'); assert.deepEqual(await bases(), [first, first]);
+      await back(); await p.click('#undoArchive'); await until(`${chosen}?.texts[0]===${JSON.stringify(FOG)}`, 'the draft before it'); await is(false, [false, false], 'taken back');
+      await until('!draftBox.unsafe()', 'it is kept'); await sleep(900); const here = `!!slots[0]?.file&&${chosen}?.texts[0]===${JSON.stringify(FOG)}`; await p.run('window.before=1'); await p.send('Page.reload'); await until(`window.before===undefined&&document.readyState==='complete'&&!!studio&&lastBoardRead>0`, 'loaded again', 30000); await p.click('#homeOn'); await until(here, 'the change is there', 30000); await p.run('prompt.blur()'); await is(false, [false, false], 'after a reload'); await again(BOAT); await is(false, [false, false, false], 'written after a reload'); assert.deepEqual(await bases(), [first, first, first]);
+      // A photo of his own is another one, and what is written for it is not written for a finished picture.
+      await p.file('#file1', [path.join(folder, 'photo.png')]); await until(`slots[0]?.label==='photo.png'`); await is(true, [true, true, true], 'his own photo'); await look('base-other'); await again(NIGHT + '岸邊有一盞燈。'); await is(false, [true, true, true, false], 'written for his own photo'); assert.deepEqual(await bases(), [first, first, first, null]);
+      // Another finished picture, and the first one again.
+      const take = n => p.run(`asPrevious(data.jobs.find(j=>j.id===${JSON.stringify(n)}))`), other = await p.run('data.jobs[0].id'); await some(); await p.click('#paperNow'); await until(shown('#paperList')); await p.run(`[...document.querySelectorAll('#paperList button')].find(b=>b.querySelector('b').textContent==='3').click()`); await until(`${chosen}?.texts[0]===${JSON.stringify(BOAT)}`);
+      await take(other); await is(true, [true, true, true, false], 'another finished picture'); await take(first); await is(false, [false, false, false, false], 'the first one again');
     },
     // The narrow panel of a computer, and the pencil there.
     async wide() {
