@@ -75,7 +75,11 @@
  [data-sheet] #setBox>:is(section,details){background:#ffffff0d}
  [data-sheet] #setBox>:is(#shapeBox,#countMenu){padding-inline:var(--s2)}
  [data-sheet] #setBox>#shapeBox{margin-top:var(--s2);border-radius:14px 14px 0 0}
- [data-sheet] #setBox>#countMenu{padding-bottom:var(--s2);border-radius:0 0 14px 14px}
+ [data-sheet] #setBox>#countMenu{row-gap:var(--s2);padding-block:var(--s2);border-radius:0 0 14px 14px}
+ [data-sheet] #countMenu>.with-tip,[data-sheet] #setBox>#countMenu .tip{min-height:var(--tap)}
+ /* What a finger finds in one line ends 4 before its edge, so two lines are 8 apart. */
+ [data-sheet] #setBox>:is(#artRow,#writeRow,#placesRow,#exampleMenu){padding-block:var(--s1)}
+ [data-sheet] #setBox :is(.picks>.pop>summary,#placesOpen,#exampleMenu>summary){min-height:var(--tap)}
  [data-sheet] #setBox>#artRow{margin-top:var(--s4);border-radius:14px 14px 0 0}
  [data-sheet] #setBox>#exampleMenu{border-radius:0 0 14px 14px}
  [data-sheet] #setBox>#wayBox{margin-top:var(--s2)}
@@ -117,8 +121,8 @@
  [data-sheet] #setBox:not([hidden]){--in-line:var(--s2);grid-template-columns:repeat(4,minmax(0,1fr))}
  [data-sheet] #setBox>:is(#artRow,#writeRow){margin-top:0!important}
  [data-sheet] #setBox>#placesRow[hidden]~#exampleMenu{grid-column:3/-1}
- [data-sheet] #setBox>:is(#wayBox,.foot){position:sticky;z-index:3;bottom:var(--floor);align-self:start;margin:0;padding:0}
+ [data-sheet] #setBox>:is(#wayBox,.foot){position:sticky;z-index:3;bottom:var(--floor);align-self:start;margin:var(--s2) 0 0;padding:0}
  [data-sheet] #setBox>#wayBox{grid-column:1/3}
  [data-sheet] #setBox>.foot{grid-column:3;justify-self:start}
- [data-sheet] #setBox>#setEnd{grid-column:1/-1;grid-row:5;padding-top:0;padding-left:calc(50% + var(--s1) + 5em + var(--s4))}
+ [data-sheet] #setBox>#setEnd{grid-column:1/-1;grid-row:5;margin-top:var(--s2);padding-top:0;padding-left:calc(50% + var(--s1) + 5em + var(--s4))}
 }
