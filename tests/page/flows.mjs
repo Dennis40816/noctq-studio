@@ -1060,7 +1060,7 @@ const flows = {
     await p.go(HOME); await p.until('studio&&data.jobs.length>0'); assert.deepEqual(await p.run(`[wantedAvoid,ownNegative()]`), ['杯子、文字', false]);
     await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`!!slots[0]&&${line}==='不要出現：杯子、文字'`); await p.click('#avoidOpen'); await p.click('#negativeReset'); await p.until(`!wantedAvoid&&!${chips}.length&&${line}==='不要出現'`, 'and they are gone'); await p.click('#avoidOpen'); await p.until(`${line}==='＋ 不要出現'`);
     // The settings of that job bring it back.
-    await p.run(`restore(data.jobs[0])`); await p.until(`wantedAvoid==='杯子、文字'`); assert.equal(await p.run('writesDetails()'), true);
+    await p.run(`restore(data.jobs[0])`); await p.until(`wantedAvoid==='杯子、文字'&&noctqPaper.version()?.v.avoid==='杯子、文字'`, 'and the words that were written with it'); assert.equal(await p.run('writes.avoid'), true);
   },
   async advised() {
     // A diagnosis proposes a set of settings. One press takes all of them with the words, a press before that leaves one out, and one press gives everything back.
@@ -7254,7 +7254,7 @@ const flows = {
     // It begins at the computer itself, and no keyboard comes.
     await p.click('#trainPc'); await at('這台電腦'); assert.deepEqual(await p.run(`[document.querySelector('#pickUse').disabled,isField(document.activeElement),document.querySelector('.pick-way>button').disabled]`), [true, false, true]); await tidy('the computer'); await fits('the computer');
     await press(row, '下載'); await at('Downloads'); await p.until(`${row('插畫練習')}?.querySelector('small').textContent==='19 張'&&${row('空的')}.querySelector('small').textContent==='0 張'`, 'the folders say how many pictures they hold');
-    assert.equal(await p.run(`${row(long)}.querySelector('span').lastChild.textContent`), long.slice(-8), 'a long name keeps its end'); await tidy('the folders'); await fits('the folders'); await look('folders-phone');
+    assert.equal(await p.run(`${row(long)}.querySelector('span').lastChild.textContent`), long.slice(-4), 'a long name keeps its end, where a wide letter counts twice'); await tidy('the folders'); await fits('the folders'); await look('folders-phone');
     await press(row, '插畫練習'); await at('插畫練習'); assert.equal(await p.run(use), '用這個資料夾（19 張）'); await p.until(drawn, 'the previews'); await tidy('a folder with pictures'); await fits('a folder with pictures'); await look('folder-phone');
     assert.deepEqual(await p.run(`[document.querySelectorAll('.pick-shot').length,document.querySelector('.pick-body>p').textContent]`), [12, '1 張有描述，會一起加入。1 個不是圖片或格式不合，不會加入。']);
     // The folders below come along when somebody wants that, for this folder only.
