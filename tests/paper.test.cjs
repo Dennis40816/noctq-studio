@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/paper.js'), 'utf8').replaceAll('\r\n', '\n');
 const pure = source.slice(source.indexOf('// BEGIN PURE'), source.indexOf('// END PURE'));
-const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his};')();
+const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his, byHand, toldOf, news};')();
 const plan = new Function(fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1] + 'return {request, wishes};')();
 
 test('the head says what goes on, in few words', () => {
@@ -51,6 +51,29 @@ test('what differs is marked, and nothing is lost', () => {
   assert.equal(paper.differs(now, old), '一艘藍色的小船');
   assert.equal(paper.differs(old, old), old);
   for (const text of ['', '，，。', 'no marks at all', '一句\n\n兩句']) assert.equal(paper.changes(text, old).map(p => p.text).join(''), text);
+});
+test('the words that he changed by hand are known, also in a version that goes on from his', () => {
+  const rows = [{id: 'a', how: 'first', texts: ['a0', 'a1', null]}, {id: 'b', how: 'hand', from: 'a', texts: ['a0', 'mine', null]}], find = id => rows.find(v => v.id === id) ?? null, hand = v => paper.byHand({id: 'x', ...v}, find);
+  assert.deepEqual(paper.byHand(rows[0], find), [false, false, false]);
+  assert.deepEqual(hand({how: 'hand', from: 'a', texts: ['a0', 'mine', 'a2']}), [false, true, false], 'a model filled the empty place');
+  assert.deepEqual(hand({how: 'hand', from: 'b', texts: ['mine too', 'mine', null]}), [true, true, false], 'two changes, one after the other');
+  assert.deepEqual(hand({how: 'auto', from: 'b', texts: ['new0', 'mine', 'new2']}), [false, true, false], 'the others were written again');
+  assert.deepEqual([hand({how: 'more', from: 'b', texts: ['a0 more', 'mine and more', null]}), hand({how: 'hint', from: 'b', texts: ['other', 'other', null]})], [[false, true, false], [false, false, false]], 'his words are in the longer ones, and not in those that were written over');
+  assert.deepEqual(hand({how: 'hand', from: 'gone', texts: ['x']}), [true], 'never taken for the words of a model');
+  assert.equal(paper.his({how: 'auto', from: 'b', sentence: '桌子', texts: ['new0', 'mine', 'new2']}, id => id === 'b' ? {how: 'hand', from: 'a', sentence: '桌子', texts: ['a0', '一張紅桌子。', null]} : {how: 'first', sentence: '桌子', texts: ['a0', '一張桌子。', null]}, plan).includes('紅'), true, 'what he changed still counts for the others');
+});
+test('a new text of the model is not his because it begins with the sentence, which is all that he had left', () => {
+  const sentence = '一張桌子', rows = [{id: 'a', how: 'first', sentence, texts: ['一張桌子，上面有書。']}, {id: 'b', how: 'hand', from: 'a', sentence, texts: [sentence]}, {id: 'c', how: 'hand', from: 'a', sentence, texts: ['一張桌子，上面有我的書。']}];
+  const hand = v => paper.byHand({id: 'x', sentence, ...v}, id => rows.find(v => v.id === id) ?? null)[0];
+  for (const how of ['first', 'other', 'auto', 'half', 'hint']) assert.equal(hand({how, from: 'b', texts: ['一張桌子\n窗邊有花。']}), false, how);
+  for (const how of ['first', 'other', 'auto']) assert.equal(hand({how, from: 'c', texts: [rows[2].texts[0] + '窗邊有花。']}), false, how + ' begins anew');
+  for (const how of ['more', 'half', 'hint']) assert.equal(hand({how, from: 'c', texts: [rows[2].texts[0] + '窗邊有花。']}), true, how + ' goes on from his');
+  for (const how of ['first', 'other', 'auto', 'half', 'hint']) assert.equal(hand({how, from: 'c', texts: rows[2].texts}), true, how + ' did not reach his');
+});
+test('what must not appear was told to the writer of a text or not', () => {
+  const v = {avoid: '杯子、文字', older: {1: '杯子'}, texts: ['a', 'b']};
+  assert.deepEqual([paper.toldOf(v, 0), paper.toldOf(v, 1), paper.toldOf({texts: ['a']}, 0)], ['杯子、文字', '杯子', '']);
+  assert.deepEqual([paper.news('杯子、文字', '杯子'), paper.news('文字，杯子', '杯子、文字'), paper.news('杯子', '杯子、文字'), paper.news('', '杯子'), paper.news('blurry, Text, 傘', '', 'blurry, text'), paper.news('blurry, Text', '', 'blurry, text')], [true, false, false, false, true, false]);
 });
 test('a set gets as many texts as pictures', () => {
   assert.deepEqual(paper.textsFor(['a', 'b'], 4, true, 0), ['a', 'b', null, null]);

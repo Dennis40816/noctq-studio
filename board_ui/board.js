@@ -273,7 +273,7 @@ const plainEdit=()=>!usesText()&&!slots[1]&&!regionFile;
 const extendTo=()=>plainEdit()?size.value:'';
 // What an edit is to leave out. No way of editing reads it, so the writer turns it into what is seen there instead.
 const avoidInEdit=()=>!usesText()&&writeKind()==='edit'&&!backdropNow()&&canWrite()?wantedAvoid.trim():'';
-const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words)&&!(noctqPaper.version()&&noctqPaper.version().v.avoid===words);},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
+const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words)&&!(noctqPaper.version()&&(noctqPaper.version().v.avoid===words||noctqPaper.version().kept&&writes.avoid));},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
 const ownNegative=()=>wantedNegative!==null&&wantedNegative!==negativePrompt&&!!wantedNegative.trim();
 // A change has a choice of its own (editSteps). Measured on two people: 25 steps left them standing in 6 of 6 large movements and missed plain changes too, eight steps moved them.
 const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&!PAGE.turboLora?'all':kind;};
@@ -3673,7 +3673,7 @@ async function takeNext(text,{name='',id='',of='',family='',chat=false,here=fals
 function avoidSaid(words,change){
  const now=change?wantedAvoid.trim():addedOut(wantedNegative,negativePrompt.trim());
  if(!words)return now?'原本寫的「不要出現」還在：'+shorten(now,40)+'。':'';
- return '不要出現：'+shorten(words,60)+(change?!avoidInEdit()?'（寫了要改什麼才會用到）':avoidWaits()&&!writesDetails()?'（補寫關著，這次用不到）':'，由補寫避開':'')+'。';
+ return '不要出現：'+shorten(words,60)+(change?!avoidInEdit()?'（寫了要改什麼才會用到）':avoidWaits()&&!writesDetails()?'（補寫關著，這次用不到）':noctqPaper.unheard()==='none'?'（你改過的字照送，這次用不到）':'，由補寫避開':'')+'。';
 }
 // His own words that the new ones took the place of. They are named, so he can write them again.
 function madeRoom(was){

@@ -45,8 +45,18 @@ const noctqPaper=(()=>{
    return v.look?plan.wishes(before(),was,v.texts[n]):plan.request(before(),was,v.texts[n]);
   }
   if(v.hint)return v.look?[before(),v.hint].filter(Boolean).join('，'):text; // Nobody can tell which words of it the hint is in.
-  return v.how==='more'||v.how==='half'&&from&&text.startsWith(from.texts.find(Boolean)??text+' ')?before():v.look?'':v.typed??v.sentence;
+  return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&from&&text.startsWith(from.texts.find(Boolean)??text+' ')?before():v.look?'':v.typed??v.sentence;
  }
+ // Whether this version was written on from the words before it, and not from the sentence. A stop does not say which. When all that was left of them is the sentence, any text may begin like that.
+ const goesOn=(v,was)=>v.how==='more'||['half','hint'].includes(v.how)&&!(v.sentence??'').startsWith(was.trim());
+ // Which texts of a version he changed by hand, now or in one that it goes on from. What a model wrote in their place since, or in an empty one, is not his.
+ function byHand(v,find){
+  const from=v.from?find(v.from):null,had=from?byHand(from,find):[];
+  return v.texts.map((t,n)=>{const was=from?.texts[n];return !!t&&(v.how==='hand'&&(!from||!!was&&t!==was)||!!had[n]&&(t===was||goesOn(v,was)&&t.startsWith(was)));});
+ }
+ // What must not appear, as whoever wrote this text was told, see filled() in noctq_writing.py. news: what came to that since. usual: what stands there every time.
+ const toldOf=(v,n)=>v.older?.[n]??v.avoid??'',each=text=>text.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase()).filter(Boolean);
+ const news=(now,told,usual='')=>{const had=new Set([...each(told),...each(usual)]);return each(now).some(w=>!had.has(w));};
  // END PURE
 
  const by=id=>document.getElementById(id),newId=()=>crypto.randomUUID().replaceAll('-',''),HEAD={'Content-Type':'application/json','X-NoctQ-Board':'1'},SILENT=16000,GONE=60000;
@@ -94,14 +104,27 @@ const noctqPaper=(()=>{
  const texts=v=>{const m=mark(),all=m?.of&&m.at===v.id&&!v.texts.includes(m.of)?[m.of,...v.texts.slice(1)]:v.texts;return all.map((t,n)=>m?.hand?.[n]?.trim()?m.hand[n]:t);}, // of: the words of the picture that came back, until its version is known to have them.
   changed=()=>{const m=mark(),v=m?.at&&rowOf(m.at);return !!v&&Object.entries(m.hand??{}).some(([n,t])=>t.trim()&&t!==v.texts[n]);};
 
+ const own=v=>{const m=mark(),hand=m?.at===v.id?m.hand:null,all=byHand(v,rowOf);return texts(v).map((t,n)=>all[n]||!!hand?.[n]?.trim()&&t!==v.texts[n]);};
+
  // ---------- what is drawn ----------
- // {plain}: the sentence as it is. {v, texts}: this version. {run, v}: the words that are on their way. null: as if there were no card.
+ // The texts that go out as they stand, or null when none does. In a change of a picture other exclusions send the words of a model back to it, and those that he changed by hand stay as they are.
+ function goes(v){
+  if(wants(v)||!rewords()||!onlyAvoid(v))return wants(v)?texts(v):null;
+  const mine=own(v),out=texts(v).map((t,n)=>t&&(mine[n]||toldOf(v,n)===avoids())?t:null);const many=countNow()||1;return (many>1&&varyWords.checked?out.slice(0,many).some(Boolean):out[nth()])?out:null;
+ }
+ // {plain}: the sentence as it is. {v, texts, kept}: this version, kept: although its writer was told of other exclusions. {run, v}: the words that are on their way. null: as if there were no card.
  function picked(){
-  const m=mark();if(!m)return null;const r=run(),v=m.at?rowOf(m.at):null,mine=v&&wants(v)?v:null;
-  if(r&&r.watch&&r.asks===asks()&&r.avoid===avoids())return {run:r,v:mine,texts:mine?texts(mine):null};
-  return m.at===0?{plain:true}:mine?{v:mine,texts:texts(mine)}:null;
+  const m=mark();if(!m)return null;const r=run(),v=m.at?rowOf(m.at):null,all=v&&goes(v),mine=all?v:null;
+  if(r&&r.watch&&r.asks===asks()&&r.avoid===avoids())return {run:r,v:mine,texts:all};
+  return m.at===0?{plain:true}:mine?{v:mine,texts:all,kept:!wants(mine)}:null;
  }
  const settled=()=>{const p=picked();return !!p&&!p.run;},version=()=>{const p=picked();return p&&!p.run&&!p.plain?p:null;},brings=()=>{const p=picked();return !!p&&!p.plain;};
+ // Who hears of what must not appear only now, after these words: '' where there is nothing to say, 'none' or 'others' of the set. An edit is drawn by a model that does not read it, and so is a new picture with few steps or with pictures of a style.
+ const late=(v,n)=>usesText()?wantedNegative!==null&&(turboNow()||sentPictures().length>0)&&news(wantedNegative,toldOf(v,n),negativePrompt):rewords()&&news(avoids(),toldOf(v,n));
+ function unheard(){
+  const p=version();if(!p)return '';const all=varied(),sent=textsFor(p.texts,countNow()||1,all,nth()),missed=sent.map((t,n)=>!!t&&late(p.v,all?n:nth()));
+  return !missed.some(Boolean)?'':missed.every(Boolean)?'none':'others';
+ }
  // Whoever has to know how long the text is that goes out.
  const longest=()=>{const p=version();return p?Math.max(...p.texts.map(t=>t?.length??0)):null;};
  const varied=()=>(countNow()||1)>1&&varyWords.checked&&varies(),nth=()=>mark()?.nth??0;
@@ -256,11 +279,11 @@ const noctqPaper=(()=>{
   }catch(e){if(sent.key===key)sent.said={text:'',parts:[],later:[reason(e,'現在算不出來。')]};}
   draw();
  }
- function drawSent(){
+ function drawSent(x){
   const box=by('paperSent'),said=sent.said,name='實際送出的字'+(open&&said?.text?' · '+letters(said.text.length):'');by('sentOpen').setAttribute('aria-expanded',String(open));label(by('sentName'),name);by('sentBody').hidden=!open;by('sentCopy').hidden=!open||!said?.text;
   if(!open)return;box.classList.toggle('waits',!said);if(!said||box.dataset.key===sent.key)return;box.dataset.key=sent.key;
   const line=(name,text,cls)=>{const p=document.createElement('p'),b=document.createElement('small');b.textContent=name;p.append(b,text);if(cls)p.className=cls;return p;};
-  by('sentBody').replaceChildren(...said.parts.map(p=>line(p.name,p.text)),...(said.negative?[line('不要出現',said.negative)]:said.unread?[line('不要出現','加速時只有補寫會照做')]:[]),...said.later.map(t=>line('還沒定',t,'quiet')));
+  by('sentBody').replaceChildren(...said.parts.map(p=>line(p.name,p.text)),...(said.negative?[line('不要出現',said.negative)]:said.unread?[line('不要出現',x.left?'沒有寫進這些字，'+(x.left==='none'?'這次用不到':'只有其他張會避開'):'加速時只有補寫會照做')]:[]),...said.later.map(t=>line('還沒定',t,'quiet')));
  }
 
  // ---------- the sentences around it: letters, gaps, what is to stay out ----------
@@ -269,7 +292,7 @@ const noctqPaper=(()=>{
   const news=usesText(),said=prompt.value.trim(),inside=news?noctqPlan.letters(said):[],gaps=artNow()?.gaps??[],out=news?wantedNegative!==null&&wantedNegative!==negativePrompt?addedOut(wantedNegative,negativePrompt.trim())||(wantedNegative.trim()?null:''):null:wantedAvoid.trim()||null; // The usual ones stand there every time, so the line names what came to them.
   const line=[inside.length&&'畫面上會寫：'+inside.join('、'),gaps.length&&'畫風的空格會自己補：'+gaps.join('、')].filter(Boolean).join(' · '),offers=!by('negativeBox').dataset.off;
   label(by('addsSays'),line);by('addsSays').hidden=!line;
-  const b=by('avoidOpen');b.hidden=!offers;by('negativeHint').hidden=!offers||!avoiding;label(by('avoidSays'),avoiding?'不要出現'+avoidNote:out===null?'＋ 不要出現':out?'不要出現：'+out.replace(/\s+/g,' ')+(!news&&avoidWaits()&&!writesDetails()&&!settled()?'（補寫關著）':''):'不要出現：不排除東西');b.classList.toggle('set',out!==null);b.setAttribute('aria-expanded',String(avoiding));
+  const b=by('avoidOpen'),left={none:'這次用不到',others:'只有其他張會避開'}[unheard()];b.hidden=!offers;by('negativeHint').hidden=!offers||!avoiding;label(by('avoidSays'),avoiding?'不要出現'+(left?' · '+left:avoidNote):out===null?'＋ 不要出現':out?'不要出現：'+out.replace(/\s+/g,' ')+(left?'（'+left+'）':!news&&avoidWaits()&&!writesDetails()&&!settled()?'（補寫關著）':''):'不要出現：不排除東西');b.classList.toggle('set',out!==null);b.setAttribute('aria-expanded',String(avoiding));
   by('addsRow').hidden=!line&&!offers;by('addsRow').classList.toggle('says',out!==null||avoiding);by('negativeBox').hidden=!avoiding||!!by('negativeBox').dataset.off;
  }
  function avoid(on=!avoiding){avoiding=on;draw();if(on)caret(by('negativeText'));}
@@ -307,9 +330,10 @@ const noctqPaper=(()=>{
   const instead=!usesText()?'改':'畫',again=writesDetails()?'送出時會再寫一次':'送出時照原句'+instead;
   if(!v)return failed?{kind:'failed',text:'',says:failed.says,note:again}:m?.at?{kind:'coming',text:'',says:'讀取中…'}:null;
   const t=texts(v)[n]??'',mine=changed(),long=t.length+artLength()>limits.prompt,from=v.from?rowOf(v.from):null;
+  const drawn=varied()?countNow():Infinity,kept=!!p?.kept,out=n<drawn,stays=kept&&out&&!!p.texts[n]&&toldOf(v,n)!==avoids(),redo=kept&&out&&!p.texts[n]&&!!t,left=p&&t&&out&&!redo&&late(v,n)?unheard():'',stay=redo?p.texts.slice(0,drawn).flatMap((t,n)=>t?[n]:[]):[]; // out: this one goes out. There may be more texts than pictures now.
   const other=(onlyAvoid(v)?'不要出現':'句子')+'改了，會',broke=p&&!failed&&!long&&!m.hand?.[n]?brokeOff(v):'';
-  const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
-  return {kind:p?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,note:failed?p?'送出時照這一版'+instead:again:broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),p&&t?madeOf(v,HELPERS[v.helper]):''].filter(Boolean).join(' · '),failed:!!failed||!!broke};
+  const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):redo?'不要出現改了，這張會重寫':stays&&!long?'你改過的字照送':broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'||!usesText()&&own(v)[n]?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
+  return {kind:p&&!redo?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,kept,left,late:!!left||stays||redo,note:failed?p?left?'送出時照這一版'+instead+'，裡面沒有新的「不要出現」':'送出時照這一版'+instead:again:redo?'你改過的'+numbers(stay)+' 張照送':left?'新的「不要出現」'+(LOW.matches?'':'沒寫進去，')+(left==='none'?LOW.matches?'用不到':'這次用不到':'只有其他張會避開'):stays?'字是照之前的「不要出現」寫的':broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),p&&t?madeOf(v,HELPERS[v.helper]):''].filter(Boolean).join(' · '),failed:!!failed||!!broke};
  }
  function draw(){
   if(!studio||drawing)return;drawing=true;
@@ -317,14 +341,14 @@ const noctqPaper=(()=>{
    if(kept!==size)keep(SIZE,kept=size); // It is as large after a reload as it was.
    resume();around();if((list||open&&settled()&&!editing)&&size==='some'&&LOW.matches){size='all';step(true);} // On a low screen these need all of it.
    const x=view(),card=by('paper'),desk=by('desktop'),had=card.contains(document.activeElement)?document.activeElement:null;watchSheet();
-   const pen=by('writeFirst'),line=!x||x.kind==='coming'&&!mark()?.at,there=!!x&&!['coming','old','failed'].includes(x.kind);
+   const pen=by('writeFirst'),line=!x||x.kind==='coming'&&!mark()?.at,there=!!x&&(x.kept||!['coming','old','failed'].includes(x.kind));
    // The pen is always at its place, so nothing in its row moves. With words there it makes the card larger and smaller.
    pen.hidden=false;pen.disabled=!there&&(!can()||busy);pen.classList.toggle('idle',pen.disabled||there&&x.kind!=='ahead');pen.title=x?.kind==='failed'?'再寫一次':!there||x.kind==='ahead'?'先補寫':size==='line'?'看補寫':'收起補寫';pen.setAttribute('aria-label',there||x?.kind==='failed'?pen.title:'先補寫，看過再畫');
    card.hidden=!x;if(!x){delete desk.dataset.paper;editing=list=false;if(had&&!finger.matches)pen.focus({preventScroll:true});return;}
    // Whoever writes the sentence on a phone, or has a low screen, gets one line of it. So does what must not appear while its field is open on a low one.
    const low=avoiding&&LOW.matches||finger.matches&&document.activeElement===prompt||line||x.kind==='plain'&&!list&&!open||!!x.failed&&!x.v||x.kind==='failed',now=low?'line':size;card.dataset.size=desk.dataset.paper=now;card.dataset.kind=x.kind;card.classList.toggle('list',list&&now!=='line');card.classList.toggle('held',!!held&&held===mark()?.at&&x.kind==='done');
-   const small=now==='line',going=x.kind==='live',words=small&&!x.failed&&['ahead','coming','done'].includes(x.kind)&&x.text?x.text.replace(/\s+/g,' ').slice(0,80):'';
-   label(by('paperSays'),x.says);label(by('paperNote'),words||x.note||'');card.classList.toggle('wrong',!!x.failed||x.kind==='failed');by('paperSays').classList.toggle('over',!!x.long||!!x.failed||x.kind==='failed');by('paperTitle').setAttribute('aria-expanded',String(!small));
+   const small=now==='line',going=x.kind==='live',words=small&&!x.failed&&!x.late&&['ahead','coming','done'].includes(x.kind)&&x.text?x.text.replace(/\s+/g,' ').slice(0,80):'';
+   label(by('paperSays'),x.says);label(by('paperNote'),words||x.note||'');card.classList.toggle('wrong',!!x.failed||x.kind==='failed');card.classList.toggle('late',!!x.late);by('paperSays').classList.toggle('over',!!x.long||!!x.failed||x.kind==='failed');by('paperTitle').setAttribute('aria-expanded',String(!small));
    const told=going?x.says.replace(/ · [\d,]+ 字$/,''):x.kind==='coming'?'':x.says;label(by('paperTell'),told);
    by('paperStop').hidden=!going;by('paperStop').disabled=!!x.run?.stopping;by('paperMore').hidden=going||x.kind==='coming';
    by('paperEdit').hidden=going||small||list||!(x.v||x.kind==='ahead')||!x.text;by('paperEdit').setAttribute('aria-pressed',String(editing));icon(by('paperEdit'),editing?'改好了':'改這些字',editing?'M5 12.500l4.500 4.500L19 7.500':'M4 20h4L19 9l-4-4L4 16zM13 7l4 4');
@@ -335,7 +359,7 @@ const noctqPaper=(()=>{
     if(going&&x.text){letter(box,x.run,nth());if(atEnd)box.scrollTop=box.scrollHeight;}else still(box,x.text||(going?x.old||'':x.kind==='done'||x.kind==='old'?'輪到時才寫':''),x.kind==='done'&&x.text?x.old:null);
    }
    by('paperWide').hidden=going&&!x.text||small||list||x.kind==='plain'||!x.text;by('paperWide').setAttribute('aria-pressed',String(size==='all'));icon(by('paperWide'),size==='all'?'收小':'放大來讀',size==='all'?'M20 4l-6 6M14 5v5h5M4 20l6-6M5 14h5v5':'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7');
-   drawSet(x);drawFoot(x);drawList();faded();by('paperSent').hidden=!open||small||list||going||editing||x.kind==='old'||x.kind==='coming';const whole=!by('paperSent').hidden;card.classList.toggle('sent',whole);drawSent();if(whole)void ask();
+   drawSet(x);drawFoot(x);drawList();faded();by('paperSent').hidden=!open||small||list||going||editing||x.kind==='old'||x.kind==='coming';const whole=!by('paperSent').hidden;card.classList.toggle('sent',whole);drawSent(x);if(whole)void ask();
    if(had&&(had.disabled||!had.checkVisibility()))[by('paperNow'),by('paperTitle')].find(b=>!b.disabled&&b.checkVisibility())?.focus({preventScroll:true}); // A button that goes takes no focus with it.
   }finally{drawing=false;}
  }
@@ -347,15 +371,16 @@ const noctqPaper=(()=>{
   [...row.children].forEach((b,n)=>{b.setAttribute('aria-pressed',String(n===nth()));b.classList.toggle('none',!has(n));b.setAttribute('aria-label','第 '+(n+1)+' 張'+(has(n)?'':'，輪到時才寫'));});
  }
  function drawFoot(x){
-  const small=by('paper').dataset.size==='line',foot=by('paperFoot'),pair=by('paperTurn'),live=x.kind==='live';foot.hidden=small&&x.kind!=='old'&&x.kind!=='plain'&&!x.failed&&x.kind!=='failed'||editing&&finger.matches;
+  const small=by('paper').dataset.size==='line',foot=by('paperFoot'),pair=by('paperTurn'),live=x.kind==='live',up=LOW.matches&&small&&!!x.late;if(by('paperAgain').parentNode===foot===up)up?by('paperEdit').before(by('paperAgain')):foot.append(by('paperAgain')); // up: all that the foot would have is one button.
+  foot.hidden=up||small&&x.kind!=='old'&&x.kind!=='plain'&&!x.late&&!x.failed&&x.kind!=='failed'||editing&&finger.matches;
   if(LOW.matches){if(pair.parentNode===foot)by('paperTitle').after(pair);}else if(pair.parentNode!==foot)foot.prepend(pair); // On a low screen the foot has no room, and the head has.
   if(foot.hidden&&(!LOW.matches||editing)){if(LOW.matches)pair.hidden=true;return;}
   const all=items(),at=where(all),n=all.length,going=!!run();
   const now=Number.isInteger(at)&&at<n?at+1:0;
-  by('paperTurn').hidden=n<2&&x.kind!=='old'&&x.kind!=='plain';label(by('paperNow'),(now||'–')+' / '+n);by('paperPrev').disabled=Math.ceil(at)-1<0;by('paperNext').disabled=Math.floor(at)+1>=n;by('paperNow').setAttribute('aria-expanded',String(list));by('paperNow').setAttribute('aria-label','版本 '+(now||'未選')+'，共 '+n+' 版。看全部');
+  const anew=x.kept||['old','failed'].includes(x.kind);by('paperTurn').hidden=n<2&&x.kind!=='old'&&x.kind!=='plain';label(by('paperNow'),(now||'–')+' / '+n);by('paperPrev').disabled=Math.ceil(at)-1<0;by('paperNext').disabled=Math.floor(at)+1>=n;by('paperNow').setAttribute('aria-expanded',String(list));by('paperNow').setAttribute('aria-label','版本 '+(now||'未選')+'，共 '+n+' 版。看全部');
   const ready=fresh&&all.findIndex(i=>i.v?.id===fresh);by('paperFresh').hidden=!(ready>=0)||!fresh;if(fresh&&ready>=0)label(by('paperFresh'),(ready+1)+' 寫好了 ›');
-  by('paperHint').hidden=going&&!live||list||!by('paperFresh').hidden&&!by('paperHint').value||['plain','failed','old'].includes(x.kind);by('paperAgain').hidden=going&&!live||list;by('paperAgain').disabled=going||!can()||busy; // While it is written they keep their room, so nothing moves when it is done. See paper.css.
-  const words=!by('paperHint').hidden&&x.kind!=='coming'&&by('paperHint').value.trim();icon(by('paperAgain'),words?'照這樣重寫':x.kind==='old'||x.kind==='failed'||x.failed?'再寫一次':'換一種寫法','M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400');
+  by('paperHint').hidden=going&&!live||list||!by('paperFresh').hidden&&!by('paperHint').value||x.kind==='plain'||anew;by('paperAgain').hidden=going&&!live||list;by('paperAgain').disabled=going||!can()||busy; // While it is written they keep their room, so nothing moves when it is done. See paper.css.
+  const words=!by('paperHint').hidden&&x.kind!=='coming'&&by('paperHint').value.trim();icon(by('paperAgain'),words?'照這樣重寫':anew||x.failed?'再寫一次':'換一種寫法','M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400');
  }
  const picture=v=>{const j=data.jobs.find(j=>j.options?.version===v.id&&j.result?.thumb_url&&!j.folder&&!j.archived_at);return j?.result.thumb_url??'';};
  function drawList(){
@@ -449,12 +474,12 @@ const noctqPaper=(()=>{
   if(menu)return shut();const x=view();if(!x||x.kind==='live')return;menu=document.createElement('div');menu.id='paperMenu';menu.className='menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','補寫的做法');
   const one=(name,path,press,off=false)=>{const b=setIcon(btn('',()=>{shut();press();},'menu-row'),name,path),s=document.createElement('span');b.removeAttribute('title');s.textContent=name;b.append(s);b.setAttribute('role','menuitem');b.disabled=off;return b;};
   const about=x.v?[howOf(x.v),madeOf(x.v,HELPERS[x.v.helper]),letters(x.text.length)].filter(Boolean).join(' · '):'';if(about){const p=document.createElement('p');p.className='menu-says';p.textContent=about;menu.append(p);}
-  menu.append(one('複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!x.text),one('接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),!can()||!x.text||x.kind==='plain'||x.kind==='old'),one('實際送出的字','M4 12h13M12 6l6 6-6 6',()=>{open=true;if(size==='line')size='some';by('paperSent').dataset.key='';draw();by('sentBody').scrollTop=0;if(!finger.matches)by('sentOpen').focus({preventScroll:true});},x.kind==='old'||x.kind==='failed'||x.kind==='coming'),document.createElement('hr'),one('不補寫','M6 6l12 12M18 6L6 18',none));
+  menu.append(one('複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!x.text),one('接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),!can()||!x.text||x.kept||x.kind==='plain'||x.kind==='old'),one('實際送出的字','M4 12h13M12 6l6 6-6 6',()=>{open=true;if(size==='line')size='some';by('paperSent').dataset.key='';draw();by('sentBody').scrollTop=0;if(!finger.matches)by('sentOpen').focus({preventScroll:true});},x.kind==='old'||x.kind==='failed'||x.kind==='coming'),document.createElement('hr'),one('不補寫','M6 6l12 12M18 6L6 18',none));
   document.body.append(menu);const b=(at??by('paperMore').getBoundingClientRect()),w=menu.offsetWidth,h=menu.offsetHeight,right=at?at.x:b.right-w,top=at?at.y:b.bottom+4;
   menu.style.left=Math.max(8,Math.min(right,innerWidth-w-8))+'px';menu.style.top=(top+h>innerHeight-8?Math.max(8,(at?at.y:b.top)-h-4):top)+'px';by('paperMore').setAttribute('aria-expanded','true');menu.querySelector('button').focus({preventScroll:true});
  }
  // Where the words on the page are none that a wish could go on from, the wish stays in its field until they are there.
- const again=()=>{const x=view(),first=['old','failed'].includes(x?.kind),hint=!first&&x?.kind!=='coming'&&by('paperHint').value.trim();if(by('paperAgain').disabled)return;if(hint)by('paperHint').value='';if(finger.matches)by('paperHint').blur();void write(first?{}:hint?{hint}:{other:true});};
+ const again=()=>{const x=view(),first=!!x?.kept||['old','failed'].includes(x?.kind),hint=!first&&x?.kind!=='coming'&&by('paperHint').value.trim();if(by('paperAgain').disabled)return;if(hint)by('paperHint').value='';if(finger.matches)by('paperHint').blur();void write(first?{}:hint?{hint}:{other:true});};
  // The way back of a phone makes the card smaller before it leaves the place, so the text over the whole screen is a step of its own.
  let swallow=0;
  const plainState=()=>{const {paper,...state}=history.state??{};return state;};
@@ -465,7 +490,7 @@ const noctqPaper=(()=>{
  function wire(){
   const card=by('paper'),box=by('paperText'),hand=by('paperHand'),hint=by('paperHint');
   if(history.state?.paper)history.replaceState(plainState(),'');by('addsRow').after(by('negativeBox'));by('avoidOpen').onclick=()=>avoid();
-  by('writeFirst').onmousedown=e=>e.preventDefault();by('writeFirst').onclick=()=>{prompt.blur();const x=view();if(aheadHere()){size=size==='line'?'some':'line';draw();}else if(x&&!['coming','old','failed'].includes(x.kind))grow();else void write();}; // The keyboard goes, and what is written has the room.
+  by('writeFirst').onmousedown=e=>e.preventDefault();by('writeFirst').onclick=()=>{prompt.blur();const x=view();if(aheadHere()){size=size==='line'?'some':'line';draw();}else if(x&&(x.kept||!['coming','old','failed'].includes(x.kind)))grow();else void write();}; // The keyboard goes, and what is written has the room.
   by('paperTitle').onclick=grow;by('paperStop').onclick=()=>stop();by('paperEdit').onmousedown=e=>e.preventDefault();by('paperEdit').onclick=edit;by('paperMore').onclick=()=>more();
   by('paperPrev').onclick=()=>turn(-1);by('paperNext').onclick=()=>turn(1);by('paperNow').onclick=()=>{leave();list=!list;if(size==='line')size='some';by('paperList').dataset.key='';draw();by('paperList').scrollTop=0;};by('paperFresh').onclick=()=>{go({v:rowOf(fresh)});draw();};
   by('paperAgain').onmousedown=e=>{if(document.activeElement===hint)e.preventDefault();};by('paperAgain').onclick=again;hint.oninput=()=>draw();hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.ctrlKey&&!e.metaKey){e.preventDefault();again();}};
@@ -490,5 +515,5 @@ const noctqPaper=(()=>{
   noctqShared.parts.push({rows:()=>[],news:(out,about)=>{if(out.words===undefined&&!about.moved)return;for(const id of about.moved?[...sheets.keys()]:out.words)if(sheets.has(id))sheets.get(id).asked=false;draw();},answered(){}});
   setInterval(()=>{const r=run();if(r&&r.watch&&!document.hidden)draw();sweep();if(!data.writing&&r&&r.off)rested?.();},700);void pay();
  }
- return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,write,none,alone,anew,avoid,ahead:aheadLines,watch,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his});
+ return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,write,none,alone,anew,avoid,ahead:aheadLines,watch,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his,unheard});
 })();

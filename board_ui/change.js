@@ -85,9 +85,11 @@ const sizeOf=j=>j?.result?.size?.join(' × ')??'';
 // How the picture comes out of the noise, by the names of the engine. See ways.js.
 const wayOf=j=>{const o=j?.options??{},turbo=!!(o.turbo||j?.result?.turbo),sampler=o.sampler||(turbo?'er_sde':'euler'),schedule=o.schedule||'simple';return sampler===(turbo?'er_sde':'euler')&&schedule==='simple'?'標準':sampler+' · '+schedule;};
 const wordsIn=text=>[...new Set(String(text??'').split(/[,，、;；\n]+/).map(w=>w.trim()).filter(Boolean))];
+// What came to the field after his own words were written, where the drawing model does not read it either. Nobody heard of it, so the picture has no part in it. See avoids_more() in noctq_board.py. An older picture only says that there was something.
+function unheardOf(j){const o=j?.options??{},late=o.avoid_after;return Array.isArray(late)&&(j.result?!j.result.negative:!o.aspect||o.turbo||o.helpers||o.style_ref)?late:[];}
 // What he wrote himself. A new picture is sent with the usual list of flaws in front, and that is never told. While the page does not know that list, nothing is said.
 function avoidOf(j){
- const all=wordsIn(j?.options?.negative),usual=new Set(wordsIn(typeof negativePrompt==='string'?negativePrompt:'').map(w=>w.toLowerCase())),has=new Set(all.map(w=>w.toLowerCase()));
+ const late=unheardOf(j),all=wordsIn(j?.options?.negative).filter(w=>!late.includes(w)),usual=new Set(wordsIn(typeof negativePrompt==='string'?negativePrompt:'').map(w=>w.toLowerCase())),has=new Set(all.map(w=>w.toLowerCase()));
  if(j?.reference_url&&!(usual.size&&[...usual].every(w=>has.has(w))))return all;
  return usual.size?all.filter(w=>!usual.has(w.toLowerCase())):[];
 }

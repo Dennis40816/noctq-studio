@@ -107,14 +107,14 @@ def keep(board, sheet, id, body):
 
 def filled(board, sheet, version, id, texts, body):
     """Words that pictures of a set wrote when it was their turn. texts: {number of the picture: its words}. They get the empty places of this version.
-    When there is none, or something else stands there by now, all of them together are a version of their own. Returns the version that has them."""
+    When there is none, or something else stands there by now, or these were told of another thing that must not appear, all of them together are a version of their own. Returns the version that has them."""
     with board.db() as c:
         c.execute('BEGIN IMMEDIATE')
         row = version and c.execute('SELECT body FROM shared WHERE kind=? AND key=? AND id=? AND body IS NOT NULL', (WORDS, sheet, version)).fetchone()
         there = json.loads(row['body']) if row else {}
         now = [*there.get('texts', ())]
         now += [None] * (max(texts) + 1 - len(now))
-        fits = bool(there) and all(now[n] in (None, text) for n, text in texts.items())
+        fits = bool(there) and all(now[n] in (None, text) for n, text in texts.items()) and (there.get('avoid') or '') == (body.get('avoid') or '')
         for n, text in texts.items():
             now[n] = text
         if fits:
@@ -125,19 +125,37 @@ def filled(board, sheet, version, id, texts, body):
     if fits:
         shared.tell(rev)
         return version
+    if there:  # It goes on from that one, whose sentence it is. What was only taken over from there heard what was said there.
+        body = {**{k: v for k, v in body.items() if k not in ('sentence', 'typed')}, **{k: there[k] for k in ('sentence', 'typed') if k in there}, 'from': version, **heard_before(there, {n: text for n, text in enumerate(now) if text and n not in texts}, body)}
     with board.db() as c:
         taken = c.execute('SELECT 1 FROM shared WHERE id=?', (id,)).fetchone()
     return keep(board, sheet, uuid.uuid4().hex if taken else id, {**body, 'texts': now})['id']
+
+
+def told_of(version, text):
+    """What must not appear, as it was told to whoever wrote this text. older: {number: that} of the texts that a version took over from the one before it, see heard_before()."""
+    n = str(version['texts'].index(text)) if text in version['texts'] else None
+    return version.get('older', {}).get(n, version.get('avoid'))
+
+
+def heard_before(there, taken, body):
+    """What a new version with this body has to say about the texts that it takes over from that one: what their writer was told must not appear, where that is another thing now, and what they were asked to show. taken: {number: text}."""
+    older = {str(n): heard for n, text in taken.items() if (heard := told_of(there, text) or '') != (body.get('avoid') or '')}
+    apart = names(there, [taken.get(n) for n in range(len(there['texts']))])
+    return {**({'older': older} if older else {}), **({'apart': apart} if apart else {})}
 
 
 def changed_from(c, id, text):
     """What this text of a version was before a person changed it, the last one first. An empty list: he did not."""
     found, seen, v = [], set(), find(c, id)
     n = v['texts'].index(text) if v and text in v['texts'] else None
-    while n is not None and v and v['how'] == 'hand' and v['id'] not in seen:
+    while n is not None and v and v['id'] not in seen:
         seen.add(v['id'])
+        now, hand = v['texts'][n] if n < len(v['texts']) else None, v['how'] == 'hand'
         v = find(c, v.get('from'))
         before = v['texts'][n] if v and n < len(v['texts']) else None
+        if not hand and before != now:
+            break  # A model wrote it.
         if before and before != (found or [text])[-1]:
             found.append(before)
     return found
@@ -340,6 +358,8 @@ def mount_writing(app, board):
                 texts, told = [text or before for text, before in zip(texts, prompts)], {'stayed': stayed}
             told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'failed': failed} if failed else {}), **({'alike': w.alike} if w.alike else {}), **({'apart': w.apart} if w.apart else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
             try:
+                if stayed and (there := await asyncio.to_thread(stored, body.get('from'))):
+                    told.update(heard_before(there, {n: texts[n] for n in stayed}, body))
                 w.result = await asyncio.to_thread(keep, board, w.sheet, w.id, {**body, **told, 'how': how, 'texts': texts})
                 end = {'done': w.result}
                 board.hold_for_line(w.id, texts)
@@ -470,7 +490,9 @@ def mount_writing(app, board):
                 raise ValueError(WRONG)
         except (ValueError, TypeError, AttributeError) as exc:
             return board.error(400, str(exc) or WRONG)
-        body = {k: b[k] for k in ('sentence', 'typed', 'how', 'hint', 'from', 'helper', 'think', 'style', 'seed', 'base', 'look', 'avoid', 'whole', 'places', 'seconds', 'rounds') if b.get(k) is not None}
+        body = {k: b[k] for k in ('sentence', 'typed', 'how', 'hint', 'from', 'helper', 'think', 'style', 'seed', 'base', 'look', 'avoid', 'whole', 'places', 'seconds', 'rounds', 'older') if b.get(k) is not None}
+        if not isinstance(body.get('older'), dict):
+            body.pop('older', None)
         if alike := still_alike(b.get('alike'), texts, b['sentence']):  # A change by hand may have made two of them different.
             body['alike'] = alike
         if apart := names(await asyncio.to_thread(stored, body['from']) if isinstance(body.get('from'), str) else None, texts):

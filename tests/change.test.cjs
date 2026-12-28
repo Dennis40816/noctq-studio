@@ -169,6 +169,22 @@ test('what only one of them has stands below that one, and a number between them
   assert.equal(ui.numberOf([{n: 8}, {n: 7}, {n: 5}]), '5、7–8');
   assert.equal(steps([lost]).length, 1);
 });
+test('what came after his own words is not told where nobody heard of it', () => {
+  const LIST = 'text, watermark, blurry subject', late = {aspect: null, negative: '杯子、文字、人物', avoid_after: ['文字', '人物']}, told = (j, from) => plain(ui.factsOf(j, from).map(ui.factWords));
+  const change = (options, ...result) => told(job('b', {options: {...late, ...options}}, ...result), job('a', {options: {negative: '杯子'}}));
+  assert.deepEqual(change({}), [], 'the model of a change does not read the field');
+  assert.deepEqual(change({}, null), [], 'and while it waits that is known already');
+  assert.deepEqual(change({avoid_after: ['人物']}), ['不要有 +文字'], 'the writer was told of the others');
+  assert.deepEqual(change({avoid_after: true}), ['不要有 +文字 +人物'], 'an older one does not say which');
+  // The model of a new picture reads it, but not with few steps and not from other pictures.
+  const made = (options, ...result) => told(fresh('b', {options: {aspect: '1:1', negative: LIST + '，文字', avoid_after: ['文字'], ...options}}, ...result), fresh('a')), full = {size: [1152, 864], steps: 8, turbo: true};
+  assert.deepEqual([made({}, {...full, negative: LIST + '，文字'}), made({}, null)], [['不要有 +文字'], ['不要有 +文字']]);
+  assert.deepEqual([made({turbo: true}, {...full, negative: ''}), made({turbo: true}, null), made({}, full), made({helpers: [{}]}, null), made({style_ref: 'x.png'}, null)], [[], [], [], [], []]);
+  // Of a set only those say it whose words were written again. Two requests that differ by nothing else are one step.
+  const three = [{avoid_after: ['文字']}, {}, {}].map((o, nth) => edit('b' + nth, '二', 'a', {row: {batch: 'x', nth}, options: {negative: '文字', ...o}}));
+  assert.deepEqual(said(steps([fresh('a', {words: '一'}), ...three]))[0], ['二', '2–4', '', '不要有 +文字｜不要有 +文字｜']);
+  assert.equal(steps([fresh('a', {words: '一'}), edit('b', '二', 'a'), edit('c', '二', 'a', {options: {negative: '文字', avoid_after: ['文字']}})]).length, 2);
+});
 test('each picture of one sentence says what it has of its own', () => {
   const own = jobs => [...ui.ownEach(jobs).values()], wrote = (id, prompt) => fresh(id, {prompt, options: {typed: '街角的咖啡館', expanded: true}});
   assert.deepEqual(own([fresh('a', {batch: 'x', options: {apart: ['照原句']}}), fresh('b', {batch: 'x', options: {apart: ['遠景', '黃昏']}})]), ['照原句', '遠景，黃昏']);
