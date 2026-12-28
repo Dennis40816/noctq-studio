@@ -47,10 +47,12 @@ const noctqPaper=(()=>{
   if(v.hint)return v.look?[before(),v.hint].filter(Boolean).join('，'):text; // Nobody can tell which words of it the hint is in.
   return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&from&&text.startsWith(from.texts.find(Boolean)??text+' ')?before():v.look?'':v.typed??v.sentence;
  }
+ // Whether this version was written on from the words before it, and not from the sentence. A stop does not say which. When all that was left of them is the sentence, any text may begin like that.
+ const goesOn=(v,was)=>v.how==='more'||['half','hint'].includes(v.how)&&!(v.sentence??'').startsWith(was.trim());
  // Which texts of a version he changed by hand, now or in one that it goes on from. What a model wrote in their place since, or in an empty one, is not his.
  function byHand(v,find){
   const from=v.from?find(v.from):null,had=from?byHand(from,find):[];
-  return v.texts.map((t,n)=>{const was=from?.texts[n];return !!t&&(v.how==='hand'&&(!from||!!was&&t!==was)||!!had[n]&&t.startsWith(was));});
+  return v.texts.map((t,n)=>{const was=from?.texts[n];return !!t&&(v.how==='hand'&&(!from||!!was&&t!==was)||!!had[n]&&(t===was||goesOn(v,was)&&t.startsWith(was)));});
  }
  // What must not appear, as whoever wrote this text was told, see filled() in noctq_writing.py. news: what came to that since. usual: what stands there every time.
  const toldOf=(v,n)=>v.older?.[n]??v.avoid??'',each=text=>text.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase()).filter(Boolean);
@@ -281,7 +283,7 @@ const noctqPaper=(()=>{
   const box=by('paperSent'),said=sent.said,name='實際送出的字'+(open&&said?.text?' · '+letters(said.text.length):'');by('sentOpen').setAttribute('aria-expanded',String(open));label(by('sentName'),name);by('sentBody').hidden=!open;by('sentCopy').hidden=!open||!said?.text;
   if(!open)return;box.classList.toggle('waits',!said);if(!said||box.dataset.key===sent.key)return;box.dataset.key=sent.key;
   const line=(name,text,cls)=>{const p=document.createElement('p'),b=document.createElement('small');b.textContent=name;p.append(b,text);if(cls)p.className=cls;return p;};
-  by('sentBody').replaceChildren(...said.parts.map(p=>line(p.name,p.text)),...(said.negative?[line('不要出現',said.negative)]:said.unread?[line('不要出現',x.late?'沒有寫進這些字，這次用不到':'加速時只有補寫會照做')]:[]),...said.later.map(t=>line('還沒定',t,'quiet')));
+  by('sentBody').replaceChildren(...said.parts.map(p=>line(p.name,p.text)),...(said.negative?[line('不要出現',said.negative)]:said.unread?[line('不要出現',x.left?'沒有寫進這些字，'+(x.left==='none'?'這次用不到':'只有其他張會避開'):'加速時只有補寫會照做')]:[]),...said.later.map(t=>line('還沒定',t,'quiet')));
  }
 
  // ---------- the sentences around it: letters, gaps, what is to stay out ----------
@@ -328,10 +330,10 @@ const noctqPaper=(()=>{
   const instead=!usesText()?'改':'畫',again=writesDetails()?'送出時會再寫一次':'送出時照原句'+instead;
   if(!v)return failed?{kind:'failed',text:'',says:failed.says,note:again}:m?.at?{kind:'coming',text:'',says:'讀取中…'}:null;
   const t=texts(v)[n]??'',mine=changed(),long=t.length+artLength()>limits.prompt,from=v.from?rowOf(v.from):null;
-  const kept=!!p?.kept,stays=kept&&!!p.texts[n]&&toldOf(v,n)!==avoids(),redo=kept&&!p.texts[n]&&!!t,left=p&&t&&!redo&&late(v,n)?unheard():'',stay=redo?p.texts.flatMap((t,n)=>t?[n]:[]):[];
+  const drawn=varied()?countNow():Infinity,kept=!!p?.kept,out=n<drawn,stays=kept&&out&&!!p.texts[n]&&toldOf(v,n)!==avoids(),redo=kept&&out&&!p.texts[n]&&!!t,left=p&&t&&out&&!redo&&late(v,n)?unheard():'',stay=redo?p.texts.slice(0,drawn).flatMap((t,n)=>t?[n]:[]):[]; // out: this one goes out. There may be more texts than pictures now.
   const other=(onlyAvoid(v)?'不要出現':'句子')+'改了，會',broke=p&&!failed&&!long&&!m.hand?.[n]?brokeOff(v):'';
   const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):redo?'不要出現改了，這張會重寫':stays&&!long?'你改過的字照送':broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'||!usesText()&&own(v)[n]?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
-  return {kind:p&&!redo?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,kept,late:!!left||stays||redo,note:failed?p?left?'送出時照這一版'+instead+'，裡面沒有新的「不要出現」':'送出時照這一版'+instead:again:redo?'你改過的'+numbers(stay)+' 張照送':left?'新的「不要出現」'+(LOW.matches?'':'沒寫進去，')+(left==='none'?LOW.matches?'用不到':'這次用不到':'只有其他張會避開'):stays?'字是照之前的「不要出現」寫的':broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),p&&t?madeOf(v,HELPERS[v.helper]):''].filter(Boolean).join(' · '),failed:!!failed||!!broke};
+  return {kind:p&&!redo?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,kept,left,late:!!left||stays||redo,note:failed?p?left?'送出時照這一版'+instead+'，裡面沒有新的「不要出現」':'送出時照這一版'+instead:again:redo?'你改過的'+numbers(stay)+' 張照送':left?'新的「不要出現」'+(LOW.matches?'':'沒寫進去，')+(left==='none'?LOW.matches?'用不到':'這次用不到':'只有其他張會避開'):stays?'字是照之前的「不要出現」寫的':broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),p&&t?madeOf(v,HELPERS[v.helper]):''].filter(Boolean).join(' · '),failed:!!failed||!!broke};
  }
  function draw(){
   if(!studio||drawing)return;drawing=true;

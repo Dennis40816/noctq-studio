@@ -779,7 +779,7 @@ def written_words(name, opts):
     return {'prompt': name, **{k: opts[k] for k in WRITTEN if k in opts}, **({'style_only': True} if opts.get('style_only') else {})}
 
 
-AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed', 'avoid_after'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
 
 
 def seen_by(opts, reference):

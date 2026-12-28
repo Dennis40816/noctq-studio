@@ -125,17 +125,22 @@ def filled(board, sheet, version, id, texts, body):
         shared.tell(rev)
         return version
     if there:  # It goes on from that one, whose sentence it is. What was only taken over from there heard what was said there.
-        older = {str(n): heard for n, text in enumerate(now) if text and n not in texts and (heard := told_of(there, text) or '') != (body.get('avoid') or '')}
-        body = {**{k: v for k, v in body.items() if k not in ('sentence', 'typed')}, **{k: there[k] for k in ('sentence', 'typed') if k in there}, 'from': version, **({'older': older} if older else {})}
+        body = {**{k: v for k, v in body.items() if k not in ('sentence', 'typed')}, **{k: there[k] for k in ('sentence', 'typed') if k in there}, 'from': version, **heard_before(there, {n: text for n, text in enumerate(now) if text and n not in texts}, body)}
     with board.db() as c:
         taken = c.execute('SELECT 1 FROM shared WHERE id=?', (id,)).fetchone()
     return keep(board, sheet, uuid.uuid4().hex if taken else id, {**body, 'texts': now})['id']
 
 
 def told_of(version, text):
-    """What must not appear, as it was told to whoever wrote this text. older: {number: that} of the texts that a version took over from the one before it, see filled()."""
+    """What must not appear, as it was told to whoever wrote this text. older: {number: that} of the texts that a version took over from the one before it, see heard_before()."""
     n = str(version['texts'].index(text)) if text in version['texts'] else None
     return version.get('older', {}).get(n, version.get('avoid'))
+
+
+def heard_before(there, taken, body):
+    """What a new version with this body has to say about the texts that it takes over from that one. taken: {number: text}."""
+    older = {str(n): heard for n, text in taken.items() if (heard := told_of(there, text) or '') != (body.get('avoid') or '')}
+    return {'older': older} if older else {}
 
 
 def changed_from(c, id, text):
@@ -343,6 +348,8 @@ def mount_writing(app, board):
                 texts, told = [text or before for text, before in zip(texts, prompts)], {'stayed': stayed}
             told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'failed': failed} if failed else {}), **({'alike': w.alike} if w.alike else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
             try:
+                if stayed and (there := await asyncio.to_thread(stored, body.get('from'))):
+                    told.update(heard_before(there, {n: texts[n] for n in stayed}, body))
                 w.result = await asyncio.to_thread(keep, board, w.sheet, w.id, {**body, **told, 'how': how, 'texts': texts})
                 end = {'done': w.result}
                 board.hold_for_line(w.id, texts)

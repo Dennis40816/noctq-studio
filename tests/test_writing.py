@@ -730,6 +730,41 @@ class Writing(unittest.TestCase):
         self.assertEqual([said(r['id'])[0] for r in rows], ['只交給補寫', '沒有用到', '只交給補寫'])
         self.assertTrue(any(s.get('edited') for s in self.record(rows[1]['id']) if s['kind'] == 'words'), 'the record still says that he changed them')
 
+    def test_a_set_that_waits_says_the_same_about_what_must_not_appear(self):
+        """Its words are written while it stands in the line. What is true of the first one is not told of the others."""
+        change = {'prompt': '把船改成紅色', 'upload': png(picture())}
+        id, sheet = self.begin(**change, negative='杯子')
+        wrote = self.hear(id)[-1][1]['done']['texts'][0]
+        hand, mine = name(), wrote + '船上有一條圍巾。'
+        self.env.call('/api/words/' + sheet, {'id': hand, 'texts': [mine, None, None], 'how': 'hand', 'sentence': '把船改成紅色', 'avoid': '杯子', 'from': id})
+        self.engine(answer=MANY, pace=.01)
+        self.busy()
+        jid = self.env.submit(**change, expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=hand, texts=[mine, None, None], negative='文字')
+        self.assertEqual(self.env.job(jid)['status'], 'waiting')
+        rows = self.rows(jid)
+        self.assertEqual([r['prompt'] == mine for r in rows], [True, False, False])
+        self.assertEqual([bool(r['options'].get('avoid_after')) for r in rows], [True, False, False])
+        told = [next(c['is'] for s in self.record(r['id']) if s['kind'] == 'choices' for c in s['list'] if c['what'] == 'avoid') for r in rows]
+        self.assertEqual(told, ['沒有用到', '只交給補寫', '只交給補寫'])
+
+    def test_a_text_that_a_change_did_not_reach_keeps_what_its_writer_was_told(self):
+        change = {'prompt': '把船改成紅色', 'upload': png(picture())}
+        said = lambda jid: next(c['is'] for s in self.record(jid) if s['kind'] == 'choices' for c in s['list'] if c['what'] == 'avoid')
+        for before, older in ({'avoid': '文字', 'older': {'1': '杯子'}}, {'1': '杯子'}), ({'avoid': '杯子'}, {'1': '杯子'}), ({}, {'1': ''}), ({'avoid': '文字'}, None):
+            with self.subTest(before=before):
+                sheet, mixed, his = name(), name(), LONG + '船上有一條圍巾。'
+                self.env.call('/api/words/' + sheet, {'id': mixed, 'texts': [NIGHT, his], 'how': 'auto', 'sentence': '把船改成紅色', **before})
+                self.engine(answer=MANY, pace=.03)
+                id, _ = self.begin(sheet, **change, negative='文字', more=True, texts=[NIGHT, his], **{'from': mixed})
+                self.hear(id, until=lambda part: part.get('n') == 1)
+                self.env.call(f'/api/writing/{id}/stop', {})
+                done = self.hear(id)[-1][1]['done']
+                self.assertEqual((done['how'], done['stayed'], done['texts'][1], done['avoid'], done.get('older')), ('half', [1], his, '文字', older))
+                self.engine(pace=.002)
+                jid = self.env.submit(**change, expand=True, helper=FAST, sheet=sheet, version=id, texts=[his], negative='文字')
+                self.env.wait(jid)
+                self.assertEqual(said(jid), '沒有用到' if older else '只交給補寫')
+
     def test_his_own_words_stay_for_a_new_picture_too(self):
         id, sheet = self.begin(prompt='一座碼頭', negative='雨傘')
         wrote = self.hear(id)[-1][1]['done']['texts'][0]
