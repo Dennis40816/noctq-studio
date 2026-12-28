@@ -11,7 +11,7 @@ const noctqHow=(()=>{
  const SHAPE_NAMES={'16:9':'橫式','3:4':'直式','1:1':'方形',phone:'手機'};
  // The parts of the line, as [what it is about, its words]. news: a new picture. d: what is chosen now.
  function lineParts(d){
-  return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'改這張'],d.style&&['style',d.style],(d.news||d.count!=='1')&&['count',d.count+' 張'],d.same&&['same','同一份字']].filter(Boolean);
+  return [['shape',d.news?SHAPE_NAMES[d.shape]??d.size:d.extend?'延伸到 '+d.extend:'同原圖'],d.style&&['style',d.style],['count',d.count+' 張'],d.same&&['same','同一份字']].filter(Boolean);
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
  const oddParts=d=>[d.same&&['same','同一份字'],d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed]].filter(Boolean);
@@ -27,9 +27,21 @@ const noctqHow=(()=>{
   if(key!==drawn){
    drawn=key;const parts=lineParts(now);
    by('setWords').toggleAttribute('data-change',!news);by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+brief(from,9)+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
+   if(!news&&now.extend)by('setWords').firstChild.replaceChildren(node('span','','延伸到 '),now.extend);fitLine();
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常';return b;}));
   }
   picks();
+ }
+ // The row of a change has a sign more, so its line has little room. What is as usual gives way first, and what he chose stays to be read.
+ function fitLine(){
+  const line=by('setWords'),part=what=>line.querySelector('[data-part='+what+']');for(const e of line.querySelectorAll('[hidden]'))e.hidden=false;
+  if(!line.hasAttribute('data-change'))return;
+  const shape=part('shape'),count=part('count'),to=shape.firstElementChild;
+  for(const e of [count.textContent==='1 張'&&count,!to&&shape,to,part('style'),shape]){
+   if(line.scrollWidth<=line.clientWidth)return;
+   if(!e||e!==to&&[...line.children].filter(x=>x.dataset.part&&!x.hidden).length<2)continue; // The last one stays.
+   e.hidden=true;let before=false;for(const x of line.children)if(x.dataset.dot)x.hidden=!before||x.nextSibling.hidden;else before||=!x.hidden;
+  }
  }
  // ---- the room of the page where somebody writes. The box ends at the row below it, so whatever is too much would come out above it, over the title and the signs.
  const over=()=>{const card=by('paper');if(!card.hidden&&card.dataset.size!=='all'&&card.getBoundingClientRect().bottom>by('setOpen').getBoundingClientRect().top-12)return true; // The card would come too close to the row below it.
@@ -38,6 +50,7 @@ const noctqHow=(()=>{
   // In the panel the words give way first, down to three lines of them, and the button that starts has to stay in sight.
   const style=getComputedStyle(prompt),room=prompt.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom),line=parseFloat(style.lineHeight);return by('submit').getBoundingClientRect().bottom>box.bottom-1||prompt.scrollHeight>prompt.clientHeight+1&&room<3*line-1;};
  function fitBox(){
+  fitLine();
   const page=by('desktop'),many=[...by('oddRow').querySelectorAll('.chip')].filter(e=>!e.hidden).length;
   by('oddCount').hidden=!many;if(many)by('oddCount').textContent='＋'+many;by('oddCount').title='另外有 '+many+' 項設定';
   delete page.dataset.low;delete page.dataset.tight;delete page.dataset.oddMore;const row=by('oddRow');if(row.scrollWidth>row.clientWidth+1)page.dataset.oddMore=''; // Some of them are out of sight at the side.
@@ -47,7 +60,7 @@ const noctqHow=(()=>{
  }
  let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
  function watchBox(){
-  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','setOpen','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
   new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
   addEventListener('resize',fitSoon);fitSoon();

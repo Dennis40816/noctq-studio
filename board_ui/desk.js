@@ -86,17 +86,17 @@ window.noctqDesk=(()=>{
   const {j,at,large,stage,many:tile=1,sure=true,these}=about;
   const chosen=these??(at&&noctqChoose.chosen(at)),busy=sending||restoring||pollingError;
   if(chosen?.length>1&&chosen.includes(j.id)){
-   if(j.archived_at)return [[['還原這 '+chosen.length+' 筆',PATHS.back,()=>confirmArchive(chosen,false)]]];
+   if(j.archived_at)return [[['還原這 '+chosen.length+' 筆',PATHS.back,()=>void archiveNow(chosen,false)]]];
    const all=chosen.map(jobOf).filter(Boolean),drawn=all.filter(x=>x.result).map(x=>x.id),starred=drawn.length>0&&drawn.every(id=>jobOf(id)?.starred);
    return [[
     [starred?'取消收藏這 '+drawn.length+' 張':'收藏這 '+drawn.length+' 張',PATHS.star,()=>void starAsked(drawn,!starred),drawn.length],
     ['移到資料夾',PATHS.folder,()=>noctqFolders.several(chosen)],
     talk&&['加入對話',noctqLarge.SIGNS.talk,away(()=>talk.bring(drawn)),drawn.length],
-   ],[these&&['選取這 '+these.length+' 張',PATHS.pick,()=>noctqBatchView.pickAll(these.filter(id=>eligible(jobOf(id))))]],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen,true)]]];
+   ],[these&&['選取這 '+these.length+' 張',PATHS.pick,()=>noctqBatchView.pickAll(these.filter(id=>eligible(jobOf(id))))]],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen)]]];
   }
   const S=noctqLarge.SIGNS,original=j.result&&['另開原圖',S.original,alone(j)],info=['詳細',S.info,details(about)];
   if(!j.id)return [[original]]; // The photo that somebody added has nothing but itself.
-  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,original]];
+  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>void archiveNow([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,original]];
   const ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   // In the window of its group, or in the list beside the large picture. The group is there already.
@@ -121,7 +121,7 @@ window.noctqDesk=(()=>{
    larger&&['放大精修',S.refine,send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
    plain&&['去背',S.cut,send({backdrop:'none'}),!busy],
    ready&&['借畫風',S.style,away(()=>{studio.change(j);by('intentStyle').click();})],
-   [redoLabel(j,'同樣設定'),S.same,away(()=>redo(j))],
+   [redoLabel(j,'帶回設定'),S.same,away(()=>redo(j))],
    wider.length&&{says:'延伸到',can:!busy,of:wider.map(r=>[r,send({extend:r})])},
   ],keep,[
    ['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,

@@ -126,6 +126,20 @@ def alone(root):
             yield Finding(path.relative_to(root).as_posix(), line_of(text, first.start()), '載入程式之前要先 import alone。單獨執行這個檔時，才不會用到正式版的埠和顯示卡排隊檔。')
 
 
+def twice(root):
+    """Of two tests with one name in a class only the last one runs. A merge leaves both of them there."""
+    for path in sorted((root / 'tests').glob('test_*.py')):
+        text, seen = read(path), {}
+        for m in re.finditer(r'^(?:class (\w+)|    (?:async )?def (test_\w+))', text, re.M):
+            line = line_of(text, m.start())
+            if m[1]:
+                seen = {}
+                continue
+            if m[2] in seen:
+                yield Finding(path.relative_to(root).as_posix(), line, f'測試 {m[2]} 在同一個類別裡有兩個，第 {seen[m[2]]} 行也是。只有後面的會執行，請合成一個。')
+            seen.setdefault(m[2], line)
+
+
 def slug(heading):
     return re.sub(r'[^\w\- ]', '', re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', heading).strip().lower()).replace(' ', '-')
 
@@ -181,14 +195,17 @@ def model_names(root):
 
 
 def flows(root):
-    """A flow of the page that tests/test_page.py does not name never runs."""
-    text, tests = read(root / 'tests/page/flows.mjs'), read(root / 'tests/test_page.py')
+    """A flow of the page that tests/test_page.py does not name never runs. Neither does the first one of two with the same name."""
+    text, tests, seen = read(root / 'tests/page/flows.mjs'), read(root / 'tests/test_page.py'), set()
     at = text.find('const flows = {')
     if at < 0:
         return
     for m in re.finditer(r'^  (?:async )?([A-Za-z]\w*)(?:\([^)\n]*\) *\{| *:)', text[at:], re.M):
         if f"'{m[1]}'" not in tests and not re.search(rf'\bflows\.{m[1]}\b', text):  # One that another flow calls does run.
             yield Finding('tests/page/flows.mjs', line_of(text, at + m.start()), f'流程 {m[1]} 沒有登記在 tests/test_page.py，所以從來不會執行。')
+        if m[1] in seen:
+            yield Finding('tests/page/flows.mjs', line_of(text, at + m.start()), f'流程 {m[1]} 有兩個。只有後面的會執行，請合成一個。')
+        seen.add(m[1])
 
 
 def locks(root):
@@ -199,7 +216,7 @@ def locks(root):
             yield Finding(f'app/{name}', 0, 'OWNER-LOCK 的 BEGIN 和 END 沒有成對。')
 
 
-CHECKS = page_files, headers, settings, alone, documents, model_names, flows, locks
+CHECKS = page_files, headers, settings, alone, twice, documents, model_names, flows, locks
 
 
 def check(root=ROOT, checks=CHECKS):

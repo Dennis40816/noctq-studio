@@ -177,15 +177,15 @@
 #isle[data-rest] :is(#isleHead>#stopMessage+#isleSub,.idle>.holder:has(#leaseLine)){display:none} /* The head says it already. */
 .i-meters{container-type:inline-size}
 .meters{display:grid;grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr) minmax(min-content,7fr);gap:var(--s2)}
-.meters>div{display:grid;gap:var(--s1);grid-template-rows:auto auto 4px;align-items:center;min-width:0;white-space:nowrap}
+.meters>div{display:grid;gap:var(--s1);grid-template-rows:auto 1fr 4px;min-width:0;white-space:nowrap}
 .meters span{color:var(--dim)}
 .meters b{font-size:14px}
 .meters progress{height:4px}
 /* Nothing runs, so there is room for large figures. */
 #isle[data-rest] #isleCard{font-size:14px;line-height:20px}
 #isle[data-rest] .meters b{font-size:16px}
-/* Wrap the figures together before giving an entire line to the last meter. */
-@container (max-width:264px){.meters>div{white-space:normal}.meters b{text-wrap:balance}}
+/* On a narrow phone the figures take two lines where they are too long, as with large letters, and stay in the card. */
+@container (max-width:304px){.meters b{white-space:normal;text-wrap:balance}}
 @container (max-width:286px){#isle[data-rest] .meters{grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr);row-gap:var(--s2)}#isle[data-rest] .meters>:last-child{grid-column:2}}
 #isleCard .low{color:var(--warn)}
 .holder{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:44px} /* As high as with its button, so nothing below it moves. */
@@ -311,8 +311,8 @@ div.i-sent{display:grid;gap:var(--s2)}
 @media(hover:hover) and (pointer:fine){
  #isle[data-form=page][data-past]>.i-side:not([hidden]){position:absolute;top:50%;translate:0 -50%;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#14151af0;color:var(--text);pointer-events:auto}
  #isle>.i-side:hover{background:var(--night)}
- #isleLater{left:calc(50% - var(--w)/2 - 48px - var(--s4))}
- #isleEarlier{right:calc(50% - var(--w)/2 - 48px - var(--s4))}
+ #isleEarlier{left:calc(50% - var(--w)/2 - 48px - var(--s4))}
+ #isleLater{right:calc(50% - var(--w)/2 - 48px - var(--s4))}
 }
 
 /* The desktop, and a phone on its side: the picture on the left and the way on the right, with the same parts. */

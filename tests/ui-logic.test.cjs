@@ -565,7 +565,7 @@ test('an empty place says when its picture comes', () => {
   assert.equal(say({step: 'try', phase: 'try', version: null, trying: 500}, 500), '正在畫這一份');
   // The results of an earlier training stay on the page until this one has kept something. Nobody draws them now.
   for (const version of [null, 3]) assert.equal(say({version, done: 0, phase: 'ready'}, 500), '還沒畫');
-  for (const other of [null, {...run, going: false}, {...run, stopping: true}, {...run, step: 'cut'}]) assert.equal(ui.trialNote(other, 'try', of(500)), '沒有畫成，按「試畫比較」補畫');
+  for (const other of [null, {...run, going: false}, {...run, stopping: true}, {...run, step: 'cut'}]) assert.equal(ui.trialNote(other, 'try', of(500)), '沒畫成，按「試畫比較」補畫');
   assert.equal(ui.trialNote(null, 'describe', of(500)), '還沒畫', 'the button would do something else');
 });
 

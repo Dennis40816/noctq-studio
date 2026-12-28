@@ -292,7 +292,7 @@ function settingsOf(said){
  }
  return {set,unread};
 }
-const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關'}[value]??(value||'隨機'));
+const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關',不指定:'不套用'}[value]??(value||'隨機'));
 // Both lines may stand in any order in front of the words.
 function advice(text){
  let set=[],unread=[],avoid;

@@ -329,7 +329,7 @@ def add_video_models(path, folder):
 
 
 def drop_model(path, word):
-    """Take the models whose tag, file or name holds this word out of the menus. The files of the models stay. When the main one goes, the next one takes its place. Returns what happened, and names only the models that it is about."""
+    """Take the models whose tag, file or name holds this word out of the menus. The files of the models stay. One on Basalt takes the place of what goes, or else the next one of Ollama. Returns what happened, and names only the models that it is about."""
     try:
         text = path.read_bytes().decode('utf-8')  # With its byte order mark and its line ends, which stay.
         data = json.loads(text.removeprefix('\ufeff'))
@@ -348,8 +348,8 @@ def drop_model(path, word):
         raise SetupError(f'選單裡沒有名稱含有「{word}」的模型，沒有改動。')
     left = {tag: name for tag, name in more.items() if tag not in gone}
     new = {'vision_models': left}
-    if main in gone:
-        new['vision_model'] = next(iter(left), '')
+    if main in gone:  # Another one of Ollama gets the short name of the main one only without Basalt. Old pictures and settings that say "ollama" would name a model that they never used.
+        new['vision_model'] = '' if any(at not in packs for at in files) else next(iter(left), '')
     if trains in gone or trains in {Path(at).stem for at in packs}:
         new['training_model'] = ''
     if packs:
@@ -361,7 +361,7 @@ def drop_model(path, word):
         text = with_key(text, 'vision_model', new['vision_model'])
     checked = settings.Config(json.loads(text.removeprefix('\ufeff')), base=path.parent)
     backup = replace_file(path, text, newline='')
-    heir = next(iter(checked.large.values()), '')
+    heir = next(iter(checked.basalt_models), next(iter(checked.large.values()), ''))
     return ('已從選單拿掉：' + '、'.join([*gone, *(Path(at).stem for at in packs)]) + '\n' + (f'原本選它的地方改用：{heir}' if heir else '原本選它的地方改用內建模型。')
             + f'\n模型檔沒有刪除。重新啟動工作台後生效。原來的設定檔備份為 {backup.name}')
 

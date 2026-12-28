@@ -1,6 +1,6 @@
-// Many names begin the same way and differ at their end. Where one has too little room, its middle gives way and never its end.
-const nameParts=(name,end=8)=>{const all=[...String(name??'')];return all.length>end+4?[all.slice(0,-end).join(''),all.slice(-end).join('')]:null;};
-function nameEnds(node,name){const parts=nameParts(name,node.classList.contains('folder-name')&&matchMedia('(max-width:380px)').matches?2:8);node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?parts.map(words=>{const b=document.createElement('bdi');b.textContent=words;return b;}):[String(name??'')]));return node;}
+// Many names begin the same way and differ at their end. Where one has too little room, its middle gives way and never its end. A wide letter counts twice, so the end of a Chinese name is as long as that of an English one.
+const nameParts=(name,end=8)=>{const all=[...String(name??'')];let at=all.length;while(at&&(end-=all[at-1].codePointAt(0)>0x2e7f?2:1)>=0)at--;return at>4?[all.slice(0,at).join(''),all.slice(at).join('')]:null;};
+function nameEnds(node,name){const parts=nameParts(name,node.classList.contains('folder-name')&&matchMedia('(max-width:380px)').matches?4:8);node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?parts.map(words=>{const b=document.createElement('bdi');b.textContent=words;return b;}):[String(name??'')]));return node;}
 // The closed menu has one line, so it gets the beginning and the end of a long name. The open list shows the whole name, see below.
 function nameOption(name,value,room=24){const o=new Option(name,value),wide=c=>c.charCodeAt(0)>0x2e7f?2:1,all=[...String(name)],size=list=>list.reduce((n,c)=>n+wide(c),0);if(size(all)<=room)return o;const from=[],to=[];while(from.length+to.length<all.length&&size(from)+size(to)<room-2){to.unshift(all[all.length-1-to.length]);if(size(from)+size(to)<room-2)from.push(all[from.length]);}o.dataset.short=o.label=from.join('')+'…'+to.join('');return o;}
 // The same for a menu whose room changes: with the phone, the size of the letters and what stands beside it. It is measured, and again when its names or its width change.
@@ -60,7 +60,7 @@ const noctqFolders=(()=>{
   if(pool.size)out.jobs=[...out.jobs,...pool.values()].sort((a,b)=>a.created<b.created||a.created===b.created&&a.id<b.id?1:-1);
   if(placed&&placed!==turn){if(turn===null)turn=placed;else void verify(placed);}
   if(!known){known=true;if((out.folders??[]).some(f=>f.rows))void recall();}
-  if(selected.size){const at=jobs=>new Map(jobs.map(j=>[j.id,placeOf(j)])),was=at(data.jobs),now=at(out.jobs);for(const id of selected)if(was.has(id)&&now.has(id)&&was.get(id)!==now.get(id))selected.delete(id);} // Whoever chose it meant it at its old place.
+  if(selected.size){const at=jobs=>new Map(jobs.map(j=>[j.id,placeOf(j)])),was=at(data.jobs),now=at(out.jobs);unchoose([...selected].filter(id=>was.has(id)&&now.has(id)&&was.get(id)!==now.get(id)));} // Whoever chose it meant it at its old place.
   if(open&&!own.has(open)){open='';if(!busy)queueMicrotask(()=>toast('這個資料夾刪掉了，圖都回到「成品」。'));}
   return out;
  }
@@ -103,7 +103,7 @@ const noctqFolders=(()=>{
  function loaded(placed){if(placed&&turn!==null&&placed!==turn){turn='';if(data.placed)void verify(data.placed);}}
  // The newest page is a run without gaps, and what is older goes on from its last row. So it counts only a row that lies within it.
  function settle(j,to){
-  const row={...j},page=firstPage('jobs'),last=page.at(-1);if(to)row.folder=to;else delete row.folder;if(placeOf(row)!==placeOf(j))selected.delete(j.id);
+  const row={...j},page=firstPage('jobs'),last=page.at(-1);if(to)row.folder=to;else delete row.folder;if(placeOf(row)!==placeOf(j))unchoose([j.id]);
   forget([j.id]);pool.delete(j.id);
   if(to){pool.set(j.id,row);if(!j.folder&&page.some(x=>x.id===j.id))data.recent--;}
   else{past.jobs.rows.push(row);if(j.folder&&(data.has_more!==true||!last||j.created>last.created||j.created===last.created&&j.id>last.id))data.recent++;}
@@ -230,7 +230,7 @@ const noctqFolders=(()=>{
   const large=imagePreview.open&&went.has(previewJob?.id)?beside.large:null,at=large?.findIndex(j=>j.id===previewJob.id),next=large&&(large.slice(at+1).find(j=>!goes(j))??large.slice(0,at).reverse().find(j=>!goes(j)));
   // The words in the box were written for the picture that they stand under. It is still there, so it stays the one that is changed.
   if(!undone&&went.has(studio.current()))studio.makeWay(goes,beside.canvas,!!prompt.value.trim()||ownPhoto(slots[0]));
-  for(const [id,to] of Object.entries(places)){const j=data.jobs.find(x=>x.id===id)??(data.trash??[]).find(x=>x.id===id);if(j&&!j.archived_at)settle(j,to);selected.delete(id);}
+  for(const [id,to] of Object.entries(places)){const j=data.jobs.find(x=>x.id===id)??(data.trash??[]).find(x=>x.id===id);if(j&&!j.archived_at)settle(j,to);unchoose([id]);}
   again();
   if(large&&imagePreview.open){
    if(previewList().some(j=>j.id===previewJob.id)){previewJob=data.jobs.find(j=>j.id===previewJob.id);previewPlace();}

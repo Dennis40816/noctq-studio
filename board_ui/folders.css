@@ -22,6 +22,7 @@
 .job-place svg{width:15px;height:15px}
 .job-place span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .job-meta:has(.job-place) .kind{display:none}
+.job-meta:has(.job-place):has(.state[data-state=done]){flex-wrap:nowrap} /* A long name of a folder gets shorter instead. */
 
 /* The window with all of them */
 .folder-dialog[open]{display:flex;flex-direction:column;gap:var(--s4);width:min(620px,calc(100vw - 2*var(--s2)));overflow:hidden}

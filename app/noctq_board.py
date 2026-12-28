@@ -641,7 +641,7 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
     opts.update(expanded=True, typed=opts.get('typed') or prompt)
     version = given and version_of(opts)
     if version:
-        name = noctq_writing.names(version).get('0')
+        name = vary and noctq_writing.names(version).get('0')
     else:
         name = vary and not {'hint', 'write_note'} & opts.keys() and shown_as(opts, prompt, number, tries, same, pictures)
     if name:
