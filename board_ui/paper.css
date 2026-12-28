@@ -35,9 +35,9 @@
 #paperMore path{stroke-width:4}
 @media not ((hover:hover) and (pointer:fine)){#paper #paperWide{display:none}} /* And here a press on the text opens it to read. */
 /* A reason is read to its end, and what is drawn instead stands below it. */
-#paper.wrong #paperTitle{flex-wrap:wrap;gap:0 var(--s2);padding-block:var(--s2)}
-#paper.wrong :is(#paperSays,#paperNote){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
-@media(max-height:500px){#paper.wrong #paperTitle{padding-block:0}#paper.wrong #paperSays{flex:0 1 auto}#paper.wrong #paperNote{flex:1 1 auto}} /* Side by side there, where both of them fit. */
+#paper:is(.wrong,.late) #paperTitle{flex-wrap:wrap;gap:0 var(--s2);padding-block:var(--s2)}
+#paper:is(.wrong,.late) :is(#paperSays,#paperNote){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+@media(max-height:500px){#paper:is(.wrong,.late) #paperTitle{padding-block:0}#paper:is(.wrong,.late) #paperSays{flex:0 1 auto}#paper:is(.wrong,.late) #paperNote{flex:1 1 auto}} /* Side by side there, where both of them fit. */
 /* The light: it is there while something is on its way, and breathes like that of the island. */
 #paperLight{flex:none;width:9px;height:9px;border-radius:50%;background:var(--hue)}
 #paper:not([data-kind=live],[data-kind=coming]) #paperLight{display:none}
