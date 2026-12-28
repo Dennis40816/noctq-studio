@@ -35,10 +35,10 @@
 #paperSays.over{color:var(--error)}
 #paperNote{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
 /* The beginning of the words may end anywhere. A name is there whole or not at all: what does not fit goes to a second line, which nobody sees. */
-#paper:not(.wrong) #paperNote:has(>bdi){display:flex;flex-wrap:wrap;height:1lh}
-#paper:not(.wrong) #paperNote:has(>bdi)::before{content:"";height:1lh}
+#paper:not(.wrong,.late) #paperNote:has(>bdi){display:flex;flex-wrap:wrap;height:1lh}
+#paper:not(.wrong,.late) #paperNote:has(>bdi)::before{content:"";height:1lh}
 #paperNote>bdi{flex:none;white-space:pre}
-#paper.wrong #paperNote>bdi{white-space:inherit}
+#paper:is(.wrong,.late) #paperNote>bdi{white-space:inherit}
 #paper[data-size=line]:is([data-kind=ahead],[data-kind=coming],[data-kind=done]) #paperSays{flex:0 0 auto}
 #paper[data-kind=plain] #paperSays,#paper[data-kind=old] #paperSays:not(.over){color:var(--text)}
 #paperHead>.ghost{flex:none;width:var(--tap);min-width:var(--tap);height:var(--tap);padding:0;color:var(--dim)}
@@ -49,7 +49,8 @@
 /* A reason is read to its end, and what is drawn instead stands below it. */
 #paper:is(.wrong,.late) #paperTitle{flex-wrap:wrap;gap:0 var(--s2);padding-block:var(--s2)}
 #paper:is(.wrong,.late) :is(#paperSays,#paperNote){flex:1 0 100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
-@media(max-height:500px){#paper:is(.wrong,.late) #paperTitle{padding-block:0}#paper:is(.wrong,.late) #paperSays{flex:0 1 auto}#paper:is(.wrong,.late) #paperNote{flex:1 1 auto}} /* Side by side there, where both of them fit. */
+/* On a low screen both stand side by side. What came too late says more, so it has a line of its own above the buttons, and the words below give one of theirs. */
+@media(max-height:500px){#paper:is(.wrong,.late) #paperTitle{padding-block:0}#paper:is(.wrong,.late) #paperSays{flex:0 1 auto}#paper.wrong #paperNote{flex:1 1 auto}#paper.late>#paperHead{flex-wrap:wrap;justify-content:flex-end;row-gap:0}#paper.late #paperTitle{flex:1 0 100%}#paper.late #paperNote{flex:1 1 0}}
 /* The light: it is there while something is on its way, and breathes like that of the island. */
 #paperLight{flex:none;width:9px;height:9px;border-radius:50%;background:var(--hue)}
 #paper:not([data-kind=live],[data-kind=coming]) #paperLight{display:none}
@@ -165,7 +166,7 @@
 [data-low="5"] #paper[data-size=some]:not(.list,:has(#paperHint:focus))>#paperFoot{display:none!important}
 @media(max-height:500px){[data-low="5"] #paper[data-size=some]:not(.list)>#paperSet{display:none!important}} /* A press on the text opens it with all of them. */
 [data-low="5"] #paper[data-size=some]:has(#paperHint:focus)>:is(#paperText,#paperSet){display:none!important} /* The keyboard is open, and the field stays above it. */
-@media(max-height:500px){#paper[data-size=some]{--lines:2}#paperList{max-height:max(64px,100dvh - 300px)}}
+@media(max-height:500px){#paper[data-size=some]{--lines:2}#form #paper.late[data-size=some]{--lines:1}#paperList{max-height:max(64px,100dvh - 300px)}}
 
 /* ---- to read on a phone: from the sentence, of which one line stays, down to the row with the button */
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
