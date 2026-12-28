@@ -1679,7 +1679,7 @@ async function trashFamily(id,control,next=null,place=''){
  let all;try{all=(await wholeFamily(id,place)).filter(eligible);}catch(e){return toastError(reason(e,'請稍後再試。'));}
  const plain=all.filter(j=>!j.starred);
  if(!all.length||all.length<2&&groupAt(id,place)<2)return archiveNow(all.map(j=>j.id),true,next); // One that others still wait beside is asked about like the rest.
- return plain.length?archiveNow(plain.map(j=>j.id),true,next,control,all.length-plain.length):confirmArchive(all.map(j=>j.id),true);
+ return plain.length?archiveNow(plain.map(j=>j.id),true,next,control,all.length-plain.length):confirmArchive(all.map(j=>j.id));
 }
 const groupToTrash=n=>'整組 '+n+' 張移到垃圾桶',allToTrash=n=>groupToTrash(n)+'，收藏的會留下'; // The name of a sign, and all that it does. The message after it counts the favourites that stay.
 function familyIcon(job,n){
@@ -1760,7 +1760,7 @@ function updateRow(t,j,group={}){
  trigger.onclick=e=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}void pressedPart(e,j).then(k=>k&&openImagePreview(k,trigger,cardsWith(j,k)));};
  for(const said of [q('.prompt-preview'),q('.failure')])said.onclick=()=>{if(getSelection().isCollapsed)trigger.click();}; // They may be cut short here. Beside the picture they are whole.
  trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
- if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
+ if(showTrash&&eligible(j))a.append(btn('還原',e=>{if(!samePress(e))void archiveNow([j.id],false);}),archiveIcon(j,true));
  else{
   if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('改這張',()=>studio.change(data.jobs.find(x=>x.id===j.id)??j),'button less'),save);}
   else if(j.status==='failed')a.append(btn(redoLabel(j,'帶回設定'),()=>redo(j)));
@@ -3004,17 +3004,17 @@ el('trash').onclick=()=>switchHistory(!showTrash); // A second press leads back 
 el('bulkEnd').onclick=()=>{el('manage').click();el('manage').focus({preventScroll:true});};
 el('manage').onclick=()=>{managing=!managing;selected.clear();draw();if(managing&&!el('selectVisible').disabled)el('selectVisible').focus();};
 el('selectVisible').onclick=()=>{const list=visibleJobs.filter(eligible);void noctqChoose.put(list,rowPiled(),!list.every(chosenRow));};
-function confirmArchive(ids,archive){
+// Several at once are asked about before they go to the trash. What comes back from there comes at once, and the message takes it back.
+function confirmArchive(ids){
  if(!ids.length||archiving&&!atWork)return;
  const dlg=el('archiveDialog');if(dlg.open)return;
- pendingArchive={ids:[...ids],archive,returnTo:document.activeElement};
- const kept=archive?ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length:0;
- el('archiveTitle').textContent=archive?'移到垃圾桶：'+ids.length+' 筆':'還原 '+ids.length+' 筆';
- el('archiveText').textContent=archive?(kept?'其中 '+kept+' 張是收藏。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。':'還原後會重新顯示在歷史。';
- el('archiveConfirm').textContent=archive?'移到垃圾桶':'還原';
+ pendingArchive={ids:[...ids],returnTo:document.activeElement};
+ const kept=ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length;
+ el('archiveTitle').textContent='移到垃圾桶：'+ids.length+' 筆';
+ el('archiveText').textContent=(kept?'其中 '+kept+' 張是收藏。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。';
  dlg.returnValue='cancel';dlg.showModal();
 }
-el('bulkAction').onclick=()=>confirmArchive([...selected],!showTrash);
+el('bulkAction').onclick=()=>showTrash?void archiveNow([...selected],false):confirmArchive([...selected]);
 el('bulkMore').onclick=()=>{const [id]=selected;noctqDesk.dots(el('bulkMore'),id,el('job-'+id));};
 async function changeArchive(ids,archive){
  const res=await fetch('/api/archive',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids,archive}),signal:AbortSignal.timeout(12000)});
@@ -3022,7 +3022,7 @@ async function changeArchive(ids,archive){
 }
 el('archiveDialog').addEventListener('close',()=>{
  const change=pendingArchive;pendingArchive=null;
- if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,change.archive,null,change.returnTo);
+ if(el('archiveDialog').returnValue==='apply'&&change)void archiveNow(change.ids,true,null,change.returnTo);
 });
 // Where the keyboard goes when the control that had it is gone.
 const restingPlace=()=>imagePreview.open?imagePreview.querySelector('.image-preview-close'):document.querySelector('.batch-dialog[open] .batch-close')??el(el('history').hidden?'moreOpen':showTrash?'trash':'gallery');
@@ -3044,8 +3044,8 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
  const seen=archive?lookedAt(ids):null;
  if(archive&&imagePreview.open&&ids.includes(previewJob?.id))afterDrop(ids);
  const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
- const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- unchoose(ids);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(fromPage===seen.page)fromPage=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
+ const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>archive?'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''):'已還原 '+n+' 筆',back=gone=>archive||(()=>void archiveNow(gone,true)),chosen=ids.filter(id=>selected.has(id));
+ unchoose(ids);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(fromPage===seen.page)fromPage=studio.current();}if(!unread)toast(done(ids.length),back(ids));
  let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
@@ -3056,7 +3056,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
   await poll();
   if(archive&&changed)lastArchive={ids:moved,rows:rows.filter(j=>moved.includes(j.id)),seen,expires:Date.now()+12000};
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
-  if(!failedSince(since)){if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed,undefined,true);}
+  if(!failedSince(since)&&atWork<2)toast(done(changed),!!changed&&back(moved),undefined,true);
   if(document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
  }catch(e){if(chosen.length&&!el('history').hidden&&showTrash===!archive)managing=true;for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)backInView(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
  finally{atItsPlace(marks);}
@@ -3358,7 +3358,7 @@ imagePreview.addEventListener('keydown',e=>{
 }
 el('previewStar').onclick=async()=>{const {id}=previewJob,{starred}=data.jobs.find(j=>j.id===id)??previewJob;showStar(el('previewStar'),{starred:!starred});await setStars([id],!starred);const now=data.jobs.find(j=>j.id===id);if(now&&previewJob?.id===id){previewJob=now;showStar(el('previewStar'),now);if(!starred&&now.starred&&imagePreview.open)offerFolder(now);}};
 el('previewEdit').onclick=()=>{const j=previewJob;noctqLarge.leave();studio.change(j);};
-el('previewBack').onclick=()=>{const {id}=previewJob;imagePreview.close();confirmArchive([id],false);};
+el('previewBack').onclick=()=>{const {id}=previewJob;imagePreview.close();void archiveNow([id],false);};
 el('previewRetry').onclick=()=>{const j=previewJob;noctqLarge.leave();redo(j);};
 el('previewCancel').onclick=()=>{const {id}=previewJob;imagePreview.close();void leaveLine([id]);};
 function previewDelete(on){
@@ -3495,7 +3495,7 @@ document.addEventListener('keydown',e=>{
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='z'&&(atWork||!archiving&&(offered||lastArchive?.expires>Date.now()))){e.preventDefault();if(offered)el('undoArchive').click();else undoArchive();return;}
  if(document.querySelector('dialog[open]')||!el('history').contains(t)&&t!==el('undoArchive'))return;
  if(ctrl&&!e.altKey&&!e.shiftKey&&key==='a'&&visibleJobs.some(eligible)&&!archiving){e.preventDefault();if(!managing){managing=true;selected.clear();}void noctqChoose.put(visibleJobs.filter(eligible),rowPiled(),true);}
- else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected],true);}
+ else if(!ctrl&&!e.altKey&&!e.shiftKey&&key==='delete'&&!showTrash&&selected.size&&!archiving){e.preventDefault();confirmArchive([...selected]);}
  else if(!ctrl&&!e.altKey&&key==='escape'&&managing){e.preventDefault();managing=false;selected.clear();draw();el('manage').focus();}
 });
 function visionControls(){
@@ -7172,7 +7172,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   ],[
    able.length&&[kept&&kept<able.length?allToTrash(n):'整組 '+n+' 張移到垃圾桶',SIGNS.trash,settled(ids=>{
     const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));
-    if(family&&ids.length>1)void trashFamily(root,more,null,place);else if(plain.length)void archiveNow(plain,true,null,more,able.length-plain.length);else confirmArchive(able,true);
+    if(family&&ids.length>1)void trashFamily(root,more,null,place);else if(plain.length)void archiveNow(plain,true,null,more,able.length-plain.length);else confirmArchive(able);
    })],
   ]];
  }
