@@ -5136,7 +5136,7 @@ const flows = {
     await p.click('#placesAdd'); assert.equal(await p.run(cards), 3); assert.equal(await p.run(`noctqPlaces.count()`), 2);
     const lines = '最靠近觀看者的是', whole = await p.run(`noctqPlaces.lines(noctqPlaces.now())`);
     assert.equal(whole, '藍色花瓶在黃色檸檬的前面。黃色檸檬有一部分被藍色花瓶擋住，只看得到露出來的半顆，被擋住的部分不畫出來。木桌在黑貓的前面。黑貓被木桌整個擋住，不畫出來。', 'two are in front of all, so none of them is called the nearest'); assert.ok(!whole.includes(lines));
-    await p.click('.places-foot .primary'); await p.until(`!${opened}`); assert.equal(await p.run(say), '排好 2 處'); await look('chosen');
+    await p.click('#placesDialog .words-top .icon'); await p.until(`!${opened}`); assert.equal(await p.run(say), '排好 2 處'); await look('chosen');
     // It is kept with the sentence.
     await p.go(HOME); assert.deepEqual(await p.run(`[prompt.value,noctqPlaces.count()]`), ['藍色花瓶後面有一顆黃色檸檬，黑貓躲在木桌後面', 2]);
     await control({answer: '桌上有柔和的光。'}, ollama); if (await p.run('writeDetails.checked')) await p.run('writeDetails.click()');
