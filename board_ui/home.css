@@ -196,8 +196,8 @@ span.sq{background:#ffffff08}
  /* Reserve room for extra settings and their message even before they appear. */
  #desktop[data-view=home]{--room:calc(clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))) + var(--set-room,0px));--tile:min(83px,(min(var(--width),(100vw - var(--right) + var(--width))/2 - 88px) - 7*var(--s2))/8)}
  [data-view=home]>.composer>#homeLow{transition:opacity .15s}
- /* On a low screen the box gives three of its lines to them. Its upper edge stays where it is. */
- #desktop[data-view=home]:has(#setBox:not([hidden])){--set-room:clamp(0px,calc(3*var(--control) + 7*var(--s4)) - clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))),90px)}
+ /* On a low screen the box gives up to four of its lines to them. Its upper edge stays where it is. */
+ #desktop[data-view=home]:has(#setBox:not([hidden])){--set-room:clamp(0px,calc(3*var(--control) + 5*var(--s4) + var(--s2)) - clamp(var(--s6),100dvh - 560px - var(--control) - var(--s4) - var(--s5),calc(3*var(--control) + 7*var(--s4))),clamp(90px,100dvh - 550px,calc(8*var(--s4))))}
  #desktop[data-view=home]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px) - var(--set-room))}
  #desktop[data-view=home][data-tight]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(2lh + 16px)} /* What was chosen stays in sight, in the row above the words. */
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
@@ -205,8 +205,14 @@ span.sq{background:#ffffff08}
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#paper,#negativeBox){display:none} /* The settings open below the box and need the height. */
  @media(max-width:959px),(max-height:500px){[data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none}} /* On a computer the title stays where it is when they open. */
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt),[data-view=home] #form:has(#setBox:not([hidden])) :is(#oddRow,#addImage,#homeArt,#setOpen,#submit){position:relative;z-index:41} /* The box is still there to be used. */
- [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--side);scroll-padding:var(--s2);border-radius:22px}
+ [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--s4) var(--side);scroll-padding:var(--s2) 0 calc(var(--tap) + 2*var(--s4));border-radius:22px}
  [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}
+ /* The choice for several texts stands beside the number, where there is room, so nothing moves when it comes. */
+ [data-view=home] #setBox>#countMenu{grid-column:1/-1;grid-template-columns:var(--label) repeat(5,minmax(0,1fr)) calc(50% - var(--s5)/2 + var(--s4))}
+ [data-view=home] #countMenu>#varyRow{grid-column:7;margin-left:var(--s4)}
+ /* The steps and the time stay at the lower edge, and what goes on below them fades out. */
+ [data-view=home] #setBox>#wayBox{position:sticky;z-index:1;bottom:0;background:var(--raised2);box-shadow:0 var(--s4) var(--raised2)}
+ [data-view=home] #setBox>#wayBox::before{content:"";position:absolute;inset:auto 0 100%;height:var(--s4);background:linear-gradient(transparent,var(--raised2));pointer-events:none}
  [data-view=home] #setBox:has(.pop[open]){overflow:visible}
  [data-view=home] #setBox .pop[open]>.sheet{position:absolute;inset:0 0 auto;max-height:var(--under);padding:var(--side);border-radius:22px}
  #samples:not([hidden]){inset:0;width:min(960px,100vw - 48px);height:fit-content;max-height:calc(100dvh - 96px);margin:auto;padding:var(--side);border-radius:22px}

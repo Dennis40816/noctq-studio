@@ -148,7 +148,7 @@ async function tidy(where) {
         const b=e.getBoundingClientRect(),free=e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));list.scrollTop=was;
         if(free)continue;
       }
-      if(hit?.closest('#setEnd')&&e.closest('#setBox')){ // the button stays at the bottom while the settings scroll by, and each of them has to come out from under it
+      if(hit?.closest('#setEnd,#wayBox')&&e.closest('#setBox')){ // the button, and on a computer the line of the steps, stays at the bottom while the settings scroll by, and each of them has to come out from under it
         const list=e.closest('#setBox'),was=list.scrollTop;list.scrollTop=list.scrollHeight;
         const b=e.getBoundingClientRect(),free=e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));list.scrollTop=was;
         if(free)continue;
