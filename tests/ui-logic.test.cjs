@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'record.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
+const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'slotNumber', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -19,6 +19,13 @@ test('a model thinks as much as was chosen, as long as it can', () => {
   // [the levels, what was chosen, what the page shows, what it sends]
   for (const [levels, chosen, now, sent] of [[some, undefined, 'off', undefined], [some, 'high', 'high', 'high'], [some, 'off', 'off', undefined], [some, 'max', 'off', undefined], [always, undefined, 'low', undefined], [always, 'low', 'low', 'low'], [always, 'off', 'low', undefined], [[], 'high', '', undefined], [null, 'high', '', undefined], [undefined, undefined, '', undefined]])
     assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
+});
+
+test('a picture of a request has the number of its group, and one that is still to come gets the next', () => {
+  const at = (...numbers) => [0, 1, 2, 3].map(i => ui.slotNumber(Array.from({length: 4}, (_, k) => numbers[k] && {family: 'a', number: numbers[k]}), i));
+  assert.deepEqual([at(), at(1), at(1, 2), at(10, 11)], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [10, 11, 12, 13]]);
+  assert.deepEqual([at(10, 12), at(10, 12, 13, 15)], [[10, 12, 13, 14], [10, 12, 13, 15]], 'another picture came in between');
+  assert.deepEqual([0, 1].map(i => ui.slotNumber([{family: 'a', number: 1}, {family: 'b', number: 1}], i)), [1, 2], 'old pictures of one sentence that are a group each');
 });
 
 test('of a series at most four have a cell, and only the last cell changes', () => {
@@ -678,7 +685,7 @@ test('the place of the answer says what it waits for, and how it ended', () => {
 // ---- diagnose.js and room.js ----
 const hex = n => String(n).padStart(32, '0');
 // A group as the server tells of it: version n was made at minute n. more: what is different for this one.
-const drawnJob = (n, {options = {}, result = {}, ...more} = {}) => ({id: hex(n), created: `2026-12-25T10:${String(n).padStart(2, '0')}:00`, status: 'done', stage: '完成', prompt: '第 ' + n + ' 句', family: hex(1), starred: false, error: null,
+const drawnJob = (n, {options = {}, result = {}, ...more} = {}) => ({id: hex(n), created: `2026-12-25T10:${String(n).padStart(2, '0')}:00`, status: 'done', stage: '完成', prompt: '第 ' + n + ' 句', family: hex(1), number: n, starred: false, error: null,
   options: {preset: 'quality', turbo: true, ...options}, result: result && {size: [1920, 1088], seed: 100 + n, steps: 8, turbo: true, url: '/image/' + hex(n), ...result}, ...more});
 const edited = (n, from, more = {}) => drawnJob(n, {reference_url: '/reference/' + hex(n), ...more, options: {previous: hex(from), ...more.options}});
 const tags = cast => plain(cast).map(i => i.tag);
@@ -696,8 +703,8 @@ test('a group becomes a cast with the numbers of the group window', () => {
   const own = ui.castOf([edited(1, 0, {options: {previous: undefined, region_mask: 'x.png'}}), edited(2, 0, {options: {previous: undefined}}), edited(3, 2)], hex(3));
   assert.deepEqual(tags(own), ['0', '1', '2', '3']); assert.deepEqual([own[0].id, own[0].of], [hex(2), 'reference']);
   assert.deepEqual(tags(ui.castOf([drawnJob(1)], hex(1))), ['1']);
-  // The older ones are not loaded yet. The numbers are the right ones all the same.
-  assert.deepEqual(plain(ui.castOf([edited(3, 2), edited(4, 3)], hex(4), 2)).map(i => [i.tag, i.base ?? '']), [['B3', ''], ['3', 'B3'], ['4', '3']]);
+  // The older ones are not loaded yet, or were deleted. The numbers are the right ones all the same.
+  assert.deepEqual(plain(ui.castOf([edited(3, 2), edited(4, 3)], hex(4))).map(i => [i.tag, i.base ?? '']), [['B3', ''], ['3', 'B3'], ['4', '3']]);
   const names = ['0', '3', 'B5', 'R3'].map(ui.castName); assert.deepEqual(names, ['起始圖', '第 3 張', '第 5 張的底圖', '第 3 張的參考圖']);
 });
 

@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
+import noctq_family as family
 import noctq_folders as folders
 from lab import Environment, picture
 
@@ -31,6 +32,7 @@ def fill(folder, count, first=1, **more):
         rows.append(row)
     with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
         c.executemany(f"INSERT INTO jobs({','.join(rows[0])}) VALUES ({','.join('?' * len(rows[0]))})", [tuple(row.values()) for row in rows])
+        family.number(c)
     return [row['id'] for row in rows]
 
 

@@ -500,7 +500,8 @@ class History(unittest.TestCase):
     def setUp(self):
         self.c = sqlite3.connect(':memory:')
         self.addCleanup(self.c.close)
-        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT)')
+        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT, number INTEGER)')
+        family.prepare(self.c)
         self.time = 0
 
     def job(self, jid, prompt='a fox', **opts):
@@ -511,6 +512,7 @@ class History(unittest.TestCase):
         self.enterContext(mock.patch.object(family, 'TOGETHER', True))
         family.name_families(self.c)
         brothers.prepare(self.c)
+        family.number(self.c)
 
     def marks(self):
         return {jid: (batch, nth) for jid, batch, nth in self.c.execute('SELECT id, batch, nth FROM jobs ORDER BY created') if batch}
@@ -608,6 +610,7 @@ class TheOnePlace(History):
 
     def add_back(self, *rows):
         for row in rows:
+            row = [*row, None][:11]  # A backup of an older release has no number.
             self.c.execute(f"INSERT INTO jobs VALUES ({','.join('?' * len(row))})", row)
         family.name_families(self.c)
         brothers.came_back(self.c, [row[0] for row in rows])

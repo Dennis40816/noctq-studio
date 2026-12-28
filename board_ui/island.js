@@ -106,7 +106,7 @@ const isleView=(()=>{
    facts:[w.kind(j),o.style?.name&&'畫風「'+o.style.name+'」'+(o.style.strength&&o.style.strength!==1?' '+o.style.strength:''),w.presets[o.preset]?.label,steps&&steps+' 步'+(o.turbo?'（加速）':''),Number.isInteger(seed)&&'種子 '+seed,w.unet&&w.unet.replace(/\.safetensors$/,'')].filter(Boolean)};
   if(b&&b.total>1&&(n||b.current===j.id)){
    const at=b.total-(b.left??0),sum=w.batchLeft,rest=b.total-b.done;v.of=n?'':at+'/'+b.total;
-   v.series={title:!n?'第 '+at+' 張，共 '+b.total+' 張':rest?'畫好 '+b.done+' 張，共 '+b.total+' 張':b.total+' 張都畫好了',time:!n&&sum&&!w.lost&&!why?'全部剩 '+longLeft(sum)+(sum>120?'，約 '+clockAt(now+sum*1000):''):'',
+   v.series={title:!n?(j.number&&j.number!==at?'這次的':'')+'第 '+at+' 張，共 '+b.total+' 張':rest?'畫好 '+b.done+' 張，共 '+b.total+' 張':b.total+' 張都畫好了',time:!n&&sum&&!w.lost&&!why?'全部剩 '+longLeft(sum)+(sum>120?'，約 '+clockAt(now+sum*1000):''):'',
     frames:Array.from({length:b.total},(_,i)=>{const x=data.jobs.find(y=>y.id===b.ids[i]),runs=!n&&x?.id===j.id;return {n:i+1,id:x?.id??'',src:x?.result?.thumb_url??(runs&&x.preview?w.preview(x):''),state:!x?n?'none':'next':x.result?'done':x.status==='failed'?halted(x)?'halt':'bad':'now',share:runs&&x.total?x.step/x.total:0};})};
    if(n&&rest){v.big=halt?'停了':'沒有畫完';v.say=v.big;v.sub=['畫好 '+b.done+' 張，共 '+b.total+' 張',!halt&&(j.error||b.reason)];}
    if(n&&!rest&&b.warned){v.sub.push('其中 '+b.warned+' 張請確認');v.ask=true;}
@@ -375,7 +375,7 @@ function createIsland(){
   part(el('islePic'),['set',v.series.frames[0].id,s.name,s.up,s.exact,s.base].join(),()=>'<div class="i-held"><div class="i-frame four" role="group" aria-label="這一批的圖"></div><button type="button" class="four-more" data-act="set" data-id="'+(v.id??'')+'"></button>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span>'
    +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</p>',q=>{
    const frame=q('.i-frame'),lay=noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,spacing('s2')),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
-   noctqFour.fill(frame,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
+   noctqFour.fill(frame,fourOf(n,noctqFour.at(all)).map(i=>({i,number:slotNumber(all,i),job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
    noctqFour.rest(q('.four-more'),n,lay,left,top,!all[fourOf(n,noctqFour.at(all))[3]]?.result);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
    if(s.base){q('.i-before').hidden=!holding;mark(q('.i-base'),'aria-pressed',String(!!holding));}
   });
@@ -390,8 +390,8 @@ function createIsland(){
  const TILES={done:'畫好了',now:'正在畫',next:'還沒畫',bad:'沒畫成',halt:'停了',none:'沒有畫'};
  function drawSeries(v){
   const s=v.series,node=el('isleSeries');if(!s)return part(node,'',()=>'');
-  const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
-  part(node,s.frames.map(f=>f.state+f.id).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map(f=>'<li><button type="button" class="i-tile '+f.state+'" data-act="cell" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+f.n+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':f.n)+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
+  const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r),jobs=s.frames.map(f=>data.jobs.find(j=>j.id===f.id)),numbers=jobs.map((_,i)=>slotNumber(jobs,i));
+  part(node,s.frames.map((f,i)=>f.state+f.id+numbers[i]).join()+wide,()=>'<header><b></b><span></span></header>'+(s.frames.length<5?'':'<ul class="i-strip" data-size="--tw:'+wide+'px;--th:'+high+'px">'+s.frames.map((f,i)=>'<li><button type="button" class="i-tile '+f.state+'" data-act="cell" data-id="'+f.id+'"'+' data-at="'+(f.n-1)+'" aria-label="第 '+numbers[i]+' 張，'+TILES[f.state]+'">'+(f.state==='bad'?icon('need'):f.state==='halt'?icon('stop'):f.state==='done'?'':numbers[i])+'<img alt="" hidden>'+(f.state==='now'?'<i><u></u></i>':'')+'</button></li>').join('')+'</ul>'),
    q=>{put(q('header b'),s.title);put(q('header span'),s.time);s.frames.forEach((f,i)=>{const tile=node.querySelectorAll('.i-tile')[i];if(!tile)return;picture(tile.querySelector('img'),f.src);grow(tile.querySelector('u'),f.share);});});
   const at=node.querySelector('.now');if(at&&node.dataset.at!==at.dataset.id&&node.checkVisibility()){node.dataset.at=at.dataset.id;const strip=node.querySelector('.i-strip'),li=at.parentElement;strip.scrollLeft=li.offsetLeft-strip.clientWidth/2+li.offsetWidth/2;}
  }

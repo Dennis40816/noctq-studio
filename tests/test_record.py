@@ -319,7 +319,7 @@ class Why(unittest.TestCase):
         self.assertEqual(self.picks({'round': 0})['again'][1], '上一張畫壞了')
         self.assertEqual(self.picks({'asked_seed': 4})['seed'][0], '4 換成 9')
         self.assertEqual(self.picks({'write_note': '模型沒有回答，已用原句生圖。'})['words'], ('沒有採用', '模型沒有回答，已用原句生圖。'))
-        self.assertEqual(self.picks({}, batch=(2, 3, True))['batch'], ('第 2 張，共 3 張', '每張有自己的提示詞和種子'))
+        self.assertEqual(self.picks({}, batch=(2, 3, True))['batch'], ('共 3 張，這張排第 2', '每張有自己的提示詞和種子'))
         self.assertEqual(self.picks({'wears': {'lora': 'mine', 'name': '卡片'}}).get('style'), None, 'its file was not there')
 
     def test_whether_a_missed_thing_was_written(self):

@@ -10,9 +10,9 @@ function askedFor(job,base){
  const o=job.options??{};if(o.region_mask||job.reference2_url)return null; // Nobody can tell whether these are the same.
  return JSON.stringify([kindName(job),base,asked(job),o.expanded?job.prompt:'',o.preset,o.aspect,!!o.turbo,!!o.fine,o.sampler??'',o.schedule??'',o.negative??'',o.style?.name,o.style?.text,o.style?.lora,o.style?.strength]);
 }
-// Everything that belongs to the story of a group, oldest first. The numbers are those of the group window. now: the id of the picture that is looked at. older: so many versions are not loaded yet.
-function castOf(jobs,now,older=0){
- const all=[...jobs].sort((a,b)=>a.created<b.created?-1:a.created>b.created?1:a.id<b.id?-1:1),number=new Map(all.map((j,i)=>[j.id,String(older+i+1)])),items=[],brought=new Map();
+// Everything that belongs to the story of a group, oldest first. The numbers are those of the group window. now: the id of the picture that is looked at.
+function castOf(jobs,now){
+ const all=[...jobs].sort((a,b)=>a.created<b.created?-1:a.created>b.created?1:a.id<b.id?-1:1),number=new Map(all.map(j=>[j.id,String(j.number)])),items=[],brought=new Map();
  for(const job of all){
   const tag=number.get(job.id),from=job.options?.previous;let base='';
   if(job.reference_url){
@@ -221,7 +221,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  const older=()=>{const all=jobs();return loading||lost?Math.max(0,groupAll(family,all.map(placeOf).find(Boolean))-all.length):0;},groupSize=()=>jobs().length+older();
  // Which of them the window shows: the whole group, or only the way that led to the picture that is looked at. That picture can be in the trash by now, and then there is no way to it.
  function castNow(){
-  const all=castOf(jobs(),now,older()),line=new Set(mine.line&&!mine.picked?lined():[]);if(!line.size)return all;
+  const all=castOf(jobs(),now),line=new Set(mine.line&&!mine.picked?lined():[]);if(!line.size)return all;
   const tags=new Set(all.filter(i=>line.has(i.id)&&isVersion(i)).flatMap(i=>[i.tag,i.base,'R'+i.tag]));return all.filter(i=>isVersion(i)?line.has(i.id):tags.has(i.tag));
  }
  const belongs=(item,to)=>to.has(item.key)||!isVersion(item)&&cast.some(i=>isVersion(i)&&to.has(i.key)&&(i.base===item.tag||'R'+i.tag===item.tag));

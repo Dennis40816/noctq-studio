@@ -163,7 +163,7 @@ function fromWords(step,next){
 }
 // 1–4, or 5、7 when the one between them is another step.
 function numberOf(pics){
- const runs=[];for(const {n} of [...pics].reverse())if(runs.at(-1)?.[1]===n-1)runs.at(-1)[1]=n;else runs.push([n,n]);
+ const runs=[];for(const {n} of [...pics].sort((a,b)=>a.n-b.n))if(runs.at(-1)?.[1]===n-1)runs.at(-1)[1]=n;else runs.push([n,n]);
  return runs.map(([a,b])=>a===b?a:a+'–'+b).join('、');
 }
 // What each picture of one sentence has of its own.
@@ -185,8 +185,8 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  // ---- one picture
  const known=id=>data.jobs.find(j=>j.id===id)??(data.trash??[]).find(j=>j.id===id);
  // What it was made from. kind: here, elsewhere (another folder), other (another group), gone, own (a photo that somebody added). null: a new picture, or the page does not know yet.
- // after: it waits for a picture that is still to come, and is made from that one. nth: which one of its group a picture is.
- const nthOf=job=>window.noctqBatchView?.position(job.id)?.[0]??turnOf(job)?.[0]??1;
+ // after: it waits for a picture that is still to come, and is made from that one. nth: its number in the group, or 0 when it is not there.
+ const nthOf=job=>job.number??1;
  function fromOf(j,{find=known,nth=nthOf}={}){
   const o=j.options??{},ahead=o.after&&j.status==='waiting'?find(o.after):null;
   if(ahead&&!ahead.archived_at)return {kind:'after',job:ahead,n:nth(ahead)};
@@ -267,7 +267,7 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  // to: the picture opened now, and not only its row came anew. lit: show the place as soon as it is known.
  function show(j,{lit=false}={}){
   const drawn=!!j?.id&&!!j.result&&!j.archived_at&&!!j.reference_url,{from,facts}=j?.id?of(j):{from:null,facts:[]},box=node('previewFrom');
-  const mates=j?.id&&!j.archived_at?[...seriesOf(j)?.jobs??[]].reverse():[],own=j?ownEach(mates.length?mates:[j]).get(j.id)??ownOf(j):''; // The newest one at the left, as in the group, so the arrows and the mark go the same way.
+  const mates=j?.id&&!j.archived_at?[...seriesOf(j)?.jobs??[]].reverse():[],oldest=[...mates].reverse(),own=j?ownEach(mates.length?mates:[j]).get(j.id)??ownOf(j):''; // The newest one at the left, as in the group, so the arrows and the mark go the same way.
   const now=JSON.stringify([j?.id,drawn,from?.kind,from?.n,from?.job?.id,facts,mates.map(x=>[x.id,!!x.result]),own]);if(now===key)return;
   const same=shown?.j.id===j?.id&&shown.drawn===drawn;key=now;
   const parts=[];
@@ -277,7 +277,7 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
   for(const f of facts){const s=document.createElement('span');if(f.plus)s.textContent=factWords(f);else{const old=document.createElement('s');old.textContent=tight(f.was);s.append(f.name+' ',old,' → '+tight(f.is));}parts.push(s);}
   const told=box.querySelector('.told-kind');box.replaceChildren(...parts,...same&&told?[told]:[]);box.hidden=!box.children.length;
   const row=node('previewMates');row.hidden=mates.length<2;row.replaceChildren(...mates.map((x,i)=>{
-   const b=btn('',()=>fillPreview(known(x.id)??x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','同一句的第 '+(mates.length-i)+' 張');if(x.id===j.id)b.setAttribute('aria-current','true');
+   const b=btn('',()=>fillPreview(known(x.id)??x),'mate');b.dataset.job=x.id;b.setAttribute('aria-label','第 '+slotNumber(oldest,mates.length-1-i)+' 張，同一句的');if(x.id===j.id)b.setAttribute('aria-current','true');
    if(x.result){const img=document.createElement('img');img.alt='';img.draggable=false;setThumb(img,x.result.thumb_url,x.result.url);b.append(img);}else if(x.status==='failed')b.append(...lacking(x));else b.classList.add('drawn');return b;
   }));if(!row.hidden)requestAnimationFrame(()=>bringAside(row,row.querySelector('[aria-current]')));
   steady();if(same)return;

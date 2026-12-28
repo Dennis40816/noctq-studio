@@ -167,6 +167,7 @@ test('what only one of them has stands below that one, and a number between them
   assert.deepEqual(said(list)[0], ['二', '2–3', '', '完整 25 步｜']);
   assert.equal(ui.numberOf([{n: 7}, {n: 5}]), '5、7');
   assert.equal(ui.numberOf([{n: 8}, {n: 7}, {n: 5}]), '5、7–8');
+  assert.equal(ui.numberOf([{n: 7}, {n: 9}, {n: 6}]), '6–7、9', 'one came later into the group than it was made');
   assert.equal(steps([lost]).length, 1);
 });
 test('each picture of one sentence says what it has of its own', () => {

@@ -103,7 +103,7 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
     elif not written and not opts.get('style_only') and not opts.get('typed'):
         add('words', '補寫', '沒有補寫', '改圖平常照你寫的字送出' if edit else '補寫關著')
     if batch and batch[1] > 1:
-        add('batch', '同一句的幾張', f'第 {batch[0]} 張，共 {batch[1]} 張', '每張有自己的提示詞和種子' if batch[2] else '每張用同一份提示詞，種子不同')
+        add('batch', '同一句的幾張', f'共 {batch[1]} 張，這張排第 {batch[0]}', '每張有自己的提示詞和種子' if batch[2] else '每張用同一份提示詞，種子不同')
     if opts.get('kept'):
         add('style', '畫風', '只沿用，不重畫', '這張圖已經是這個畫風')
     elif not opts.get('style') and (look := opts.get('wears')) and look.get('lora') and any(l['file'] == look['lora'] for l in sent['loras']):

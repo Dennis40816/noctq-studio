@@ -34,10 +34,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # A Python with its own folder does not look beside the program.
 import noctq_brothers as brothers
+import noctq_family as groups
 import noctq_secret as secret
 from noctq_backup import ABOUT, checksum, first_free, plain, training_parts, unpack
 from noctq_config import CONFIG, VERSION
-from noctq_family import name_families
 from noctq_folders import bring_back
 from noctq_private import STYLES, Marks, family, folders, looks, said, whose
 from noctq_reference import INBOX, OUT
@@ -1295,9 +1295,13 @@ class Return:
                 new = [jid for jid, in c.execute('SELECT id FROM old.jobs WHERE id NOT IN (SELECT id FROM main.jobs)')]
                 self.added[HISTORY] += c.execute(f"INSERT OR IGNORE INTO main.jobs({','.join(names)}) SELECT {','.join(values)} FROM old.jobs").rowcount
                 if 'family' in has[0]:
-                    name_families(c)  # An older backup does not say which pictures belong together.
+                    groups.name_families(c)  # An older backup does not say which pictures belong together.
+                if 'number' in has[0]:
+                    groups.bring_numbers(c, new)
                 if 'batch' in has[0]:
                     brothers.came_back(c, new)  # Nor which were drawn from the same sentence.
+                if 'number' in has[0]:
+                    groups.number(c)
                 if 'folder' in has[0]:
                     self.places += bring_back(c)
                 self.drafts, self.talks = shared.bring_back(c)

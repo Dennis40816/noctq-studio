@@ -3,6 +3,10 @@
 Every row of the history names its family in a column of its own. So a group stays whole when one of its pictures is deleted for
 good, and its size is known without reading its rows. A family has the id of its first picture as its name. When the first one is a
 picture that somebody added, the name is the key of that file, and every edit of the same file belongs to it.
+
+Every picture has a number in its group (number). It gets it when it joins, and keeps it: also when others go, in the trash, and in a
+backup. The table numbers knows the highest one that each group ever gave, so none is given twice, whatever was deleted for good. An
+older release knows neither. What it draws gets its numbers at the next start of this one.
 """
 import hashlib
 import json
@@ -15,6 +19,9 @@ LINKS = ('redraw_of', 'again_of', 'previous')
 # shows up to four of its pictures. At the first start, join() brings the older ones together. NOCTQ_TOGETHER=0 is the earlier behaviour,
 # which the tests of the upgrade start from.
 TOGETHER = os.environ.get('NOCTQ_TOGETHER') != '0'
+
+
+COLUMNS = (('number', 'INTEGER'),)  # of the table of jobs
 
 
 def key_of(data):
@@ -90,8 +97,59 @@ def join(c, pairs):
     for groups in sets.values():
         if len(groups) > 1:
             began = {g: c.execute('SELECT MIN(created) FROM jobs WHERE family=?', (g,)).fetchone()[0] or '' for g in groups}
-            home = min(groups, key=lambda g: (began[g], g))
-            c.executemany('UPDATE jobs SET family=? WHERE family=?', [(home, g) for g in groups if g != home])
+            gather(c, min(groups, key=lambda g: (began[g], g)), groups)
+
+
+def gather(c, home, groups):
+    """These groups are one from now on, with this name. The one that gave the most numbers keeps them. What comes to it gets new ones from number(). Returns how many rows got another name."""
+    if not c.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='numbers'").fetchone():  # A backup comes back into the history of an older release. The next start gives the numbers.
+        return c.executemany('UPDATE jobs SET family=? WHERE family=?', [(home, g) for g in groups if g != home]).rowcount
+    given = {g: last_number(c, g) for g in {home, *groups}}
+    keeps = max(given, key=lambda g: (given[g], g == home, g))
+    c.executemany('UPDATE jobs SET number=NULL WHERE family=? AND number IS NOT NULL', [(g,) for g in given if g != keeps])
+    moved = c.executemany('UPDATE jobs SET family=? WHERE family=?', [(home, g) for g in given if g != home]).rowcount
+    gave(c, home, given[keeps])
+    return moved
+
+
+# ---- the number of a picture in its group
+def prepare(c):
+    """At the start, when the table of jobs has its columns."""
+    c.execute('CREATE TABLE IF NOT EXISTS numbers(family TEXT PRIMARY KEY, last INTEGER)')
+    c.execute('CREATE INDEX IF NOT EXISTS jobs_number ON jobs(family, number)')
+
+
+def last_number(c, group):
+    """The highest number that this group ever gave, or 0."""
+    return c.execute('SELECT MAX(IFNULL((SELECT last FROM numbers WHERE family=?), 0), IFNULL((SELECT MAX(number) FROM jobs WHERE family=?), 0))', (group, group)).fetchone()[0]
+
+
+def gave(c, group, last):
+    c.execute('INSERT INTO numbers(family, last) VALUES (?, ?) ON CONFLICT(family) DO UPDATE SET last=MAX(last, excluded.last)', (group, last))
+
+
+def number(c, group=None):
+    """Every row of this group that has no number yet gets the next one. The caller holds the write lock, so two never get the same.
+
+    Without a group: all of them, at the start and after a backup. Rows of an older release have none. They get them in the order in which
+    the page showed them, so what could be seen keeps the number that it had there, and what lies in the trash comes behind."""
+    if group is None:
+        for name, n in c.execute('SELECT family, number FROM jobs WHERE number IS NOT NULL GROUP BY family, number HAVING COUNT(*) > 1').fetchall():  # An older release put two groups together.
+            _, *others = c.execute('SELECT id FROM jobs WHERE family=? AND number=? ORDER BY created, id', (name, n)).fetchall()
+            c.executemany('UPDATE jobs SET number=NULL WHERE id=?', others)
+    for name in [group] if group else [name for name, in c.execute('SELECT DISTINCT family FROM jobs WHERE number IS NULL AND family IS NOT NULL').fetchall()]:
+        rows = c.execute('SELECT id FROM jobs WHERE family=? AND number IS NULL ORDER BY archived_at IS NOT NULL, created, id', (name,)).fetchall()
+        last = last_number(c, name)
+        c.executemany('UPDATE jobs SET number=? WHERE id=?', [(n, jid) for n, (jid,) in enumerate(rows, last + 1)])
+        gave(c, name, last + len(rows))
+
+
+def bring_numbers(c, new):
+    """The rows of a backup, which is attached as old, are there. They have the numbers of that time. Where another picture has the same one by now, it stays with that, and number() gives the next. new: the ids that came."""
+    c.executemany('UPDATE main.jobs SET number=NULL WHERE id=? AND EXISTS (SELECT 1 FROM main.jobs b WHERE b.family=jobs.family AND b.number=jobs.number AND b.id<>jobs.id)', [(jid,) for jid in new])
+    if c.execute("SELECT 1 FROM old.sqlite_master WHERE type='table' AND name='numbers'").fetchone():
+        for group, last in c.execute('SELECT family, last FROM old.numbers').fetchall():
+            gave(c, group, last)
 
 
 def gather_added(db, folder, stop=lambda: False):
@@ -109,7 +167,10 @@ def gather_added(db, folder, stop=lambda: False):
         except OSError:
             continue
         with db() as c:
-            changed += c.execute('UPDATE jobs SET family=? WHERE family=?', (key, jid)).rowcount
+            c.execute('BEGIN IMMEDIATE')
+            if moved := gather(c, key, [jid]):
+                number(c, key)
+                changed += moved
     return changed
 
 

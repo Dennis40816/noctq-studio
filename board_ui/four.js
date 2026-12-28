@@ -16,6 +16,12 @@ function fourFit(n,shape,width,height,gap,was=0,foot=0){
  const {cols,rows}=best,w=Math.max(1,Math.floor(best.w)),h=Math.max(1,Math.floor(best.w/shape)),line=k=>k*w+(k-1)*gap;
  return {cols,rows,w,h,width:line(cols),height:rows*h+(rows-1)*gap,boxes:Array.from({length:n},(_,i)=>{const row=Math.floor(i/cols),here=Math.min(cols,n-row*cols);return {x:Math.round((line(cols)-line(here))/2)+i%cols*(w+gap),y:row*(h+gap)};})};
 }
+// The number of the picture at place i of a request, as in its group. jobs: what the request has so far, by place. One that is still to come will get the next numbers, as far as anybody can tell now.
+// Old pictures of one sentence can each be a group of their own. They are only counted.
+function slotNumber(jobs,i){
+ const last=jobs.findLastIndex(j=>j?.number);if(last<0||jobs.some(j=>j&&j.family!==jobs[last].family))return i+1;
+ return jobs[i]?.number??jobs[last].number+i-last;
+}
 // END PURE
 const noctqFour=(()=>{
  const last=new Map(); // The columns of every place, so that nothing jumps.
@@ -26,9 +32,9 @@ const noctqFour=(()=>{
  const stateOf=j=>!j?'next':j.result?'done':j.id===data.active?'now':j.status==='failed'?'lost':'next',LOOKS={next:'waits',now:'drawing',done:'ready',lost:'lost',none:'waits'};
  // It fills its cell. One of another shape stands in it whole.
  const whole=e=>{const img=e.target,box=img.parentElement;if(box?.clientHeight&&img.naturalHeight)img.classList.toggle('loose',Math.abs(img.naturalWidth/img.naturalHeight/(box.clientWidth/box.clientHeight)-1)>.04);};
- function cellOf({i,job:j,state},old){
-  const still=state==='next'||state==='none',cell=document.createElement('button'),number=document.createElement('b'),name='第 '+(i+1)+' 張',word=still?state==='none'?'沒有畫':'等待中':'';
-  cell.className='cell '+LOOKS[state];number.className='cell-number';number.textContent=i+1;
+ function cellOf({i,number:n,job:j,state},old){
+  const still=state==='next'||state==='none',cell=document.createElement('button'),number=document.createElement('b'),name='第 '+n+' 張',word=still?state==='none'?'沒有畫':'等待中':'';
+  cell.className='cell '+LOOKS[state];number.className='cell-number';number.textContent=n;
   cell.type='button';
   if(still){const said=document.createElement('span');said.textContent=word;cell.append(said);cell.setAttribute('aria-label',name+'，'+word+'，看它的字');}
   else{cell.setAttribute('aria-label',name+(state==='done'?'，看這一張':state==='now'?'，正在畫，看這一張':'，'+noPicture(j)));}
@@ -44,7 +50,7 @@ const noctqFour=(()=>{
   box.classList.toggle('tiny',lay.h<48); // A small cell has room for its number only.
   while(box.children.length>all.length)box.lastChild.remove();
   all.forEach((one,k)=>{
-   const {job:j}=one,state=one.state??=stateOf(j),key=[state,j?.id,one.i].join(),old=box.children[k];let cell=old;
+   const {job:j}=one,state=one.state??=stateOf(j),key=[state,j?.id,one.i,one.number].join(),old=box.children[k];let cell=old;
    if(old?.dataset.key!==key){cell=cellOf(one,old);cell.dataset.key=key;wire(cell,one);if(old){const had=old===document.activeElement;old.replaceWith(cell);if(had)cell.focus({preventScroll:true});}else box.append(cell);}
    const at=lay.boxes[k];for(const [name,v] of [['left',left+at.x],['top',top+at.y],['width',lay.w],['height',lay.h]]){const to=v+'px';if(cell.style[name]!==to)cell.style[name]=to;}
    if(state!=='now')return;

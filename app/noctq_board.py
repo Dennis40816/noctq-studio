@@ -165,14 +165,16 @@ def boot():
         options TEXT, status TEXT, stage TEXT, step INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
         result TEXT, error TEXT, archived_at TEXT)""")
         have = {col['name'] for col in c.execute('PRAGMA table_info(jobs)')}
-        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *folders.COLUMNS, *brothers.COLUMNS):
+        for name, kind in (('archived_at', 'TEXT'), ('starred', 'INTEGER'), ('family', 'TEXT'), *family.COLUMNS, *folders.COLUMNS, *brothers.COLUMNS):
             if name not in have:
                 c.execute(f'ALTER TABLE jobs ADD COLUMN {name} {kind}')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_shown ON jobs(created DESC, id DESC) WHERE archived_at IS NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(archived_at DESC) WHERE archived_at IS NOT NULL')
         c.execute('CREATE INDEX IF NOT EXISTS jobs_family ON jobs(family, archived_at)')
+        family.prepare(c)
         family.name_families(c)
         brothers.prepare(c)
+        family.number(c)
         folders.prepare(c)
         known = shared.prepare(c)
         underway.prepare(c)
@@ -269,6 +271,8 @@ SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'see
 def state(row):
     r = {k: row[k] for k in ('id', 'created', 'prompt', 'status', 'stage', 'step', 'total', 'error', 'archived_at')}
     r['starred'], r['family'] = bool(row['starred']), row['family'] or row['id']
+    if row['number']:
+        r['number'] = row['number']
     if row['folder']:
         r['folder'] = row['folder']
     if row['batch']:
@@ -1399,7 +1403,10 @@ def begin_with(jid, prompt, opts, found, fixed):
     onward.look_after(opts, prompt, worn(found), bool(opts.get('plain')))
     separate_seed(opts, fixed)
     with db() as c:
-        c.execute('UPDATE jobs SET family=(SELECT COALESCE(family,id) FROM jobs WHERE id=?) WHERE id=?', (found, jid))
+        c.execute('BEGIN IMMEDIATE')
+        if group := c.execute('SELECT COALESCE(family,id) FROM jobs WHERE id=?', (found,)).fetchone():
+            c.execute('UPDATE jobs SET number=CASE WHEN family=? THEN number END, family=? WHERE id=?', (group[0], group[0], jid))
+            family.number(c, group[0])
 
 
 def join_line(jid, prompt, opts):
@@ -2820,6 +2827,7 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
         row = {'id': token, 'created': stamp(), 'prompt': prompt, 'reference': reference, 'options': json.dumps(opts, ensure_ascii=False),
                **dict(zip(('status', 'stage'), ('waiting', '排隊中') if waits else ('queued', '已送出'))), 'family': family.family_of(c, token, opts, place.get('batch')), **place}
         c.execute(f"INSERT INTO jobs({','.join(row)}) VALUES ({','.join('?' * len(row))})", (*row.values(),))
+        family.number(c, row['family'])
         if instead:
             after.move(c, instead, token)
         if also:

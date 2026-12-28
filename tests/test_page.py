@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lab import OURS, Environment, Service, free_port, picture
 from programs import Together, own_folder, place
-from test_folders import fill
+from test_folders import family as families, fill
 
 FLOWS = Path(__file__).resolve().parent / 'page' / 'flows.mjs'
 
@@ -63,6 +63,7 @@ def a_group(folder, number, rows):
                      'starred': int(bool(row.get('star'))), 'batch': row.get('batch'), 'nth': row.get('nth'), 'archived_at': '2026-01-03T00:00:00+00:00' if row.get('gone') else None})
     with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
         c.executemany(f"INSERT INTO jobs({','.join(made[0])}) VALUES ({','.join('?' * len(made[0]))})", [tuple(row.values()) for row in made])
+        families.number(c)
     return ids
 
 
@@ -184,7 +185,7 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
-            if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared', 'came'):
+            if name in ('gaps', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared', 'came', 'numbers'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('film', 'films', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
@@ -261,6 +262,7 @@ for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listme
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_groupsize', lambda self: self.flow('groupsize'))
+setattr(PageTest, 'test_numbers', lambda self: self.flow('numbers'))
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
 setattr(PageTest, 'test_filmback', lambda self: self.flow('filmback'))
 setattr(PageTest, 'test_filmlate', lambda self: self.flow('filmlate'))
