@@ -3641,7 +3641,7 @@ function holdsSetting(key,value,base){
   case 'strength':return !!look&&Number((base?look:artAs(look))?.strength??1)===Number(value);
   case 'seed':return testSeed.value===value;
   case 'count':return quantity.value===value;
-  case 'shape':{const [w,h]=base?base.result?.size??[]:wantedAspect.split(/[:x]/).map(Number),[a,b]=value.split(':').map(Number);return b?Math.abs(w/h/(a/b)-1)<.03:value[0]==='直'?w<h:w>h;}
+  case 'shape':{const [w,h]=base?base.result?.size??[]:wantedAspect.split(/[:x]/).map(Number),[a,b]=value.split(':').map(Number);return !w||(b?Math.abs(w/h/(a/b)-1)<.03:value[0]==='直'?w<h:w>h);} // Without a size nobody knows.
   case 'avoid':{const there=parts(base?wantedAvoid:wantedNegative??negativePrompt);return parts(value).every(w=>there.includes(w));}
  }
  return false; // 補寫: the words of a card are finished, so nobody writes more unless it says so.

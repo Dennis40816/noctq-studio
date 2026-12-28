@@ -567,9 +567,10 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread,lack}){
   if(row.children.length)node.append(row);node.append(words,deeds,text);return node;
  }
  // What the question asks for by name and its card has nothing for. The page can have it already, and an edit keeps the shape and the look of its base.
+ // That base can be older than what is loaded, or gone, and right after a reload nothing is there yet. Then nobody knows its shape or look, and nothing is said of them.
  function lacks(turn,next){
-  const names={styles:[...looks,GAME_LOOK,...ownLooks].map(x=>x.name),quality:Object.values(presets).map(p=>p.label)},base=next.id?next.of==='result'&&data.jobs.find(j=>j.id===next.id)||{}:null;
-  return unmet(wishesIn(turn.cast?noteOf(turn.question):turn.question,names),next,(key,value)=>holdsSetting(key,value,base));
+  const names={styles:[...looks,GAME_LOOK,...ownLooks].map(x=>x.name),quality:Object.values(presets).map(p=>p.label)},job=next.id&&data.jobs.find(j=>j.id===next.id),base=!next.id?null:next.of==='result'?job:job&&{result:job.options?.extend?null:job.result}; // What was made from a photo of his own has its shape.
+  return unmet(wishesIn(turn.cast?noteOf(turn.question):turn.question,names),next,(key,value)=>base===undefined&&['shape','style','strength'].includes(key)||holdsSetting(key,value,next.id?base??{}:null));
  }
  // leave(): somebody goes on at the canvas or in the conversation, so the window makes way and takes no focus back.
  window.noctqDiagnose={open,card,lacks,leave(){if(dialog.open){opener=null;dialog.close();}},sync:draw,button:(ids=[])=>ids.length>1?'診斷這 '+ids.length+' 張':ids.length?'診斷這張':'診斷'};
