@@ -177,15 +177,13 @@
 #isle[data-rest] :is(#isleHead>#stopMessage+#isleSub,.idle>.holder:has(#leaseLine)){display:none} /* The head says it already. */
 .i-meters{container-type:inline-size}
 .meters{display:grid;grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr) minmax(min-content,7fr);gap:var(--s2)}
-.meters>div{display:grid;gap:var(--s1);grid-template-rows:auto auto 4px;align-items:center;min-width:0;white-space:nowrap}
-.meters span{color:var(--dim)}
-.meters b{font-size:14px}
+.meters>div{display:grid;gap:var(--s1);grid-template-rows:auto 1fr 4px;align-items:center;min-width:0}
+.meters span{color:var(--dim);white-space:nowrap}
+.meters b{font-size:14px;text-wrap:balance} /* With large letters the figures take two lines, and stay in the card. */
 .meters progress{height:4px}
 /* Nothing runs, so there is room for large figures. */
 #isle[data-rest] #isleCard{font-size:14px;line-height:20px}
 #isle[data-rest] .meters b{font-size:16px}
-/* Wrap the figures together before giving an entire line to the last meter. */
-@container (max-width:264px){.meters>div{white-space:normal}.meters b{text-wrap:balance}}
 @container (max-width:286px){#isle[data-rest] .meters{grid-template-columns:minmax(min-content,4fr) minmax(min-content,7fr);row-gap:var(--s2)}#isle[data-rest] .meters>:last-child{grid-column:2}}
 #isleCard .low{color:var(--warn)}
 .holder{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:44px} /* As high as with its button, so nothing below it moves. */

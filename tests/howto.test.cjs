@@ -10,7 +10,7 @@ test('the line says the shape, the style and the number', () => {
   assert.equal(line({shape: '3:4', style: '水彩', count: '4'}), '直式 · 水彩 · 4 張');
   assert.equal(line({shape: '9:16', size: '9:16'}), '9:16 · 1 張');
   assert.equal(line({shape: 'own', size: '820 × 1200'}), '820 × 1200 · 1 張');
-  assert.equal(line({news: false}), '改這張', 'one change needs no number');
+  assert.equal(line({news: false}), '同原圖 · 1 張', 'a change says what is set, as a new picture does');
   assert.equal(line({news: false, extend: '21:9', count: '2'}), '延伸到 21:9 · 2 張');
 });
 test('only what is unusual has a sign', () => {

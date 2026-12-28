@@ -39,7 +39,7 @@ el('regionFile').onchange=()=>{
 };
 el('regionFile').oncancel=()=>{if(regionFile)err('未選取新遮罩。已保留原遮罩「'+regionFile.name+'」。');};
 let intent='edit',adoptedStyle='',promptEnabled=false,assisting=false,promptPair=null,originalPrompt=null;
-const modes={done:'已完成',failed:'失敗',running:'處理中',queued:'已送出',waiting:'排隊中'};
+const modes={done:'已完成',failed:'沒畫成',running:'處理中',queued:'已送出',waiting:'排隊中'};
 const PAGE_ROWS=24;
 let data={active:null,jobs:[]}, previous=null, sending=false, restoring=false, maxRows=PAGE_ROWS, timer, toastTimer, epoch=0, busyAfter=0;
 const quantity=el('candidateCount'),countMenu=el('countMenu'),countChoices=[...countMenu.querySelectorAll('[data-count]')];
@@ -1278,7 +1278,7 @@ function renderArt(){
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(lookItem('','不指定'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
+  el('artOwn').replaceChildren(lookItem('','不套用'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  el('artBroken').hidden=!brokenLooks.length;
@@ -1608,7 +1608,7 @@ const trashOne=(id,next)=>e=>{if(!samePress(e))void archiveNow([id],true,next);}
 function archiveIcon(job,permanent=false,next){
  const action=permanent?()=>openPurge('selected',[job.id]):trashOne(job.id,next);
  const control=btn('',action,'button inline-icon archive-row');
- return setIcon(control,permanent?'永久刪除此筆記錄':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+ return setIcon(control,permanent?'永久刪除':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
 // A place that stands for a whole group takes all of it along, except the favourites. Where there are only favourites, it asks first.
 async function trashFamily(id,control,next=null,place=''){
@@ -2415,7 +2415,7 @@ function curveOf(points,total){
 const nearestPoint=(points,step)=>points.reduce((best,p,n)=>Math.abs(p[0]-step)<Math.abs(points[best][0]-step)?n:best,0);
 // What stands in the place of a trial picture that is not there: whether it will come by itself, and when.
 function trialNote(run,next,{file,steps}){
- if(!run?.going||run.stopping||!['train','try'].includes(run.step))return next==='try'?'沒有畫成，按「試畫比較」補畫':'還沒畫';
+ if(!run?.going||run.stopping||!['train','try'].includes(run.step))return next==='try'?'沒畫成，按「試畫比較」補畫':'還沒畫';
  if(file&&run.phase!=='try'&&!(run.version&&file.includes('-v'+run.version+'-')))return '還沒畫'; // The result of an earlier training.
  if(run.trying===steps)return '正在畫這一份';
  return file&&run.phase==='train'&&(run.done>steps||run.trying===0)?'還沒畫，訓練完會自動補畫':'還沒畫，輪到就會自動畫';
@@ -2763,7 +2763,7 @@ async function poll(hold=0){
   if(ended){
    // rest: the others of its batch are drawn all the same.
    const stopped=wasStopped(ended),rest=!!before&&candidates?.id===before.id;
-   if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'失敗')+' · ';
+   if(!document.hasFocus())titleMark=ended.status==='done'?'✓ 完成 · ':'！ '+(stopped?'已停止':'沒畫成')+' · ';
    // Only on the page that sent it. Another one that is open has no words to get back.
    const sentAs=before?.ids?.includes(ended.id)?before.id:ended.id;if(ended.status==='failed'&&!stopped&&!rest&&sentWords.has(sentAs))giveBack(ended.id,sentAs);
    // The answer may still name the ended job as the running one.
@@ -2777,7 +2777,7 @@ async function poll(hold=0){
   const lost=before&&candidates?.id!==before.id&&sentWords.has(before.id)&&data.jobs.find(j=>before.ids?.includes(j.id)&&j.status==='failed'&&!wasStopped(j));
   if(lost&&lost.id!==ended?.id)giveBack(lost.id,before.id);
   if(before&&candidates?.id!==before.id&&next.last_batch?.id===before.id){
-   const {done:n,total,reason,failed=0}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+(n+failed>=total?' 張，'+failed+' 張沒有畫成。':' 張後停止。'):n+' 張候選都畫好了。');
+   const {done:n,total,reason,failed=0}=next.last_batch;tellAway(reason?'整批沒有畫完':'整批畫好了',reason?'畫好 '+n+' / '+total+(n+failed>=total?' 張，'+failed+' 張沒畫成。':' 張後停止。'):n+' 張候選都畫好了。');
    island?.series(next.last_batch);
   }
   if(finished && el('filter').value==='active'){
@@ -2970,9 +2970,10 @@ function openPurge(mode,items=selected){
  if(dlg.open)return;
  const remove=data.owned_png_purge===true;
  pendingPurge={mode,ids:mode==='all'?undefined:ids,revision:data.trash_revision,confirm:true,delete_owned_png:remove};
- el('purgeText').textContent=remove?'刪除記錄後不能復原。只有確定沒被其他記錄用到的成品圖才會一起刪掉。參考圖和遮罩會留著。想重畫，請先還原並下載回放封裝。':'只刪除工作台記錄，保留圖片。';
- el('purgeConfirm').textContent=remove?'永久刪除記錄與成品':'永久刪除記錄';
- el('purgeTitle').textContent=mode==='all'?'清空垃圾桶：'+count+' 筆':count===1?'永久刪除這筆記錄':'永久刪除所選 '+count+' 筆';
+ el('purgeTitle').textContent='永久刪除'+(mode==='all'?'垃圾桶裡的 '+count+' 張圖':count===1?'這張圖':'這 '+count+' 張圖')+'？';
+ // What he put in as a base or a reference stays in every case, also when no other picture uses it.
+ el('purgeText').textContent=remove?'不能復原。參考圖和別張還在用的檔案會留著。':'只刪除工作台記錄，保留圖片。';
+ el('purgeConfirm').textContent='永久刪除';
  dlg.returnValue='cancel';dlg.showModal();
 }
 el('purgeAll').onclick=()=>openPurge('all');
@@ -3166,7 +3167,7 @@ readFrom(el('previewWords'),el('previewMore'),()=>previewJob);
 function previewProgress(job){
  const step=job.status==='running'&&job.preview>0?'/api/preview/'+job.id+'?n='+job.preview:'';
  const src=step||job.reference_url;
- previewState.textContent=job.status==='failed'?(wasStopped(job)?'已停止，沒有成品。':job.error?.replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'')||'沒有畫成。'):job.status==='waiting'?'排隊中，輪到後會自動開始。':[plainStage(job.stage)||'正在畫',job.total?job.step+' / '+job.total:''].filter(Boolean).join(' · ');
+ previewState.textContent=job.status==='failed'?(wasStopped(job)?'已停止，沒有成品。':job.error?.replace(/ComfyUI 在 \S+ 步驟(?:停止|失敗)。?/,'')||'沒畫成。'):job.status==='waiting'?'排隊中，輪到後會自動開始。':[plainStage(job.stage)||'正在畫',job.total?job.step+' / '+job.total:''].filter(Boolean).join(' · ');
  previewState.classList.toggle('over-picture',!!src);
  if(src&&previewPhoto.getAttribute('src')!==src)bringIn(previewPhoto,[src]);
  if(!src&&!previewPhoto.hidden){previewPhoto.hidden=true;previewPhoto.removeAttribute('src');}
@@ -3514,7 +3515,7 @@ function takeSettings(set){
  const TAKE={
   steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
   quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},
-  style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
+  style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不套用|不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
   strength:v=>{if(!artNow()?.lora)return false;const now=artUse();noctqPlan.tap('style');art={...now,strength:Number(v)};artPicked=true;},
   seed:v=>{testSeed.value=v;noctqChain.borrow(false);renderSeed();},
   count:v=>{noctqPlan.tap('count');quantity.value=v;setButton();},
@@ -4582,7 +4583,7 @@ function createStudio(){
   // One that did not come out says why, and what can be done now: in its place, or below the picture that it was to change.
   const lost=job?.status==='failed'&&!resultView,why=lost&&!wasStopped(job)?job.error||'':'',below=lost&&!!src;
   if(lost&&!onWall())failures.read(job);
-  el('lost').hidden=!below;(below?el('lost'):status.parentElement).append(el('canvasNext'));el('canvasNext').hidden=!lost;if(below)el('lostWhy').textContent=wasStopped(job)?'已停止，沒有成品。':why||'沒有畫成。';
+  el('lost').hidden=!below;(below?el('lost'):status.parentElement).append(el('canvasNext'));el('canvasNext').hidden=!lost;if(below)el('lostWhy').textContent=wasStopped(job)?'已停止，沒有成品。':why||'沒畫成。';
   if(job)el('canvasRetry').textContent=redoLabel(job,'帶回設定');
   showClear(photo,resultView?job.result:null);
   // File actions belong here until the local photo has a job of its own.
@@ -4601,7 +4602,7 @@ function createStudio(){
   const quick=src&&!clear&&el('canvasZoom').value==='fit'?same?lastSeen.src:resultView?job.result.thumb_url&&job.result.thumb_url+'?w=640':job?.reference_thumb_url||'':'';
   el('canvasSurface').style.backgroundImage=quick?'url("'+quick+'")':'';
   if(!src){
-   photo.removeAttribute('src');delete photo.dataset.of;if(data.active)showRuntime();message(!job||job.id===data.active?'':lost?(wasStopped(job)?'已停止，沒有成品':kindName(job)+'失敗')+(why?'\n'+why:''):'排隊中，輪到後會自動開始。');return;
+   photo.removeAttribute('src');delete photo.dataset.of;if(data.active)showRuntime();message(!job||job.id===data.active?'':lost?(wasStopped(job)?'已停止，沒有成品':'沒畫成')+(why?'\n'+why:''):'排隊中，輪到後會自動開始。');return;
   }
   photo.alt=resultView?'目前成品':'目前底圖';message(quick?'':'載入圖片中…');photo.dataset.of=src;photo.src=view;if(!el('canvasWaiting').hidden)showRuntime();
  }
@@ -6956,7 +6957,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   if(why(j)){const reason=document.createElement('p');reason.className='quiet batch-reason';reason.textContent=why(j);card.append(reason)}
   if(j.status==='failed'){
    const restore=button('',()=>{const fresh=find(id);if(fresh?.status==='failed'&&!fresh.archived_at){dialog.close();redo(fresh)}},'restore-'+id);
-   setIcon(restore,redoLabel(j,'帶回設定（不送出）'),'M4 11a8 8 0 1 1 2 7M4 5v6h6');line.insertBefore(restore,line.querySelector('.archive-row'));
+   setIcon(restore,redoLabel(j,'帶回設定'),'M4 11a8 8 0 1 1 2 7M4 5v6h6');line.insertBefore(restore,line.querySelector('.archive-row'));
   }
   return card;
  }

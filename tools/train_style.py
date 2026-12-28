@@ -3068,7 +3068,7 @@ def draw_between(name, title, step, chosen, card):
                 raise
             except Exception as exc:
                 bad += 1
-                say('這張沒有畫成：', exc or type(exc).__name__)
+                say('這張沒畫成：', exc or type(exc).__name__)
                 if bad == 2:  # In a row. The next one would hardly do better.
                     break
                 continue
@@ -3115,7 +3115,7 @@ def attempt(name):
                 raise
             except (OSError, ValueError, RuntimeError) as exc:
                 row, why = row + 1, str(exc) or type(exc).__name__
-                say('這張沒有畫成：', why)
+                say('這張沒畫成：', why)
                 continue
             drawn, row = drawn + 1, 0
             each = (time.time() - began) / drawn
@@ -3147,7 +3147,7 @@ def attempt(name):
     except OSError as exc:  # Somebody looks at the older one. The page does not need it.
         say('比較.jpg 沒有存成：', exc)
     if missing := sum(not w[2].exists() for w in wanted):
-        text = f'訓練的結果都在，但有 {missing} 張試畫沒有畫成，按「試畫比較」會補畫。原因：{why}'
+        text = f'訓練的結果都在，但有 {missing} 張試畫沒畫成，按「試畫比較」會補畫。原因：{why}'
         if missing == len(wanted):
             raise SystemExit(text)
         return text
