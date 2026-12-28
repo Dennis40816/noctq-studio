@@ -118,7 +118,7 @@ def collect(connection, targets):
             continue
         if jid not in used and isinstance(result, dict) and isinstance(result.get('owned_png'), dict):
             files.append((jid, result))
-    return files, len(finished)
+    return files
 
 
 def _remove(jid, evidence, out, db):

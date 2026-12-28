@@ -1,6 +1,17 @@
 // Many names begin the same way and differ at their end. Where one has too little room, its middle gives way and never its end. A wide letter counts twice, so the end of a Chinese name is as long as that of an English one.
-const nameParts=(name,end=8)=>{const all=[...String(name??'')];let at=all.length;while(at&&(end-=all[at-1].codePointAt(0)>0x2e7f?2:1)>=0)at--;return at>4?[all.slice(0,at).join(''),all.slice(at).join('')]:null;};
-function nameEnds(node,name){const parts=nameParts(name,node.classList.contains('folder-name')&&matchMedia('(max-width:380px)').matches?4:8);node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?parts.map(words=>{const b=document.createElement('bdi');b.textContent=words;return b;}):[String(name??'')]));return node;}
+function nameParts(name,end=8){
+ const text=String(name??''),size=words=>[...words].reduce((n,c)=>n+(c.codePointAt(0)>0x2e7f?2:1),0),long=at=>[...text.slice(0,at)].length>4;
+ const all=[...text];let left=end,at=text.length;while(all.length&&(left-=size(all.at(-1)))>=0)at-=all.pop().length;
+ // No number is cut in two, else somebody reads another one. It goes to the end of the name, together with its date, or stays in front of it when that would be too long.
+ const around=kind=>[...text.matchAll(kind)].map(m=>[m.index,m.index+m[0].length]).find(([from,to])=>from<at&&at<to),date=around(/\d+(?:[-./:]\d+)+/g),number=around(/\d+/g);
+ at=[date,number].map(x=>x?.[0]??0).find(from=>long(from)&&size(text.slice(from))<=end+4)??(number&&number[1]<text.length?number[1]:at);
+ return long(at)?[text.slice(0,at),text.slice(at)]:null;
+}
+// The box around the end runs from right to left, so that only its beginning gets shorter, see simple.css. The words in it run as they are written.
+function nameEnds(node,name){
+ const parts=nameParts(name,node.classList.contains('folder-name')&&matchMedia('(max-width:380px)').matches?4:8),box=(...inside)=>{const b=document.createElement('bdi');b.append(...inside);return b;};
+ node.classList.toggle('ends',!!parts);node.replaceChildren(...(parts?[box(parts[0]),box(Object.assign(box(parts[1]),{dir:'ltr'}))]:[String(name??'')]));return node;
+}
 // The closed menu has one line, so it gets the beginning and the end of a long name. The open list shows the whole name, see below.
 // In a narrow one the end gets seven letters before the beginning gets more than four: that is where the names of models differ.
 function nameOption(name,value,room=24){const o=new Option(name,value),wide=c=>c.charCodeAt(0)>0x2e7f?2:1,all=[...String(name)],size=list=>list.reduce((n,c)=>n+wide(c),0);if(size(all)<=room)return o;const from=[],to=[];while(from.length+to.length<all.length&&size(from)+size(to)<room-2){if(to.length<=from.length||size(to)<7&&size(from)>3)to.unshift(all[all.length-1-to.length]);else from.push(all[from.length]);}o.dataset.short=o.label=from.join('')+'…'+to.join('');return o;}

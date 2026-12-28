@@ -4102,7 +4102,11 @@ const flows = {
     await p.until(`document.querySelector('#purgeDialog').open`); assert.equal(await p.run(text('#purgeTitle')), '永久刪除垃圾桶裡的 1 張圖？');
     await tidy('purge');
     await p.click('#purgeConfirm');
-    await p.until(`!data.trash_count`, 'the trash is empty');
+    await p.until(`!data.trash_count`, 'the trash is empty'); await p.until(shown('#toast')); assert.equal(await p.run(text('#toastText')), '已永久刪除 1 張圖。', 'no file is left, so none is spoken of');
+    // A picture that was changed is still in use. Its file stays, and the message says so.
+    const post = (at, body) => p.run(`fetch(${JSON.stringify(at)},{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(${body})}).then(r=>r.status)`);
+    assert.equal(await post('/api/jobs', `{prompt:'at night',preset:'draft',previous:data.jobs.at(-1).id}`), 202); await p.until(`!data.active&&data.jobs.length===3&&!!data.jobs[0].result`, 'the change'); await post('/api/archive', `{ids:[data.jobs.at(-1).id],archive:true}`); await p.until(`data.trash_count===1&&document.querySelectorAll('#jobs .job').length===1`, 'its base is in the trash');
+    await p.click('#jobs .job .archive-row[aria-label^=永久刪除]'); await p.until('purgeDialog.open'); assert.equal(await p.run(text('#purgeTitle')), '永久刪除這張圖？'); await p.click('#purgeConfirm'); await p.until(`!data.trash_count&&/永久刪除/.test(${text('#toastText')})`); assert.equal(await p.run(text('#toastText')), '已永久刪除 1 張圖。1 個圖檔沒有刪掉，還在輸出資料夾。'); await tidy('a file that stays'); await p.run('hideToast()');
     await p.click('#gallery');
     await p.press(300, 300);
     assert.equal(await p.run(shown('#history')), false, 'a click outside closes the library');
@@ -4491,6 +4495,12 @@ const flows = {
       // A wide letter counts twice. However little room a folder has, the end of its name stays whole and one sign stands for all that is missing.
       const chips = await p.run(`[150,90].map(room=>{const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;z-index:99;display:flex;width:'+room+'px';const s=document.createElement('span');s.className='folder-name';box.append(nameEnds(s,'秋天的湖邊與紅葉和雪山那一批圖'));document.body.append(box);const out=[s.lastChild.textContent,s.lastChild.scrollWidth<=s.lastChild.clientWidth,[...s.children].filter(e=>getComputedStyle(e).textOverflow==='ellipsis'&&e.scrollWidth>e.clientWidth).length];box.remove();return out;})`);
       assert.deepEqual(chips, Array(2).fill([w < 380 ? '批圖' : '那一批圖', true, 1]), 'a long Chinese name at ' + w);
+      // The end with numbers, a date or brackets in it stands on the screen as it was written, with much room and with little. No number is cut in two.
+      const read = await p.run(`${JSON.stringify(['秋天的湖邊 2026 冬天', '老街的夜晚和燈籠 12-25 第二批', '黃昏的港口（第 2 版）', '海邊的燈塔 3 月 5 日', '雪山的早晨 2026-12-25', '山上的 2026 冬天', 'Rainy harbour (2nd set) 7'])}.flatMap(name=>[60,90,170,400].flatMap(room=>{
+        const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;z-index:99;display:flex;width:'+room+'px';const s=document.createElement('span');s.className='folder-name';box.append(nameEnds(s,name));document.body.append(box);
+        const parts=[...s.children].map(e=>{const n=document.createTreeWalker(e,4).nextNode(),r=document.createRange();return [n.data,[...n.data].map((c,i)=>{r.setStart(n,i);r.setEnd(n,i+1);return [r.getBoundingClientRect().left,c];}).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('')];});
+        const wrong=[parts.length!==2&&'not in two parts',parts.map(x=>x[0]).join('')!==name&&'not its letters',parts.some(([a,b])=>a!==b)&&'it reads '+parts.map(x=>x[1]).join('|'),/\\d$/.test(parts[0][0])&&/^\\d/.test(parts[1]?.[0])&&'a number in two: '+parts.map(x=>x[0]).join('|')].filter(Boolean);box.remove();return wrong.map(x=>name+' in '+room+': '+x);}))`);
+      assert.deepEqual(read, [], 'names with numbers at ' + w);
     }
   },
   async number() {
@@ -5919,7 +5929,10 @@ const flows = {
     for (const [w, h, letters] of [[412, 836], [360, 740, '130%'], [844, 390], [1440, 900]]) {
       if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}')`); await sleep(150);
       assert.deepEqual(await p.run(whole(6)), ['＋ 不要出現', true], 'the button is whole at ' + w); await tidy('a style with gaps at ' + w);
-      await p.run(`wantedNegative=negativePrompt+'、招牌、電線桿、路過的人、模糊的背景';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(5)), ['不要出現：', true], 'and so is its name at ' + w); await p.run(`wantedNegative=null;noctqPaper.draw()`);
+      await p.run(`wantedNegative=negativePrompt+'、招牌、電線桿、路過的人、模糊的背景、浮水印、多餘的手指';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(letters ? 8 : 10)), [letters ? '不要出現：招牌、' : '不要出現：招牌、電線', true], 'and so is its name, with the first of his words, at ' + w);
+      // The sentence keeps no more than its beginning while his words are cut. When they are short, they are whole.
+      const room = await p.run(`['#addsSays','#avoidOpen'].map(q=>document.querySelector(q).getBoundingClientRect().width)`); assert.ok(room[0] > 40 && room[0] < room[1], 'his words have the larger part at ' + w + ': ' + room);
+      await p.run(`wantedNegative=negativePrompt+'、招牌、傘';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(9)), ['不要出現：招牌、傘', true], 'a few words are whole at ' + w); await tidy('a few words of his own at ' + w); await p.run(`wantedNegative=null;noctqPaper.draw()`);
     }
     await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await p.size(1366, 768);
     // It is still there after a reload.

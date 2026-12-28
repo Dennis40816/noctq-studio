@@ -2541,18 +2541,19 @@ async def purge(req):
             return error(409, '請等目前工作完成再永久刪除。')
 
         def commit_then_remove():
-            files, total, gone, staged, sheets = [], 0, (), set(), ()
+            files, names, gone, staged, sheets = [], set(), (), set(), ()
 
             def capture(conn, targets):
-                nonlocal files, total, gone, sheets
+                nonlocal files, gone, sheets
                 gone = tuple(targets)
                 sheets = noctq_writing.of_jobs(conn, gone)
                 after.keep_ways(conn, gone)
                 for jid in gone:
-                    row = conn.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()
+                    row = conn.execute('SELECT options, result FROM jobs WHERE id=?', (jid,)).fetchone()
                     staged.add(row and json.loads(row['options']).get('staged') or jid)
+                    names.update(FIG.findall(row and row['result'] or ''))
                 if delete_outputs:
-                    files, total = owned_png.collect(conn, targets)
+                    files = owned_png.collect(conn, targets)
             with db() as c:
                 changed = purge_trash(c, revision, None if mode == 'all' else ids, before_delete=capture)
                 noctq_writing.erase(c, sheets)
@@ -2562,11 +2563,13 @@ async def purge(req):
                 noctq_record.hand_over([jid for jid in now['ids'] if jid in gone], now['current'])  # Its later pictures still need their words.
             told = noctq_record.forget(gone)
             removed = owned_png.remove_confirmed(files, OUT, DB)
+            # These stay in the folder: still in use, without a proof, or put there again by somebody. One that was gone before is not among them.
+            kept = sum((OUT / name).is_file() for name in names)
             # The crop was derived for the model. The uploaded picture and mask stay, as the page promises.
             discard([INBOX / f'board-{jid}-roi.png' for jid in gone])
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
-            return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed, **({} if told else {'record_left': True})}
+            return {'changed': changed, 'removed_png': removed, 'kept_png': kept, **({} if told else {'record_left': True})}
         try:
             done = await asyncio.to_thread(commit_then_remove)
         finally:  # Nothing that was deleted for good stays in memory.

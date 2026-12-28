@@ -3123,7 +3123,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
  finally{atItsPlace(marks);}
  });
 }
-let pendingPurge=null;
+let pendingPurge=null,purgeWord='';
 function openPurge(mode,items=selected){
  const ids=[...items];
  const count=mode==='all'?data.trash_count:ids.length;
@@ -3133,7 +3133,9 @@ function openPurge(mode,items=selected){
  if(dlg.open)return;
  const remove=data.owned_png_purge===true;
  pendingPurge={mode,ids:mode==='all'?undefined:ids,revision:data.trash_revision,confirm:true,delete_owned_png:remove};
- el('purgeTitle').textContent='永久刪除'+(mode==='all'?'垃圾桶裡的 '+count+' 張圖':count===1?'這張圖':'這 '+count+' 張圖')+'？';
+ // Some cards have no picture, and the page may not know the whole trash. The question and the answer count with the same word.
+ const some=new Set(ids),rows=(data.trash??[]).filter(j=>mode==='all'||some.has(j.id)),drawn=remove&&rows.length===count&&rows.every(j=>j.result);purgeWord=drawn?' 張圖':' 筆';
+ el('purgeTitle').textContent='永久刪除'+(mode==='all'?'垃圾桶裡的 '+count+purgeWord:count===1?drawn?'這張圖':'這一筆':'這 '+count+purgeWord)+'？';
  // What he put in as a base or a reference stays in every case, also when no other picture uses it.
  el('purgeText').textContent=remove?'不能復原。參考圖和別張還在用的檔案會留著。':'只刪除工作台記錄，保留圖片。';
  el('purgeConfirm').textContent='永久刪除';
@@ -3149,8 +3151,8 @@ el('purgeDialog').addEventListener('close',async()=>{
   const result=await res.json();if(!res.ok)throw Error(result.error??'刪除未完成。');
   if(request.ids)forget(request.ids);
   selected.clear();managing=false;lastArchive=null;el('trash').focus({preventScroll:true}); // All that was chosen is gone, and in an empty trash there is nothing to choose.
-  const note=request.delete_owned_png&&Number.isInteger(result.removed_png)?'刪除成品 '+result.removed_png+' 張，保留 '+result.kept_png+' 張。':'保留所有圖片。';
-  toast('已永久刪除 '+result.changed+' 筆記錄。'+note+(result.record_left?'過程紀錄正忙，還沒清掉，下次啟動時會再清。':''));
+  const note=!request.delete_owned_png?'保留所有圖片。':result.kept_png?result.kept_png+' 個圖檔沒有刪掉，還在輸出資料夾。':'';
+  toast('已永久刪除 '+result.changed+purgeWord+'。'+note+(result.record_left?'過程紀錄正忙，還沒清掉，下次啟動時會再清。':''));
  }catch(e){toastError('永久刪除沒有確認。'+reason(e,'請查看更新後的垃圾桶。'));}
  finally{archiving=false;await poll();bulkUI();}
 });
