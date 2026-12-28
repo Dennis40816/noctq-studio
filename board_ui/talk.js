@@ -875,7 +875,6 @@ function createTalk(){
  }
  el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
- el('previewTalk').onclick=()=>{const {id}=previewJob;noctqLarge.leave();bring([id]);};
 
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};

@@ -5,6 +5,7 @@
 
    Under a finger a long list is a sheet of signs at the lower edge. In a low window of a computer it stands in two columns, still beside the pointer. What it offers is the same.
 
+   An entry can also be {says, of: [[name, what it does]], can}: a few short choices beside each other, such as the shapes for 延伸到.
    A menu is {label, at, groups, id, beside}. beside: it stands at the left of its button, and not below it. groups: [[[name, sign, what it does, may it be pressed, words, picture]]]. An entry that is null is left out, and so is an empty group. One that does nothing (null) only tells.
    The dangerous entry is the last, in a group of its own. words: what it asks first; only a second press does it. picture: it is shown in place of the sign. */
 const noctqMenu=(()=>{
@@ -55,6 +56,14 @@ const noctqMenu=(()=>{
   menu.style.left=inside(a.left+a.width/2>innerWidth/2?a.right-r.width:a.left,r.width,innerWidth)+'px';
   menu.style.top=(below+r.height+EDGE<=innerHeight?below:above>=EDGE?above:inside(below,r.height,innerHeight))+'px';
  }
+ function choices({says,of,can=true}){
+  const box=document.createElement('div'),told=document.createElement('span');box.className='menu-choices';box.setAttribute('role','group');box.setAttribute('aria-label',says);told.textContent=says;box.append(told);
+  for(const [name,run] of of){
+   const b=document.createElement('button'),word=document.createElement('span');b.type='button';b.className='menu-row';b.disabled=!can;b.setAttribute('role','menuitem');b.setAttribute('aria-label',says+' '+name);word.textContent=name;b.append(word);
+   b.onclick=()=>{close(true);run();};box.append(b);
+  }
+  return box;
+ }
  // e: the press of the mouse, whose place it takes. Without one it stands at the thing.
  function show(e,{label,groups,at,id='',beside=false}){
   close();const focused=document.activeElement;
@@ -62,7 +71,8 @@ const noctqMenu=(()=>{
   for(const group of typeof groups==='function'?groups():groups){
    const list=group.filter(Boolean);if(!list.length)continue;
    if(node.children.length)node.append(document.createElement('hr'));
-   for(const [name,path,run,can=true,words='',picture=''] of list){
+   for(const item of list){
+    if(item.of){node.append(choices(item));continue;}const [name,path,run,can=true,words='',picture='']=item;
     const b=document.createElement('button'),says=document.createElement('span'),sign=picture?document.createElement('img'):signed(path);if(picture){sign.alt='';sign.src=picture;}b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can||!run;b.classList.toggle('only-tells',!run);says.textContent=name;b.append(sign,says);
     let asked=0; // The second half of a quick double press is no answer to what the first one asked.
     b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');says.textContent=words;lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
@@ -120,7 +130,7 @@ const noctqMenu=(()=>{
  },{capture:true,passive:true});
  for(const kind of ['blur','popstate'])addEventListener(kind,()=>close());
  // The keyboard of a phone goes when the menu comes, and the page grows. The menu stays and takes its new place.
- addEventListener('resize',()=>{if(menu)if(byHand()||performance.now()-opened<HOLD){shape();lay();}else close();});
+ const fresh=()=>{if(menu)if(byHand()||performance.now()-opened<HOLD){shape();lay();}else close();};addEventListener('resize',fresh);coarse.addEventListener('change',fresh);
  // In the sheet and in two columns the arrows go to the neighbour on that side.
  function neighbour(rows,key){
   const b=document.activeElement,n=rows.indexOf(b),by={ArrowLeft:-1,ArrowRight:1}[key];if(by)return n+by;

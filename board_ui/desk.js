@@ -4,7 +4,7 @@
 window.noctqDesk=(()=>{
  const by=id=>document.getElementById(id);
  const PATHS={
-  open:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',again:'M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400',
+  open:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',
   star:'M12 4l2.400 5 5.600.700-4.100 3.800 1.100 5.500-5-2.700-5 2.700 1.100-5.500L4 9.700 9.600 9z',copy:'M9 9h11v11H9zM15 9V4H4v11h5',words:'M5 6h14M5 11h14M5 16h8',how:'M7 4h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 9h6M9 13h6M9 17h3',save:'M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4',
   size:'M4 6h16v12H4z',folder:'M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',pick:'M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',back:'M4 5v5h5M4.600 10a8 8 0 1 1-.6 4',
  };
@@ -78,6 +78,9 @@ window.noctqDesk=(()=>{
  }
  // What the picture on the page has beside all others: a way to what it was, and to what is known about it. The size only tells.
  const ofStage=()=>['viewBase','canvasCompare','canvasMask','viewReport'].map(id=>by(id)).filter(b=>!b.hidden).map(b=>[b.textContent,b.querySelector('path').getAttribute('d'),()=>b.click()]);
+ // In the large view it lies there already. Elsewhere the picture opens first.
+ const details=about=>()=>{if(about.stage&&about.j.id===studio.current())studio.info(true);else{if(!about.large)open(about);showDetails();}};
+ const alone=j=>()=>{const a=document.createElement('a');a.href=j.result.url;a.target='_blank';a.rel='noopener';a.click();};
  // [[name, sign, what it does, may it be pressed]], in groups. null: this one is not offered here.
  function entries(about){
   const {j,at,large,stage,many:tile=1,sure=true,these}=about;
@@ -88,14 +91,16 @@ window.noctqDesk=(()=>{
    return [[
     [starred?'取消收藏這 '+drawn.length+' 張':'收藏這 '+drawn.length+' 張',PATHS.star,()=>void starAsked(drawn,!starred),drawn.length],
     ['移到資料夾',PATHS.folder,()=>noctqFolders.several(chosen)],
-    talk&&['加入對話',by('previewTalk').querySelector('path').getAttribute('d'),away(()=>talk.bring(drawn)),drawn.length],
+    talk&&['加入對話',noctqLarge.SIGNS.talk,away(()=>talk.bring(drawn)),drawn.length],
    ],[these&&['選取這 '+these.length+' 張',PATHS.pick,()=>noctqBatchView.pickAll(these.filter(id=>eligible(jobOf(id))))]],[['把這 '+chosen.length+' 筆移到垃圾桶',PATHS.drop,()=>confirmArchive(chosen,true)]]];
   }
-  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)]]];
-  const sign=id=>by(id).querySelector('path').getAttribute('d'),ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
+  const S=noctqLarge.SIGNS,original=j.result&&['另開原圖',S.original,alone(j)],info=['詳細',S.info,details(about)];
+  if(!j.id)return [[original]]; // The photo that somebody added has nothing but itself.
+  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>confirmArchive([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,original]];
+  const ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   // In the window of its group, or in the list beside the large picture. The group is there already.
-  const inGroup=!!at?.closest('.batch-sheet'),later=inGroup?noctqBatchView.madeFrom(j.id):[],many=inGroup||large&&noctqBatchView.railed()?0:groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
+  const inGroup=!!at?.closest('.batch-sheet'),later=inGroup?noctqBatchView.madeFrom(j.id):[],many=large?noctqLarge.others(j):inGroup?0:groupAll(familyOf(j),placeOf(j)),send=body=>away(()=>void sendNow({previous:j.id,...body}));
   const keep=[
    ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void starAsked([j.id],!j.starred)],
    ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
@@ -104,26 +109,33 @@ window.noctqDesk=(()=>{
    ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
   ];
+  const wider=size?Object.keys(ASPECT_NAMES).filter(r=>extendSize(presets[preset.value],...size,r)):[];
   if(finger.matches)keep.splice(1,0,keep.pop()); // Four signs stand in a row there, and a picture is saved more often than its words.
   return [stage?ofStage():[],[
    !large&&['打開大圖',PATHS.open,()=>open(about)],
-   ready&&['改這張',PATHS.edit,away(()=>studio.change(j))],
-   ready&&['再畫一張',PATHS.again,away(()=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again')),!busy],
-   larger&&['放大精修',sign('previewRefine'),send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
-   plain&&['去背',sign('previewCut'),send({backdrop:'none'}),!busy],
-   ready&&['借畫風',sign('previewStyle'),away(()=>{studio.change(j);by('intentStyle').click();})],
-   [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
+   ready&&['改這張',S.edit,away(()=>studio.change(j))],
+   ready&&noctqLarge.canUse(j)&&['用寫好的那句改這張',S.use,away(()=>studio.useHere(j))],
+   ready&&noctqChain.hasRoot(j)&&['從原圖改',S.root,away(()=>void noctqChain.fromRoot(j))],
+   ready&&['再畫一張',S.redo,away(()=>void drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again')),!busy],
+   ready&&noctqRepair.weighs(j)&&['再畫一張很像的',S.similar,away(()=>void drawAgain(j,'/api/again')),!busy],
+   larger&&['放大精修',S.refine,send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
+   plain&&['去背',S.cut,send({backdrop:'none'}),!busy],
+   ready&&['借畫風',S.style,away(()=>{studio.change(j);by('intentStyle').click();})],
+   [redoLabel(j,'同樣設定'),S.same,away(()=>redo(j))],
+   wider.length&&{says:'延伸到',can:!busy,of:wider.map(r=>[r,send({extend:r})])},
   ],keep,[
-   ['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],
-   inGroup&&ready&&!!j.reference_url&&['和之前對照',sign('imageCompare'),()=>openCompare(j,at)],
-   many>1&&['看整組 '+many+' 張',sign('previewGroup'),()=>{if(large)by('previewGroup').click();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
-   ready&&talk&&['加入對話',sign('previewTalk'),away(()=>talk.bring([j.id]))],
-   ready&&!!document.documentElement.dataset.video&&['做成影片',sign('previewVideo'),()=>location.assign('/video?from='+j.id)],
-   window.noctqDiagnose&&['診斷',sign('previewDiagnose'),away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
+   ['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,
+   !stage&&ready&&!!j.reference_url&&['和之前對照',S.compare,()=>openCompare(j,at??by('previewDots'))],
+   large&&ready&&j.options?.backdrop==='tile'&&[by('previewPattern').hidden?'平鋪':'不再平鋪',S.tiles,noctqLarge.tile],
+   many>1&&['看整組 '+many+' 張',S.group,()=>{if(large)noctqLarge.group();else window.noctqBatchView.openVersions(j.id,at??document.activeElement);}],
+   ready&&talk&&['加入對話',S.talk,away(()=>talk.bring([j.id]))],
+   ready&&!!document.documentElement.dataset.video&&['做成影片',S.video,()=>location.assign('/video?from='+j.id)],
+   window.noctqDiagnose&&['診斷',S.diagnose,large?()=>{const from=previewTrigger;imagePreview.close();if(!by('diagnoseDialog').open)noctqDiagnose.open(j,from,null);}:away(()=>noctqDiagnose.open(j,by('moreOpen'),null))],
+   original,
   ],[
    at&&eligible(j)&&[chosen.includes(j.id)?'取消選取':'選取',PATHS.pick,()=>noctqChoose.pick(at,j)],
    later.length>1&&['選取這張和後來改的',PATHS.pick,()=>noctqBatchView.pickAll(later)],
-   ready&&sure&&tile<2&&noctqBatchView.canKeep(j.id)&&['只留這張',sign('previewKeep'),()=>noctqBatchView.keep(j.id)],
+   ready&&sure&&tile<2&&noctqBatchView.canKeep(j.id)&&['只留這張',S.keep,()=>noctqBatchView.keep(j.id)],
    eligible(j)&&sure&&[tile>1?'只把'+one+'移到垃圾桶':'把這張移到垃圾桶',PATHS.drop,()=>void archiveNow([j.id],true)],
    tile>1&&['整組 '+tile+' 張移到垃圾桶',PATHS.drop,()=>void trashFamily(familyOf(j),at,null,placeOf(j))],
   ],[stage&&j.result?.size&&[j.result.size.join(' × '),PATHS.size,null]]];
@@ -136,6 +148,12 @@ window.noctqDesk=(()=>{
   const j=jobOf(id??studio.current());if(!j)return;
   const made=menuOf(id?{j,at}:onStage());if(id&&j.result)made.groups.unshift([[j.result.size?.join(' × ')??'這張',PATHS.size,null,false,'',smallOf(j)]]);
   noctqMenu.press(button,{...made,at:button,beside:true});
+ }
+ // The menu of the picture in the large view. want: the entry that somebody was looking for.
+ function large(want=''){
+  const j=previewJob;if(!j||!j.id&&!j.result)return;const button=by('previewDots');
+  noctqMenu.press(button,{...menuOf({j:j.id?jobOf(j.id)??j:j,large:true}),at:button});if(!want)return;
+  const row=[...document.querySelectorAll('#pictureMenu .menu-row')].find(b=>(b.ariaLabel??b.textContent).startsWith(want));row?.focus({preventScroll:true});row?.scrollIntoView({block:'nearest'});
  }
  // The same menu at a button that has a few ways of its own to go.
  const menu=(button,label,groups)=>noctqMenu.press(button,{id:'pictureMenu',label,groups});
@@ -153,5 +171,5 @@ window.noctqDesk=(()=>{
   });
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
- return Object.freeze({sync,free,dots,menu});
+ return Object.freeze({sync,free,dots,menu,large});
 })();

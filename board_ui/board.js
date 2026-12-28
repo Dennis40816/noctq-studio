@@ -3182,9 +3182,8 @@ const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('pre
  if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
 }});
 let returnToDetails=null,previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewKey='';
-const detailsSheet=el('info'),menuOfPicture=el('imagePreviewMenu');
+const detailsSheet=el('info');
 function showDetails(){
- menuOfPicture.open=false;
  if(!detailsSheet.open)detailsSheet.showModal();
  fillInfo(previewJob);
  el('infoClose').focus({preventScroll:true});
@@ -3193,7 +3192,7 @@ el('infoClose').onclick=()=>detailsSheet.close();
 detailsSheet.addEventListener('close',()=>{
  if(detailsSheet.open)return;
  if(imagePreview.open){
-  showChecks(el('previewChecks'),previewJob,fixLarge);menuOfPicture.querySelector('summary').focus({preventScroll:true});
+  showChecks(el('previewChecks'),previewJob,fixLarge);el('previewDots').focus({preventScroll:true});
  }
 });
 // The source owns its list and position. Browsing never selects an editing base.
@@ -3244,9 +3243,7 @@ const previewKeyOf=j=>JSON.stringify([j.id,j.status,j.result?.url,j.archived_at,
 function refreshPreview(){
  const j=previewJob?.id&&everyJob().find(x=>x.id===previewJob.id);
  if(!j)return previewPlace();
- if(previewKeyOf(j)!==previewKey){
-  const was=menuOfPicture.open;fillPreview(j);menuOfPicture.open=was;
- }
+ if(previewKeyOf(j)!==previewKey)fillPreview(j);
  else{
   previewJob=j;previewPlace();if(!j.result)previewProgress(j);
   if(!detailsSheet.open){previewCaption(j);showChecks(el('previewChecks'),j,fixLarge);}
@@ -3255,20 +3252,17 @@ function refreshPreview(){
  if(detailsSheet.open)fillInfo(j);
 }
 function fillPreview(job,open=()=>{},here=''){
- const result=job.result,compare=el('imageCompare'),away=!!job.archived_at,failed=job.status==='failed';
+ const result=job.result,away=!!job.archived_at,failed=job.status==='failed';
  if(!result)imagePreview.classList.remove('bare');
  endOffer();if(job.id&&result&&!away)noctqWall.open(job);if(failed)failures.read(job);
  previewJob=job;previewKey=previewKeyOf(job);previewPlace();el('previewAbout').hidden=!job.id;
- compare.hidden=!result||!job.reference_url||away;
- compare.onclick=compare.hidden?null:()=>{menuOfPicture.open=false;openCompare(job,menuOfPicture.querySelector('summary'));};
  el('previewDeeds').hidden=!job.id||(away?!eligible(job):!result&&!failed&&job.status!=='waiting');
  for(const id of ['previewStar','previewEdit','previewSave','previewFolder'])el(id).hidden=away||!result;
  el('previewBack').hidden=!away;el('previewRetry').hidden=!failed||away;el('previewRetry').textContent=redoLabel(job,'帶回設定');
  el('previewCancel').hidden=job.status!=='waiting'||away;
  el('previewDrop').hidden=away||!result&&!failed;el('previewDrop').disabled=!eligible(job);
- menuOfPicture.open=false;previewDelete(false);noctqLarge.draw();showChecks(el('previewChecks'),job,fixLarge);
+ previewDelete(false);noctqLarge.draw();el('previewDots').hidden=!job.id&&!result;showChecks(el('previewChecks'),job,fixLarge);
  if(result&&!away&&job.id){showStar(el('previewStar'),job);el('previewSave').href=result.url;el('previewSave').download=result.image_path?.split(/[\\/]/).pop()||'noct-q.png';}
- el('imagePreviewOriginal').hidden=!result;if(result)el('imagePreviewOriginal').href=result.url;else el('imagePreviewOriginal').removeAttribute('href');
  el('previewZoom').disabled=!result;el('previewPattern').hidden=el('previewBefore').hidden=true;
  previewState.hidden=false;previewPhoto.hidden=true;previewPhoto.removeAttribute('src');
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(!result?'這筆任務':job.id?'成品預覽':'底圖預覽');
@@ -3304,14 +3298,14 @@ let heldBefore=false;
  for(const name of ['pointerup','pointercancel'])frame.addEventListener(name,end,true);
  imagePreview.addEventListener('close',end);
 }
-const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();else if(y<0&&!el('previewGroup').hidden)el('previewGroup').click();},{image:previewPhoto,down:true,near:by=>{const j=previewBeside(by*backwards());return j?.result?j:null;}});
+const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();else if(y<0)noctqLarge.group();},{image:previewPhoto,down:true,near:by=>{const j=previewBeside(by*backwards());return j?.result?j:null;}});
 imagePreview.addEventListener('keydown',e=>{
  const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(detailsSheet.open||!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
 },true);
 // Delete does what the bin does, with its question for a group. The answer that takes one picture has the keyboard then.
 imagePreview.addEventListener('keydown',e=>{
- if(e.key!=='Delete'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||detailsSheet.open||menuOfPicture.open||document.querySelector('.context-menu')||isField(e.target)||el('previewDrop').hidden||el('previewDrop').disabled)return;
+ if(e.key!=='Delete'||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||detailsSheet.open||document.querySelector('.context-menu')||isField(e.target)||el('previewDrop').hidden||el('previewDrop').disabled)return;
  e.preventDefault();e.stopPropagation();el('previewDrop').click();if(!el('previewDelete').hidden)el('previewOnly').focus({preventScroll:true});
 });
 // A single tap hides or shows the controls. Wait for a possible second tap first.
@@ -3350,11 +3344,10 @@ el('previewDrop').onclick=e=>{
 };
 el('previewOnly').onclick=()=>dropPreview(false);el('previewAll').onclick=()=>dropPreview(true);
 imagePreview.addEventListener('cancel',e=>{
- if(menuOfPicture.open||!el('previewDelete').hidden){e.preventDefault();menuOfPicture.open=false;previewDelete(false);}
+ if(!el('previewDelete').hidden){e.preventDefault();previewDelete(false);}
 });
 imagePreview.addEventListener('pointerdown',e=>{
  if(!e.target.closest('#previewDelete,#previewDrop'))previewDelete(false);
- if(!menuOfPicture.contains(e.target))menuOfPicture.open=false;
 });
 setIcon(el('previewDrop'),'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');setIcon(el('previewSave'),'下載成品','M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4');
 previewPhoto.onload=()=>{if(previewPhoto.naturalWidth){if(!previewJob.result){previewPhoto.hidden=false;return;}if(previewPhoto.last&&!previewPhoto.dataset.whole){holdView(previewPhoto.getAttribute('src'));keepBeside(previewBeside);}previewState.hidden=true;previewPhoto.hidden=false;if(imagePreview.open)previewZoom.refresh();if(!previewJob.result.size&&previewPhoto.last&&(previewJob.wide||!previewJob.result.whole||Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)<2048)){previewJob.result.size=[previewPhoto.naturalWidth,previewPhoto.naturalHeight];previewPlace();}}};
@@ -3366,10 +3359,10 @@ imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePre
 imagePreview.addEventListener('click',e=>{if(backdropDown&&e.target===imagePreview)imagePreview.close();backdropDown=false;});
 imagePreview.addEventListener('close',()=>{
  if(imagePreview.open)return;
- renderReel();endOffer();detailsSheet.close();bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;el('imagePreviewOriginal').removeAttribute('href');
+ renderReel();endOffer();detailsSheet.close();bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;
  const trigger=previewTrigger;previewTrigger=null;
  if(returnToDetails){const back=returnToDetails;returnToDetails=null;back();return;}
- el('imageCompare').onclick=null;stayWith(previewJob?.id);
+ stayWith(previewJob?.id);
  // The close event is queued. The user may already be typing on home.
  if(studio.making()||studio.home()&&document.activeElement===prompt||el('compareDialog').open||el('readDialog').open&&!el('readDialog').contains(trigger))return;
  (trigger?.isConnected&&trigger.checkVisibility()?trigger:cameBack(trigger)??restingPlace()).focus({preventScroll:true});
@@ -6874,7 +6867,6 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   return view.ids.filter(id=>id!==here&&pickable(id)&&!starred(id)&&placeOf(find(id))===place);
  };
  const retain=here=>{const rest=others(here);if(rest.length)void archiveNow(rest,true);};
- el('previewKeep').onclick=()=>{menuOfPicture.open=false;retain(previewJob.id);};
  bar.append(barText,open,only,dismiss);el('stage').append(bar);
  // ---- the window of a group. Its parts stand in the dialog, or on a wide page at the left of the large picture (the rail). They are the same nodes.
  const dialog=document.createElement('dialog');dialog.className='batch-dialog';dialog.setAttribute('aria-labelledby','batchSheetTitle');
@@ -7286,7 +7278,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  imagePreview.addEventListener('close',()=>{if(imagePreview.open||!isOpen())return;if(!railed)return mark(true);leaveRail();over();opener=null;});
  // Up and down go along the list, and the row that is looked at comes into sight. V and the arrows to the sides belong to the large picture.
  imagePreview.addEventListener('keydown',e=>{
-  if(!railed||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||detailsSheet.open||menuOfPicture.open||isField(e.target)||e.target===el('previewZoom'))return;
+  if(!railed||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||detailsSheet.open||isField(e.target)||e.target===el('previewZoom'))return;
   const step={ArrowDown:1,ArrowUp:-1}[e.key],edge={Home:0,End:-1}[e.key];if(step===undefined&&edge===undefined)return;
   e.preventDefault();e.stopPropagation();if(step)return turnPreview(step*(view==='pictures'?getComputedStyle(grid).gridTemplateColumns.split(' ').length:1));const to=pictures().at(edge);if(to&&to.id!==previewJob?.id)fillPreview(to);
  });

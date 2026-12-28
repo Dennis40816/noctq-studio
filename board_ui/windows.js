@@ -111,7 +111,6 @@
  document.addEventListener('DOMContentLoaded',()=>{
   for(const d of document.querySelectorAll('dialog')){pulls(d);atButton(d);}
   if(document.documentElement.classList.contains('video-page'))return;
-  pulls(el('previewMoreList'),()=>menuOfPicture.open,()=>{menuOfPicture.open=false;});
   pulls(el('previewDelete'),()=>!el('previewDelete').hidden,()=>previewDelete(false));
   for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
   for(const [panel,button] of [['history','historyClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());

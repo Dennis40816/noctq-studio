@@ -125,24 +125,6 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 .deed.sign>svg{width:23px;height:23px;stroke-width:1.5}
 .deed.sign>strong{font-weight:450}
 .deed.sign>small{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-/* ---- the menu of the large picture: the deeds of the canvas, each on a row that a thumb hits */
-#previewMoreList{width:min(312px,calc(100vw - 2*var(--s4)));max-height:calc(100dvh - 88px);grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);padding:var(--s2);overflow:auto;overscroll-behavior:contain;white-space:normal}
-#previewMoreList>:is(button,a):not([hidden]){display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:64px;height:auto;padding:var(--s1) 0;border:0;background:none;color:var(--text);font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
-@media(max-width:699px),(max-width:960px) and (max-height:500px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(var(--control) + var(--s4) + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
-@media(max-width:559px){
- #previewMoreList{max-height:calc(100dvh - 6 * var(--control) - env(safe-area-inset-bottom))}
-}
-/* On a turned phone the menu can use the picture side, leaving the words and controls free. */
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){
- #previewMoreList{right:calc(min(330px,40vw) + var(--s2));width:calc(100vw - min(330px,40vw) - 2 * var(--s2));grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
-}
-#previewMoreList svg{width:22px;height:22px}
-#previewMoreList>:is(button,a):hover{background:var(--hover)}
-#previewExtend:not([hidden]){grid-column:1/-1;display:grid;gap:var(--s2);padding:var(--s2)}
-#previewExtend:hover{background:none}
-#previewExtend>span{font-size:13px;color:var(--dim)}
-#previewRatios{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:var(--s2)}
-#previewRatios>button{min-width:0;min-height:44px;padding:0}
 #previewDeeds{position:relative;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--s2);padding:var(--s4) var(--s2) calc(var(--s4) + env(safe-area-inset-bottom))}
 #previewDeeds>:is(button,a){flex:none;padding:0;min-width:var(--control);height:var(--control)}
 #previewDeeds>:is(#previewBack,#previewCancel,#previewRetry){padding-inline:var(--s4)}
@@ -173,7 +155,6 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #previewPattern{background-position:center;background-size:auto 45%}
 #imagePreview .image-preview-head>div:first-child{min-width:0}
 #imagePreviewSize{overflow-wrap:anywhere}
-#imagePreviewMenu>summary{color:var(--text)}
 #previewWords{cursor:pointer}
 #imagePreview #previewTurn{min-height:var(--control);min-width:var(--control)}
 #previewDeeds>.button{display:grid;place-items:center}

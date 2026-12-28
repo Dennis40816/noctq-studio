@@ -363,9 +363,6 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  },{once:true});
  const watch=()=>{clearInterval(glance);if(!dialog.open)return;metricsNext=0;void refreshHardware();showCard();glance=setInterval(()=>{if(!document.hidden){void refreshHardware();showCard();}},1500);};
  dialog.addEventListener('close',()=>clearInterval(glance));
- // They go on at the canvas or in the conversation, so this window makes way first.
- for(const id of ['previewEdit','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
- el('previewDiagnose').onclick=()=>{const job=data.jobs.find(j=>j.id===previewJob?.id);el('imagePreviewMenu').open=false;imagePreview.close();if(dialog.open)return;open(job,previewTrigger);};
 
 
  // ---------- in the conversation ----------
@@ -386,5 +383,6 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const words=make('p');words.append(make('b','',turn.shown),turn.about?'\n'+turn.about:'');deeds.append(more,again);
   if(row.children.length)node.append(row);node.append(words,deeds,text);return node;
  }
- window.noctqDiagnose={open,card,sync:draw,button:(ids=[])=>ids.length>1?'診斷這 '+ids.length+' 張':ids.length?'診斷這張':'診斷'};
+ // leave(): somebody goes on at the canvas or in the conversation, so the window makes way and takes no focus back.
+ window.noctqDiagnose={open,card,leave(){if(dialog.open){opener=null;dialog.close();}},sync:draw,button:(ids=[])=>ids.length>1?'診斷這 '+ids.length+' 張':ids.length?'診斷這張':'診斷'};
 })();
