@@ -107,7 +107,7 @@ async function tidy(where) {
       if(r.width<2)continue;
       if(y<0||y>h)continue;                       // further down a scrolling list
       if(r.left<-1||r.right>w+1){let q=e.parentElement;while(q&&q.scrollWidth<=q.clientWidth+1)q=q.parentElement;if(!q||q===document.documentElement||q===document.body){out.push(name+' leaves the page');}continue;}
-      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().width>e.getBoundingClientRect().width+2&&e.id!=='avoidOpen')out.push(name+' text is cut');} // The room for a finger is wider too, and shows nothing.
+      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().width>e.getBoundingClientRect().width+2&&!e.matches('#avoidOpen.own'))out.push(name+' text is cut');} // The room for a finger is wider too, and shows nothing. A button never gets shorter, but for words of his own in it.
       const hit=document.elementFromPoint(x,y);
       if(hit?.closest('#toast')&&(e.closest('#jobs,#reel,.batch-grid,.tip')||e.closest('#homeRow')&&!document.querySelector('#history').hidden))continue; // a message may pass over the pictures and the notes
       if(hit?.closest('#toast')&&document.querySelector('#isle[data-form=page]')&&!e.closest('#isle'))continue; // the page of the island is open, and this lies behind it
@@ -5237,6 +5237,14 @@ const flows = {
     await tidy('fields of a style');
     await p.until(`/自己補：季節/.test(${text('#artNote')})`, 'the page says what will be filled'); await p.type('#prompt', '一隻貓');
     assert.deepEqual(await p.run(`[document.querySelector('#submit').disabled,${text('#submit')},/畫風的空格會自己補：季節/.test(${text('#addsSays')})]`), [false, '開始畫', true]);
+    // What explains gets shorter, and the button beside it never does. When he filled something in, its name stays whole in front of his words.
+    const whole = n => `(()=>{const t=document.querySelector('#avoidSays').firstChild,r=document.createRange();r.setStart(t,0);r.setEnd(t,${n});return [t.data.slice(0,${n}),r.getBoundingClientRect().right<=document.querySelector('#avoidOpen').getBoundingClientRect().right+1]})()`;
+    for (const [w, h, letters] of [[412, 836], [360, 740, '130%'], [844, 390], [1440, 900]]) {
+      if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}')`); await sleep(150);
+      assert.deepEqual(await p.run(whole(6)), ['＋ 不要出現', true], 'the button is whole at ' + w); await tidy('a style with gaps at ' + w);
+      await p.run(`wantedNegative=negativePrompt+'、招牌、電線桿、路過的人、模糊的背景';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(5)), ['不要出現：', true], 'and so is its name at ' + w); await p.run(`wantedNegative=null;noctqPaper.draw()`);
+    }
+    await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await p.size(1366, 768);
     // It is still there after a reload.
     await p.run('save()'); await p.go(HOME);
     await p.until(`${label}==='季節卡片'`, 'the draft keeps the style');
