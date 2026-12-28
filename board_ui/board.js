@@ -559,7 +559,7 @@ async function leaveLine(ids){
   const answer=await r.json();if(!r.ok)throw Error(answer.error||'沒有取消。');
   const last=gone[0],sent=last&&sentWords.get(last.id),box=last&&studio.box(sent?.kind??purpose(last)),here=sent&&sent.slots.every((s,i)=>s===box.slots[i])&&sent.region===box.region;
   if(here&&!box.text.trim()&&giveBack(last.id,undefined,last)){toast(ids.length>1?'已取消 '+ids.length+' 件，最後一件的提示詞已放回。':'已取消，提示詞已放回輸入框。');}
-  else if(last)showNotice('已取消 '+ids.length+' 件排隊。','帶回最後一件的設定',()=>void restore(last));
+  else if(last)showNotice('已取消 '+ids.length+' 件排隊。',redoLabel(last,'帶回最後一件的設定'),()=>redo(last));
  }catch(e){toastError('沒有取消排隊。'+reason(e,'請再試一次。'));}
  finally{listingTag=null;listingBody=null;void poll();}
 }
@@ -575,11 +575,11 @@ const queue=(()=>{
  const training=what=>'/api/training/'+encodeURIComponent(run.name)+'/'+what;
  function rows(){
   const found=[],job=data.jobs.find(j=>j.id===data.active);
-  if(job)found.push({id:'a'+job.id,doing:true,title:asked(job).trim()||'沒有文字的圖',sub:/^等待顯卡/.test(job.stage??'')?'畫圖，等顯示卡空下來':'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
+  if(job)found.push({id:'a'+job.id,doing:true,title:saysOf(job),sub:/^等待顯卡/.test(job.stage??'')?'畫圖，等顯示卡空下來':'畫圖，正在做',word:data.stop?'停止':'',act:async()=>el('emergencyStop').click()});
   if(run)found.push({id:'r'+run.key,doing:true,src:run.file&&picture(run.file),title:run.file||run.name,sub:(run.stopping?'正在停止':STEPS[run.step]+'，正在做')+(run.total>1?'，'+run.done+' / '+run.total:'')+(run.file?'，畫風「'+run.name+'」':''),
    word:run.stopping?'':'停止',act:()=>post(training('stop'),{})});
   for(const x of run?.waits??[])found.push({id:'t'+run.key+x.place,src:picture(x.file),title:x.file,sub:(STEPS[x.step]??'工作')+'，畫風「'+run.name+'」',word:'取消',place:x.place,act:()=>post(training('unqueue'),{key:run.key,places:[x.place]})});
-  for(const x of lineNow())found.push({id:'c'+x.id,title:x.text.trim()||'沒有文字的圖',sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
+  for(const x of lineNow())found.push({id:'c'+x.id,title:waitsAs(x),sub:'畫圖'+(x.count>1?'，'+x.count+' 張':''),word:'取消',job:x.id,act:()=>post('/api/unqueue',{ids:[x.id]})});
   for(const w of hardware?.lease?.waiting??[])if(!w.mine||w.task==='chat')found.push({id:'w'+w.environment+w.task+w.seconds,title:w.task==='chat'?TASK_NAMES.chat:'「'+(w.environment||'其他')+'」環境的'+(TASK_NAMES[w.task]||'工作'),sub:'在別的地方排隊，請到那裡取消'});
   for(const extra of more)found.push(...extra());
   return found.sort((a,b)=>!!b.doing-!!a.doing);
@@ -1582,6 +1582,8 @@ function btn(label,fn,cls='button'){const b=document.createElement('button');b.t
 // BEGIN PURE
 const asked=j=>j.options?.typed||j.prompt,purpose=j=>j.reference_url?'change':'new'; // its words describe a new picture, or they change one
 const sentText=j=>j.options?.sent||j.prompt;
+// These steps need no words. The server writes a sentence of its own for them, see REFINE_TEXT in app/noctq_board.py, and that is no name for a picture.
+const SUPPLIED=/^(?:清晰細緻的畫面，保留原圖的所有內容。|去掉背景，只留下主體。|把畫面自然延伸到 \S+。)$/,supplied=j=>{const o=j.options??{};return !!(o.refine||o.extend_only||o.cutout_only)&&SUPPLIED.test(j.prompt);};
 // The same words as on the button that sent it. An edit that keeps the style of its picture is an edit; only a style that is new for the picture changes it.
 const kindName=j=>j.options?.refine?'放大精修':j.options?.extend?'延伸到 '+j.options.extend:j.options?.backdrop?(j.reference_url?'去背':BACKDROPS[j.options.backdrop]):j.options?.region_mask?'局部改圖':j.reference2_url?'雙圖改圖':j.reference_url?j.options?.style&&!j.options.kept?j.options.style_only?'改畫風':'改圖並換畫風':'改圖':'生圖';
 // END PURE
@@ -1590,7 +1592,7 @@ function makeRow(j){
  const t={node,q,staticKey:null,dynKey:null};node.id='job-'+j.id;
  q('time').dateTime=j.created;q('time').textContent=new Date(j.created).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
  q('.kind').textContent=kindName(j);
- q('.prompt-preview').textContent=asked(j);
+ q('.prompt-preview').textContent=saysOf(j);
  q('.prompt-preview').id='prompt-'+j.id;node.setAttribute('aria-labelledby','prompt-'+j.id);
  return t;
 }
@@ -1738,7 +1740,7 @@ function updateRow(t,j,group={}){
  }
  t.node.dataset.family=familyOf(j);t.node.dataset.place=placeOf(j);noctqFolders.card(t.node,j,many);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
  // A group is known by its first picture. The last change alone says little about it.
- const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):asked(j),shown=foundIn(words,j.prompt);if(q('.prompt-preview').textContent!==shown)q('.prompt-preview').textContent=shown;
+ const way=many?stepsTo(j):[],words=way.length>1?saysOf(way[0])+' → '+saysOf(j):saysOf(j),shown=foundIn(words,supplied(j)?'':j.prompt);if(q('.prompt-preview').textContent!==shown)q('.prompt-preview').textContent=shown;
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole,placeOf(j)]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
@@ -1752,7 +1754,7 @@ function updateRow(t,j,group={}){
  t.node.classList.toggle('starred',!!j.starred);
  trigger.onclick=e=>{if(managing){const box=q('.select-job');if(!q('.select-hit').hidden)box.click();return;}void pressedPart(e,j).then(k=>k&&openImagePreview(k,trigger,cardsWith(j,k)));};
  for(const said of [q('.prompt-preview'),q('.failure')])said.onclick=()=>{if(getSelection().isCollapsed)trigger.click();}; // They may be cut short here. Beside the picture they are whole.
- trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
+ trigger.setAttribute('aria-label',(j.result?'看這張圖':'查看這筆任務')+'：'+saysOf(j).replace(/\s+/g,' ').slice(0,20));
  if(showTrash&&eligible(j))a.append(btn('還原',()=>confirmArchive([j.id],false)),archiveIcon(j,true));
  else{
   if(j.result){const star=btn('',()=>void toggleStar(data.jobs.find(x=>x.id===j.id)??j),'button inline-icon star less'),save=downloadPng(j.result);showStar(star,j);save.classList.add('less');a.append(star,btn('改這張',()=>studio.change(data.jobs.find(x=>x.id===j.id)??j),'button less'),save);}
@@ -1760,12 +1762,16 @@ function updateRow(t,j,group={}){
   else if(j.status==='waiting')a.append(btn('取消排隊',()=>void leaveLine([j.id])));
   if(eligible(j))a.append(many?familyIcon(j,size):archiveIcon(j));
  }
- for(const x of [family,...a.children])x.setAttribute('aria-label',(x===family?x.title:x.getAttribute('aria-label')||x.textContent)+'：'+asked(j).replace(/\s+/g,' ').slice(0,20));
+ for(const x of [family,...a.children])x.setAttribute('aria-label',(x===family?x.title:x.getAttribute('aria-label')||x.textContent)+'：'+saysOf(j).replace(/\s+/g,' ').slice(0,20));
 }
 // One place for everything known about one picture.
 // What was asked for, from the first picture of a group to this one.
 function stepsTo(j){const all=[];for(let at=j;at&&!all.includes(at);at=everyJob().find(x=>x.id===at.options?.previous))all.unshift(at);return all;}
 const saysOf=j=>{const o=j.options??{};return o.refine||o.extend_only||o.cutout_only?kindName(j):asked(j).trim()||kindName(j)+(o.style?.name?'：'+o.style.name:'');};
+// What tells what is seen in a picture: a step without words shows what the picture before it showed.
+const wordsFor=j=>{const from=stepsTo(j).findLast(x=>!supplied(x));return from?asked(from):saysOf(j);};
+// The line of the server has the words that were sent. The name of the picture is known here.
+const waitsAs=x=>{const j=data.jobs.find(j=>j.id===x.id);return j?saysOf(j):x.text.trim()||'沒有文字的圖';};
 // His words for this one. What is different from the picture before stands below them, see change.js, and the reader holds the full chain.
 function previewCaption(job){
  const words=el('previewWords');
@@ -1869,7 +1875,7 @@ function pointLine(p){
 // Below the picture: what of the request it does not show. Nothing stands there when all is well, and the panel about the picture has the whole list.
 let saidKey=null;
 function showSaid(j){
- const words=j?.result?asked(j).trim():'',points=followPoints(j?.result?.followed).filter(p=>p.verdict!=='yes');
+ const words=j?.result?saysOf(j):'',points=followPoints(j?.result?.followed).filter(p=>p.verdict!=='yes');
  const unwritten=j?.options?.write_note??j?.options?.unwritten??'';el('unwritten').hidden=!unwritten;if(el('unwritten').textContent!==unwritten)el('unwritten').textContent=unwritten; // It was not drawn from the words that he expects.
  const told=!el('canvasChecks').hidden||!el('weakEdit').hidden||!!unwritten;
  const key=JSON.stringify([j?.id,words,points,told]);if(key===saidKey)return;saidKey=key;
@@ -2009,7 +2015,7 @@ function renderReel(){
    if(parts.length>1)tile.append(cutCover(parts,j.result?.size,small));
    else if(j.result){const x=document.createElement('img');x.alt='';x.draggable=false;setThumb(x,small(j.result),j.result.url);showClear(x,j.result);tile.append(x);}
    if(run)tile.append(document.createElement('span'));else if(none)tile.append(...lacking(j));
-   const words=asked(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':brief(words);tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+(starred?many?'有收藏：':'收藏：':'')+words+(many?'（這組 '+f.size+' 張）':''));
+   const words=saysOf(run??j).replace(/\s+/g,' ').slice(0,80);tile.title=many?'':brief(words);tile.setAttribute('aria-label',(run?'處理中：':none?none+'：':'')+(cls.includes(' fresh')?'新的：':'')+(starred?many?'有收藏：':'收藏：':'')+words+(many?'（這組 '+f.size+' 張）':''));
    groupNumber(count,f.size);
    drop.title=many?groupToTrash(f.size):'移到垃圾桶';drop.setAttribute('aria-label',(many?allToTrash(f.size):drop.title)+'：'+words.slice(0,20));
   }
@@ -2600,7 +2606,7 @@ function sayAgain(j){
  if(!text||prompt.value===text)return;
  replacePrompt(text,'已放回輸入框。',sent?sent.written:o.expanded||o.expand?noctqPaper.markOf(j):{...noctqPaper.markOf(j),text});if(caret())prompt.setSelectionRange(text.length,text.length);
 }
-const lastWords=()=>data.jobs.find(j=>asked(j)&&!j.options?.redraw_of&&!j.options?.refine);
+const lastWords=()=>data.jobs.find(j=>asked(j)&&!j.options?.redraw_of&&!j.options?.refine&&!j.options?.style_only&&!supplied(j));
 function renderStop(){
  const button=el('emergencyStop'),status=data.stop;
  button.hidden=!status;
@@ -2686,7 +2692,7 @@ function showRuntime(wallDone=false){
  document.title=(stale?'離線 · ':data.active?(step?step.replaceAll(' ','')+' · ':'處理中 · '):titleMark)+pageTitle;
  put('runtimeTime',stale&&lastBoardRead?'最後回報 '+time(lastBoardRead):sample?'更新於 '+time(sampleTime):lastBoardRead?'工作台回報 '+time(lastBoardRead):'尚未連線');
  if(!stale)samplingEstimate(current,Date.now()); // It keeps the countdown, which the island shows.
- {const own=noctqPaper.watch(current);if(centered){const e=el('canvasAsked');e.classList.toggle('writes',!!own);put('canvasAsked',own||(current?asked(current):''));}}
+ {const own=noctqPaper.watch(current);if(centered){const e=el('canvasAsked');e.classList.toggle('writes',!!own);put('canvasAsked',own||(current?saysOf(current):''));}}
  const namesInUse=q?.models||[];
  const mine=!!data.active||!!data.analyzing||reading||assisting||sending;
  // The card reading trails the job list by a few seconds.

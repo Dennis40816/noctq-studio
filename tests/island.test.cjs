@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'island.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const {isleView: ui, encodedSize, extendSize, refineSize} = vm.runInNewContext(blocks.join('\n') + '\n;({isleView,encodedSize,extendSize,refineSize})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
+const {isleView: ui, encodedSize, extendSize, refineSize, saysOf, kindName} = vm.runInNewContext(blocks.join('\n') + '\n' + source.match(/^const saysOf=.*$/m)[0] + '\n;({isleView,encodedSize,extendSize,refineSize,saysOf,kindName})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const NOW = new Date(2026, 11, 25, 14).getTime(), text = {'16:9': [1920, 1080], '3:4': [1248, 1664], '1:1': [1440, 1440]};
@@ -17,7 +17,7 @@ const limits = {refine: 2752 * 1536}, own = {least: 256, most: 4096, shape: 3};
 const job = (more = {}, options = {}) => ({id: 'a', status: 'running', stage: '取樣中', step: 10, total: 25, preview: 3, created: new Date(NOW - 22000).toISOString(), prompt: '一隻貓', reference_url: null, ...more, options: {preset: 'quality', aspect: '3:4', seed: 7, ...options}});
 const FREE = {share: .1, busy: false, kept: false, known: true, soon: false, warned: false};
 // Everything that the page knows. Without a change nothing goes on.
-const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
+const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', says: saysOf, asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
   slow: () => false, base: () => null, preview: j => '/api/preview/' + j.id, log: () => ({}), left: null, batchLeft: null, pressed: false, onCanvas: false, between: false, news: [], training: null, trained: null, reading: null, talk: null, backup: null, bring: null, card: FREE, trains: false, phone: false, close: false, ...more});
 const drawn = (more = {}, data = {}, one = job()) => world({left: 40, ...more}, {jobs: [one], active: one.id, stop: {key: one.id}, ...data});
 const view = w => plain(ui.viewOf(w)), deeds = v => v.foot.map(b => b.do), states = v => v.way.map(r => r.key + ':' + r.state);
@@ -240,6 +240,17 @@ test('a line of the list', () => {
   assert.deepEqual(line(only(broken('a', 60, '已停止', {reference_url: '/image/z', reference_thumb_url: '/thumb/z'})))[1], ['/thumb/z'], 'what it was made from, when there is no result');
   assert.deepEqual(line(only(old('a', 60, {missing: true})))[2], [['原檔不在', true]]);
   assert.equal(line(only(old('a', 60, {prompt: ' '})))[0], '生圖', 'without words the kind is the title');
+});
+
+test('a step without words is called by its name everywhere, and never by what the program sent', () => {
+  const SENT = '清晰細緻的畫面，保留原圖的所有內容。', w = about({kind: kindName}), fine = old('a', 60, {prompt: SENT, reference_url: '/image/z'}, {refine: true}), said = v => JSON.stringify(plain(v));
+  assert.deepEqual([plain(ui.lineOf(only(fine), w)).title, plain(ui.lineOf(only(fine), w)).sub], ['放大精修', ['13:59', '20 秒']], 'the list says it once');
+  assert.equal(plain(ui.lineOf(only(old('b', 60)), w)).sub[0], '生圖', 'and tells the kind of all others');
+  const past = plain(ui.pastOf(only(fine), w)); assert.deepEqual([past.what.asked, past.what.sent], ['放大精修', '']);
+  const now = {...fine, status: 'running', result: null, stage: '取樣中'}, waits = {...fine, id: 'w', status: 'waiting', result: null}, v = view(world({kind: kindName, left: 20}, {jobs: [now, waits], active: 'a', line: [{id: 'w', text: SENT, count: 1}]}));
+  assert.deepEqual([v.what.asked, v.after.map(r => r.title), plain(ui.nowOf(v))[0].title], ['放大精修', ['放大精修'], '放大精修'], 'while it is drawn, in the line, and above an old one');
+  const over = kind => view(world({kind: kindName, news: [{id: 'x', job: {...fine, id: 'x', status: kind === 'done' ? 'done' : 'failed'}, kind, age: 1}, {id: 'a', job: fine, kind: 'done', age: 9}]}, {jobs: [fine]}));
+  for (const v of [past, over('done'), over('bad'), ui.lineOf(only(fine), w)]) assert.ok(!said(v).includes('清晰細緻'), said(v).slice(0, 400));
 });
 
 test('a change names the settings that differ from its base, as the list of steps does, and says each once', () => {
