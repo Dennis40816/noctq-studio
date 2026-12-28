@@ -46,7 +46,7 @@ window.videoDummy=(()=>{
   if(!wish){wrong('先寫想要的動作。');return;}
   const mine=asking=new AbortController(),key=crypto.randomUUID(),face=button.innerHTML,asked=draft.seconds;let since=performance.now(),who=''; // who: has the card while this one stands in the line. since: when its turn came.
   const tell=()=>{const words=who?'排隊中 · '+who:'Qwen4 在擺動作（'+Math.floor((performance.now()-since)/1000)+' 秒）。第一次要載入，約 30 秒。';if(by('dummyState').textContent!==words)by('dummyState').textContent=words;};
-  const look=async()=>{try{who=(await page.call('/api/turn/'+key)).waits;}catch{return;/* The next look may do better. */}if(who)since=performance.now();};
+  const look=async()=>{try{who=(await page.call('/api/turn/'+key)).waits;}catch{return;/* The next look may do better. */}if(asking!==mine)return;if(who)since=performance.now();tell();};
   document.activeElement.blur();stop();tell();by('dummyState').hidden=false;const clock=setInterval(()=>{tell();void look();},1000);
   button.title=button.ariaLabel='停止';button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>';
   try{

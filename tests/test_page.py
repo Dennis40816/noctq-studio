@@ -162,16 +162,13 @@ def restarts(env, folder):
 
 @contextlib.contextmanager
 def another_program(env, folder):
-    """This process has the card as long as a flow leaves a file 'taken' there. In it stand the name of its environment and what it does."""
+    """This process has the card as long as two words stand in the file 'taken' of a flow: the name of its environment and what it does. The flow empties it then: Windows removes no file that somebody reads."""
     over, note = threading.Event(), Path(folder) / 'taken'
 
     def look():
         held = None
         while not over.wait(.05) or held:
-            try:
-                wanted = note.read_text('utf-8').split() if note.exists() and not over.is_set() else []
-            except OSError:  # The flow takes it away in this very moment.
-                continue
+            wanted = note.read_text('utf-8').split() if note.exists() and not over.is_set() else []
             if len(wanted) == 2 and not held:
                 lease = Lease(env.settings['gpu_lease_dir'], wanted[0])
                 held = lease.acquire(wanted[1], wait=20)

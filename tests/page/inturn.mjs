@@ -11,7 +11,7 @@ export async function inturn({p, control, ollama, folder, home, shown, text, tid
   const lease = `fetch('/api/gpu-status').then(r=>r.json()).then(s=>s.lease)`, stands = `(async()=>(await ${lease}).waiting.length>0)()`;
   // The process that runs this flow takes the card like any other program would, see test_page.py.
   const taken = async (name = 'other') => { fs.writeFileSync(note, name + ' image'); await p.until(`(async()=>{const l=await ${lease};return l.state==='busy'&&l.environment==='${name}'&&!l.own;})()`, 'another program has the card'); };
-  const free = () => fs.rmSync(note), nobody = what => p.until(`(async()=>!(await ${stands})&&!data.analyzing)()`, what + ': nothing of it is left in the line', 9000);
+  const free = () => fs.writeFileSync(note, ''), nobody = what => p.until(`(async()=>!(await ${stands})&&!data.analyzing)()`, what + ': nothing of it is left in the line', 9000);
   const good = async where => { await tidy(where); for (const check of checks) assert.deepEqual(await p.run(check), [], where); };
   const small = async (w = 390, h = 844) => { await p.touch(true); await p.phone(w, h); }, wide = async () => { await p.touch(false); await p.size(1440, 900); };
 
@@ -25,7 +25,7 @@ export async function inturn({p, control, ollama, folder, home, shown, text, tid
   assert.deepEqual([await p.run(isle.says), await p.run(text('#runtimeState'))], ['排隊中', '排隊中'], 'the island too'); await p.run(`document.querySelector('#formGo').scrollIntoView({block:'center'})`); await good('the star in the line'); await look('star-390');
   await sleep(600); await p.click('#formGo'); await p.until(`${said}==='已停止，原文沒有變。'`); await nobody('the star was stopped'); assert.equal(await p.run(field), spoken);
   await p.click('#formGo'); await p.until(`${said}===${JSON.stringify(LINE)}`); await wide(); await p.run(`document.querySelector('#formGo').scrollIntoView({block:'center'})`); await tidy('the star in the line, wide'); await look('star-1440'); await small();
-  await answer({text: formed, apart: [], open: []}, {delay: 2}); free(); await p.until(`${said}==='正在載入模型，接著重新編排…'`, 'its turn'); await p.until(`${field}===${JSON.stringify(formed)}`, 'the new text', 30000);
+  await answer({text: formed, apart: [], open: []}, {delay: 3}); free(); await p.until(`${said}==='正在載入模型，接著重新編排…'`, 'its turn'); await p.until(`${field}===${JSON.stringify(formed)}`, 'the new text', 30000);
 
   // The other program may use the same name of environment. It is not this workbench.
   const other = '顯卡由另一個程式使用中（生圖'; await taken('main'); await p.click('#formGo'); await p.until(`${said}===${JSON.stringify('排隊中 · ' + other + '）')}`, 'it is named as another program'); await tidy('behind a program with the same name'); await look('same-name-390');
@@ -69,7 +69,7 @@ export async function inturn({p, control, ollama, folder, home, shown, text, tid
 
   // The dummy of a video, on a page of its own.
   const pose = (t, hand) => ({t, view: 'front', x: .5, body: 'stand', right_hand: hand, left_hand: 'down'});
-  await answer({poses: [pose(0, 'down'), pose(1, 'up out')]}, {delay: 2}); await p.send('Page.navigate', {url: home + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen')?.textContent`, 'the page of the video'); await p.click('#dummyOpen'); await p.until(`document.querySelector('#dummy').open`); await taken();
+  await answer({poses: [pose(0, 'down'), pose(1, 'up out')]}, {delay: 4}); await p.send('Page.navigate', {url: home + 'video'}); await p.until(`location.pathname==='/video'&&document.readyState==='complete'&&!!document.querySelector('#setOpen')?.textContent`, 'the page of the video'); await p.click('#dummyOpen'); await p.until(`document.querySelector('#dummy').open`); await taken();
   await p.type('#dummyWish', '揮手'); await p.click('#dummyPut'); await p.until(`${text('#dummyState')}===${JSON.stringify(LINE)}`, 'the dummy'); await tidy('the dummy in the line'); await look('dummy-390');
   await sleep(2500); free(); await p.until(`/^Qwen4 在擺動作（[0-2] 秒）/.test(${text('#dummyState')})`, 'its turn'); await p.until(`videoDummy.get().length===2`, 'it is posed', 30000);
 }
