@@ -11,7 +11,7 @@ const NIGHT = '夜裡的湖面停著一艘深綠色的小木船，船頭掛著�
 const FOG = '濃霧蓋住整個湖面，小木船只露出船頭和半支木槳。前景是圓潤的鵝卵石，杉樹林在白霧裡一層比一層淡，光線柔和而沒有方向，水面平得像一面鏡子。';
 const text = q => `document.querySelector('${q}').textContent`, shown = q => `!!document.querySelector('${q}')?.checkVisibility()`;
 
-export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'wide', 'told'];
+export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'wide', 'told', 'fits'];
 export function paper({p, home, finished, folder, tidy, person, browser, control}) {
   const shots = process.env.NOCTQ_PAGE_SHOTS, look = async name => { if (shots) { await sleep(200); await p.shot(path.join(shots, name + '.png')); } };
   const engine = async (values, tries = 40) => { for (;;) { try { return await (await fetch(`http://127.0.0.1:${process.env.NOCTQ_BASALT}/control`, {method: 'POST', body: JSON.stringify(values)})).json(); } catch (e) { if (!tries--) throw e; await sleep(250); } } };
@@ -118,6 +118,20 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // One picture says the same, without a number. Its words stand on the page and on the island.
       await p.click('#newPicture'); await p.run(`quantity.value='1';quantity.oninput()`); await engine({pace: .01}); await p.type('#prompt', '一座燈塔'); await p.click('#submit'); await until(`${texts}[0]?.length>90`, 'one text', 30000); await engine({pace: 3}); await until(`/^補寫中 · /.test(${text('#aboutFacts')})&&${shown('#canvasAsked')}&&document.querySelector('#canvasAsked').textContent.length>90`, 'one picture');
       await p.click('#islePill'); await until(shown('#isleSheet')); assert.equal(await p.run(text('#isleBig')), '補寫中'); await until(`document.querySelector('#islePic .cell-text')?.checkVisibility()&&document.querySelector('#islePic .cell-text').textContent.length>90`, 'its words on the island'); await look('told-one-island'); await tidy('one picture on the island'); await p.key('Escape', 27); await until(`!${shown('#isleSheet')}`); await engine({pace: 0}); await until(finished(5), 'the last one', 60000);
+    },
+    // How many pictures there will be, what he writes and every setting have room, also on a narrow phone with large letters.
+    async fits() {
+      const {boxes, inspect} = await import('./gaps.mjs'), number = n => p.run(`quantity.value='${n}';quantity.oninput()`), SEEN = [['412x836', 412, 836], ['360x740-large', 360, 740, '130%'], ['844x390', 844, 390], ['1440x900', 1440, 900]];
+      const at = async (w, h, letters = '') => { if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await large(letters); await sleep(300); };
+      // No distance and no height in these parts is below the rule.
+      const rule = async (where, parts) => assert.deepEqual(inspect({...await p.run(`(${boxes})()`), overlaps: await p.run(OVERLAPS)}).failures.filter(x => parts.test(x)), [], where);
+      // The line that says how it is drawn: the number and the time are there as a whole, whatever else has to go.
+      const line = `(()=>{const o=document.querySelector('#setOpen').getBoundingClientRect(),whole=(e,box)=>{const r=document.createRange();r.selectNodeContents(e);const a=r.getBoundingClientRect(),b=box.getBoundingClientRect();return e.checkVisibility()&&a.width>0&&a.left>=Math.max(o.left,b.left)-.6&&a.right<=Math.min(o.right,b.right)+.6;},words=document.querySelector('#setWords'),count=words.querySelector('[data-part=count]'),time=document.querySelector('#setTime');return [count.textContent,whole(count,words),time.textContent,whole(time,time)];})()`;
+      const told = async (n, where) => { const [count, all, time, whole] = await p.run(line), said = `${n} ${where}: ${count}, ${time}`; assert.deepEqual([count, all, whole], [n + ' 張', true, true], said); assert.match(time, /^(全部)?(約 )?[0-9.]+ (秒|分|小時)( [0-9]+ 分)?$/, said); };
+      await begin(); await p.phone(412, 836); await p.run('prompt.blur()'); await until(`/[0-9]/.test(${text('#setTime')})`, 'the time', 20000);
+      for (const n of [1, 4, 100]) { await number(n); for (const [w, h] of [[412, 836], [375, 667], [360, 740], [320, 568]]) for (const letters of ['', '130%']) {
+        const where = `at ${w}x${h} ${letters}`; await at(w, h, letters); await told(n, where); if (w === 360 && n === 4) { await look('fits-line' + (letters && '-large')); await calm(where); }
+      } }
     },
     // Every text stays, and one gets back to each of them.
     async versions() {

@@ -2,7 +2,7 @@
 // The line that says how a picture is drawn, and which place an old name finds. See board_ui/howto.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const how = new Function(source + 'return {lineParts,oddParts,finds};')();
+const how = new Function(source + 'return {lineParts,oddParts,finds,timeWords};')();
 const usual = {news: true, shape: '16:9', size: '16:9', extend: '', style: '', count: '1', quality: '', seed: '', negative: null}, line = d => how.lineParts({...usual, ...d}).map(x => x[1]).join(' · ');
 
 test('the line says the shape, the style and the number', () => {
@@ -24,4 +24,12 @@ test('old names find the place', () => {
   assert.deepEqual(how.finds(list, ' 排除詞 ').map(x => x.name), ['不要出現']);
   assert.deepEqual(how.finds(list, 'SEED').map(x => x.name), ['種子']);
   assert.deepEqual([how.finds(list, ''), how.finds(list, 'seed 排除詞')], [[], []]);
+});
+
+test('the time gets shorter where there is no room, and its unit is always there', () => {
+  const steps = (text, all = true) => [0, 1, 2, 3].map(n => how.timeWords(text, all, n));
+  assert.deepEqual(steps('約 3.5 分'), ['全部約 3.5 分', '約 3.5 分', '3.5 分', '3.5 分']);
+  assert.deepEqual(steps('約 49 秒', false), ['約 49 秒', '約 49 秒', '49 秒', '49 秒']);
+  assert.deepEqual(steps('約 1 小時 55 分'), ['全部約 1 小時 55 分', '約 1 小時 55 分', '1 小時 55 分', '2 小時']);
+  assert.deepEqual([how.timeWords('約 1 小時 20 分', true, 3), how.timeWords('約 2 小時', true, 3), how.timeWords('等待顯卡', false, 2), how.timeWords('', false, 3)], ['1 小時', '2 小時', '等顯卡', '']);
 });

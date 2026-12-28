@@ -15,6 +15,12 @@ const noctqHow=(()=>{
  }
  // What is unusual has its own sign with a ×, so that nobody forgets it: [key, words].
  const oddParts=d=>[d.same&&['same','同一份字'],d.quality&&['quality',d.quality],d.way&&['way','畫法 '+d.way],d.seed&&['seed','種子 '+d.seed]].filter(Boolean);
+ // The time below the words, shorter with every step: without the word for the whole set, without 約, and in whole hours. So its unit is always there.
+ function timeWords(text,all,step=0){
+  if(!step)return (all?'全部':'')+text;
+  const short=step<2?text:text.replace(/^約 /,'').replace(/^等待/,'等');
+  return step<3?short:short.replace(/^(\d+) 小時 (\d+) 分$/,(_,h,m)=>Math.round(+h+m/60)+' 小時');
+ }
  // Old names and new ones lead to the same place.
  const finds=(list,text)=>{const words=text.trim().toLowerCase().split(/\s+/).filter(Boolean);return words.length?list.filter(x=>words.every(w=>(x.name+' '+x.also).toLowerCase().includes(w))):[];};
  // END PURE
@@ -28,6 +34,7 @@ const noctqHow=(()=>{
    drawn=key;const parts=lineParts(now);
    by('setWords').toggleAttribute('data-change',!news);by('setWords').replaceChildren(...parts.flatMap(([what,words],i)=>{const e=node('span','',words),from=noctqPlan.word(what);e.dataset.part=what;if(from){e.className='said-so';e.title='你寫了「'+brief(from,9)+'」';}if(!i)return [e];const dot=node('span','',' · ');dot.dataset.dot=what;return [dot,e];}));
    by('oddThings').replaceChildren(...oddParts(now).map(([what,words])=>{const b=btn('',()=>{RESET[what]();caret(prompt,by('setOpen'));},'chip');b.append(node('span','',words),' ×');b.dataset.odd=what;b.title='改回平常';return b;}));
+   fitSoon();
   }
   picks();
  }
@@ -45,9 +52,17 @@ const noctqHow=(()=>{
   if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
   for(let n=1;n<=(by('paper').hidden?home?4:2:5)&&over();n++)page.dataset.low=n;
  }
- let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();});};
+ // The line says what fits into it, see paper.css. The number of pictures stays to the end, and nothing of it is cut in the middle of a word.
+ let paced=['',false];
+ function fitLine(){
+  const line=by('setOpen'),words=by('setWords'),time=by('setTime'),end=e=>e.getBoundingClientRect().right,kept=words.querySelector('[data-part=count]')??words.firstElementChild;if(!kept||!line.checkVisibility())return;
+  for(let n=0;n<5;n++){if(n)line.dataset.short=n;else delete line.dataset.short;if(end(kept)<=end(words)+.5)break;}
+  const whole=()=>{const r=document.createRange();r.selectNodeContents(time);return r.getBoundingClientRect().width<=time.getBoundingClientRect().width+.5;};
+  for(let n=0;n<4;n++){const now=timeWords(...paced,n);if(time.textContent!==now)time.textContent=now;if(whole())break;}
+ }
+ let asked=0;const fitSoon=()=>{asked||=requestAnimationFrame(()=>{asked=0;fitBox();fitLine();});};
  function watchBox(){
-  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow'])sizes.observe(by(id));
+  const sizes=new ResizeObserver(fitSoon);for(const id of ['form','panelHead','prompt','addsRow','paper','refGrid','takeRow','maskAdvice','homeLow','setWords'])sizes.observe(by(id));sizes.observe(by('setOpen'),{box:'border-box'});
   new MutationObserver(fitSoon).observe(by('oddRow'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   new MutationObserver(fitSoon).observe(by('desktop'),{attributes:true,attributeFilter:['data-view','class']});
   addEventListener('resize',fitSoon);fitSoon();
@@ -60,7 +75,7 @@ const noctqHow=(()=>{
   way(){noctqWays.reset();},
   seed(){by('seedClear').click();},
  };
- const pace=(text,all=false)=>{const box=by('setTime'),now=(all?'全部':'')+text;if(box.textContent===now)return;const whole=document.createElement('i');whole.textContent=all?'全部':'';box.replaceChildren(...all?[whole]:[],text);};
+ const pace=(text,all=false)=>{if(paced[0]===text&&paced[1]===all)return;paced=[text,all];by('setTime').textContent=timeWords(text,all);fitSoon();};
 
  // ---- the sheet: what is chosen most, one press each. The rest of it lies behind the last button of the row.
  function choices(box,list,now,pick){
