@@ -2241,7 +2241,7 @@ function draw(){
  setButton();
  const s=el('search').value,f=el('filter').value;
  const source=showTrash?(data.trash??[]):noctqFolders.rows(s,f); // What lies in another folder is only there for a search.
- let jobs=source.filter(j=>matches([j.prompt,asked(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['waiting','queued','running'].includes(j.status))));
+ let jobs=source.filter(j=>matches([j.prompt,asked(j),saysOf(j)],j.result?.image_path,s)&&(f==='all'||j.status===f||(f==='starred'&&j.starred)||(f==='active'&&['waiting','queued','running'].includes(j.status))));
  // A group takes one place, unless the switch says otherwise, see choose.js. A search or a filter shows every picture that fits, and its number still tells of the group.
  const groups=new Map();
  if(!showTrash){

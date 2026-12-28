@@ -1136,6 +1136,16 @@ print(heard, clock.name)"""
         older = self.main.call('/api/jobs?before=' + jid)[1]['jobs']
         self.assertNotIn(jid, [j['id'] for j in older])
 
+    def test_a_step_without_words_is_found_by_its_name(self):
+        """A card says 放大精修, so that is what somebody looks for."""
+        base = self.main.submit(prompt='a lantern ' + uuid.uuid4().hex[:6])
+        self.main.wait(base)
+        steps = {name: self.main.wait(self.main.submit(prompt='', previous=base, **body))['id'] for name, body in
+                 (('放大精修', {'refine': True}), ('延伸到 1:1', {'extend': '1:1'}), ('去背', {'backdrop': 'none'}))}
+        for name, jid in steps.items():
+            found = {j['id'] for j in self.main.call('/api/jobs?q=' + urllib.parse.quote(name))[1]['jobs']}
+            self.assertEqual(found & {base, *steps.values()}, {jid}, name)
+
     def test_the_whole_trash_can_be_paged(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             lab = Environment(folder)

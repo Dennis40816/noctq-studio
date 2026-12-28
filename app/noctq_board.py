@@ -2332,6 +2332,11 @@ def file_name(result):
         return None
 
 
+# What the page calls a step that needs no words, see kindName() in board.js.
+STEP_NAME = """CASE WHEN json_valid(options) THEN CASE WHEN json_extract(options, '$.refine') THEN '放大精修' WHEN json_extract(options, '$.extend_only') THEN '延伸到 ' || json_extract(options, '$.extend')
+    WHEN json_extract(options, '$.cutout_only') THEN '去背' END END"""
+
+
 def read_jobs(before, query, trash=False, starred=False, folder='', held=(), also=()):
     """One page of the history or of the trash. Search runs over every row, not only the newest page.
 
@@ -2351,9 +2356,9 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
                 where.append(f'({key}, id) < (?, ?)')
                 values += [row[key], before]
         for word in query.split()[:8]:
-            # A completed prompt is also found by the words the user typed.
+            # A completed prompt is also found by the words the user typed, and a step without words by its name.
             fields = ['prompt', "CASE WHEN json_valid(options) THEN json_extract(options, '$.typed') END",
-                      "CASE WHEN json_valid(options) THEN json_extract(options, '$.style.name') END"]
+                      "CASE WHEN json_valid(options) THEN json_extract(options, '$.style.name') END", STEP_NAME]
             if re.search(r'[\d_.]', word):
                 # Every name holds "wide" or "ref", so a plain word is not looked up there.
                 fields.append('file_name(result)')
