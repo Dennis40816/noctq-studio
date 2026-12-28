@@ -664,7 +664,7 @@ function setButton(){
  // At the end of the settings on home. Without words there is nothing to send yet, so it only closes them.
  {const only=empty&&!(held||sending||restoring||needStyle||over||offline);el('setGo').textContent=only?'好':does;el('setGo').disabled=submit.disabled&&!only;}
  el('wideGo').disabled=submit.disabled;el('wideGo').title=submit.title;
- for(const b of document.querySelectorAll('button.direct')){b.disabled=sending||restoring||offline;b.title=(b.getAttribute('aria-label')||b.querySelector('strong')?.textContent||b.textContent)+(joins?'，加入排隊':'');}
+ for(const b of document.querySelectorAll('button.direct')){b.disabled=sending||restoring||offline;const name=b.getAttribute('aria-label')||b.querySelector('strong')?.textContent||b.textContent;b.title=joins?name.replace(/（.*）$/,'')+'（排隊）':name;}
  writeLength.disabled=writeFew.disabled=writeMost.disabled=assisting;
  renderPromptHelp(isBusy()||sending||restoring);showPace();noctqPaper.draw();
 }
