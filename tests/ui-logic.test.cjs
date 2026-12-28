@@ -253,6 +253,11 @@ test('the lease line names the holder, the time and who waits', () => {
   assert.match(ui.leaseView({state: 'busy', environment: 'main', mine: false, label: '生圖', waiting: [{environment: 'main', task: 'ahead'}]}).text, /「main」先補寫/);
   assert.equal(ui.leaseView({state: 'warm', environment: 'test', mine: true, seconds: 3, waiting: []}).canRelease, true);
   assert.equal(ui.leaseView({state: 'warm', environment: 'main', mine: false, seconds: 3, waiting: []}).canRelease, false);
+  // Another program may call its environment the same. It is named as one, and nothing of it can be released here.
+  const same = {state: 'busy', environment: 'main', mine: true, own: false, who: '另一個程式', task: 'image', label: '生圖', seconds: 3, waiting: []}, kept = ui.leaseView({...same, state: 'warm', label: '使用中'});
+  assert.deepEqual([ui.leaseView(same).text, ui.leaseView(same).model], ['顯卡由另一個程式使用中（生圖，已 3 秒）', '那邊沒有寫是哪個模型，不影響畫圖']);
+  assert.deepEqual([kept.text, kept.canRelease], ['顯卡由另一個程式保留模型，需要時會讓出（已 3 秒）', false]);
+  assert.equal(ui.leaseView({...same, own: true, who: '本工作台'}).text, '顯卡由本工作台使用中（生圖，已 3 秒）');
   const free = ui.leaseView({state: 'free', waiting: []});
   assert.deepEqual([free.idle, free.text, free.model], [true, '顯卡空閒', '']);
   assert.equal(ui.leaseView(undefined), null);
@@ -639,6 +644,10 @@ test('the line above the text box says who uses the card', () => {
   assert.equal(words({lease: {state: 'busy', task: 'image', ...own}}), '正在生圖，送出後排在它後面。');
   assert.equal(words({lease: {state: 'busy', task: 'image', ...main}}), '「main」環境正在生圖，送出後排在它後面。');
   assert.equal(words({lease: {state: 'busy', task: 'look', ...own}}), '要先載入模型，約 35 秒。', 'our own check makes way');
+  const same = {...own, own: false, who: '另一個程式'}; // Its environment has the same name, and a training makes way for that.
+  assert.equal(words({lease: {state: 'busy', task: 'image', ...same}}), '另一個程式正在生圖，送出後排在它後面。');
+  assert.equal(words({lease: {state: 'busy', task: 'train', ...same}}), '另一個程式正在訓練畫風。送出後，訓練會先讓出顯卡。');
+  assert.deepEqual(line({lease: {state: 'warm', kept: 'talk', ...same}, loaded: true}), {text: '要先載入模型，約 35 秒。'}, 'its model is none of ours');
   const warm = {state: 'warm', kept: 'talk', ...own};
   assert.deepEqual(line({lease: warm, loaded: true}), {text: '模型已載入，會馬上回答。', button: '放開顯示卡'});
   assert.deepEqual(line({lease: {...warm, kept: 'chat'}, loaded: true}).button, '放開顯示卡', 'it was loaded for another program');

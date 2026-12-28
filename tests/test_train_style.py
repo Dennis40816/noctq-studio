@@ -3391,6 +3391,12 @@ class TrainStyle(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'release_memory', mock.Mock()))
         return lease
 
+    def test_what_it_does_on_the_card_is_the_work_of_its_workbench(self):
+        """Another program may use the same name of environment. So the lease says whose training it is."""
+        with mock.patch.object(tool.LEASE, 'board', None), mock.patch.object(tool, 'run') as run:
+            tool.main(['train', '我的'])
+            self.assertEqual((tool.LEASE.board, run.call_args.args), (tool.CONFIG.board_port, ('我的', 'train')))
+
     def test_the_page_says_who_uses_the_card(self):
         self.card()
         other = noctq_lease.Lease(self.root / 'lease', '別的').acquire('image')

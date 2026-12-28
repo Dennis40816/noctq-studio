@@ -156,10 +156,10 @@ function treeOf(block,open=false){
 function cardLine({offline,running,ending,outside,lease,loaded,seconds}){
  if(running)return {text:''};
  if(offline)return {text:'連不上工作台，正在重連。'};
- const own=!!lease?.mine,busy=lease?.state==='busy',where=own?'':'「'+(lease?.environment||'其他')+'」環境';
+ const own=!!lease?.mine&&lease.own!==false,busy=lease?.state==='busy',where=own?'':lease?.who??'「'+(lease?.environment||'其他')+'」環境';
  if(outside)return {text:outsideText(outside,own&&lease.state!=='free'),warn:true,...(outside.model?{button:'請它讓出'}:{})};
  if(!lease)return {text:''};
- if(busy&&lease.task==='train')return {text:own?'正在訓練畫風。送出後，訓練會先讓出顯卡。':where+'正在訓練，要等它練完。'};
+ if(busy&&lease.task==='train')return {text:where+(lease.mine?'正在訓練畫風。送出後，訓練會先讓出顯卡。':'正在訓練，要等它練完。')};
  if(busy&&lease.task==='chat')return {text:'其他程式正在問模型，送出後排在它後面。'};
  if(busy&&lease.task==='talk')return {text:ending?'剛才那一題正在收尾，送出後排在它後面。':'另一題還沒結束，送出後排在它後面。'};
  // Our own check of a picture and the words written ahead make way at once.

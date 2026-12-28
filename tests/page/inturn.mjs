@@ -10,7 +10,7 @@ export async function inturn({p, control, ollama, folder, home, shown, text, tid
   const answer = (value, more = {}) => control({answer: typeof value === 'string' ? value : JSON.stringify(value), delay: 0, ...more}, ollama);
   const lease = `fetch('/api/gpu-status').then(r=>r.json()).then(s=>s.lease)`, stands = `(async()=>(await ${lease}).waiting.length>0)()`;
   // The process that runs this flow takes the card like any other program would, see test_page.py.
-  const taken = async () => { fs.writeFileSync(note, 'other image'); await p.until(`(async()=>{const l=await ${lease};return l.state==='busy'&&l.environment==='other';})()`, 'another program has the card'); };
+  const taken = async (name = 'other') => { fs.writeFileSync(note, name + ' image'); await p.until(`(async()=>{const l=await ${lease};return l.state==='busy'&&l.environment==='${name}'&&!l.own;})()`, 'another program has the card'); };
   const free = () => fs.rmSync(note), nobody = what => p.until(`(async()=>!(await ${stands})&&!data.analyzing)()`, what + ': nothing of it is left in the line', 9000);
   const good = async where => { await tidy(where); for (const check of checks) assert.deepEqual(await p.run(check), [], where); };
   const small = async (w = 390, h = 844) => { await p.touch(true); await p.phone(w, h); }, wide = async () => { await p.touch(false); await p.size(1440, 900); };
@@ -26,6 +26,11 @@ export async function inturn({p, control, ollama, folder, home, shown, text, tid
   await sleep(600); await p.click('#formGo'); await p.until(`${said}==='已停止，原文沒有變。'`); await nobody('the star was stopped'); assert.equal(await p.run(field), spoken);
   await p.click('#formGo'); await p.until(`${said}===${JSON.stringify(LINE)}`); await wide(); await p.run(`document.querySelector('#formGo').scrollIntoView({block:'center'})`); await tidy('the star in the line, wide'); await look('star-1440'); await small();
   await answer({text: formed, apart: [], open: []}, {delay: 2}); free(); await p.until(`${said}==='正在載入模型，接著重新編排…'`, 'its turn'); await p.until(`${field}===${JSON.stringify(formed)}`, 'the new text', 30000);
+
+  // The other program may use the same name of environment. It is not this workbench.
+  const other = '顯卡由另一個程式使用中（生圖'; await taken('main'); await p.click('#formGo'); await p.until(`${said}===${JSON.stringify('排隊中 · ' + other + '）')}`, 'it is named as another program'); await tidy('behind a program with the same name'); await look('same-name-390');
+  await p.click('#formGo'); await p.until(`${said}==='已停止，原文沒有變。'`); await nobody('stopped'); await p.key('Escape', 27); await p.until(`!document.querySelector('#styleDialog').open`); await isle.open(); await p.until(`${text('#leaseLine')}.startsWith(${JSON.stringify(other)})`, 'the page of the card says the same'); await look('same-name-card-390');
+  await isle.shut(); free(); await p.click('#artMenu summary'); await p.click('#styleOpen'); await p.until(`document.querySelector('#styleDialog').open`); assert.equal(await p.run(field), formed);
 
   // The gaps of a style. Whoever closes the window does not wait any more.
   await taken(); await p.type('#recipeBrief', '下雨的街上'); await p.run('document.activeElement.blur()'); await p.click('#recipeFill'); await p.until(`${text('#recipeFillStatus')}===${JSON.stringify(LINE)}`, 'the gaps');

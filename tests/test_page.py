@@ -168,7 +168,10 @@ def another_program(env, folder):
     def look():
         held = None
         while not over.wait(.05) or held:
-            wanted = note.read_text('utf-8').split() if note.exists() and not over.is_set() else []
+            try:
+                wanted = note.read_text('utf-8').split() if note.exists() and not over.is_set() else []
+            except OSError:  # The flow takes it away in this very moment.
+                continue
             if len(wanted) == 2 and not held:
                 lease = Lease(env.settings['gpu_lease_dir'], wanted[0])
                 held = lease.acquire(wanted[1], wait=20)

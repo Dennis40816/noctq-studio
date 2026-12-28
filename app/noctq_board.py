@@ -3062,7 +3062,7 @@ def times_before():
 
 def comes_between(now):
     """Who gets the card after the work of this moment and before the next picture, in a few words, or ''. Whoever it is needs other models."""
-    waits, asked = now['waiting'], noctq_talk.waiting - (now['state'] == 'busy' and now['mine'] and now['task'] == 'talk')
+    waits, asked = now['waiting'], noctq_talk.waiting - (now['state'] == 'busy' and now['own'] and now['task'] == 'talk')
     ours = ('image', 'vision') if vision_active else ('image',)
     own = next((n for n, t in enumerate(waits) if t['mine'] and t['task'] in ours), -1)  # This work may stand in line itself. Whoever is before it does not count.
     asked -= sum(t['mine'] and t['task'] == 'talk' for t in waits[:own + 1])
@@ -3082,7 +3082,7 @@ def next_card():
         many, between = sum(task['count'] for task in first), comes_between(now)
         if between:  # A question stood in line before the next picture did. Those that are left of a batch come after it too.
             first[1:1] = [noctq_steps.SOMEBODY, *(first[:1] if rest else [])]
-        ours, card = now['state'] == 'busy' and now['mine'], noctq_steps.Card()
+        ours, card = now['state'] == 'busy' and now['own'], noctq_steps.Card()
         if active or ours and now['task'] == 'image' and (CONFIG.keep_warm_seconds or noctq_steps.LOADED.warm):  # A model in ComfyUI reads. It leaves what it found, or the settings keep it.
             card = noctq_steps.LOADED.card()
         elif ours and now['task'] == 'vision':
@@ -3095,7 +3095,7 @@ def next_card():
     if noctq_writing.busy():
         return noctq_steps.Card(), [], '等補寫寫完'
     if now['state'] == 'busy' and not (looker.busy or ahead.running):  # Whoever it is empties the card before the next one gets it.
-        who = '這裡' if now['mine'] else f"「{now['environment']}」"
+        who = '這裡' if now['own'] else now['who'] if now['mine'] else f"「{now['environment']}」"
         return noctq_steps.Card(), [], (who + '在訓練，' + ('做完這一步就讓出來' if now['mine'] else '要等它練完') if now['task'] == 'train' else f"{who}正在用顯示卡（{now['label']}）")
     card = card_now(sure=False)
     return card, [], OUTSIDE if noctq_steps.LOADED.busy and not card.sure else None
@@ -3686,6 +3686,7 @@ def main():
     # Take the port first. A second copy must fail here, before it can touch the running copy's history.
     try:
         listener = socket.create_server(('127.0.0.1', CONFIG.board_port))
+        LEASE.board = CONFIG.board_port
     except OSError:
         raise SystemExit(f'連接埠 {CONFIG.board_port} 已被使用。工作台可能已經開著：http://{ADDR}/') from None
     web.run_app(create_app(), sock=listener, print=announce_ready)

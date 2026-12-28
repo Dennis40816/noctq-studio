@@ -163,6 +163,7 @@ class Held:
 class Lease:
     def __init__(self, folder, environment):
         self.folder, self.environment = Path(folder), environment
+        self.board = None  # The port of the workbench that this process belongs to: its own, or that of the one whose training it is. Another program may use the same name of environment.
         self._mutex, self._cooling = threading.Lock(), threading.Lock()
         self._warm = self._said = None  # _said: our own note, while this process holds the card.
         self._key = process_key(os.getpid())
@@ -203,7 +204,7 @@ class Lease:
 
     def _announce(self, task, **more):
         self._said = {'environment': self.environment, 'task': task, 'pid': os.getpid(),
-                      'process': self._key, 'since': time.time(), **more}
+                      'process': self._key, 'since': time.time(), **({'board': self.board} if self.board else {}), **more}
         _write(self._note, self._said)
 
     def _tickets(self):
@@ -295,7 +296,9 @@ class Lease:
 
     # --- public ----------------------------------------------------------
     def describe(self):
-        """Who has the card and who waits. kept: the task whose models stay after a job, or None."""
+        """Who has the card and who waits. kept: the task whose models stay after a job, or None.
+
+        mine: our environment, whose workbench a training makes way for. own: this workbench itself, or its training. who: how a person hears of it."""
         note = _read(self._note) if self.folder.is_dir() else None
         if note and (not isinstance(note.get('pid'), int) or process_key(note['pid']) != note.get('process')):
             note = None
@@ -305,8 +308,10 @@ class Lease:
                    for _, _, n in (self._tickets() if self.folder.is_dir() else [])]
         if not note:
             return {'state': 'free', 'waiting': waiting}
+        mine = note.get('environment') == self.environment
+        own = mine and (note['pid'] == os.getpid() or (note['board'] == self.board if note.get('board') else note.get('task') == 'train'))  # A training of an older version does not say whose it is.
         return {'state': 'warm' if note.get('task') == 'warm' else 'busy', 'environment': note.get('environment'),
-                'mine': note.get('environment') == self.environment, 'task': note.get('task'),
+                'mine': mine, 'own': own, 'who': '本工作台' if own else '另一個程式' if mine else f"「{note.get('environment')}」環境", 'task': note.get('task'),
                 'label': TASKS.get(note.get('task'), '使用中'), 'kept': note.get('kept'),
                 'model': _words(note.get('model')), 'use': _words(note.get('use')),  # An older version writes no model.
                 'seconds': max(0, round(now - note.get('since', now))), 'waiting': waiting}
@@ -315,9 +320,8 @@ class Lease:
         holder = self.describe()
         if holder['state'] == 'free':
             return '顯卡剛釋出，正在依序取得使用權'
-        who = '本工作台' if holder['mine'] else f"「{holder['environment']}」環境"
         then = '' if holder['task'] != 'train' else '，要等那邊訓練完' if not holder['mine'] else '，要等訓練完' if task in NO_REASON else '，做完這一步就會讓出來'
-        return f"顯卡由{who}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
+        return f"顯卡由{holder['who']}使用中（{holder['label']}，已 {holder['seconds']} 秒）{then}"
 
     def acquire(self, task, *, wait=0, check=lambda: None, tell=None, uses=None, model=None):
         """uses: the model, from noctq_names. The others see it as soon as the card is ours, also while it still loads.

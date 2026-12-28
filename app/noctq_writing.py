@@ -185,7 +185,7 @@ def why(text):
     """What a writing waits for, in a few words. The seconds of the lease would be news every second."""
     from noctq_gpu import LEASE
     now = LEASE.describe()
-    if now['state'] == 'busy' and now['mine'] and now['task'] in WAITS:
+    if now['state'] == 'busy' and now['own'] and now['task'] in WAITS:
         return WAITS[now['task']]
     return re.sub('，已 [^）]*(?=）)', '', text)
 

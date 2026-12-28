@@ -2401,6 +2401,25 @@ class InLine(unittest.TestCase):
         self.assertEqual((levels[0][0], next(m['levels'] for m in levels[0][1]['models'] if m['name'] == self.NAME)), (200, ['off', 'low', 'high', 'xhigh']))
         self.assertEqual((self.main.call('/api/turn/' + key)[1], vision()), ({'waits': ''}, None))
 
+    def test_a_program_with_the_same_name_is_not_this_workbench(self):
+        """Every message said 本工作台, and nobody found that work there."""
+        self.give_back()
+        self.lease = Lease(self.main.settings['gpu_lease_dir'], 'main')
+        self.held = self.lease.acquire('image', wait=5)
+        now = self.main.call('/api/gpu-status')[1]['lease']
+        self.assertEqual((now['environment'], now['mine'], now['own'], now['who']), ('main', True, False, '另一個程式'))
+        self.assertEqual(self.main.call('/api/steps', {'options': {}})[1]['steps'][0].get('note'), '另一個程式正在用顯示卡（生圖）')
+        form = self.ask('/api/style-form', {'text': '水彩', 'helper': 'ollama'})
+        self.assertEqual(self.until(lambda: (self.main.call('/api/jobs')[1]['vision'] or {}).get('waits')), '顯卡由另一個程式使用中（生圖）')
+        self.give_back()
+        self.until(lambda: form, 25)
+        self.main.control('ollama_url', delay=2)
+        form = self.ask('/api/style-form', {'text': '水彩', 'helper': 'ollama'})  # And its own work is its own, also for others.
+        now = self.until(lambda: (lease := self.main.call('/api/gpu-status')[1]['lease'])['state'] == 'busy' and lease)
+        self.assertEqual((now['own'], now['who'], self.lease.describe()['who']), (True, '本工作台', '另一個程式'))
+        self.assertEqual(json.loads((Path(self.main.settings['gpu_lease_dir']) / 'holder.json').read_text('utf-8'))['board'], self.main.board_port)
+        self.until(lambda: form, 25)
+
     def test_a_page_that_is_gone_or_stops_leaves_the_line(self):
         port = self.main.board_port
         for path, body in (('/api/style-form', {'text': '水彩', 'helper': 'ollama'}), ('/api/describe', {'upload': png(picture()), 'helper': 'ollama'}), ('/api/describe', {'upload': png(picture())}), ('/api/models', {'ask': self.NAME})):

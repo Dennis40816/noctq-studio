@@ -76,6 +76,27 @@ class LeaseTest(unittest.TestCase):
         with self.assertRaisesRegex(LeaseBusy, '「main」環境使用中（生圖'):
             test.acquire('image')
 
+    def test_another_program_may_use_the_same_name(self):
+        """Whoever reads 本工作台 looks for that work on this page."""
+        here, child, file = Lease(self.folder, 'main'), self.other('main'), self.folder / 'holder.json'
+        here.board = 8001
+        seen = here.describe()
+        self.assertEqual((seen['mine'], seen['own'], seen['who']), (True, False, '另一個程式'))
+        with self.assertRaisesRegex(LeaseBusy, '^顯卡由另一個程式使用中（生圖'):
+            here.acquire('image')
+        note = json.loads(file.read_text('utf-8'))
+        for more, who in (({'board': 8001}, '本工作台'), ({'board': 8002}, '另一個程式'), ({'task': 'train'}, '本工作台'), ({'task': 'train', 'board': 8002}, '另一個程式'), ({'environment': 'test', 'board': 8001}, '「test」環境')):
+            with self.subTest(more):  # Its training is a program of its own. One of an older version does not say whose it is.
+                file.write_text(json.dumps({**note, **more}), 'utf-8')
+                self.assertEqual(here.describe()['who'], who)
+        self.finish(child)
+        with here.hold('image') as held:
+            self.assertEqual((json.loads(file.read_text('utf-8'))['board'], here.describe()['who']), (8001, '本工作台'))
+            held.keep(30, lambda: None)
+        seen = here.describe()
+        self.assertEqual((seen['state'], seen['own'], json.loads(file.read_text('utf-8'))['board']), ('warm', True, 8001))
+        here.cool()
+
     def test_the_others_see_the_model(self):
         mine, other = Lease(self.folder, 'test'), Lease(self.folder, 'main')
         seen = lambda: tuple(other.describe().get(k) for k in ('state', 'model', 'use'))

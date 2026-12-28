@@ -231,7 +231,7 @@ function changed(){
  const running=data.jobs.find(j=>j.id===data.active);if(running?.way&&!heard.has(running))heard.set(running,performance.now());
  clearTimeout(wait);wait=setTimeout(ask,150);
 }
-const card=()=>{const l=hardware?.lease;return [l?.state,l?.mine,l?.task,l?.model,l?.environment,data.active,data.line?.filter(j=>!j.stuck).length,!!data.looking?.now,!!data.analyzing,l?.waiting?.map(w=>w.environment+' '+w.task).join()];};
+const card=()=>{const l=hardware?.lease;return [l?.state,l?.mine,l?.own,l?.task,l?.model,l?.environment,data.active,data.line?.filter(j=>!j.stuck).length,!!data.looking?.now,!!data.analyzing,l?.waiting?.map(w=>w.environment+' '+w.task).join()];};
 async function ask(again=false){
  if(document.hidden||!lastBoardRead||pollingError)return;
  const body=draft(),key=JSON.stringify([body,card()]);if(key===asked&&again!==true)return drawLine(); // The first word brings the line back, see idle().

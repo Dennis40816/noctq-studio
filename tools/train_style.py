@@ -3330,6 +3330,7 @@ def menu():
 
 
 def main(args):
+    LEASE.board = CONFIG.board_port  # What it does on the card is the work of this workbench.
     if not args:
         menu()
     elif len(args) >= 2 and args[0] in (*ONE_BY_ONE, *(('train', 'try') if len(args) == 2 else ('train',) if args[2:] == [training.ONWARD] else ())) and fair(args[1]) and all(fair(a) or a == ALL for a in args[2:]) and (training.HOME / args[1]).is_dir():

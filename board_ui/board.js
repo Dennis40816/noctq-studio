@@ -211,18 +211,18 @@ function splitStage(stage){
 function leaseView(lease,later=0){
  if(!lease||!['free','busy','warm'].includes(lease.state))return null;
  const time=s=>Number.isFinite(s)&&s>=0?'已 '+formatDuration(s+later):'';
- const who=lease.mine?'本工作台':'「'+(lease.environment||'其他')+'」環境';
+ const own=!!lease.mine&&lease.own!==false,who=lease.who??(own?'本工作台':'「'+(lease.environment||'其他')+'」環境'); // Another program may call its environment the same.
  const waiting=Array.isArray(lease.waiting)?lease.waiting:[];
  const line=waiting.slice(0,2).map(w=>'「'+(w.environment||'其他')+'」'+(TASK_NAMES[w.task]||'工作')+(Number.isFinite(w.seconds)?'（已等 '+formatDuration(w.seconds+later)+'）':''));
  if(waiting.length>2)line.push('另外 '+(waiting.length-2)+' 項');
  const queue=line.length?'等候中：'+line.join('、'):'';
  const now=lease.state==='free'?(queue?'顯卡剛釋出':'顯卡空閒'):
-  lease.state==='warm'?(lease.mine?'模型仍留在顯存':'顯卡由'+who+'保留模型，需要時會讓出'):
+  lease.state==='warm'?(own?'模型仍留在顯存':'顯卡由'+who+'保留模型，需要時會讓出'):
   '顯卡由'+who+'使用中';
  const detail=lease.state==='free'?'':[lease.state==='busy'?lease.label:'',time(lease.seconds)].filter(Boolean).join('，');
- const model=lease.state==='free'?'':lease.model?'模型：'+lease.model+(lease.use?'（'+lease.use+'）':''):lease.mine?'':'那邊沒有寫是哪個模型，不影響畫圖';
+ const model=lease.state==='free'?'':lease.model?'模型：'+lease.model+(lease.use?'（'+lease.use+'）':''):own?'':'那邊沒有寫是哪個模型，不影響畫圖';
  return {text:[now+(detail?'（'+detail+'）':''),queue].filter(Boolean).join(' · '),model,idle:lease.state==='free'&&!queue,
-  canRelease:lease.state==='warm'&&lease.mine===true,queue};
+  canRelease:lease.state==='warm'&&own,queue};
 }
 const weight=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.ceil(n/1e3)+' KB';
 // Whether the card has this model now, as far as anybody says: ComfyUI names the files of the picture that it draws, the engines name what they have loaded, and the lease names the model that it is for.
@@ -2524,7 +2524,7 @@ function usualSeconds(){
  const grown=extendTo()&&extendSize(presets[preset.value],...own,extendTo());
  return points&&Math.round((regionFile?.pose?POSED:1)*measuredEdit(points,grown?Math.sqrt(grown[0]*grown[1]):editSide(presets[preset.value],...own)));
 }
-const showPace=()=>{const s=taskSteps.expected(),lease=hardware?.lease,waits=lease?.state==='busy'&&(!lease.mine||lease.task==='chat');noctqHow.pace(waits?'等待顯卡':s?taskSteps.about(s):'',!waits&&!!s&&taskSteps.many()>1);}; // Nobody knows how long the work of another program takes.
+const showPace=()=>{const s=taskSteps.expected(),lease=hardware?.lease,waits=lease?.state==='busy'&&(!lease.mine||lease.own===false||lease.task==='chat');noctqHow.pace(waits?'等待顯卡':s?taskSteps.about(s):'',!waits&&!!s&&taskSteps.many()>1);}; // Nobody knows how long the work of another program takes.
 function plannedJob(){
  const edit=!usesText();
  return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
@@ -2700,7 +2700,7 @@ function showRuntime(wallDone=false){
  // The card reading trails the job list by a few seconds.
  const settling=Date.now()<settledAt+8000&&hardware?.lease?.mine!==false;
  const checking=!mine&&!stale&&!!data.looking?.now;
- const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
+ const held=!mine&&!checking&&lease&&!lease.idle&&!lease.canRelease&&!(hardware.lease.mine&&hardware.lease.own!==false&&hardware.lease.task==='talk')?lease.text:'',elsewhere=!mine&&!checking&&!settling&&(!!held||!!q?.running&&!lease?.canRelease);
  const idle=!stale&&!data.active&&!mine&&!checking&&!elsewhere;el('runtimeState').ariaHidden=idle?'true':null; // Nobody has to hear that nothing happens.
  put('runtimeState',stale?(lastBoardRead?'連不上工作台，正在重連':'連線中'):data.active?(data.redrawing?'補畫中：':'')+(plainStage(phase.title)||'任務處理中'):
   data.analyzing||reading||assisting?stage:sending?'送出中':checking?'看圖核對中':elsewhere?held.replace(/，已 [^）]*|（已[^）]*）/g,'')||'顯卡使用中':'工作台閒置'); // It is read out, so it counts no seconds.
