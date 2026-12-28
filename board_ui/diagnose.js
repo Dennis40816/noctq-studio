@@ -322,9 +322,11 @@ function wishesIn(note,{styles=[],quality=[]}={}){
   while(rest&&(hit=READ.map(([re,read])=>[re.exec(rest),read]).find(([k])=>k))){const [k,read]=hit;all.push(read(k[1]));rest=rest.slice(k[0].length).trim();} // 形狀 1:1 種子 42
   if(!rest||/^(?:不要|[請请把]|[換换改]成)/.test(rest))for(const [key,value] of all)found.set(key,value); // Any other word behind them is about these settings.
  }
- // What he does not want to see. 不要出現在左邊, 不要出現兩次 and 不要出現這種情況 name no thing.
- const out=[...text.matchAll(RegExp('(?:^|[,。;!?\\n:\\s])'+WISH_LEAD+'不要出[現现](?!在|過|过|\\s*(?:[一兩两二三四五六七八九十\\d]+次|[這这那]|同[樣样]|一[樣样]))([^,。;!?\\n]+)','g')),
-  ...text.matchAll(/(?:^|[,。;!?\n:、])([^,。;!?\n:、]+?)\s*[請请要也都]*(?:[寫写放加填][進进到在]|列入)\s*「?不要出[現现]/g)].map(m=>m[1].replace(/^[「」:\s]+|[「」\s]+$/g,'')).filter(Boolean);
+ // What he does not want to see. 不要出現在左邊, 不要出現兩次 and 不要出現這種情況 name no thing. 不要出現沒有用 and 已經把狗寫進不要出現 tell of the field itself.
+ const field='[的裡里欄栏]|[沒没無无]有?(?:用|效|作用|差|反[應应])|已[經经]|也|好像|似乎|根本|完全|明明|[還还]是|仍|有(?:用|效|[寫写填])|[寫写填放加][了過过]';
+ const out=[...text.matchAll(RegExp('(?:^|[,。;!?\\n:\\s])'+WISH_LEAD+'不要出[現现](?!在|過|过|\\s*(?:'+field+'|[一兩两二三四五六七八九十\\d]+次|[這这那]|同[樣样]|一[樣样]))([^,。;!?\\n]+)','g')),
+  ...[...text.matchAll(/(?:^|[,。;!?\n:、])([^,。;!?\n:、]+?)\s*[請请要也都]*(?:[寫写放加填][進进到在]|列入)\s*「?不要出[現现](?!」?\s*[了過过沒没])/g)].filter(m=>!/已|之前|上次|[剛刚]才|明明|(?<![幫帮])[我有][把將将]/.test(m[1]))]
+  .map(m=>m[1].replace(/^(?:[請请]|麻[煩烦]|[幫帮]我|把|[將将]|[「」:\s])+|[「」\s]+$/g,'')).filter(Boolean);
  if(out.length)found.set('avoid',out.join('、'));
  return [...found];
 }
