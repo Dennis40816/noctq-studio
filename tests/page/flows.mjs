@@ -1037,6 +1037,7 @@ const flows = {
     await p.click('#newPicture'); await control({steps_delay: .5}); await p.click('#setOpen'); await p.click('#countMenu [data-count="2"]'); await p.run('openSet(false)'); await send('兩艘小船'); await p.until(`document.querySelectorAll('#canvasSet .cell').length===2&&${shown('#canvasEdit')}`, 'two are drawn'); assert.equal(await p.run(says), '再寫一句'); assert.deepEqual(await p.run(OVERLAPS), []); await look('series');
     await p.click('#canvasEdit'); await p.until(`studio.home()&&document.activeElement===prompt&&prompt.value===''`); await control({steps_delay: .01}); await p.until(finished(8));
   },
+  async called() { const {called} = await import('./called.mjs'); await called({p, control, ollama, shown, text, isle, make, HOME}); },
   async once() { const {once} = await import('./called.mjs'); await once({p, control, ollama, shown, text, make, HOME}); },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
