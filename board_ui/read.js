@@ -1,9 +1,9 @@
 'use strict';
 // 怎麼畫的: one place for all the words of a picture and for how it came about. Captions, the island and the menus lead here. The ids run from oldest to newest.
 window.noctqRead=(()=>{
- const dialog=el('readDialog'),body=el('readBody'),back=el('readBack'),extras=el('readExtras');
+ const dialog=el('readDialog'),body=el('readBody'),back=el('readBack');
  const jobOf=id=>id?data.jobs.find(j=>j.id===id)??data.trash?.find(j=>j.id===id):null;
- let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null,fromNewest=false; // fromNewest: single pictures are counted as in the large view, where the newest is the first
+ let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null,wordless=true,fromNewest=false; // fromNewest: single pictures are counted as in the large view, where the newest is the first
  const current=()=>jobOf(ids[at]);
  const put=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
  function show(figure,src,says){
@@ -11,7 +11,6 @@ window.noctqRead=(()=>{
   if(src&&img.getAttribute('src')!==src)img.src=src;
   put(box.querySelector('figcaption'),says);img.alt=says;
  }
- function panel(open){extras.hidden=!open;el('readMore').setAttribute('aria-expanded',String(open));}
  // Beside each heading stand the signs for its words. They are made anew only when the words or their writing state change.
  function signs(row,part){
   const head=el(row).querySelector('.words-head'),look=JSON.stringify(part??null);if(head.dataset.look===look)return;head.dataset.look=look;
@@ -78,8 +77,8 @@ window.noctqRead=(()=>{
   const heading=el('readKind');
   put(heading,status&&both?status+' '+kind:status||kind);heading.hidden=!heading.textContent;heading.classList.toggle('error',!!lost&&!wasStopped(j));
   el('readPrev').hidden=el('readNext').hidden=!many;el('readPrev').disabled=!at;el('readNext').disabled=at>=ids.length-1;
-  el('readShow').disabled=!j;el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;
-  el('readDiagnose').hidden=!window.noctqDiagnose;el('readDiagnose').disabled=!j||!!j.archived_at;el('readAll').disabled=!main;
+  el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;wordless=!main;
+  el('readDiagnose').hidden=!window.noctqDiagnose;el('readDiagnose').disabled=!j||!!j.archived_at;
   el('readAgain').hidden=!!any?.options?.refine;el('readAgain').disabled=!any;
   // A future slot shares the request, never another picture's expansion.
   noctqWords.show(!j&&any?own?{...any,prompt:own,options:{...any.options,expanded:true,expand:false,typed:said}}:{...any,prompt:said,options:{...any.options,expanded:false,expand:more}}:j);
@@ -88,7 +87,7 @@ window.noctqRead=(()=>{
  }
  function select(index){
   if(index<0||index>=ids.length)return;
-  at=index;panel(false);noctqWords.reset();requestKey='';draw();body.scrollTop=0;
+  at=index;noctqWords.reset();requestKey='';draw();body.scrollTop=0;
   if(document.activeElement?.disabled)back.focus({preventScroll:true});
  }
  function open(list,id,place=-1,down=false){
@@ -136,7 +135,6 @@ window.noctqRead=(()=>{
     }
    }
   }
-  panel(false);
  }
  // Actions that leave the picture also leave the views below the reader.
  function leave(){
@@ -154,14 +152,13 @@ window.noctqRead=(()=>{
   ['readDiagnose','診斷','M3 12h4l2.500-6 5 12 2.500-6h4'],
   ['readEdit','改這張','M4 20h4L19 9l-4-4L4 16zM13 7l4 4'],['readMore','更多','M5 12h.1M12 12h.1M19 12h.1']
  ])setIcon(el(id),name,path);
- named(el('readShow'),'看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9v.01','看圖');
- named(el('readAll'),'複製全部','M9 9h11v11H9zM5 15H4V4h11v1','複製全部');
  back.onclick=()=>dialog.close();
  el('readPrev').onclick=()=>select(at-1);el('readNext').onclick=()=>select(at+1);
  dialog.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();select(at+(e.key==='ArrowLeft'?-1:1));}
  });
- el('readMore').onclick=()=>panel(extras.hidden);
+ // The dots open the menu that they open everywhere, see menu.js. Escape and the way back of a phone close only that, and the page stays.
+ noctqMenu.dots(el('readMore'),()=>({label:'更多',groups:[[['看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9v.01',look,!!current()],['複製全部','M9 9h11v11H9zM5 15H4V4h11v1',copyAll,!wordless]]]}));
  el('readEdit').onclick=()=>{const j=current();leave();studio.change(j);};
  // The words, what must not appear, the style, the steps and the seed go back into the box. Nothing is sent.
  el('readAgain').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();redo(j);};
@@ -171,11 +168,11 @@ window.noctqRead=(()=>{
   const go=()=>{row.scrollIntoView({block:'start'});row.querySelector('summary')?.focus({preventScroll:true});}; // A row gets its text only when it opens, and there is no room to scroll before that.
   if(row.open)go();else{row.addEventListener('toggle',go,{once:true});row.open=true;}
  };
- el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,Object.assign(()=>ids.map(jobOf).filter(Boolean),{fromNewest}));
- el('readAll').onclick=()=>{
+ function look(){openImagePreview(current(),el('readMore'),Object.assign(()=>ids.map(jobOf).filter(Boolean),{fromNewest}));}
+ function copyAll(){
   const all=[...noctqWords.parts.map(p=>[p.name,p.text]),['不要出現',el('readAvoidRow').hidden?'':el('readAvoid').textContent],['實際送出',el('readSentAll').hidden?'':el('readSent').textContent]].filter(p=>p[1]);
   void copy(all.length>1?all.map(([name,text])=>name+'：\n'+text).join('\n\n'):all[0]?.[1]??el('readText').textContent,'已複製這張全部的字。');
- };
+ }
  const pictures=()=>ids.map(jobOf).filter(j=>j?.result).reverse();
  el('readNow').querySelector('button').onclick=e=>{
   const [one,...rest]=largeOf(e.currentTarget.querySelector('img'));
