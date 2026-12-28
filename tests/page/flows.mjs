@@ -413,6 +413,7 @@ const flows = {
   async proposed2() { const {proposedStays} = await import('./proposed.mjs'); await proposedStays({p, control, ollama, make, HOME}); },
   async recent() { const {recent} = await import('./recent.mjs'); await recent({p, control, shown, text, isle, send, tidy, phones, fingersOf}); },
   async order() { const {order} = await import('./order.mjs'); await order({p, HOME, folder, shown, fingersOf}); },
+  async shelf() { const {shelf} = await import('./shelf.mjs'); await shelf({p, HOME, shown, text, choose, tidy}); },
   async nostyle() { const {noStyle} = await import('./handy.mjs'); await noStyle({p, HOME, shown, choose, tidy}); },
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
@@ -4425,7 +4426,7 @@ const flows = {
     await choose(); await p.click('#manage'); await p.click('#historyClose'); await p.until(open); assert.equal(await p.run(tiles), 3);
     await choose(); await p.click('#historyClose'); await p.click('#historyToggle'); await p.until(shown('#history')); assert.deepEqual(await p.run(`[managing,${shown('#bulkbar')},document.querySelector('#history').classList.contains('for-talk')]`), [false, false, false]);
     // From the library, when several are chosen there. What was not drawn has no picture.
-    await control({fail: true}).catch(() => {}); await p.click('#manage'); await p.click('#jobs .job:nth-child(1) .select-hit'); assert.deepEqual(await p.run(`[${shown('#bulkTalk')},${shown('#bulkAction')}]`), [true, true]); await p.click('#bulkTalk'); await there(4);
+    await control({fail: true}).catch(() => {}); await p.click('#manage'); await p.click('#jobs .job:nth-child(1) .select-hit'); assert.deepEqual(await p.run(`[${shown('#bulkMore')},${shown('#bulkTalk')},${shown('#bulkAction')}]`), [true, false, true], 'one that is chosen has its own menu'); await p.click('#bulkMore'); await rightMenu.press('加入對話'); await there(4);
     await control({fail: false}).catch(() => {});
     // The question takes them along.
     await p.type('#talkText', 'which one is red?'); await p.key('Enter', 13); await p.until(`document.querySelectorAll('.turn:last-child .asked-pictures button,.turn:last-child .asked-pictures img').length>=4`, 'the pictures stand with the question'); await p.until(`${text('#talkSend')}==='送出'`, 'the answer', 30000);
