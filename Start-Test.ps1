@@ -33,7 +33,6 @@ function Test-Ours($Process,[string[]]$Marks){
   return [bool]($Marks | Where-Object {$line.IndexOf($_,[StringComparison]::OrdinalIgnoreCase) -ge 0})
 }
 function Get-Ours([string[]]$Marks){Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object {Test-Ours $_ $Marks}}
-function Get-Listener([int]$Port){Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1}
 
 $turn=Enter-Turn $config.board_port
 try{

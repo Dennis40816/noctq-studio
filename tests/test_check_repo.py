@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -202,6 +203,23 @@ class Runner(unittest.TestCase):
         code, said = self.go(*[1] * 7, groups=7)
         self.assertEqual((bool(code), '7 failed groups' in said), (True, True), 'a broken program is not tried again')
         self.go(*[1] * 12, groups=6)
+
+    def test_who_waits_for_a_browser_keeps_nobody_from_working(self):
+        turns, order, held = run_all.Turns(1), [], threading.Event()
+
+        def work(name, first):
+            with turns.one(first):
+                order.append(name)
+        with turns.one():
+            threads = [threading.Thread(target=work, args=('another one', False)), threading.Thread(target=work, args=('with its browser', True))]
+            for thread in threads:
+                thread.start()
+                held.wait(.1)
+        for thread in threads:
+            thread.join(5)
+        self.assertEqual(order, ['with its browser', 'another one'])
+        self.assertEqual((turns.free, turns.first), (1, 0))
+        self.assertEqual([run_all.browsers([name]) for name in ('test_page.PageTest.test_looks', 'test_page.PageTest.test_trash', 'test_lease.LeaseTest.test_x')], [2, 1, 0])
 
     def test_the_second_tries_come_to_an_end(self):
         with unittest.mock.patch.object(run_all, 'PATIENCE', -1):
