@@ -98,11 +98,12 @@ def restarts(env, folder):
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
+    BROWSERS = {'looks': 2}  # Every other flow opens one.
     TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2', 'twice')  # The phone and the computer at the same time.
 
     def flow(self, name):
         family = Together()
-        with contextlib.ExitStack() as after, place(2 if name == 'looks' else 1) as waited:  # That one opens a second browser.
+        with contextlib.ExitStack() as after, place(self.BROWSERS.get(name, 1)) as waited:
             folder = after.enter_context(own_folder(family))  # It is cleared away when another browser may run already.
             if waited > 1:
                 print(f'\nwaited {waited:.0f} s for a browser', file=sys.stderr)  # run_all.py takes it off again.
