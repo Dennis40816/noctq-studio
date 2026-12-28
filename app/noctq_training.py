@@ -23,6 +23,7 @@ from pathlib import Path
 from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
+import noctq_asked
 import noctq_effort
 import noctq_harness
 import noctq_names
@@ -106,6 +107,11 @@ DEFAULTS = {
 
 
 changing = threading.RLock()  # Several pictures can be in work at once, see tools/train_style.py.
+
+
+def questions():
+    """Where the questions of the runs are, see noctq_asked. They are beside the trainings and not in them, because they are no part of a style."""
+    return HOME.parent / 'training-asked'
 
 
 def guarded(change):
@@ -1054,7 +1060,7 @@ def detail(name):
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
     return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'sent': noctq_harness.sent(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [], 'curve': curve_of(name, max(versions(name))) if files else [],
-            'elsewhere': other['name'] if other and other['name'] != name else None}
+            'elsewhere': other['name'] if other and other['name'] != name else None, 'asked': noctq_asked.files(questions(), name)}
 
 
 def needed(name):
@@ -1260,6 +1266,7 @@ def forget(folder):
     except OSError:
         os.replace(aside, folder)
         raise
+    noctq_asked.forget(questions(), folder.name)
 
 
 def drawn(picture, mask, edge):
@@ -1346,6 +1353,29 @@ def mount_training(app, board):
             return web.Response(body=await asyncio.to_thread(path.read_bytes), content_type='image/jpeg')
         body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', None if 'whole' in req.query else 2048 if 'large' in req.query else 480)
         return web.Response(body=body, content_type=kind)
+
+    def going(name):
+        """The key of the run of this training, or None."""
+        now = running()
+        return now['key'] if now and now['name'] == name else None
+
+    def in_work(name, file):
+        now = running()
+        return bool(now and now['name'] == name and file in (now.get('file'), *(row['file'] for row in now.get('doing') or ())))
+
+    async def asked_about(req):
+        """What the models were asked about every picture, see noctq_asked."""
+        name = known(req)
+        if not name:
+            return board.error(404, '找不到這個訓練。')
+        return board.reply(await asyncio.to_thread(lambda: noctq_asked.listed(questions(), name, going(name))))
+
+    async def asked_of(req):
+        """All the questions about one picture, or with ALL in its place those about the whole folder. from: so many are known already, and run is where they came from."""
+        name, file, since = known(req), req.match_info['file'], req.query.get('from', '')
+        if not name or file != ALL and not fair(file):
+            return board.error(404, '找不到這張圖。')
+        return board.reply(await asyncio.to_thread(lambda: noctq_asked.course(questions(), name, noctq_asked.FOLDER if file == ALL else file, int(since) if since.isdecimal() else 0, req.query.get('run'), going(name), in_work(name, file))))
 
     def picked(folder, file, gone=False):
         """The file name of a picture in this training."""
@@ -1454,4 +1484,5 @@ def mount_training(app, board):
 
     app.cleanup_ctx.append(watch)
     app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+                    web.get('/api/training/{name}/asked', asked_about), web.get('/api/training/{name}/asked/{file}', asked_of),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])
