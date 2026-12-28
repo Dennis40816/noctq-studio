@@ -2,7 +2,7 @@
 // What a sentence itself says about the picture, such as its shape or how many, and what only looks like it. See board_ui/plan.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const {read, without, letters, request, wishes} = new Function(source + 'return {read,without,letters,request,wishes};')();
+const {read, without, letters, changes, request, wishes} = new Function(source + 'return {read,without,letters,changes,request,wishes};')();
 const NAMES = [...['水墨畫', '水彩', '油畫', '鉛筆素描', '童書繪本', '浮世繪', '黑白漫畫', '日系動畫', '紙雕', '像素畫', '復古海報', '底片攝影'].map(name => ({name, key: 's:' + name})), {name: '狐狸', key: 'm:狐狸', own: true}, {name: '夏日', key: 'm:夏日', own: true}];
 const said = text => { const {pieces, ...rest} = read(text, NAMES); return rest; };
 
@@ -43,6 +43,16 @@ test('what was changed by hand in written words goes to the ones who write the o
   // Then his sentence may say something else, and nobody but the text knows what he wants.
   for (const [now, why] of [[was.replace('木桌', '石桌'), 'other words'], [was.replace('旁邊有一雙筷子，', ''), 'something was taken out'], [was.replace('拉麵', '炒飯'), 'his own sentence was changed']]) assert.equal(request(from, was, now), now, why);
   assert.equal(request(undefined, was, was), was, 'nobody knows what it was written from'); assert.equal(request('', '', was), was);
+});
+test('a point that belongs to a number or a name ends nothing', () => {
+  const was = 'a house by the lake.', add = words => request('a house', was, was + ' ' + words + '.');
+  for (const words of ['the sign says No. 7', 'the sign says No.  7', 'v1. 5 stands on it', 'a lens of 3.5 metres', 'a boat of Mr. Li', 'Mr. Li, No. 7 and Mt. Fuji', 'it is the end. Next comes a dog']) assert.equal(add(words), 'a house. ' + words + '.');
+  assert.equal(request('一間木屋', '木屋在湖邊。', '木屋在湖邊。門牌寫著No. 7，門口站著Mr. Li。'), '一間木屋。門牌寫著No. 7，門口站著Mr. Li。');
+  // Where nothing of that follows, a point still ends a clause, also at the very end.
+  const put = text => [...changes('', text).put]; assert.deepEqual(put('It is the end. Next comes a dog.'), ['It is the end', 'Next comes a dog']); assert.deepEqual(put('a dog.'), ['a dog']); assert.deepEqual(put('the sign says No.'), ['the sign says No']);
+  assert.deepEqual(put('No. 7, v1. 5, 3.5'), ['No. 7', 'v1. 5', '3.5']); assert.equal(changes('the sign says No. 7.', 'the sign says No. 8.').gone, true, 'another number is another clause');
+  // For a look, also when he goes on from it.
+  const look = '木板是細線。', more = look + '門牌寫著No. 7，門口站著Mr. Li。', mine = wishes('', look, more); assert.equal(mine, '門牌寫著No. 7，門口站著Mr. Li'); assert.equal(wishes(mine, more, more + '背景留白。'), mine + '，背景留白');
 });
 test('a change never stands beside the sentence that says the opposite', () => {
   for (const [from, was, now] of [

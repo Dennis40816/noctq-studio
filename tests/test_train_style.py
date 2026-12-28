@@ -4158,6 +4158,11 @@ class English(unittest.TestCase):
             for label in labels:
                 self.assertRegex(noctq_english.taken(f'**{label}:** one thing, another thing.'), '^[^：]+：one thing，another thing$', label)
 
+    def test_a_point_of_a_number_or_a_name_ends_no_phrase(self):
+        for words in ('a door with No. 7', 'a door with No.  7', 'a screen that says v1. 5', 'a wall of 3.5 metres', 'a sign of Mr. Li', 'Mt. Fuji far away'):
+            self.assertEqual(noctq_english.taken(f'Background: {words}, soft light.'), f'背景：{words}，soft light')
+        self.assertEqual(noctq_english.taken('Background: the end of a road. Next to it a dog, the first. Trees.'), '背景：the end of a road，Next to it a dog，the first，Trees')
+
     def test_an_answer_becomes_a_description(self):
         self.settle(描述方向='Always name the fabric.')
         self.answer(LOOK='Person: a boy, standing\n**Framing:** medium shot, from the front.\nHair: short black hair\nEyes: brown eyes, looking to the lower left\nExpression: none\n'
