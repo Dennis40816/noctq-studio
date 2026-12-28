@@ -10,6 +10,20 @@ export async function shelf({p, HOME, shown, text, choose, tidy}) {
   const buttons = `[...document.querySelectorAll('#bulkbar>button')].filter(e=>e.checkVisibility()).map(e=>e.id)`, lefts = `['selectVisible','bulkFolder','bulkAction'].map(q=>Math.round(document.getElementById(q).getBoundingClientRect().left))`, right = q => `Math.round(document.querySelector('${q}').getBoundingClientRect().right)`;
   await p.phone(412, 836); await p.go(HOME); await p.until('studio.home()'); await p.run(`noctqChoose.apart()&&document.querySelector('.stack-switch').click()`);
 
+  // The cards. The edge of a pile lies above its picture, and never on the card before. The date belongs to its own picture, no word is broken, and what is pressed has room for a finger.
+  const cards = finger => p.run(`(()=>{const out=[],box=e=>e.getBoundingClientRect(),all=[...document.querySelectorAll('#jobs .job')].filter(e=>e.checkVisibility()).slice(0,14);for(const c of all){const r=box(c),up=c.matches('.stacked')?parseFloat(getComputedStyle(c,'::after').top):0,name=c.querySelector('.prompt-preview').textContent.slice(0,12);
+    for(const o of all){const q=box(o);if(q.bottom<=r.top&&q.left<r.right&&q.right>r.left&&r.top+up-q.bottom<4)out.push(name+' reaches up to '+(r.top+up-q.bottom)+' px below the card before');}
+    const kind=c.querySelector('.kind'),time=box(c.querySelector('time')),gap=time.left-box(kind).right;if(kind.checkVisibility()&&Math.abs(time.top-box(kind).top)<4&&(gap<7.5||gap>8.5))out.push(name+': the date is '+gap+' px from the kind');
+    for(const w of c.querySelectorAll('.job-meta>*'))if(w.checkVisibility()&&box(w).height>2*parseFloat(getComputedStyle(w).fontSize)&&!w.matches('button'))out.push(name+': '+w.textContent+' is broken');
+    const deeds=[...c.querySelectorAll('.actions>*')].filter(e=>e.checkVisibility());if(${finger})for(const b of deeds){const q=box(b);if(q.height<43.5||q.width<43.5)out.push(name+': '+(b.title||b.textContent)+' is '+q.width+' by '+q.height);}
+    deeds.slice(1).forEach((b,i)=>{if(box(b).left-box(deeds[i]).right<7.5)out.push(name+': two signs are too near');});}
+    return [...new Set(out)];})()`);
+  await p.run(`setStars(['${id(303)}'],true)`); await p.until(`data.jobs.some(j=>j.starred&&j.id==='${id(303)}')`);
+  for (const size of [[412, 836], [360, 740, '130%'], [844, 390], [1440, 900]]) {
+    const where = 'at ' + size.join(' '), finger = size[0] < 900; await library(size); await p.until(`document.querySelectorAll('#jobs .job.stacked').length>2`, 'there are piles'); assert.deepEqual(await cards(finger), [], 'the library ' + where); await tidy('the library ' + where); await look('cards-' + size[0]);
+    await p.click('#trash'); await p.until(`showTrash&&document.querySelectorAll('#jobs .job').length===3`); assert.deepEqual(await cards(finger), [], 'the trash ' + where); await tidy('the trash ' + where); await look('trash-' + size[0]);
+  }
+
   // Exactly one is chosen: its menu is one press away, in the place of 加入對話. With two of them that is back, and no other button moves.
   for (const size of [[412, 836], [360, 740, '130%'], [844, 390], [1440, 900]]) {
     const where = 'at ' + size.join(' '), finger = size[0] < 900, take = n => p.click(card(n) + (finger ? ' .preview' : ' .select-hit')); await library(size);
