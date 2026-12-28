@@ -27,7 +27,7 @@ const steps = [
 test('the rows of a picture stand in the order of time', () => {
   const rows = plain(ui.wayRows(steps, '一隻狐狸在雪地裡看書，月光很亮。'));
   assert.deepEqual(rows.map(r => [r.name, r.sum]), [
-    ['補寫', 'Qwen4，1.2 秒，沒有採用'], ['再問一次', 'Qwen4，11 秒'], ['再補一段', 'Qwen4，2 秒，被停下了'], ['工作台整理補寫的字', '拿掉 1 處'],
+    ['補寫', 'Qwen4，1.2 秒，沒有採用'], ['再問一次', 'Qwen4，11 秒'], ['再補一段', 'Qwen4，2 秒，已停止'], ['工作台整理補寫的字', '拿掉 1 處'],
     ['步數', '完整 25 步，畫新圖平常就用完整步數'], ['不要出現', '只交給補寫，加速時，繪圖模型不讀這一欄'], ['結果', '畫好了，31 秒，ComfyUI 中途重開，所以又送了一次'], ['看圖核對', '1 項有，1 項沒有：書'], ['另外再畫一張', '因為漏了書']]);
   assert.deepEqual(rows[0].parts, [['給它的內容', '狐狸看書'], ['它的回答', '壞的'], ['設定', '溫度 0.6，種子 7']]); assert.equal(rows[0].rule.id, 4); assert.equal(rows[0].off, true);
   assert.deepEqual(rows[1].parts, [['給它的內容', '狐狸看書'], ['附的圖', '1 張'], ['它的回答', '就是上面補寫後的字。', '一隻狐狸在雪地裡看書，月光很亮。']], 'the same words do not stand there twice, and a copy takes the answer itself');

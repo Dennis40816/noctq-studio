@@ -46,10 +46,11 @@ def current(name):
 
 def still(name):
     """For what the settings of a training remember. A model of Ollama that is no longer in the settings file gives its place to the
-    first large one that is left. A question that names such a model gets an error instead: nobody else answers in its name."""
+    first one on Basalt, as where nobody chose, or else to the first large one that is left. A question that names such a model gets
+    an error instead: nobody else answers in its name."""
     name = current(name)
     gone = isinstance(name, str) and name.partition(':')[0] == OLLAMA and name not in CONFIG.large
-    return next(iter(CONFIG.large), name) if gone else name
+    return next((quick for quick in CONFIG.large if quick.startswith(BASALT + ':')), next(iter(CONFIG.large), name)) if gone else name
 
 
 def chosen(name):

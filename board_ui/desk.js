@@ -121,7 +121,7 @@ window.noctqDesk=(()=>{
    larger&&['放大精修',S.refine,send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
    plain&&['去背',S.cut,send({backdrop:'none'}),!busy],
    ready&&['借畫風',S.style,away(()=>{studio.change(j);by('intentStyle').click();})],
-   [redoLabel(j,'同樣設定'),S.same,away(()=>redo(j))],
+   [redoLabel(j,'帶回設定'),S.same,away(()=>redo(j))],
    wider.length&&{says:'延伸到',can:!busy,of:wider.map(r=>[r,send({extend:r})])},
   ],keep,[
    ['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,

@@ -10,7 +10,7 @@ draftBox=(()=>{
 
  // ---------- what stands in the box ----------
  const nameOf=blob=>{const is=files.now(blob);if(is===undefined)throw NOT_YET;return is;};
- const shot=s=>{const name=s?.waits||(s?.file?nameOf(s.file):null);return name?{name,label:s.label,...(s.look?{look:s.look}:{})}:null;};
+ const shot=s=>{const name=s?.waits||(s?.file?nameOf(s.file):null);return name?{name,label:s.label,...(s.look?{look:s.look}:{}),...(s.of?{of:s.of}:{})}:null;}; // of: the finished picture that this file is, see baseNow() in paper.js.
  // A picture of a look may still be an address. It gets its name when its bytes are here, and is left out when they cannot be read.
  const fetched=new Map();
  function lookName(x){
@@ -72,8 +72,8 @@ draftBox=(()=>{
   prompt.value=text;if(here)prompt.setSelectionRange(caretAfter(old,text,from),caretAfter(old,text,to));prompt.scrollTop=top;
  }
  // The tile of a photo that is not here yet. The photo takes its place without another object, so nothing that hangs on it gets lost.
- function photo(i,{name,label,look,waits}){
-  setSlot(i,null,label??'照片',COMING,true);const s=slots[i];s.waits=name??waits;s.since=Date.now();s.look=look??null;
+ function photo(i,{name,label,look,of,waits}){
+  setSlot(i,null,label??'照片',COMING,true);const s=slots[i];s.waits=name??waits;s.since=Date.now();s.look=look??null;s.of=of;
   void files.bring(s.waits).then(blob=>{
    const here=slots[i]===s,file=blob instanceof File?blob:new File([blob],s.label,{type:blob.type});files.know(file,s.waits);
    if(here&&wroteAs&&!wroteAs.file&&i===0)wroteAs.file=file;

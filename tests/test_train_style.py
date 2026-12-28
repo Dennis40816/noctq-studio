@@ -3917,7 +3917,7 @@ class TrainStyle(unittest.TestCase):
         tool.run('我的', 'try')
         self.assertEqual(drawn, everything + bad)
         run = training.last('我的')
-        self.assertEqual((run['text'], run['tells'], run['failed'], training.next_step('我的')), ('訓練的結果都在，但有 4 張試畫沒有畫成，按「試畫比較」會補畫。原因：顯存不足', True, False, 'try'))
+        self.assertEqual((run['text'], run['tells'], run['failed'], training.next_step('我的')), ('訓練的結果都在，但有 4 張試畫沒畫成，按「試畫比較」會補畫。原因：顯存不足', True, False, 'try'))
         drawn.clear(), bad.clear()
         tool.run('我的', 'try')
         self.assertEqual((drawn, training.last('我的')['text'], training.next_step('我的')), ([('300', p) for p in '一二三四'], tool.TRIED, 'pick'), 'only what is missing')
@@ -3926,7 +3926,7 @@ class TrainStyle(unittest.TestCase):
             file.unlink()
         drawn.clear()
         bad += everything
-        with self.assertRaisesRegex(SystemExit, '有 12 張試畫沒有畫成'):
+        with self.assertRaisesRegex(SystemExit, '有 12 張試畫沒畫成'):
             tool.run('我的', 'try')
         self.assertEqual(len(drawn), 10)
 
@@ -4157,6 +4157,11 @@ class English(unittest.TestCase):
             self.assertGreater(len(labels), 5)
             for label in labels:
                 self.assertRegex(noctq_english.taken(f'**{label}:** one thing, another thing.'), '^[^：]+：one thing，another thing$', label)
+
+    def test_a_point_of_a_number_or_a_name_ends_no_phrase(self):
+        for words in ('a door with No. 7', 'a door with No.  7', 'a screen that says v1. 5', 'a wall of 3.5 metres', 'a sign of Mr. Li', 'Mt. Fuji far away'):
+            self.assertEqual(noctq_english.taken(f'Background: {words}, soft light.'), f'背景：{words}，soft light')
+        self.assertEqual(noctq_english.taken('Background: the end of a road. Next to it a dog, the first. Trees.'), '背景：the end of a road，Next to it a dog，the first，Trees')
 
     def test_an_answer_becomes_a_description(self):
         self.settle(描述方向='Always name the fabric.')

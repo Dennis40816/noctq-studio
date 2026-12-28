@@ -48,7 +48,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  :is(#addImage,#homeArt,#circleOpen){min-width:var(--control)!important;width:var(--control);padding:0!important}
  :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
  [data-view=home] #homeArt.changed:not(:has(img)){color:var(--hue)}
- [data-sheet] #setWords>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
+ [data-sheet] #setWords:not([data-change])>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
 }
 #addImage>svg{flex:none}
 #chips>:is(#homeArt,#circleOpen){font-size:15px}
@@ -439,7 +439,7 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 #artFields label,#recipeFields label{min-width:0;grid-template-columns:minmax(0,1fr)}
 #artLoraPick{min-width:0;max-width:100%;flex:1 1 200px}
 #artLora{flex:1 1 0;overflow:hidden;text-overflow:ellipsis}
-.ends>bdi:last-child{max-width:60%;overflow:hidden;text-overflow:ellipsis;direction:rtl}
+.ends>bdi:last-child{max-width:100%;overflow:hidden;direction:rtl} /* Only its beginning gets shorter, so there is one sign for what is missing. */
 @media(max-width:380px){
  #isleFoot{display:grid;grid-template-columns:minmax(0,1fr) auto}
  #isleFoot>.i-act:has(+.i-act+.i-act){grid-column:1/-1}

@@ -1,15 +1,19 @@
 /* The card with the words that a model writes, below the sentence of the person, see paper.js. data-size and data-paper: line, some (a few lines) or all (to read). */
 
-/* ---- the quiet line below the sentence: what will be written into the picture, and what is to stay out */
+/* ---- the quiet line below the sentence: what will be written into the picture, and what is to stay out.
+   What explains gets shorter first. A button never does, or only where it shows words of his own. */
 #addsRow:not([hidden]){display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--tap);padding:0 var(--in)}
-#addsSays{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px}
+#addsSays{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px}
 #addsSays[hidden]{display:none}
-#avoidOpen{flex:0 1 auto;display:block;min-width:0;height:var(--tap);margin-left:auto;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px;text-align:left}
+#addsSays:has(+.own){flex:0 1 auto}
+#avoidOpen{flex:none;display:block;min-width:0;height:var(--tap);margin-left:auto;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px;text-align:left}
 #avoidOpen[hidden]{display:none}
+#avoidOpen.own{flex:0 1 auto;min-width:7em} /* Its name in front of them stays whole. */
 #addsSays[hidden]+#avoidOpen{margin-left:0}
 #avoidOpen:is(.set,:hover,[aria-expanded=true]){background:none;color:var(--text)}
 /* Open, it is the heading of the field, and its sign closes it. */
-#avoidOpen[aria-expanded=true]{display:flex;align-items:center;gap:var(--s1)}
+#avoidOpen[aria-expanded=true]{display:flex;flex:0 1 auto;align-items:center;gap:var(--s1)}
+#avoidSays{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #avoidOpen>svg{flex:none;width:16px;height:16px}
 #avoidOpen:not([aria-expanded=true])>svg{display:none}
 #addsRow>.tip[hidden]{display:none}
