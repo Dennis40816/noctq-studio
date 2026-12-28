@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 import zipfile
 import zlib
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from unittest import mock
 
@@ -164,6 +164,62 @@ class TrainStyle(unittest.TestCase):
         end = until(lambda now: now.get('ended'))
         self.assertEqual(([s['first'] for s in seen()], end['failed'], end['text']), ([1, 26], False, tool.TRIED))
         self.assertEqual(training.steer('go'), 'done')
+
+    def in_here(self, writes):
+        """What start() does, in this process. writes: what stands for the model, with the path of a picture."""
+        def start(name, step, *files, **more):
+            training.begin(name, step, os.getpid(), files=files, **more)
+            with mock.patch.multiple(tool, write_out=writes, follow_up=lambda p: 'check', compare=lambda p: training.keep_check(p, '，'.join(training.phrases(training.words_of(p))), [])), \
+                    mock.patch('traceback.print_exc'), suppress(SystemExit):
+                tool.run(name, step, *files)
+        return start
+
+    def test_a_run_that_goes_on_from_outside_hears_what_the_person_asks_for(self):
+        for name in 'abcdef':
+            self.add(f'{name}.png')
+        order = []
+
+        def writes(path):
+            order.append(path.name)
+            training.put(path.with_suffix('.txt'), f'第 {len(order)} 個')
+            if len(order) == 1:
+                training.ask_for('describe', 'e.png')
+                training.ask_for('describe', 'f.png')
+            if len(order) == 4:
+                training.halt()
+            if len(order) == 5:
+                training.ask_for('describe', 'a.png')
+            return True
+        self.in_here(writes)('我的', 'describe')
+        self.assertEqual((training.state()['joined'], training.state()['text'][:3]), (2, '已停止'))
+        with mock.patch.object(training, 'start', self.in_here(writes)):
+            self.assertEqual(training.steer('go'), '')
+        self.assertEqual((''.join(name[0] for name in order), training.words_of(self.folder / 'a.png')), ('aefbcad', '第 6 個'))
+
+    def test_a_run_that_found_no_model_tries_all_of_it_once_more(self):
+        for name in 'abc':
+            self.add(f'{name}.png')
+
+        def works(path):
+            training.put(path.with_suffix('.txt'), '一位少年')
+            return True
+        self.in_here(mock.Mock(side_effect=RuntimeError('連不上模型')))('我的', 'describe')
+        self.assertTrue(training.state()['failed'])
+        with mock.patch.object(training, 'start', self.in_here(works)):
+            self.assertEqual((training.steer('go'), training.steer('go')), ('', 'done'))
+        self.assertEqual([training.words_of(p) for p in training.pictures(self.folder)], ['一位少年'] * 3)
+
+    def test_a_run_whose_process_is_gone_can_be_stopped_too(self):
+        self.add('a.png', words='一位少年')
+        self.add('b.png')
+        training.begin('我的', 'describe', os.getpid())
+        for file in ('a.png', 'b.png'):
+            training.ask_for('describe', file)
+        training.note(pid=4, joined=1)  # Another program has this number.
+        with mock.patch.object(training, 'start') as start:
+            self.assertEqual((training.steer('stop'), training.take_up(), start.called), ('', False, False), 'the next look would take it up')
+            self.assertEqual((training.steer('go'), start.call_args.args), ('', ('我的', 'describe')))
+        self.assertEqual(((training.HOME / 'stop').exists(), training.state()['joined'], len(training.asked())), (False, 1, 2), 'it broke off, so what was asked for still waits')
 
     def test_the_line_about_how_far_it_is(self):
         now = {'going': True, 'ended': False, 'failed': False, 'stopped': False, 'step': 'train', 'phase': 'train', 'done': 424, 'total': 2000, 'left': 9000, 'after': 600, 'elapsed': 3600, 'loss': [420, .2434]}
@@ -3098,13 +3154,80 @@ class TrainStyle(unittest.TestCase):
         with self.sdpose() as shown, mock.patch.object(training, 'put', full):
             tool.measure(self.folder)
         self.assertEqual((shown, training.bones(path)['joints']), ([800], self.WAVES), 'a full disk')
-        for broken in ('{', '[]', '{"by": "", "size": [1, 1]}', '{"joints": {}}'):
+        for broken in ('{', '[]', 'null', '"x"', '5', '{"by": "", "size": [1, 1]}', '{"joints": {}}', '{"joints": null, "size": null}', '{"joints": [], "size": [1, 1]}', '{"joints": {"body": 5}, "size": [1, 1]}'):
             training.MEASURED.mkdir(exist_ok=True)
             (training.MEASURED / f'{training._content(path)}.json').write_text(broken, 'utf-8')
             (self.folder / training.BONES).unlink()
             with self.subTest(broken), self.sdpose() as shown:
                 tool.measure(self.folder)
                 self.assertEqual((shown, training.bones(path)['joints']), ([800], self.WAVES))
+
+    def test_what_somebody_broke_in_the_folder_of_the_training_is_measured_anew(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        path = self.add('a.png')
+        with self.sdpose():
+            tool.measure(self.folder)
+        good = json.loads((self.folder / training.BONES).read_text('utf-8'))['a.png']
+        other = self.another('另一個', x='a')
+        for broken in ('[]', 'null', '"x"', '{"a.png": 5}', '{"a.png": []}', json.dumps({'a.png': {**good, 'joints': []}}), json.dumps({'a.png': {**good, 'size': [640]}}), json.dumps({'a.png': {**good, 'of': 5}}), json.dumps({'a.png': {**good, 'of': [[]]}})):
+            shutil.rmtree(training.MEASURED)
+            (self.folder / training.BONES).write_text(broken, 'utf-8')
+            (other / training.BONES).unlink(missing_ok=True)
+            with self.subTest(broken[:60]), self.sdpose() as shown:
+                self.assertIsNone(training.bones(path))
+                tool.measure(other)
+                tool.measure(self.folder)
+                self.assertEqual((len(shown), training.bones(path)['joints']), (1, self.WAVES))
+
+    def test_a_picture_that_is_taken_out_or_replaced_meanwhile_costs_only_itself(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        for width in (640, 650, 660, 670):
+            picture((width, 640)).save(self.folder / f'{width}.png')
+        new, content = self.root / 'new.png', training._content
+        picture((900, 640)).save(new)
+        with self.sdpose() as shown:
+            measured = noctq_pose.measured
+
+            def meanwhile(data, model):
+                joints = measured(data, model)
+                if shown[-1] == 640:
+                    training.move(self.folder, '640.png')
+                    training.move(self.folder, '650.png')
+                if shown[-1] == 660:
+                    shutil.copyfile(new, self.folder / '660.png')
+                return joints
+            with mock.patch.object(noctq_pose, 'measured', meanwhile):
+                tool.measure(self.folder)
+        self.assertEqual((shown, [training.bones(p) is not None for p in training.pictures(self.folder)]), ([640, 660, 670], [False, True]))
+        other = self.another('另一個', x='660')
+        with self.sdpose() as shown:
+            tool.measure(other)
+        self.assertEqual((shown, training.bones(other / 'x.png')['size']), ([900], [900, 640]), 'nobody takes the limbs of the picture before for those of the new one')
+        third = self.another('第三個', x='670', z='670')
+
+        def looks(path):
+            if path.name == 'z.png' and (third / 'x.png').exists():
+                training.move(third, 'x.png')
+            return content(path)
+        with self.sdpose() as shown, mock.patch.object(training, '_content', looks):
+            tool.measure(third)
+        self.assertEqual((shown, training.bones(third / 'z.png')['joints']), ([], self.WAVES))
+
+    def test_a_single_picture_does_not_wait_until_all_others_were_read(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        for width in (640, 650, 660):
+            picture((width, 640)).save(self.folder / f'{width}.png')
+        with self.sdpose() as shown, mock.patch.object(training, '_content', wraps=training._content) as read:
+            tool.measure(self.folder, ('650.png',))
+            self.assertEqual((shown, {c.args[0].name for c in read.call_args_list}), ([650], {'650.png'}))
+            (self.folder / training.BONES).unlink()
+            tool.measure(self.folder, ('640.png',))
+            self.assertEqual(shown, [650, 640])
+            (self.folder / training.BONES).unlink()
+            shutil.rmtree(training.MEASURED)
+            with mock.patch.object(tool, 'ALONG', 60):
+                tool.measure(self.folder, ('650.png',))
+        self.assertEqual(shown[2:], [650, 640, 660], 'the others come along, because a person often asks for them next')
 
     def test_a_photo_is_made_smaller_once_for_all_questions(self):
         photo, part, sent = tool.shown(self.add(size=(3000, 2000))), base64.b64decode(png(picture((2000, 2000)))), []

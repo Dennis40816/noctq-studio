@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="/static/pick.css?v={{assets}}">
 <link rel="stylesheet" href="/static/places.css?v={{assets}}">
 <link rel="stylesheet" href="/static/paper.css?v={{assets}}">
+<link rel="stylesheet" href="/static/asked.css?v={{assets}}">
 <script defer src="/static/pick.js?v={{assets}}"></script>
 <script defer src="/static/shared.js?v={{assets}}"></script>
 <script defer src="/static/choose.js?v={{assets}}"></script>
@@ -45,6 +46,7 @@
 <script defer src="/static/record.js?v={{assets}}"></script>
 <script defer src="/static/read.js?v={{assets}}"></script>
 <script defer src="/static/curve.js?v={{assets}}"></script>
+<script defer src="/static/asked.js?v={{assets}}"></script>
 <script defer src="/static/large.js?v={{assets}}"></script>
 <script defer src="/static/desk.js?v={{assets}}"></script>
 <script defer src="/static/models.js?v={{assets}}"></script>
@@ -591,7 +593,7 @@
   </section>
   <p id="trainNothing" class="train-none quiet">練出第一份之後，可以在這裡比較，挑一份來用。</p>
  </div>
- <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button><button type="button" id="trainUse" class="primary"></button></div>
+ <div class="train-foot"><progress id="trainBar" hidden aria-label="訓練進度"></progress><i id="trainSpin" class="spin" aria-hidden="true" hidden></i><div class="train-say"><p id="trainNote" role="status" class="quiet"></p><p id="trainClock" class="quiet" hidden></p><p id="trainRestart" class="quiet" hidden></p><details id="trainNeeds" hidden><summary></summary><ul></ul></details></div><button type="button" id="trainLine" class="text-action" aria-haspopup="dialog" hidden></button><button type="button" id="trainCourse" class="ghost" aria-haspopup="dialog" title="問模型的過程" aria-label="問模型的過程" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12.500h5"/></svg></button><button type="button" id="trainStop" class="button" hidden>停止</button><button type="button" id="trainOnward" class="primary" hidden></button><button type="button" id="trainGo" class="primary" hidden></button><button type="button" id="trainUse" class="primary"></button></div>
 </dialog>
 <dialog id="wayDialog" aria-label="這張圖的步驟"><form method="dialog"><button class="image-preview-close" aria-label="關閉步驟" title="關閉（Esc）" autofocus>×</button></form><div id="wayPlan"></div></dialog>
 <dialog id="queueDialog" aria-labelledby="queueTitle">
@@ -775,6 +777,12 @@
   <svg id="curvePlot" aria-hidden="true"><g id="curveMarks"></g><clipPath id="curveClip"><rect id="curveRoom"/></clipPath><g clip-path="url(#curveClip)"><path id="curveUnder" class="under"/><path id="curveLine" class="line"/></g></svg><span id="curveSpot" hidden></span><i id="curveDot"></i>
  </div>
  <footer><p id="curveNow"></p><div class="curve-size" role="group" aria-label="縮放"><button type="button" id="curveLess" class="ghost" title="縮小" aria-label="縮小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" id="curveSize" class="ghost" title="看整條"></button><button type="button" id="curveMore" class="ghost" title="放大" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div></footer>
+</dialog>
+<dialog id="askedDialog" aria-labelledby="askedTitle">
+ <header><button type="button" id="askedBack" class="ghost" hidden></button><h2 id="askedTitle"></h2><button type="button" id="askedCopy" class="ghost" hidden></button><form method="dialog"><button class="ghost" title="關閉（Esc）" aria-label="關閉" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+  <div class="asked-top"><img id="askedPicture" alt="" hidden><div><p id="askedState"></p><p id="askedSum" class="quiet"></p><p id="askedAlert" class="asked-warn"></p><p id="askedSilent" role="status" hidden></p></div></div></header>
+ <div id="askedBody" tabindex="0"><ol id="askedList" hidden></ol><ol id="askedFlow" hidden></ol><div id="askedSide" tabindex="0" hidden><p id="askedHint">按左邊的一題，這裡會列出給模型的內容和它的回覆。</p></div></div>
+ <button type="button" id="askedNewest" hidden></button>
 </dialog>
 <dialog id="readDialog" class="reading" aria-label="怎麼畫的">
  <header>
