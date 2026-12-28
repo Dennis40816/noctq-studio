@@ -1,0 +1,33 @@
+/* The line over a changed picture, see curtain.js. It lies in the frame of the picture and takes no touch. Only its handle does. */
+.curtain{position:absolute;inset:0;pointer-events:none}
+.curtain.aside{display:none}
+.curtain-was{position:absolute;inset:0;display:none}
+.curtain.off>.curtain-was{display:block}
+:is(.curtain-was>img,.curtain-marks){position:absolute;inset:0;margin:auto;width:min(100cqw,100cqh*var(--shape));height:auto;aspect-ratio:var(--shape);transform-origin:center}
+.curtain-was>img{object-fit:fill;background-color:var(--night)}
+.curtain-was>img.cut{object-fit:cover}
+.curtain-was>img.same{width:100%;height:100%;aspect-ratio:auto;object-fit:contain;background:none}
+/* Where the two differ. The frame stands around the place, and it steps back while the line is pulled. */
+.curtain-marks{opacity:0}
+.curtain.off>.curtain-marks{opacity:.8}
+.curtain.pulls>.curtain-marks{opacity:.25}
+.curtain-marks>i{position:absolute;border:calc(1.5px/var(--k,1)) solid #fff;border-radius:calc(8px/var(--k,1));box-shadow:0 0 calc(3px/var(--k,1)) #0009,inset 0 0 calc(3px/var(--k,1)) #0009}
+html:not(.motion-off) .curtain-marks{transition:opacity .2s}
+.curtain-line{position:absolute;top:0;left:-1px;width:2px;background:#fff;box-shadow:0 0 3px #000}
+/* Each name stays on its side of the line. Where there is no room for all of it, it goes to the next row beside the first one, which is not seen. */
+.curtain-name{position:absolute;top:var(--s2);left:0;overflow:hidden;display:flex;flex-wrap:wrap;height:2.6em;font-size:13px;white-space:nowrap}
+.curtain-name::before{content:"";flex:0 0 0;height:100%}
+.curtain-name.after{justify-content:flex-end}
+.curtain-name>span{flex:none;margin-inline:var(--s2);padding:0 var(--s2);border-radius:9px;background:#0c0c0db3;color:#fff;line-height:1.85;height:max-content}
+.curtain:not(.off)>:is(.curtain-line,.curtain-name),.curtain.differs>:is(.curtain-marks,.curtain-line,.curtain-name,.curtain-knob){display:none}
+.curtain.differs{mix-blend-mode:difference}
+.curtain-knob{position:absolute;left:-22px;top:-22px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:#fff;cursor:ew-resize;touch-action:none;pointer-events:auto}
+.curtain-knob::before{content:"";grid-area:1/1;width:32px;height:32px;border-radius:50%;background:#0c0c0da6;box-shadow:0 0 0 1.5px #ffffffb3}
+.curtain-knob>svg{grid-area:1/1;z-index:1;width:18px;height:18px}
+.curtain.off>.curtain-knob{color:#16150f}
+.curtain.off>.curtain-knob::before{width:40px;height:40px;background:#fff;box-shadow:0 0 6px #000a}
+.curtain.off>.curtain-knob>svg{width:22px;height:22px}
+@media(hover:hover){.curtain-knob:hover::before{background:#0c0c0de6}.curtain.off>.curtain-knob:hover::before{background:#fff}}
+/* The number of the picture would lie on the name at that corner. It is there again when the line is at rest. */
+:is(#canvasSurface>#canvasFrame:has(>.curtain.off)~#bigCount,.curtain.off~#previewTurn){visibility:hidden}
+.page-large .curtain-knob{touch-action:pinch-zoom}

@@ -3136,29 +3136,41 @@ async function regionDifference(before,after,id,signal){
  return {text:summary+' · '+protection+' · '+note,warning:!!outside||!strong};
 }
 function initCompare(){
- const d=el('compareDialog'), z=el('compareZoom'), status=el('compareStatus');
- const tracks=[...d.querySelectorAll('.compare-track')], images=[el('compareBefore'),el('compareAfter')];
+ const d=el('compareDialog'), z=el('compareZoom'), status=el('compareStatus'), both=d.querySelector('.compare-pair'), ways=el('compareWays');
+ const images=[el('compareBefore'),el('compareAfter')], tracks=images.map(i=>i.parentElement);
  let marker=0, focusing=null;
  let audit;
  d.addEventListener('close',()=>{if(!d.open)audit?.abort()});
- const pairZoom=wireCanvasZoom(tracks[0],images[0],z,[[tracks[1],images[1]]]);
- d.onclose=()=>{if(d.open)return;marker++;for(const i of images){i.hidden=true;i.removeAttribute('src')}if(focusing?.isConnected)focusing.focus({preventScroll:true});else caret(el('search'),restingPlace());focusing=null;};
- return async (job, trigger, names=['修改前 · 底圖','修改後'])=>{
+ const pairZoom=wireCanvasZoom(tracks[1],images[1],z,[[tracks[0],images[0]]]);
+ const curtain=noctqCurtain.on(tracks[1],images[1],{zoom:pairZoom});
+ // line: one large picture with the line over it. side: both of them. diff: only what is not the same.
+ function look(way){
+  both.dataset.way=way;for(const b of ways.children)b.setAttribute('aria-pressed',String(b.value===way));
+  curtain.difference(way==='diff');curtain.layer.classList.toggle('aside',way==='side');el('compareNote').textContent=way==='diff'?'黑色代表畫面相同':'';pairZoom.refresh();
+ }
+ ways.onclick=e=>{const b=e.target.closest('button');if(b)look(b.value);};
+ d.onclose=()=>{if(d.open)return;marker++;curtain.show(null);for(const i of images){i.hidden=true;i.removeAttribute('src')}if(focusing?.isConnected)focusing.focus({preventScroll:true});else caret(el('search'),restingPlace());focusing=null;};
+ return async (job, trigger, names)=>{
   if(d.open)return;
-  [el('compareLeft').textContent,el('compareRight').textContent]=names;el('compareRight').dataset.name=names[1];
+  const [was,is]=names??['改之前','改之後'];el('compareLeft').textContent=was;el('compareRight').textContent=is;
   const token=++marker;focusing=trigger;pairZoom.reset();
   audit?.abort();audit=new AbortController();
   status.classList.remove('region-warning');
   for(const i of images)i.hidden=true;
-  status.textContent='載入圖片中…';z.disabled=true;d.showModal();
+  status.textContent='載入圖片中…';z.disabled=true;ways.hidden=true;look('side');d.showModal();
   try{
-   showClear(images[1],job.result);images[0].src=job.reference_url;images[1].src=job.result.url;
+   const clear=clearBefore(job);showClear(images[0],null);showClear(images[1],job.result);images[0].src=job.reference_url;images[1].src=job.result.url;
    await Promise.all(images.map(i=>i.decode()));
    if(marker!==token||!d.open)return;
-   const [a,b]=images;
-   const same=a.naturalWidth===b.naturalWidth&&a.naturalHeight===b.naturalHeight;
-   status.textContent=same?a.naturalWidth+' × '+a.naturalHeight:a.naturalWidth+' × '+a.naturalHeight+' → '+b.naturalWidth+' × '+b.naturalHeight+(Math.abs(a.naturalWidth*b.naturalHeight/(a.naturalHeight*b.naturalWidth)-1)<.01?'':'，尺寸不同，請並排比較。');
-   images.forEach(i=>i.hidden=false);z.disabled=false;pairZoom.refresh();
+   const [a,b]=images,shape=b.naturalWidth/b.naturalHeight;if(clear)showClear(a,{alpha:true,size:[a.naturalWidth,a.naturalHeight]});
+   const same=a.naturalWidth===b.naturalWidth&&a.naturalHeight===b.naturalHeight,alike=noctqCurtain.fits(a.naturalWidth/a.naturalHeight,shape);
+   status.textContent=same?a.naturalWidth+' × '+a.naturalHeight:a.naturalWidth+' × '+a.naturalHeight+' → '+b.naturalWidth+' × '+b.naturalHeight+(alike?'':'，尺寸不同，請並排比較。');
+   images.forEach(i=>i.hidden=false);z.disabled=false;
+   if(alike){ // The line begins in the middle. Side by side and the difference are one press away.
+    ways.hidden=false;look('line');const src=a.currentSrc,key=src+'|'+b.currentSrc;
+    curtain.show({key,whole:src,shape,alpha:clear,cut:!!job.options?.refine,at:.5,now:true,names:[was,is],places:()=>noctqChange.seen(job.id?job:{...job,id:key},a,b)});
+   }
+   pairZoom.refresh();
    if(same&&job.options?.region_mask&&!job.archived_at&&job.status==='done'){
     const sizeText=status.textContent;
     status.textContent=sizeText+' · 核對選區中…';
@@ -3174,6 +3186,14 @@ function initCompare(){
   }catch{if(marker===token&&d.open)status.textContent='其中一張無法載入，請先確認原圖和成品還在。'}
  };
 }
+// Whether the picture before is see-through. Only a picture of the workbench tells that.
+const clearBefore=j=>(j.before??(j.options?.previous&&everyJob().find(x=>x.id===j.options.previous)?.result))?.alpha===true;
+// What the line over a changed picture needs, see curtain.js. null: there is nothing before it.
+function curtainOf(j){
+ if(!j?.id||!j.result||!j.reference_url)return null;const size=j.result.size;
+ return {key:j.id,small:noctqChange.beforeOf(j,640),sharp:viewOf({...j.result,alpha:false,url:j.reference_url,thumb_url:j.reference_thumb_url}),whole:j.reference_url,shape:size?size[0]/size[1]:null,
+  alpha:clearBefore(j),cut:!!j.options?.refine,places:()=>noctqChange.where(j)};
+}
 const openCompare=initCompare();
 const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previewState=el('imagePreviewState');
 // A phone gets a finished picture with as many pixels as its screen has. All of it would be megabytes, and it comes as soon as somebody enlarges it.
@@ -3181,7 +3201,7 @@ const imagePreview=el('imagePreview'),previewPhoto=el('imagePreviewPhoto'),previ
 const viewOf=({url,thumb_url,size,alpha})=>{
  if(!narrow.matches||!finger.matches||!thumb_url||!size||alpha)return url;
  const need=Math.min(screen.width,screen.height*size[0]/size[1])*devicePixelRatio;
- return thumb_url+'?w='+Math.min(2048,Math.ceil(need/200)*200);
+ return thumb_url+(thumb_url.includes('?')?'&w=':'?w=')+Math.min(2048,Math.ceil(need/200)*200);
 };
 const pictureFor=viewOf; // The same for the island, which has a viewOf of its own.
 // Those that were shown last and those beside them stay in the memory of the page, for the browser itself keeps none.
@@ -3210,6 +3230,7 @@ const previewZoom=wireCanvasZoom(previewPhoto.parentElement,previewPhoto,el('pre
  const {whole,size,url}=previewJob?.result??{};if(url&&viewOf(previewJob.result)!==url&&previewPhoto.dataset.whole!==url){previewPhoto.dataset.whole=url;bringIn(previewPhoto,[previewPhoto.currentSrc,viewOf(previewJob.result),url]);}
  if(whole&&!previewJob.wide&&Math.max(previewPhoto.naturalWidth,previewPhoto.naturalHeight)>=2048&&n>(size?previewPhoto.naturalWidth/size[0]:1)){previewJob.wide=true;bringIn(previewPhoto,[previewPhoto.currentSrc,whole]);}
 }});
+const previewCurtain=noctqCurtain.on(previewPhoto.parentElement,previewPhoto,{zoom:previewZoom,changed:off=>noctqChange.pulled(off)});
 let returnToDetails=null,previewTrigger=null,backdropDown=false,previewJob=null,previewList=()=>[],previewKey='';
 const detailsSheet=el('info');
 function showDetails(){
@@ -3296,7 +3317,7 @@ function fillPreview(job,open=()=>{},here=''){
  previewState.hidden=false;previewPhoto.hidden=true;previewPhoto.removeAttribute('src');
  el('imagePreviewTitle').textContent=previewPhoto.alt=job.title??(!result?'這筆任務':job.id?'成品預覽':'底圖預覽');
  showClear(previewPhoto,result);
- previewWiped(result?.url);previewZoom.reset();delete previewPhoto.dataset.whole;
+ previewWiped(result?.url);previewZoom.reset();delete previewPhoto.dataset.whole;previewCurtain.show(curtainOf(job));
  if(job.id)previewCaption(job);window.noctqBatchView?.follow(job);
  if(!result){
   previewProgress(job);open();return;
@@ -3327,9 +3348,9 @@ let heldBefore=false;
  for(const name of ['pointerup','pointercancel'])frame.addEventListener(name,end,true);
  imagePreview.addEventListener('close',end);
 }
-const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();else if(y<0)noctqLarge.group();},{image:previewPhoto,down:true,near:by=>{const j=previewBeside(by*backwards());return j?.result?j:null;}});
+const previewWiped=wireWipe(previewPhoto.parentElement,e=>!heldBefore&&!e.target.closest('button')&&el('previewZoom').value==='fit',(x,y)=>{if(Math.abs(x)>Math.abs(y))turnPreview(wayOf(x)*backwards());else if(y>80)imagePreview.close();else if(y<0)noctqLarge.group();},{image:previewPhoto,along:previewCurtain.layer,down:true,near:by=>{const j=previewBeside(by*backwards());return j?.result?j:null;}});
 imagePreview.addEventListener('keydown',e=>{
- const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(detailsSheet.open||!by||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
+ const by={ArrowLeft:-1,ArrowRight:1}[e.key];if(detailsSheet.open||!by||noctqCurtain.has(e.target)||e.target===el('previewZoom')||el('previewZoom').value!=='fit')return;
  e.preventDefault();e.stopPropagation();turnPreview(by);
 },true);
 // Delete does what the bin does, with its question for a group. The answer that takes one picture has the keyboard then.
@@ -3388,7 +3409,7 @@ imagePreview.addEventListener('pointerdown',e=>{backdropDown=e.target===imagePre
 imagePreview.addEventListener('click',e=>{if(backdropDown&&e.target===imagePreview)imagePreview.close();backdropDown=false;});
 imagePreview.addEventListener('close',()=>{
  if(imagePreview.open)return;
- renderReel();endOffer();detailsSheet.close();bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;
+ renderReel();endOffer();detailsSheet.close();previewCurtain.show(null);bringIn(previewPhoto,[]);previewZoom.reset();previewPhoto.removeAttribute('src');previewPhoto.hidden=true;
  const trigger=previewTrigger;previewTrigger=null;
  if(returnToDetails){const back=returnToDetails;returnToDetails=null;back();return;}
  stayWith(previewJob?.id);
@@ -4185,12 +4206,13 @@ function lies(img){
 // What one finger does on a picture that is not enlarged: a wipe turns to the next one, and a touch opens it. A second finger enlarges, so it ends both.
 // near: the picture on that side, or null. It comes in beside the one that goes. Where there is none, the picture gives way a little and comes back.
 const calm=matchMedia('(prefers-reduced-motion:reduce)'),smallOf=j=>!j.result.alpha&&j.result.thumb_url&&j.id?j.result.thumb_url+'?w=640':j.result.url;
-// ground: where a finger may start, when that is more than the picture itself.
+// ground: where a finger may start, when that is more than the picture itself. along: what lies on the picture and goes with it.
 // A wipe to the right goes on to the next picture, and it comes in from the left. The arrow keys and buttons keep their sides.
 const wayOf=x=>x>0?1:-1; // The lists of pictures begin with the newest. So a stroke to the right goes back in time.
-function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,ground=box}={}){
+function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,ground=box,along=null}={}){
  const GAP=spacing('s4'),warm=[];
  let from=null,side=0,next=null,cover=null,land=null; // cover: the picture that came in lies on its place until the place shows it itself. land: ends the way of the last wipe at once.
+ const shift=to=>{here().style.translate=to;if(along)along.style.translate=cover?'':to;},goes=()=>along&&!cover?[image,along]:[here()];
  const here=()=>cover??image,moved=e=>[e.clientX-from.x,e.clientY-from.y];
  const layer=j=>{const x=document.createElement('img');x.dataset.of=j.result.url;x.className='slide';x.alt='';x.draggable=false;if(j.result.size)showClear(x,j.result);x.src=smallOf(j);box.append(x);return x;};
  const ready=()=>{if(near)for(const by of [1,-1]){const j=near(by);if(j){const x=new Image();x.src=smallOf(j);warm.push(x);}}warm.splice(0,warm.length-4);};
@@ -4199,15 +4221,15 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
  const glide=(node,to,ms)=>node.animate([{translate:getComputedStyle(node).translate},{translate:to}],{duration:calm.matches?0:ms,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
  function back(){
   const away=next,at=here();next=null;side=0;if(!at)return;
-  if(at.style.translate){const w=box.clientWidth+GAP,x=parseFloat(at.style.translate)||0,ways=[glide(at,'0px',160)];if(away)ways.push(glide(away,(x<0?w:-w)+'px',160));at.style.translate='';Promise.all(ways.map(a=>a.finished)).catch(()=>{}).then(()=>{ways[0].cancel();away?.remove();uncover();});}
+  if(at.style.translate){const w=box.clientWidth+GAP,x=parseFloat(at.style.translate)||0,own=goes().map(n=>glide(n,'0px',160)),ways=[...own];if(away)ways.push(glide(away,(x<0?w:-w)+'px',160));shift('');Promise.all(ways.map(a=>a.finished)).catch(()=>{}).then(()=>{for(const a of own)a.cancel();away?.remove();uncover();});}
   else{away?.remove();uncover();}
  }
  function slide(at){
-  const by=side,goes=here(),comes=next,w=box.clientWidth+GAP,ways=[glide(goes,by*w+'px',200),glide(comes,'0px',200)];next=null;side=0;
+  const by=side,gone=here(),comes=next,w=box.clientWidth+GAP,ways=[...goes().map(n=>glide(n,by*w+'px',200)),glide(comes,'0px',200)];next=null;side=0;
   let done=false;
   land=()=>{
    if(done)return;done=true;land=null;for(const a of ways)a.cancel();
-   goes.style.translate='';comes.style.translate='';if(goes!==image)goes.remove();cover=comes;turn(...at);ready();uncover();
+   shift('');comes.style.translate='';if(gone!==image)gone.remove();cover=comes;turn(...at);ready();uncover();
   };
   Promise.all(ways.map(a=>a.finished)).then(()=>land?.(),()=>{});
  }
@@ -4219,9 +4241,9 @@ function wireWipe(box,free,turn,{image=null,down=false,touch=null,near=null,grou
  ground.addEventListener('pointermove',e=>{
   if(!from||!image||!e.isPrimary)return;
   const [x,y]=moved(e);
-  if(Math.abs(x)<Math.abs(y)){next?.remove();next=null;side=0;here().style.translate=down?'0 '+Math.max(0,y)+'px':'';return;}
+  if(Math.abs(x)<Math.abs(y)){next?.remove();next=null;side=0;shift(down?'0 '+Math.max(0,y)+'px':'');return;}
   const by=wayOf(x);if(by!==side){next?.remove();side=by;const j=near?.(by);next=j?layer(j):null;}
-  const to=next||!near?x:x*.25;here().style.translate=to+'px';if(next)next.style.translate=to-by*(box.clientWidth+GAP)+'px';
+  const to=next||!near?x:x*.25;shift(to+'px');if(next)next.style.translate=to-by*(box.clientWidth+GAP)+'px';
  });
  ground.addEventListener('pointerup',e=>{
   const at=from&&e.isPrimary&&free(e)?moved(e):null,quick=from&&e.timeStamp-from.t<260;from=null;if(!at)return back();
@@ -4268,6 +4290,7 @@ async function compareVisible(base,output,stillSelected,small=null){
 function createStudio(){
  const desktop=el('desktop'),history=el('history'),glow=el('glowImage');
  const frame=el('canvasFrame'),photo=el('canvasPhoto'),zoom=wireCanvasZoom(frame,photo,el('canvasZoom'),[],{away:()=>narrow.matches,size:()=>reduced()?shownOne()?.size:null,grown:()=>void whole()});
+ const curtain=noctqCurtain.on(frame,photo,{zoom});
  // of: the picture that stands on the canvas. A phone may show it with fewer pixels, see viewOf().
  const shownOne=()=>resultView?job?.result:job?null:slots[0]?.result,reduced=()=>!!photo.dataset.of&&photo.getAttribute('src')!==photo.dataset.of,trueSize=()=>reduced()&&shownOne()?.size||[photo.naturalWidth,photo.naturalHeight];
  // Enlarged it is the picture itself. The smaller one stays until all of that has come.
@@ -4491,17 +4514,17 @@ function createStudio(){
  {const ends=new ResizeObserver(tellOn);for(const e of [desktop,...desktop.children,...el('stage').children])ends.observe(e);}
  let peeked=false; // The picture before was looked at: this touch does nothing else.
  // A finger may also start on the words below the picture, where the thumb is.
- const wiped=wireWipe(frame,e=>(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&el('canvasZoom').value==='fit',(x,y)=>{
+ const wiped=wireWipe(frame,e=>!noctqCurtain.has(e.target)&&(frame.contains(e.target)||e.target===desktop||!onWall()&&!making&&!!e.target.closest('#canvasSurface,#canvasToolbar,#said,#about')&&!e.target.closest('#aboutMates,.sheet'))&&!peeked&&cells.hidden&&(!photo.hidden||!!frame.querySelector('.slide'))&&el('canvasZoom').value==='fit',(x,y)=>{
   if(Math.abs(x)>Math.abs(y))return turnTo(wayOf(x));
   // Upwards goes on below the picture, as everywhere, and the browser does that itself, see goesOn(). Where all of it is on the screen, a wipe opens the group.
   if(y<0&&!goesOn()&&resultView&&groupAll(familyOf(job),placeOf(job))>1)window.noctqGroup.open(job.id,frame);
- },{image:photo,near:beside,touch:()=>el('canvasLarge').click(),ground:desktop});
+ },{image:photo,along:curtain.layer,near:beside,touch:()=>el('canvasLarge').click(),ground:desktop});
  // Held down, a changed picture shows what it was before. Let go, and it is itself again.
  {
   const peek=el('beforePeek');let wait=0,at=null;
   const end=()=>{clearTimeout(wait);at=null;peek.hidden=true;};
   frame.addEventListener('pointerdown',e=>{
-   end();peeked=false;if(!e.isPrimary||e.button||!resultView||!job.reference_url||making||el('canvasZoom').value!=='fit')return;
+   end();peeked=false;if(!e.isPrimary||e.button||noctqCurtain.has(e.target)||!resultView||!job.reference_url||making||el('canvasZoom').value!=='fit')return;
    const src=job.reference_url;at=[e.clientX,e.clientY];
    wait=setTimeout(()=>{const img=peek.firstElementChild;if(img.getAttribute('src')!==src)img.src=src;peek.hidden=false;peeked=true;},320);
   },true);
@@ -4672,7 +4695,7 @@ function createStudio(){
   if(pair!==checkedPair){
    checkedPair=pair;el('weakEdit').hidden=true;
    // The check of the server may have said it already. Then only the way to see it is left to say.
-   el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'請用「對照」確認改動。';
+   el('weakEdit').textContent=(job?.result?.checks?.items?.some?.(x=>x?.code==='unchanged')?'':'前後畫面差異很小，')+'拉圖上的圓鈕，可以看改之前。';
    if(pair&&!job.options?.refine&&!job.result.alpha)void compareVisible(base,output,()=>checkedPair===pair,job.reference_thumb_url&&job.result.thumb_url?[job.reference_thumb_url+'&w=640',job.result.thumb_url+'?w=640']:null).catch(()=>{});
   }
   maskState();about.show(job&&(resultView||!output)?job:null);
@@ -4695,7 +4718,7 @@ function createStudio(){
   el('deedMake').hidden=el('extendDeed').hidden=!local;
   el('canvasLarge').hidden=!src;
   el('bigDrop').title=related>1?groupToTrash(related):'移到垃圾桶';el('bigDrop').ariaLabel=related>1?allToTrash(related):'移到垃圾桶';
-  wiped(src);
+  wiped(src);curtain.show(resultView&&!making&&!home&&!onWall()?curtainOf(job):null);
   const view=src&&shownOne()?viewOf(shownOne()):src;
   if(src&&photo.dataset.of===src&&!photo.hidden){if(reduced()&&photo.getAttribute('src')!==view)photo.src=view;return;}
   el('canvasSize').textContent='';photo.hidden=true;
@@ -6818,56 +6841,6 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   byId('drawPaint')?.addEventListener('click',schedule);byId('drawErase')?.addEventListener('click',schedule);
   dialog.addEventListener('close',hide);window.addEventListener('blur',hide);
  }
- // The existing side-by-side comparison remains available. An optional wipe is
- // shown only when both decoded images have exactly matching pixel dimensions.
- const compare=byId('compareDialog'),before=byId('compareBefore'),after=byId('compareAfter');
- const track=after?.closest('.compare-track'),tools=compare?.querySelector('.compare-tools');
- if(compare&&before&&after&&track&&tools){
-  const overlay=document.createElement('div');overlay.className='v154-wipe';overlay.setAttribute('aria-hidden','true');
-  const image=document.createElement('img');image.alt='';image.draggable=false;overlay.append(image);track.append(overlay);
-  const box=document.createElement('div');box.className='v154-compare-controls';
-  const label=document.createElement('label');label.textContent='重疊滑桿';
-  const slider=document.createElement('input');slider.type='range';slider.min='0';slider.max='100';slider.value='0';slider.setAttribute('aria-label','重疊比較，向右露出更多左邊的圖');label.append(slider);
-  const hold=document.createElement('button');hold.type='button';hold.textContent='按住看左邊的圖';hold.setAttribute('aria-label','按住暫看左邊的圖，放開回到滑桿位置');
-  const notice=document.createElement('span');notice.className='quiet v154-compare-note';notice.setAttribute('role','status');
-  const diff=document.createElement('button');diff.type='button';diff.textContent='差異圖';diff.setAttribute('aria-pressed','false');
-  function difference(on){
-   overlay.classList.toggle('diff-mode',on);diff.setAttribute('aria-pressed',String(on));
-   slider.disabled=hold.disabled=!active||on;
-   paint();
-  }
-  diff.onclick=()=>{difference(!overlay.classList.contains('diff-mode'));sync()};
-  box.append(label,hold,diff,notice);tools.after(box);
-  addEventListener('resize',()=>{if(compare.open)sync();}); // a phone that is turned puts them side by side
-  let active=false,held=false,pointer=null;
-  const side=()=>before.closest('figure').offsetTop===after.closest('figure').offsetTop?'左邊':'上面'; // a phone puts one below the other
-  const caption=byId('compareRight'),left=byId('compareLeft');
-  function paint(){
-   const mix=active&&!overlay.classList.contains('diff-mode'),own=caption.dataset.name??'',text=!active?own:!mix?'差異圖':held||slider.value==='100'?left.textContent:slider.value==='0'?own:left.textContent+'｜'+own;
-   if(caption.textContent!==text)caption.textContent=text;
-   overlay.style.clipPath=`inset(0 ${100-(held||overlay.classList.contains('diff-mode')?100:Number(slider.value))}% 0 0)`;}
-  function release(){held=false;pointer=null;paint();}
-  function sync(){
-   const ready=compare.open&&!before.hidden&&!after.hidden&&before.complete&&after.complete&&before.naturalWidth>0&&after.naturalWidth>0;
-   active=ready&&Math.abs(before.naturalWidth*after.naturalHeight/(before.naturalHeight*after.naturalWidth)-1)<.01;
-   box.hidden=!active;hold.textContent='按住看'+side()+'的圖';diff.disabled=!active;difference(active&&overlay.classList.contains('diff-mode'));overlay.hidden=!active;
-   const text=!active?'':overlay.classList.contains('diff-mode')?'黑色代表畫面相同，僅供視覺比對':'往右拖會蓋上'+side()+'的圖，按住可以暫看';
-   if(notice.textContent!==text)notice.textContent=text;
-   if(!active){release();return;}
-   const src=before.currentSrc||before.src;if(image.src!==src)image.src=src;
-   image.style.transform=after.style.transform;image.style.transformOrigin=after.style.transformOrigin||'center center';paint();
-  }
-  slider.addEventListener('input',paint);
-  hold.addEventListener('pointerdown',e=>{if(!active||e.button!==0||!e.isPrimary)return;e.preventDefault();pointer=e.pointerId;hold.setPointerCapture(pointer);held=true;paint();});
-  hold.addEventListener('pointerup',e=>{if(e.pointerId===pointer)release();});
-  hold.addEventListener('pointercancel',release);hold.addEventListener('lostpointercapture',release);hold.addEventListener('blur',release);
-  hold.addEventListener('keydown',e=>{if(active&&(e.key===' '||e.key==='Enter')){e.preventDefault();held=true;paint();}});
-  hold.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();release();}});
-  window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
-  compare.addEventListener('close',()=>{release();slider.value='0';sync();});
-  for(const img of [before,after]){img.addEventListener('load',sync);img.addEventListener('error',sync);new MutationObserver(all=>{if(all.every(m=>m.attributeName==='style'))image.style.transform=after.style.transform;else sync();}).observe(img,{attributes:true,attributeFilter:['src','hidden','style']});}
-  new MutationObserver(sync).observe(compare,{attributes:true,attributeFilter:['open']});sync();
- }
 })();
 
 ;
@@ -7142,7 +7115,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  }
  // Where a picture lies counts only while the group lies in several folders.
  const calledIn=(j,ids,far)=>{const at=placeOf(j)===versionPlace?ids:idsAt(placeOf(j));return (!series&&far?(noctqFolders.name(j)||'成品')+' · ':'')+nameOf(j.id,at);};
- const beside=(a,b,trigger)=>{const ids=everyId(),far=placeOf(a)!==placeOf(b);openCompare({reference_url:a.result.url,result:b.result},trigger,[calledIn(a,ids,far),calledIn(b,ids,far)]);};
+ const beside=(a,b,trigger)=>{const ids=everyId(),far=placeOf(a)!==placeOf(b);openCompare({reference_url:a.result.url,before:a.result,result:b.result},trigger,[calledIn(a,ids,far),calledIn(b,ids,far)]);};
  // One after the other, or the browser takes only some of them.
  async function saveAll(list){for(const j of list){downloadPng(j.result).click();await new Promise(ok=>setTimeout(ok,250))}}
  const plainOf=ids=>{const able=ids.filter(pickable),plain=able.filter(id=>!starred(id));return plain.length?plain:able;}; // 全選 leaves the favourites out, as long as there are others.

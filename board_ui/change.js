@@ -66,11 +66,11 @@ function around(p,shape=1,least=.17){
  let w=Math.max(p.w*1.3,least),h=Math.max(p.h*1.3,least);if(w/h<shape)w=h*shape;else h=w/shape;
  w=Math.min(1,w);h=Math.min(1,h);return {x:Math.max(0,Math.min(1-w,p.x+p.w/2-w/2)),y:Math.max(0,Math.min(1-h,p.y+p.h/2-h/2)),w,h};
 }
-// What the pair shows: the largest place, with the others as long as all of it stays large enough to be seen. rest: how many it leaves out.
+// What the pair shows: the largest place, with the others as long as all of it stays large enough to be seen. rest: how many it leaves out, left: these.
 function together(places,most=.25){
- let box=places[0],rest=0;
- for(const p of places.slice(1)){const x=Math.min(box.x,p.x),y=Math.min(box.y,p.y),both={x,y,w:Math.max(box.x+box.w,p.x+p.w)-x,h:Math.max(box.y+box.h,p.y+p.h)-y};if(both.w*both.h<=Math.max(most,box.w*box.h*1.25))box=both;else rest++;}
- return {box,rest};
+ let box=places[0];const left=[];
+ for(const p of places.slice(1)){const x=Math.min(box.x,p.x),y=Math.min(box.y,p.y),both={x,y,w:Math.max(box.x+box.w,p.x+p.w)-x,h:Math.max(box.y+box.h,p.y+p.h)-y};if(both.w*both.h<=Math.max(most,box.w*box.h*1.25))box=both;else left.push(p);}
+ return {box,rest:left.length,left};
 }
 // The part of a picture that fills a frame of W to H and holds all of q. shape: of the picture. In parts of the picture again.
 function partFor(q,W,H,shape){
@@ -222,6 +222,8 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
    return answers.get(j.id);
   });
  }
+ // The same for whoever has no pictures at hand yet. null: they cannot be read.
+ const where=j=>answers.has(j.id)?Promise.resolve(answers.get(j.id)):Promise.all([load(beforeOf(j)),load(afterOf(j))]).then(([a,b])=>seen(j,a,b),()=>null);
  // ---- a part of a picture in a small frame
  function cut(sheet,img,q,W,H){
   const dense=devicePixelRatio||1,w=Math.round(W*dense),h=Math.round(H*dense),p=partFor(q,W,H,img.naturalWidth/img.naturalHeight);
@@ -251,18 +253,24 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  let shown=null,key='',lights=0,pinned=false;
  const node=id=>document.getElementById(id);
  // The place that changed, and all else darker. It takes no touch and goes by itself.
- function light(){
+ function light(place=shown?.box){
   dark();const lit=node('previewLit'),frame=lit.parentElement,j=shown?.j;
-  if(!shown?.box||!j||j.id!==previewJob?.id||pinned||node('previewZoom').value!=='fit'||previewPhoto.hidden||!previewPhoto.naturalWidth)return;
-  const p=lies(previewPhoto),r=frame.getBoundingClientRect(),b=shown.box,x=p.x-p.w/2+(b.x-.01)*p.w,y=p.y-p.h/2+(b.y-.01)*p.h;
+  if(!place||!j||j.id!==previewJob?.id||pinned||node('previewZoom').value!=='fit'||previewPhoto.hidden||!previewPhoto.naturalWidth)return;
+  const p=lies(previewPhoto),r=frame.getBoundingClientRect(),b=place,x=p.x-p.w/2+(b.x-.01)*p.w,y=p.y-p.h/2+(b.y-.01)*p.h;
   Object.assign(lit.style,{left:x-r.left-frame.clientLeft+'px',top:y-r.top-frame.clientTop+'px',width:(b.w+.02)*p.w+'px',height:(b.h+.02)*p.h+'px'});
   lit.hidden=false;lit.classList.add('on');lights=setTimeout(()=>{lit.classList.remove('on');lights=setTimeout(dark,220);},1200);
  }
  function dark(){clearTimeout(lights);const lit=node('previewLit');lit.hidden=true;lit.classList.remove('on');}
+ // To the picture before at this place, with the line over the picture in the middle of it. Without a line all of the picture before lies over it.
+ function bring(place){
+  if(!previewCurtain.ready())return before(true);
+  dark();if(node('previewZoom').value!=='fit')previewZoom.reset();previewCurtain.go(place?place.x+place.w/2:.5);
+ }
+ const pressed=was=>{node('previewWas').setAttribute('aria-pressed',String(was));node('previewNow').setAttribute('aria-pressed',String(!was));};
  function before(on){
   pinned=on&&!!previewJob?.reference_url;dark();const img=node('previewBefore');
   if(pinned){if(node('previewZoom').value!=='fit')previewZoom.reset();img.src=previewJob.reference_url;}img.hidden=!pinned;
-  node('previewWas').setAttribute('aria-pressed',String(pinned));node('previewNow').setAttribute('aria-pressed',String(!pinned));
+  pressed(pinned||previewCurtain.off());
  }
  // to: the picture opened now, and not only its row came anew. lit: show the place as soon as it is known.
  function show(j,{lit=false}={}){
@@ -285,8 +293,10 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
   if(!drawn){for(const id of ['previewWas','previewNow'])node(id).querySelector('canvas')?.remove();return;}
   const two=pair(j,72);for(const [id,c] of [['previewWas',two.was],['previewNow',two.is]]){node(id).querySelector('canvas')?.remove();node(id).prepend(c);}
   void two.now.then(found=>{
-   if(shown!==mine||!found)return;const words=SAYS[found.kind],{box:place,rest}=found.kind==='places'?together(found.places):{};mine.box=place??null;
-   const say=words||[rest&&'另外 '+rest+' 處也不同',found.tone&&'整張的色調或明暗也變了'].filter(Boolean).join('，');if(say){const s=document.createElement('span');s.className='told-kind';s.textContent=say;box.append(s);box.hidden=false;steady();}
+   if(shown!==mine||!found)return;const words=SAYS[found.kind],{box:place,rest,left}=found.kind==='places'?together(found.places):{};mine.box=place??null;let nth=-1;
+   const say=words||[rest&&'另外 '+rest+' 處也不同',found.tone&&'整張的色調或明暗也變了'].filter(Boolean).join('，');if(say){
+    // A press goes to these places, one after the other.
+    const s=rest?btn(say,()=>{const at=left[nth=(nth+1)%left.length];if(previewCurtain.ready())bring(at);else{before(false);light(at);}},'text-action told-kind'):document.createElement('span');if(!rest){s.className='told-kind';s.textContent=say;}box.append(s);box.hidden=false;steady();}
    if(lit&&imagePreview.open)light();
   });
  }
@@ -301,7 +311,7 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  }
  function wire(){
   addEventListener('resize',()=>{if(imagePreview.open)steady();});
-  node('previewWas').onclick=()=>before(true);node('previewNow').onclick=()=>{before(false);light();};
+  node('previewWas').onclick=()=>bring(shown?.box);node('previewNow').onclick=()=>{previewCurtain.rest();before(false);light();};
   imagePreview.addEventListener('pointerdown',e=>{if(!e.target.closest('#previewNow'))dark();},true);
   imagePreview.addEventListener('close',()=>{if(imagePreview.open)return;shown=null;key='';pinned=false;dark();});
   // V shows the picture before for as long as it is held, as in the window that marks a place.
@@ -311,6 +321,6 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
   const up=()=>{if(held){held=false;before(false);}};imagePreview.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='v')up();});addEventListener('blur',up);
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
- return Object.freeze({of,fromOf,seen,pair,show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
+ return Object.freeze({of,fromOf,seen,where,pair,pulled:off=>pressed(off||pinned),show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
   differenceOf,around,together,partFor,factsOf,factWords,tight,sharedOf,factShort,stepsIn,fromWords,numberOf,ownEach,refined:j=>!!j.options?.refine,SAYS});
 })();
