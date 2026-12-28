@@ -4195,7 +4195,7 @@ const flows = {
     await p.hover('#jobs .job:nth-child(2)'); await p.click('#jobs .job:nth-child(2) .into-folder'); await p.until(open); assert.equal(await p.run(shown('.folder-scope')), false, 'one picture has nothing to choose'); await tile('風景'); await says(names, ['in the snow', 'a green teapot']); await says(shelf, ['成品 4', '風景 2']);
     // Several at once, into a folder that is made for them.
     await p.click('#manage'); await says(names, ['in the snow', 'a green teapot'], 'a group is chosen as one'); await p.click('.filters .stack-switch'); await says(names, ['in the snow', 'at night', 'with a basket', 'a green teapot'], 'every picture can be chosen'); await p.click('#jobs .job .preview'); await p.click('#selectVisible'); await tidy('several are chosen'); await phones('several are chosen'); await shot('several'); await p.click('#bulkFolder'); await p.until(open); await p.type('#folderName', '挑過的'); await enter(); await says(names, []); await says(shelf, ['成品 0', '挑過的 4', '風景 2']); await p.click('.filters .stack-switch');
-    assert.equal(await p.run(text('#jobs .empty')), '圖都收進資料夾了。新畫的圖會出現在這裡。'); await tidy('nothing left'); await shot('library-empty'); assert.equal(await p.run(`document.querySelectorAll('#homeRow img').length`), 0);
+    assert.equal(await p.run(text('#jobs .empty')), '圖都收進資料夾了新畫的圖會出現在這裡。'); await tidy('nothing left'); await shot('library-empty'); assert.equal(await p.run(`document.querySelectorAll('#homeRow img').length`), 0);
     // A search among the finished ones finds what lies in a folder, and says where.
     const found = `[...document.querySelectorAll('#jobs .job')].map(j=>(j.querySelector('.job-place')?.textContent??'')+': '+data.jobs.find(x=>'job-'+x.id===j.id)?.prompt.split('，')[0])`;
     await p.type('#search', 'a'); await p.until(`document.querySelectorAll('#jobs .job').length>3`); await p.type('#search', 'lighthouse'); await says(found, ['風景: a yellow lighthouse']); await tidy('found in a folder'); await phones('found in a folder'); await shot('search');
@@ -4210,7 +4210,7 @@ const flows = {
     // Into the trash from a folder, and back into it.
     await p.hover('#jobs .job'); await p.click('#jobs .job .archive-row'); await says(names, ['a yellow lighthouse']); await p.click('#undoArchive'); await says(names, ['a blue bicycle', 'a yellow lighthouse'], 'back in its folder'); assert.equal(await p.run(`data.jobs.filter(j=>!j.folder).length`), 0);
     // An empty folder says how pictures get there.
-    await p.click('#foldersOpen'); await p.until(open); await tidy('all folders'); await shot('window-look'); await p.type('#folderName', '空的'); await enter(); await says(`document.querySelector('.places [aria-pressed=true] .folder-name').textContent`, '空的'); assert.match(await p.run(text('#jobs .empty')), /^這裡還沒有圖。看圖時按下面的資料夾圖示/); await tidy('an empty folder'); await phones('an empty folder'); await shot('folder-empty');
+    await p.click('#foldersOpen'); await p.until(open); await tidy('all folders'); await shot('window-look'); await p.type('#folderName', '空的'); await enter(); await says(`document.querySelector('.places [aria-pressed=true] .folder-name').textContent`, '空的'); assert.match(await p.run(text('#jobs .empty')), /^這裡還沒有圖看圖時按下面的資料夾圖示/); await tidy('an empty folder'); await phones('an empty folder'); await shot('folder-empty');
     // A second page sees the same, and what is moved there is moved here.
     const q = person(await browser.page(1366, 768)); await q.go(HOME); await q.click('#historyToggle'); await q.until(`JSON.stringify(${shelf})===${JSON.stringify(JSON.stringify(['成品 0', '空的 0', '挑過的 4', '山與海 2']))}`, 'the same folders there'); const mine = await at('挑過的'); await p.send('Page.bringToFront');
     await go('挑過的'); await says(names, ['in the snow', 'a green teapot']);
@@ -6536,7 +6536,7 @@ const flows = {
     put('base.txt', '一位少年，棕色短髮。'); put('修正.json', {'base.png': {from: '一位少年，視線看向左下方，黑色短髮。', to: '一位少年，棕色短髮。', changes: [['視線看向左下方', ''], ['黑色短髮', '棕色短髮']]}});
     await shut(); await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(`${fixed}.firstChild.textContent==='模型改了 2 處。視線拿掉了，請自己補'`);
     await change(words(0), '一位少年，雙眼看向前方，棕色短髮。'); await p.until(`${fixed}.firstChild.textContent==='模型改了 2 處'`, 'it is there now'); await change(words(0), told);
-    assert.equal(await p.run(`document.querySelector('#trainFix').closest('.row').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
+    assert.equal(await p.run(`document.querySelector('#trainFix').closest('.on-off').querySelector('.tip').checkVisibility()`), true, 'the switch is explained');
     // The person may change the list. Without words it is the one of the model again.
     await change(list, '髮色，鞋子'); await change(`document.querySelector('#trainWish')`, '別的要求'); await p.until(`fetch('/api/training/'+encodeURIComponent('厚塗人物')).then(r=>r.json()).then(x=>x.settings['描述方向']==='別的要求'&&x.points==='髮色，鞋子')`, 'it stays with another wish');
     await change(`document.querySelector('#trainWish')`, '衣服要寫材質'); await change(list, ''); await p.until(`${list}.value==='髮色，髮型，視線方向，衣服材質'`, 'the list of the model is back');
@@ -7465,7 +7465,7 @@ const flows = {
       if(window.lacks&&at.endsWith('/needs'))return Response.json({needs:window.lacks});
       const a=await real(u,...r);if(!at.endsWith('/api/training/厚塗人物')||!a.ok)return a;return Response.json({...await a.json(),next:'train',rest:window.rest,...window.other});};})()`);
     await p.click('#artMenu summary'); await p.click('#trainOpen'); await p.until(shown('#trainOnward'), 'it can go on');
-    assert.deepEqual([await read('#trainOnward'), (await read('#trainGo')).slice(0, 4), await p.run(`document.querySelector('#trainGo').className`)], ['從第 420 步接著練 · 約 31 分鐘', '重新訓練', 'text-action']);
+    assert.deepEqual([await read('#trainOnward'), (await read('#trainGo')).slice(0, 4), await p.run(`document.querySelector('#trainGo').className`)], ['從第 420 步接著練 · 約 31 分鐘', '重新訓練', 'text-action button']);
     assert.match(await read('#trainNote'), /^上次練到第 420 .+ 1000 步。接著練，前面的不用重來。$/); await tidy('a training that was cut off'); await look('rest');
     await p.size(390, 844); await tidy('going on, on a phone'); await look('rest-phone'); await p.size(1366, 768);
     // Another training is going on. Nobody looks then, so nothing is promised here.
@@ -8176,7 +8176,7 @@ const flows = {
     await p.click('#artMenu summary'); await p.click('#styleOpen'); await weights('own style');
     assert.ok(await contrast(await color('#recipeMissing'), 'var(--raised)') >= 9.9, 'an explanation can be read'); assert.equal(await color('.foot'), dim);
     assert.ok(await contrast(await p.run(`getComputedStyle(document.querySelector('#recipeName'),'::placeholder').color`), 'var(--raised)') >= 7.2, 'and so can the hint in an empty field');
-    assert.deepEqual([await color('#styleImport'), await p.run(`getComputedStyle(document.querySelector('#styleImport')).textDecorationLine`)], [plain, 'underline'], 'words to press have a line below them'); assert.equal(await p.run(`getComputedStyle(document.querySelector('.foot')).textDecorationLine`), 'none', 'an explanation has none'); await p.click('#styleClose');
+    assert.deepEqual([await color('#styleImport'), await p.run(`getComputedStyle(document.querySelector('#styleImport')).textDecorationLine`)], [plain, 'none'], 'a secondary action is a button without a line below it'); assert.equal(await p.run(`getComputedStyle(document.querySelector('.foot')).textDecorationLine`), 'none', 'an explanation has none'); await p.click('#styleClose');
     await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#insight')); await p.type('#prompt', '生成一張類似的圖'); await p.until(shown('#editHint'));
     assert.equal(await color('#editHint'), dim, 'a hint that cannot be pressed does not look like it');
     const menus = ['#exampleMenu', '#regionPanel', '#insight', '#deeds'], arrows = () => p.run(`${JSON.stringify(menus)}.map(m=>getComputedStyle(document.querySelector(m+'>summary'),'::after')).map(s=>s.content!=='none'&&s.display!=='none')`);

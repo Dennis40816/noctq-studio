@@ -83,6 +83,26 @@ Three more rules keep the main page usable. The page tests check the first two o
 - Nothing that can be pressed is covered, cut or smaller than 36 px. See `SMALL` and `OVERLAPS` in `tests/page/phones.mjs`.
 - A box that scrolls up and down has `touch-action: pan-y pinch-zoom` when a sideways swipe does something there. Without it the browser takes the swipe and goes back a page.
 
+## Shared parts of the windows
+
+`board_ui/parts.css` holds what the windows are made of. A window names the part
+and does not draw it again.
+
+| Part | Class | Use it for |
+| --- | --- | --- |
+| Card of settings | `.rows` with `.line` | One thing on each line: its name at the left, its value at the right |
+| Text in a card | `.rows > .field` | A field without a box of its own |
+| Switch | `.on-off` with `input.toggle` | One thing that is on or off |
+| Tick | `input[type=checkbox]` without `toggle` | Some out of a list |
+| Fold | `details.more`, `details.fold` | One line, or a part of a page, that opens |
+| Quiet button | `.text-action.button` | What can be done besides the main thing |
+| Empty place | `.empty` | A sign, what it means, and one button that helps |
+| Reading | `.blanks` | Grey blocks while a list is read |
+
+A window begins with its name, and its × is at the right of the name.
+`tests/parts.test.cjs` checks the switch, the fold and the head of every window.
+A window that has to be different is named there with the reason.
+
 ## 測試
 
 以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。

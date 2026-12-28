@@ -37,7 +37,7 @@ h3{font:600 14px/1.4 var(--face);color:var(--dim)}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}
 /* Three weights: 400 explains, 450 is read or pressed, 600 names something. Noto Sans TC draws 500 and 550 like 450. */
-strong,b,.field label,.with-tip>:is(label,span),.recipe>label,.sheet>label,.counts label,.prompt-option,.pic-choice>label,:is(#trainWriting>.row,#trainCutRow .row,#artFields,#recipeFields,#recipeAssist) label{font-weight:600}
+strong,b,.field label,.with-tip>:is(label,span),.recipe>label,.sheet>label,.counts label,.prompt-option,.pic-choice>label,:is(#trainCutRow .row,#artFields,#recipeFields,#recipeAssist) label{font-weight:600}
 input,select,textarea,output{font-weight:450}
 small,.quiet,.hello p,.talk-hello p,#talkCardText,.talk-note,.talk-wait span,.foot,::placeholder{font-weight:400}
 button,summary,label,select{-webkit-tap-highlight-color:transparent}
@@ -222,7 +222,6 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 #maskAdvice{color:var(--warn)}
 .style-adopted{color:var(--dim)}
 .style-adopted textarea{margin-top:var(--s2)}
-.style-adopted summary{cursor:pointer}
 .opt{display:inline-flex;align-items:center;min-width:0}
 #regionPanel .opt{gap:var(--s2)}
 .own-size{gap:var(--s2);color:var(--faint)}.own-size[hidden]{display:none}
@@ -298,7 +297,6 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .attach-tools{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-left:0}
 .v154-roles{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:0 var(--s2);font-size:14px;color:var(--dim)}
 .v154-roles label{display:flex;align-items:center;gap:var(--s2)}
-.v154-role-preview summary{cursor:pointer}
 .v154-role-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:20dvh;overflow:auto;margin:var(--s2) 0 0}
 
 .tile:focus-visible{opacity:1;outline-offset:-3px}
@@ -411,10 +409,6 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 .facts dd{min-width:0;overflow-wrap:anywhere}
 #infoTimings{white-space:pre-wrap;font-size:14px}
 .info-actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
-/* What only some people need waits behind one line. */
-.more>summary{cursor:pointer;color:var(--dim)}
-.more>summary:hover{color:var(--text)}
-.more[open]::details-content{display:grid;gap:var(--s2);padding-top:var(--s2)}
 #infoExtra>:is(.button,.batch-source-line){width:100%}
 #infoExtra>.button{justify-content:flex-start;background:none;padding:0}
 #infoExtra>.button:hover{background:var(--hover)}
@@ -459,8 +453,6 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 #diagnoseWords:not([hidden]){flex:0 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:thin;border-radius:12px;background:var(--night)}
 #diagnoseText{margin:0;padding:var(--s4);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7}
 .diagnose-foot{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
-#diagnoseRulesRow:not([hidden]){display:flex;align-items:center;gap:var(--s2);min-height:var(--control);font-size:14px}
-#diagnoseRulesRow input{margin:0}
 #diagnoseSize:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 #diagnoseNote{width:100%;min-height:var(--control);max-height:22dvh;field-sizing:content;resize:none;padding:var(--s2) var(--in);border:0;border-radius:14px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair);font-size:16px;line-height:1.6}
 /* Who answers, in one quiet line above the button that asks. */
@@ -608,7 +600,6 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 #talkPictures{padding:0}
 #talkRoom:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:0;font-size:14px;line-height:1.5;color:var(--dim)}
 #talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:var(--s2)}
-#talkRules label{display:flex;align-items:center;gap:var(--s2)}
 #talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:var(--s2)}
 #talkRule{margin:0;white-space:pre-line;padding:var(--s4);border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
 /* Signs only, so a long name of a model or of a level never pushes one of them out: only the two lists get shorter. */
@@ -673,7 +664,6 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 }
 @media(max-width:359px){.bulk:not([hidden]){padding:0 var(--s1)}#selectedCount>:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 #jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:var(--s2);padding:0 var(--side)}
-.empty{grid-column:1/-1;color:var(--dim);padding:var(--s6) 0;text-align:center}
 .job{position:relative;min-width:0;font-size:14px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--s2)}
 .preview{display:block;width:100%;aspect-ratio:4/3;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--raised2);color:var(--dim)}
 .preview img{width:100%;height:100%;object-fit:cover;display:block;transition:scale .3s}
@@ -722,7 +712,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .language{display:flex;align-items:center;justify-content:space-between;color:var(--dim);gap:var(--s2)}
 #reader{width:min(1380px,94vw)}
 #reader .style-pair p{max-height:calc(88dvh - 190px);overflow:auto}
-.v154-reading summary,.parts155 summary{cursor:pointer;color:var(--dim);font-size:14px}
+.v154-reading summary,.parts155 summary{font-size:14px}
 .v154-reading-row{display:flex;flex-wrap:wrap;gap:var(--s2);font-size:14px}
 .v154-reading-row label{display:flex;align-items:center;gap:var(--s2)}
 .v154-reading-row input{width:100px}
@@ -789,7 +779,7 @@ dialog label:has(>select) select{width:auto}
 .layer-part{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);min-width:0}
 .layer-part+.layer-part{position:relative}
 .layer-part+.layer-part::before{content:"";position:absolute;top:calc(var(--s5)/-2);width:100%;border-top:1px solid var(--hair)}
-:is(.layer-title,.fold>summary>span){font:600 15px/1.4 var(--face);color:var(--dim)}
+.layer-title{font:600 15px/1.4 var(--face);color:var(--dim)}
 :is(.layer-title,.with-tip:has(>.layer-title)){margin:0}
 .layer :is(p,small,.quiet){font-size:14px}
 .layer .under{padding-left:var(--s5)}
@@ -808,14 +798,6 @@ dialog label:has(>select) select{width:auto}
 .effort small{font-size:14px;line-height:1.35;color:var(--dim)}
 #modelTraining{display:grid;gap:var(--s4)}
 #modelFresh{padding-left:calc(var(--purpose) + var(--s2))}
-.fold{border-top:1px solid var(--hair)}
-.fold:last-child{border-bottom:1px solid var(--hair)}
-.fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:48px;list-style:none}
-.fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 var(--s1);border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
-.fold[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
-.fold>summary:hover>span{color:var(--text)}
-.fold>summary>small{margin-left:auto;text-align:right;font-size:14px;color:var(--dim)}
-.fold[open]::details-content{gap:var(--s4);padding:var(--s2) 0 var(--s4)}
 .warned>small,.fold.warned>summary>small{color:var(--warn)}
 .layers>.actions{grid-column:2}
 .layer-back{display:none}
@@ -889,7 +871,8 @@ dialog label:has(>select) select{width:auto}
 dialog details summary{cursor:pointer;color:var(--dim)}
 dialog details[open]::details-content{display:grid;gap:var(--s2);padding-top:var(--s2)}
 code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}
-.shortcut-list{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s2)}
+#keysDialog[open]{display:grid;gap:var(--s4)}
+.shortcut-list{display:grid;grid-template-columns:minmax(6.6em,auto) minmax(0,1fr);gap:var(--s2)} /* Both lists begin their words at the same place. */
 .shortcut-list dd{color:var(--dim)}
 .image-preview-actions{display:flex;align-items:center;gap:var(--s2)}
 .image-preview-actions select{width:auto}
@@ -1014,7 +997,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .import-now>:is(p,progress){grid-column:2/-1}
 #importPart{grid-column:2;font-size:14px;font-variant-numeric:tabular-nums}
 #recipeAssist{display:grid;gap:var(--s2)}
-[aria-labelledby=shotTitle]{display:grid;gap:var(--s2)}
+:is([aria-labelledby=shotTitle],[aria-labelledby=coverTitle]){display:grid;gap:var(--s2)}
 .shots{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 #recipeShots{display:contents}
 .shot,#shotAdd{width:76px;height:76px}
@@ -1047,6 +1030,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainDialog[open]{height:min(var(--train-height),calc(100dvh - 2*var(--s2)));grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
 #trainDialog[open]:has(#trainNew:not([hidden])){height:fit-content;margin-top:max(var(--s2),50dvh - var(--train-height)/2)} /* Its top stays where it was, so the button to close does not run away. */
 .train-head select{min-width:0;width:auto;max-width:min(320px,46vw)}
+#trainChoice:empty{visibility:hidden} /* Until the list is there. */
 #trainClose{margin-left:auto} /* At the far right, also before the list has its words. Beside the list it would run away from a press. */
 #trainTabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin-left:auto}
 #trainTabs:not([hidden])+#trainClose{margin-left:0}
@@ -1057,9 +1041,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .train-body{min-height:0;display:grid;grid-template-rows:minmax(0,1fr)}
 .train-pane{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,350px);gap:var(--s4) var(--s5);min-height:0}
 .train-pane::before{content:"";position:absolute;grid-column:2;inset:0 auto 0 calc(var(--s5)/-2);border-left:1px solid var(--hair)}
-.train-pane[hidden],#trainDialog:not([data-tab=prep]) #trainPictures,#trainDialog:not([data-tab=run]) #trainLive,#trainDialog:not([data-tab=pick]) :is(#trainResults,#trainUse),.train-none{display:none}
-#trainDialog[data-tab=run] #trainLive[hidden]~#trainIdle,#trainDialog[data-tab=pick] #trainResults[hidden]~#trainNothing{display:block;place-self:center;text-align:center}
-#trainDialog:has(#trainTabs[hidden]) .train-none{display:none}
+.train-pane[hidden],#trainDialog:not([data-tab=prep]) #trainPictures,#trainDialog:not([data-tab=run]) #trainLive,#trainDialog:not([data-tab=pick]) :is(#trainResults,#trainUse),#trainDialog .train-none{display:none}
+#trainDialog[data-tab=run] #trainLive[hidden]~#trainIdle,#trainDialog[data-tab=pick] #trainResults[hidden]~#trainNothing{display:grid;place-self:center}
 .train-side{display:grid;gap:var(--s4);align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
 #trainPictures{grid-template-rows:auto minmax(0,1fr)}
 #trainPictures>.train-work{grid-area:1/1/3/2}
@@ -1187,13 +1170,12 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainShots{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 #trainCutRow{position:sticky;top:calc(-1*var(--s1));z-index:3;display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;padding:var(--s1) 0 var(--s2);background:var(--raised);font-size:14px}
 .train-tools{flex:1 1 auto;min-width:0;justify-content:flex-end}
-.train-cut :is(.tip,.text-action){height:var(--control)}
 .train-tools .button{display:flex;align-items:center;gap:var(--s1);min-height:var(--control);padding:0 var(--in);border-radius:10px;font-size:14px;list-style:none;cursor:pointer}
 .train-tools svg{width:17px;height:17px}
 #trainAll .sheet{width:min(300px,80vw)}
 #trainDialog .pop[open]::details-content{padding:0} /* Or the button moves when its menu opens. */
-#trainCutRow label{display:flex;align-items:center;gap:var(--s2)}
-#trainSlide{flex:0 1 420px;color:var(--dim);white-space:nowrap}
+#trainCutRow>.on-off{flex:0 1 auto}
+#trainSlide{flex:0 1 420px;display:flex;align-items:center;gap:var(--s2);color:var(--dim);white-space:nowrap}
 #trainSlide input{flex:1;min-width:0}
 .train-shot{display:grid;place-items:center;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:var(--night)}
 .train-pair{position:relative;width:min(100%,75%*var(--shape));aspect-ratio:var(--shape);padding:0;border:0;background:none;cursor:zoom-in}
@@ -1224,10 +1206,6 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-turn button:hover:not(:disabled){color:var(--text);background:var(--hover)}.train-turn button:disabled{opacity:.35}
 #trainAdd{display:grid;place-content:center;justify-items:center;gap:var(--s1);aspect-ratio:4/3;border:1px dashed #ffffff38;border-radius:12px;background:none;color:var(--dim);font-size:22px}
 #trainAdd:hover{background:var(--hover);color:var(--text)}
-#trainFields{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
-#trainFields :is(input,select,textarea){width:100%}
-#trainFields .wide{grid-column:1/-1}
-.train-deep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:var(--s4)}
 #trainScenes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:var(--s2)}
 #trainScenes figure{display:grid;gap:var(--s2);align-content:start;min-width:0}
 #trainScenes button{display:flex;gap:var(--s1);width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--night);cursor:zoom-in}
@@ -1253,25 +1231,18 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .train-doubts button{display:block;width:100%;padding:var(--s2);border:1px solid #ffffff24;border-radius:8px;background:none;color:var(--text);font-size:13px;line-height:1.5;text-align:left}
 .train-doubts button:hover{background:var(--hover)}
 .train-doubts del,.train-fixes del{color:var(--dim)}
-.train-fixes{font-size:13px}.train-fixes summary{color:var(--dim)}
+.train-fixes{font-size:13px}
 .train-fixes button{display:block;width:100%;padding:var(--s2);border:1px solid #ffffff24;border-radius:8px;background:none;color:var(--text);font-size:13px;line-height:1.5;text-align:left}
 .train-fixes button:hover{background:var(--hover)}
 #trainGrid.doubted>.train-card:not(:has(.train-doubts:not([hidden]))),#trainGrid.doubted>#trainAdd{display:none}
-#trainWriting{display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr)}
-#trainWriting>.row{min-height:32px;font-size:14px}
-#trainWriting>#trainUnfixed{gap:var(--s2);flex-wrap:wrap}
-#trainModels{display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr)} /* Everything about the models of a training is in this one block. */
-#trainWriting>.row label{display:flex;align-items:center;gap:var(--s2)}
-#trainWriting :is(input[type=text],input[type=number],select){width:100%}
-#trainExtra:not(:has(.field:not([hidden]))){display:none}
-#trainHarness{font-size:14px}
+/* What is written and learned, in cards of parts.css. Everything about the models of a training is in one of them. */
+:is(#trainWriting,#trainFields){display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr)}
+#trainUnfixed{font-size:14px}
 #trainAsked[inert]{opacity:.45}
-#trainAsked{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:var(--s4)}
-.train-step{display:grid;gap:var(--s2);align-content:start;min-width:0}
-.train-step label{display:flex;align-items:center;gap:var(--s2)}
-.train-step summary{cursor:pointer;color:var(--dim);width:max-content;padding:var(--s1) 0}
+.train-step{display:grid;gap:var(--s2);align-content:start;min-width:0;padding:var(--s1) 0 var(--s2);font-size:14px}
+.train-step+.train-step{border-top:1px solid var(--hair)}
 .train-step pre{margin:0;padding:var(--s4);border-radius:10px;background:var(--hover);font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
-#trainWriting textarea{width:100%;min-height:64px;max-height:220px;field-sizing:content;resize:vertical}
+#trainPoints{min-height:64px;max-height:220px;field-sizing:content}
 #trainStyleRow[hidden]+dd{display:none}
 /* A training takes an hour or more: how far it is, how long it still takes, and what it drew last. */
 .live-main{display:flex;align-items:center;gap:var(--s4)}
@@ -1365,13 +1336,13 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainPictures .train-work{padding-top:0}
  #trainDialog[open]{width:calc(100vw - 2*var(--s2));height:calc(100dvh - 2*var(--s2));max-height:none}
  #trainShots{display:flex;flex-wrap:wrap} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
- #trainShots>#trainGrid,#trainCutRow>:is(.train-tally,#trainSlide){flex:0 0 100%}
+ #trainShots>#trainGrid,#trainCutRow>:is(.train-tally,.train-cut,#trainSlide){flex:0 0 100%}
  #trainPick>span{position:absolute;clip-path:inset(50%)}
  #trainPick{min-width:var(--control);justify-content:center}
  .train-tools .button{padding-inline:var(--s2)}
  #trainCutRow{display:contents}
  #trainSlide:not([hidden]){position:sticky;top:calc(-1*var(--s1));z-index:3;padding:var(--s2) 0;background:var(--raised)}
- #trainAll>.sheet{inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto} /* at the thumb, like every other menu */
+ :is(#trainKeep,#trainAll)>.sheet{inset:auto var(--s2) calc(var(--s2) + env(safe-area-inset-bottom));width:auto} /* at the thumb, like every other menu */
  /* Three lines and how long all of it is. A tap opens them in large. */
  .train-card textarea{height:calc(3lh + 18px);overflow:hidden;pointer-events:none}
  .train-card .train-desk{cursor:pointer}
@@ -1792,7 +1763,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
 }
 /* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
 @media(pointer:coarse){
- #styleDialog :is(.tip,.text-action,details>summary),.train-cut :is(.tip,label),#trainNeeds summary{min-width:44px;min-height:44px}
+ #styleDialog :is(.tip,.text-action,details>summary),.train-cut .tip,#trainNeeds summary{min-width:44px;min-height:44px}
  /* Keep the remove target off the next picture and the switch above. */
  .ref:has(>.ref-remove:not([hidden])){padding-right:var(--s4)}
  .ref-remove{width:44px;height:44px;border:var(--s2) solid transparent;background-clip:padding-box}
@@ -1800,8 +1771,6 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open])) #toast{top:auto;
  #talkPictures{padding-top:var(--s4)}
  #talkPictures .ref-remove{top:calc(-1 * var(--s4))}
  .train-turn button{min-width:40px;min-height:40px}
- .train-step label{min-height:40px}
- .train-step summary{padding:var(--s2) 0}
  :is(#trainDraftsRow,.train-desk,.pic-head) .tip{position:relative;width:40px;height:40px}
  :is(#trainDraftsRow,.train-desk,.pic-head) .tip::after{content:none}
 }

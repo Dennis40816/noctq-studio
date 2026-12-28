@@ -588,7 +588,7 @@ const queue=(()=>{
  function draw(){
   if(!dialog.open)return;
   const found=rows(),waits=found.filter(x=>!x.doing),mine=waits.filter(x=>x.act);
-  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'現在沒有工作。');note.className=failed?'error':'quiet';
+  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden;
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
   const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
@@ -2207,6 +2207,12 @@ function attachReplay(t,j,container){
  };
  detail.ontoggle=refresh;if(detail.open)refresh();
 }
+// Where nothing is: a sign, what that means, how it goes on, and one button that does something about it. The first sentence is the name.
+function emptyPlace(says,path,way){
+ const [,head,rest]=says.match(/^((?:「[^」]*」|[^。])*?)。(.*)$/s)??[,says,''],name=document.createElement('strong'),more=document.createElement('span'),box=setIcon(document.createElement('div'),'',path);
+ box.removeAttribute('title');box.removeAttribute('aria-label');box.className='empty';name.textContent=head;more.textContent=rest;box.append(name,...more.textContent?[more]:[],...way?[way]:[]);return box;
+}
+const lookAll=()=>{el('search').value='';el('filter').value='all';draw();caret(el('search'),el('historyClose'));};
 function draw(){
  setButton();
  const s=el('search').value,f=el('filter').value;
@@ -2230,9 +2236,9 @@ function draw(){
   if(next!==t.node)target.insertBefore(t.node,next);prev=t.node;
  }
  const keep=new Set(visible.map(j=>'job-'+j.id));
- const none=visible.length?'':showTrash?'垃圾桶目前沒有符合的記錄。':noctqFolders.empty(s,f)||data.jobs.length?noctqFolders.empty(s,f)||'沒有符合的任務。試試換關鍵字或篩選。':'送出第一張圖後，提示詞和成品會出現在這裡。',about=none+'\n'+s+'\n'+f,note=[...target.children].find(n=>n.dataset.about===about); // The same words stay, with the button in them.
+ const words=s.trim(),some=words||f!=='all',none=visible.length?'':!showTrash&&noctqFolders.empty(s,f)||(words?'找不到「'+shorten(words,12)+'」。試試別的字，或看全部的圖。':some?'這一類沒有圖。可以看全部的圖。':showTrash?'垃圾桶是空的。丟掉的圖會先放在這裡，可以還原。':'還沒有圖。送出第一張之後，提示詞和成品會出現在這裡。'),about=none+'\n'+s+'\n'+f,note=[...target.children].find(n=>n.dataset.about===about); // The same words stay, with the button in them.
  for(const n of Array.from(target.children))if(!keep.has(n.id)&&n!==note)n.remove();
- if(none&&!note){const p=document.createElement('p'),all=showTrash?null:noctqFolders.everywhere(s,f);p.className='empty';p.dataset.about=about;p.textContent=none;if(all)p.append(all);target.append(p);}
+ if(none&&!note){const way=!showTrash&&noctqFolders.everywhere(s,f)||some&&btn(words?'清除搜尋':'看全部的圖',lookAll),box=emptyPlace(none,some?SEEK:showTrash?'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5':FOLDER,way);box.dataset.about=about;target.append(box);}
  renderMore(jobs.length,showTrash?source.length:source.filter(j=>placeOf(j)===noctqFolders.open()).length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
@@ -5499,7 +5505,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  async function look(name){
   clearTimeout(timer);const at=turn;
   try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name){show(next);if(kept){const {files,folder}=kept;kept=null;void add(files,folder);}}}
-  catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
+  catch(e){if(dialog.open&&choice.value===name){el('trainWaits').hidden=true;say(reason(e,'稍後會再試。'),true);}}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),document.hidden?60000:now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
  // Three tabs in the order of the work: the pictures and how they are learned, the training itself, and what came of it.
@@ -5539,7 +5545,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
-  const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
+  const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes more',hidden:true},node('summary'),node('div'));
   const doing=node('span',{className:'train-doing',hidden:true},node('i',{className:'spin'}),node('span'));
   const full=node('button',{type:'button',className:'icon train-full',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7').title='看大圖和全部的描述';
   const row=node('div',{className:'row'},line,long,about,why,weak,weakTip,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
@@ -5878,7 +5884,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainExtra').hidden=el('trainPointsRow').hidden&&el('trainPhrasesRow').hidden;el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
   el('trainFixRow').hidden=several();const plain=now.settings['純提示'];el('trainDraftsNote').hidden=plain?!(now.settings['寫幾份']>1):!several()||now.measured;el('trainDraftsNote').textContent=plain?'用「純 prompt」時只寫一份':'這個檢查模型沒測過，合成時可能選錯'; // Making one out of several puts them right anyway.
   drawEfforts();
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
@@ -5895,16 +5901,16 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
   const pure=now.settings['純提示'],all=el('trainSent');el('trainPlain').checked=pure;all.hidden=!pure;if(all.lastChild.textContent!==now.sent)all.lastChild.textContent=now.sent;
-  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;
+  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFixRow').title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;
   const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
   el('trainOff').textContent=pure?'純 prompt':off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
   box.replaceChildren(...now.harness.map(s=>{
    const make=(tag,more,...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-   const tick=make('input',{type:'checkbox',checked:s.on,disabled:!s.optional,ariaLabel:s.name});tick.dataset.key=s.key;
+   const tick=make('input',{type:'checkbox',className:'toggle',checked:s.on,disabled:!s.optional,ariaLabel:s.name});tick.dataset.key=s.key;tick.setAttribute('role','switch');
    tick.onchange=()=>void act('settings',()=>({'略過的指示':now.harness.filter(x=>x.key===s.key?!tick.checked:!x.on).map(x=>x.key)}));
-   const text=make('details',{open:open.has(s.key)},make('summary',{textContent:'看內容'}),make('pre',{textContent:s.text}));text.dataset.key=s.key;
-   return make('div',{className:'train-step'},make('label',{},tick,make('span',{textContent:s.name}),...(s.optional?[]:[make('small',{className:'quiet',textContent:'一定會做'})])),make('small',{className:'quiet',textContent:s.note}),text);
+   const text=make('details',{className:'more',open:open.has(s.key)},make('summary',{textContent:'看內容'}),make('pre',{textContent:s.text}));text.dataset.key=s.key;
+   return make('div',{className:'train-step'},make('label',{className:'on-off'},make('span',{},make('span',{textContent:s.name}),...(s.optional?[]:[make('small',{className:'quiet',textContent:'一定會做'})])),tick),make('small',{className:'quiet',textContent:s.note}),text);
   }));
   if(focus)box.querySelector('input[data-key="'+focus+'"]')?.focus({preventScroll:true});
  }
@@ -5957,7 +5963,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
   if(on){onward.textContent='從第 '+rest.step+' 步接著練 · 約 '+long(rest.minutes);if(now.next==='train')go.textContent='重新訓練 · 約 '+long(now.minutes);}
-  go.className=on||now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
+  go.className=on||now.next==='pick'?'text-action button':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
   if(adding()){stopping(!!addsTo(now.name).ending);return say(adding());}
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
@@ -6118,7 +6124,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
    const left=typedOf(state.name,p.file,'told');if(!left)continue;
    if(left.size!==p.size.join())arrivedTyped(state.name,p.file,'told');else{hints.set(p.file,left.text);if(left.made===p.made&&p.told===left.was&&(left.done||!p.told))keepHint(p.file);}
   }
-  if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  if(state.run?.going)watch(state.name);el('trainNew').hidden=el('trainWaits').hidden=true;el('trainPictures').hidden=false;
   const before=trains();still(()=>{showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showTabs();
   const fresh=placed!==state.name;if(fresh)tellTyped();
   const turns=fresh||trains()!==before&&(before?dialog.dataset.tab==='run':!typing());placed=state.name;if(turns)turnTab(fitting());else showFoot();
@@ -6128,7 +6134,8 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  function choose(name){
   for(const a of adds)a.left=true; // Whoever comes back need not wait for the rest of them.
   leavePic();pic.close();trial.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=tabs.hidden=true;el('trainKeep').open=el('trainAll').open=el('trainNeeds').open=false;placed='';
-  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=el('trainUse').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
+  el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=el('trainUse').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=el('trainCheck').hidden=true;
+  dialog.dataset.tab='prep';el('trainWaits').hidden=!name; // What was open belongs to the training before. Which tab fits is known when this one has come.
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');caret(el('trainName'));return;}
   say('');void look(name);
  }
@@ -6140,7 +6147,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
  el('trainOpen').onclick=()=>trainingOpen();
- trainingOpen=name=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list(name).catch(e=>say(reason(e,'請稍後再開一次。'),true));};
+ trainingOpen=name=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';el('trainNew').hidden=true;el('trainWaits').hidden=false;list(name).catch(e=>{el('trainWaits').hidden=true;say(reason(e,'請稍後再開一次。'),true);});};
  choice.onchange=()=>choose(choice.value);
  el('trainCut').onchange=()=>void act('settings',{'去背':el('trainCut').checked});
  const split=el('trainSplit'),slide=()=>grid.style.setProperty('--cut',split.value+'%');split.oninput=slide;slide();
@@ -6627,7 +6634,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
 (()=>{
  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
  const report=el('styleAnswer'),zh=el('styleZh'),en=el('styleText');
- const reading=make('details','v154-reading');reading.append(make('summary',null,'閱讀設定'));
+ const reading=make('details','v154-reading more');reading.append(make('summary',null,'閱讀設定'));
  const readingRow=make('div','v154-reading-row');
  function range(label,min,max,step,value){const l=make('label');l.textContent=label;const x=document.createElement('input');x.type='range';x.min=min;x.max=max;x.step=step;x.value=value;const o=make('output');l.append(x,o);readingRow.append(l);return {x,o};}
  const font=range('字級',16,28,1,18),line=range('行距',1.3,2.2,0.1,1.6);
@@ -6654,7 +6661,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
 
  const roles=make('div','v154-roles');roles.hidden=true;const roleLabel=make('label',null,'參考圖用途');const role=document.createElement('select');role.setAttribute('aria-label','參考圖用途');
  for(const [value,label] of [['','由提示詞決定'],['color','色彩'],['material','材質'],['composition','構圖'],['pose','姿勢'],['person','人物'],['art','畫風']])role.add(new Option(label,value));roleLabel.append(role);window.noctqRole=role;
- const roleDetails=make('details','v154-role-preview');roleDetails.append(make('summary',null,'查看送出文字與圖序'));const roleText=make('pre');roleDetails.append(roleText);roles.append(roleLabel,roleDetails);el('refGrid').after(roles);
+ const roleDetails=make('details','v154-role-preview more');roleDetails.append(make('summary',null,'查看送出文字與圖序'));const roleText=make('pre');roleDetails.append(roleText);roles.append(roleLabel,roleDetails);el('refGrid').after(roles);
  const descriptions={color:'只參考 pic2 的色彩；以 pic1 為底圖，其他內容依指令保留。',material:'只參考 pic2 的材質與紋理；以 pic1 為底圖，其他內容依指令保留。',composition:'參考 pic2 的構圖；以 pic1 為底圖，其他內容依指令保留。',pose:'參考 pic2 的姿勢；以 pic1 為底圖，其他內容依指令保留。',
   person:'把 pic2 的人物放進 pic1，保留這個人的五官與髮型；以 pic1 為底圖，其他內容依指令保留。',art:'換成 pic2 的畫風。只借 pic2 的畫法、筆觸、顏色與紙張，不要畫出 pic2 裡的東西；以 pic1 為底圖，其他內容依指令保留。'};
  desktopRoleText=function(t){return t&&intent==='edit'&&slots[0]&&slots[1]&&descriptions[role.value]?t+'\n\n'+descriptions[role.value]:t;};
@@ -6690,7 +6697,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  }
 
  // Keep the two original strings intact for copying and manual selection.
- const parts=make('details','parts155'),summary=make('summary',null,'分段選取英文');
+ const parts=make('details','parts155 more'),summary=make('summary',null,'分段選取英文');
  const list=make('div','parts-list'),foot=make('div','row between'),amount=make('span','quiet');
  const add=make('button','button','加入所選');add.type='button';
  foot.append(amount,add);parts.append(summary,list,foot);reading.after(parts);
