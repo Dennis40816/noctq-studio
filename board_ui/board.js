@@ -4497,10 +4497,11 @@ function createStudio(){
   const H=upright?innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140:surface.clientHeight;
   const few=noctqFour.fit(onWall()?'wall':'canvas',Math.min(n,4),setShape(s),W,H,spacing('s2')),left=Math.round((W-few.width)/2),top=upright?0:Math.round((H-few.height)/2);
   if(upright)desktop.style.setProperty('--set-h',few.height+'px');
+  noctqFour.rest(el('setMore'),n,few,left,top); // It takes room from the words in the fourth cell, so it comes first.
   noctqFour.fill(cells,fourOf(n,noctqFour.at(all)).map(i=>({i,job:all[i]})),(cell,{job:j,i})=>{
    cell.onclick=()=>j?pick(j.id,cell):noctqRead.open(Array.from({length:n},(_,k)=>data.batch?.ids[k]??''),'',i);
   },few,left,top);
-  noctqFour.rest(el('setMore'),n,few,left,top);if(!was&&!onWall())renderNext();
+  if(!was&&!onWall())renderNext();
  }
  new ResizeObserver(()=>{if(!cells.hidden)setOut();}).observe(el('canvasSurface'));
  // One of them, large. The way back leads to the others.

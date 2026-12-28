@@ -474,8 +474,9 @@ function createIsland(){
   part(el('islePic'),['set',v.series.frames[0].id,s.name,s.up,s.exact,s.base].join(),()=>'<div class="i-held"><div class="i-frame four" role="group" aria-label="這一批的圖"></div><button type="button" class="four-more" data-act="set" data-id="'+(v.id??'')+'"></button>'+(s.base?'<img class="i-before" alt="底圖" src="'+safe(s.base)+'" hidden>':'')+'</div><p class="i-cap"><b>'+[s.name,s.up].filter(Boolean).join(' ')+'</b><span>'+(s.exact?s.w+' × '+s.h:'')+'</span>'
    +(s.base?'<button type="button" class="i-base" data-act="base" aria-pressed="false" aria-label="看底圖" data-size="--bw:'+Math.max(bw,44)+'px;--bh:'+Math.max(bh,44)+'px"><img alt="" src="'+safe(s.base)+'"><i>底圖</i></button>':'')+'</p>',q=>{
    const frame=q('.i-frame'),lay=grid??noctqFour.fit('isle',Math.min(n,4),s.ratio,frame.clientWidth+1,frame.clientHeight+1,spacing('s2')),left=(frame.clientWidth-lay.width)/2,top=(frame.clientHeight-lay.height)/2;
+   noctqFour.rest(q('.four-more'),grid?0:n,lay,left,top,!all[fourOf(n,noctqFour.at(all))[3]]?.result); // It takes room from the words in the fourth cell, so it comes first.
    noctqFour.fill(frame,(grid?all.map((_,i)=>i):fourOf(n,noctqFour.at(all))).map(i=>({i,job:all[i],state:v.series.frames[i].state==='none'?'none':undefined})),cell=>{cell.dataset.act='cell';},lay,left,top);
-   noctqFour.rest(q('.four-more'),grid?0:n,lay,left,top,!all[fourOf(n,noctqFour.at(all))[3]]?.result);frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
+   frame.classList.toggle('dim',!!v.shape.dim&&v.tone==='lost');
    if(s.base){q('.i-before').hidden=!holding;mark(q('.i-base'),'aria-pressed',String(!!holding));}
   });
  }
