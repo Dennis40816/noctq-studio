@@ -56,9 +56,9 @@ window.noctqRead=(()=>{
   const more=!!any?.options?.expand||!!any?.options?.typed,said=any?asked(any).trim():'';
   const sent=(o.style_only&&o.style_details||j?.prompt||own||'').trim();
   const main=later&&!own?said:sent||said,both=!!said&&!!sent&&(!later||!!own)&&!automatic&&said!==sent;
-  // In a group it is the number of the picture. What is counted here besides are its places that have no picture yet.
-  const all=ids.map(jobOf),group=many&&!fromNewest&&any?.number&&all.every(x=>!x||familyOf(x)===familyOf(any));
-  put(el('readTitle'),group?turnWords([slotNumber(all,at),Math.max(ids.length,groupAt(familyOf(any),placeOf(any))+ids.filter(id=>!id).length)]):(fromNewest?ids.length-at:at+1)+' / '+ids.length);
+  // In a group it is the number of the picture. Those that are still to come count too. A place that has no number yet, or never got a picture, is told by its place in the request.
+  const all=ids.map(jobOf),group=many&&!fromNewest&&any?.number&&all.every(x=>!x||familyOf(x)===familyOf(any)),number=group&&slotNumber(all,at,batch&&batch===data.batch?.id?data.batch:null);
+  putTurn(el('readTitle'),number?turnWords([number,groupAll(familyOf(any),placeOf(any))+toCome(any)+(inLine?ids.length-1:0)]):group?slotName(null,at)+'，共 '+ids.length+' 張':(fromNewest?ids.length-at:at+1)+' / '+ids.length);
   const step=j?.status==='running'&&j.preview>0?'/api/preview/'+j.id+'?n='+j.preview:'';
   show('readBase',any?.reference_thumb_url||any?.reference_url||'','底圖');
   show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');

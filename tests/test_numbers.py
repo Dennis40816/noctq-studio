@@ -23,7 +23,7 @@ class Table(unittest.TestCase):
     def setUp(self):
         self.c = sqlite3.connect(':memory:')
         self.addCleanup(self.c.close)
-        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT, number INTEGER)')
+        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT, folder TEXT, number INTEGER)')
         family.prepare(self.c)
         self.time = 0
 
@@ -52,6 +52,28 @@ class Table(unittest.TestCase):
         self.add('d', 'e')
         family.number(self.c)
         self.assertEqual(self.numbers(), {'a': 1, 'c': 3, 'd': 5, 'e': 6})
+
+    def test_what_lay_in_a_folder_comes_behind(self):
+        # The older page counted what lies in a folder by itself, and the rest without it.
+        self.add('a', 'b')
+        self.add('kept', folder='f')
+        self.add('c', 'd')
+        self.add('thrown', gone=True, folder='f')
+        family.number(self.c)
+        self.assertEqual(self.numbers(), {'a': 1, 'b': 2, 'c': 3, 'd': 4, 'kept': 5, 'thrown': 6})
+
+    def test_a_row_that_leaves_no_trace_gives_its_number_back(self):
+        self.add('a', 'b', 'c')
+        family.number(self.c)
+        self.c.execute("DELETE FROM jobs WHERE id='c'")  # For good, so nobody gets the 3.
+        self.add('repeat')
+        family.number(self.c, 'g')
+        self.assertEqual((self.numbers()['repeat'], family.upcoming(self.c, 'a'), family.upcoming(self.c, 'c')), (4, 5, None))
+        self.c.execute("DELETE FROM jobs WHERE id='repeat'")
+        family.take_back(self.c, 'g', 4)
+        self.assertEqual(family.upcoming(self.c, 'a'), 4)
+        family.take_back(self.c, 'g', 2)
+        self.assertEqual(family.upcoming(self.c, 'a'), 4, 'only the last one can go back')
 
     def test_nobody_gets_the_number_of_a_picture_that_is_gone_for_good(self):
         self.add('a', 'b', 'c')
@@ -88,7 +110,7 @@ class Table(unittest.TestCase):
                 (path / name).write_bytes(data)
             base = path / 'history.sqlite3'
             with closing(sqlite3.connect(base)) as c, c:
-                c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, reference TEXT, family TEXT, archived_at TEXT, number INTEGER)')
+                c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, reference TEXT, family TEXT, archived_at TEXT, folder TEXT, number INTEGER)')
                 family.prepare(c)
                 c.executemany('INSERT INTO jobs(id, created, reference, family) VALUES (?,?,?,?)', [('1', '1', 'one', '1'), ('1b', '2', '', '1'), ('2', '3', 'two', '2'), ('3', '4', 'three', '3')])
                 family.number(c)
@@ -218,6 +240,54 @@ class Workbench(unittest.TestCase):
         self.rest()
         found = self.numbers(first)
         self.assertEqual((sorted(found.values()), set(found)), ([*range(1, 10)], {first, *ids}))
+
+    def until(self, ready):
+        until = time.monotonic() + 40
+        while time.monotonic() < until:
+            now = self.lab.call('/api/jobs')[1]
+            if ready(now):
+                return now
+            time.sleep(.02)
+        self.fail('it did not come')
+
+    def test_the_places_that_wait_say_the_numbers_they_get(self):
+        """Another change of the same picture joins the line while a batch is drawn. It takes a number between them."""
+        def promised(now):
+            batch, number = now['batch'], {j['id']: j['number'] for j in now['jobs']}
+            return [*(number[jid] for jid in batch['ids']), *range(batch['next'], batch['next'] + batch['total'] - len(batch['ids']))]
+        first = self.lab.wait(self.lab.submit())['id']
+        self.lab.control(steps_delay=.06)
+        self.lab.submit(prompt='a blue scarf', previous=first, count=4)
+        self.assertEqual(promised(self.until(lambda now: now['batch'])), [2, 3, 4, 5])
+        other = self.lab.submit(prompt='a green hat', previous=first)
+        now = self.lab.call('/api/jobs')[1]
+        self.assertEqual((promised(now), self.lab.job(other)['number']), ([2, 4, 5, 6], 3))
+        self.assertEqual(promised(self.until(lambda now: len((now['batch'] or {}).get('ids', ())) == 2)), [2, 4, 5, 6], 'and they keep to it')
+        # The workbench ends in the middle and starts again. The rest is a batch of its own.
+        self.lab.board.kill()
+        self.lab.board.start()
+        self.assertEqual(promised(self.until(lambda now: now['batch'] and now['active'])), [4, 5, 6])
+        self.lab.control(steps_delay=.01)
+        self.rest()
+        said = {j['number']: j['prompt'] for j in self.lab.call('/api/jobs')[1]['jobs']}
+        self.assertEqual([n for n in sorted(said) if 'scarf' in said[n]], [2, 4, 5, 6])
+
+    def test_a_repeat_that_has_to_go_takes_no_number_along(self):
+        """A picture that came out broken is drawn once more by itself. New work ends that, and so does a stop. Neither leaves a trace."""
+        first = self.lab.wait(self.lab.submit())['id']
+        for n, stops in ((2, False), (4, True)):
+            self.lab.control(mode='black once', steps_delay=.01)
+            self.assertEqual(self.lab.wait(self.lab.submit(prompt='a blue scarf', previous=first, mend=True))['number'], n)
+            self.lab.control(steps_delay=.5)
+            again = self.until(lambda now: now['redrawing'])['redrawing']
+            self.assertEqual(self.lab.wait(again, states=('running',))['number'], n + 1)
+            self.lab.control(steps_delay=.01)
+            if stops:
+                self.assertEqual(self.lab.call('/api/stop', {'key': again})[0], 202)
+                self.until(lambda now: not now['active'])
+            self.assertEqual(self.lab.wait(self.lab.submit(prompt='at night', previous=first))['number'], n + 1)
+        self.rest()
+        self.assertEqual(sorted(self.numbers(first).values()), [1, 2, 3, 4, 5])
 
     def test_a_folder_changes_no_number(self):
         ids = fill(self.lab.folder, 3, family='a' * 32)

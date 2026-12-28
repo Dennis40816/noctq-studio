@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'record.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'slotNumber', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
+const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'slotNumber', 'slotName', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -21,10 +21,14 @@ test('a model thinks as much as was chosen, as long as it can', () => {
     assert.deepEqual([ui.levelNow(levels, chosen), ui.levelSent(levels, chosen)], [now, sent], `${levels} ${chosen}`);
 });
 
-test('a picture of a request has the number of its group, and one that is still to come gets the next', () => {
-  const at = (...numbers) => [0, 1, 2, 3].map(i => ui.slotNumber(Array.from({length: 4}, (_, k) => numbers[k] && {family: 'a', number: numbers[k]}), i));
-  assert.deepEqual([at(), at(1), at(1, 2), at(10, 11)], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [10, 11, 12, 13]]);
-  assert.deepEqual([at(10, 12), at(10, 12, 13, 15)], [[10, 12, 13, 14], [10, 12, 13, 15]], 'another picture came in between');
+test('a picture of a request has the number of its group, and one that is still to come gets the next that is free', () => {
+  // next: what the workbench says. Without it the request waits, or it is over.
+  const at = (next, ...numbers) => [0, 1, 2, 3].map(i => ui.slotNumber(Array.from({length: 4}, (_, k) => numbers[k] && {family: 'a', number: numbers[k]}), i, next && {next, ids: numbers}));
+  assert.deepEqual([at(1), at(2, 1), at(3, 1, 2), at(12, 10, 11)], [[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [10, 11, 12, 13]]);
+  assert.deepEqual([at(4, 2), at(5, 2, 4), at(16, 10, 12, 13, 15)], [[2, 4, 5, 6], [2, 4, 5, 6], [10, 12, 13, 15]], 'another picture came in between');
+  assert.deepEqual(at(6, 2, undefined, 5), [2, null, 5, 6], 'one of them is not here any more');
+  assert.deepEqual([at(0, 3), at(0, 2, 3)], [[3, null, null, null], [2, 3, null, null]], 'nobody can tell');
+  assert.deepEqual([ui.slotName(4, 1), ui.slotName(null, 1)], ['第 4 張', '這次的第 2 張']);
   assert.deepEqual([0, 1].map(i => ui.slotNumber([{family: 'a', number: 1}, {family: 'b', number: 1}], i)), [1, 2], 'old pictures of one sentence that are a group each');
 });
 
@@ -795,6 +799,7 @@ test('the new prompt is found in an answer, also in one that is badly formed', (
   assert.deepEqual(next(block('底圖：版本 99'), {now: ''}), ['12', words, '第 99 張不在這組，先用最新的第 12 張。']);
   assert.deepEqual(next('```\n把風箏放大\n```', {cast: {}, now: ''}), ['', '把風箏放大', '它沒有寫從哪一張改，所以會畫新圖。']);
   assert.deepEqual(next(block('底圖：起始圖'), {cast: {1: cast[1]}, now: '1'}), ['1', words, ''], 'the first picture was made here');
+  assert.deepEqual([{2: cast[3], 3: cast[3], B2: cast.B5}, {2: cast[3], 3: cast[3], B3: cast.B5}].map(cast => next(block('底圖：起始圖'), {cast, now: '3'})), [['B2', words, ''], ['2', words, '']], 'it was deleted: the copy that the next one was made from, or else the oldest that is left');
   // Other letters, other numbers and other languages. The line never stays in the prompt.
   for (const [line, base] of [['底图：版本 3', '3'], ['底图:版本3', '3'], ['底图：起始图', '0'], ['底图：无', ''], ['底图：没有', ''], ['底圖：版本三', '3'], ['底圖：第三版', '3'], ['底圖：版本十二', '12'], ['底圖：版本 #3', '3'], ['底圖：版本（3）', '3'], ['底圖：【版本 3】', '3'], ['底圖：版本３', '3'], ['底圖：Version 3', '3'], ['底圖：V3', '3'], ['Base: version 3', '3'], ['Base image: version 3 ', '3'], ['Base: none', ''], ['底圖＝版本 3', '3'], ['底圖 版本 3', '3'], ['底圖是版本 3', '3'], ['5. 底圖：版本 3', '3'], ['底圖：重新畫一張', '']])
     assert.deepEqual(next(block(line)), [base, words, ''], line);

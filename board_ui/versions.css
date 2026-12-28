@@ -114,7 +114,11 @@ small>.vstar{vertical-align:-2px;margin-right:var(--join)}
 #previewSaid .told p{--lines:3;font-weight:600}
 /* Which one of the group it is. It is the way to the others. */
 #imagePreviewSize{display:flex;align-items:center;gap:var(--s2)}
-#previewNth{flex:none;min-height:var(--tap);padding:0;font-size:inherit;font-variant-numeric:tabular-nums}
+#previewNth{flex:0 1000 auto;padding:0;font-size:inherit}
+/* How many there are stands in a span, see putTurn(). Where the line has no room for it, it falls below the edge, and the number stays whole. */
+:is(#previewNth,#readTitle){display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;min-width:min-content;height:var(--tap);overflow:hidden;font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(#previewNth,#readTitle)::before{content:"";height:var(--tap)}
+:is(#previewNth,#readTitle)>span{white-space:pre}
 #previewNth[hidden]{display:none}
 @media(max-width:340px),(max-width:960px) and (max-height:500px){#previewNth>span{display:none}} /* Else the size beside it breaks in two. */
 #previewFrom{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);color:var(--dim);font-size:14px;overflow-wrap:anywhere}

@@ -2285,10 +2285,15 @@ function pastPage(rows,page,key){
 const groupAt=(id,place='')=>data.spread?.[id]?data.spread[id][place]??0:place?noctqFolders.sizes(place)[id]??1:data.families?.[id]??1;
 const newerFirst=(a,b)=>a.created<b.created?1:a.created>b.created?-1:a.id<b.id?1:a.id>b.id?-1:0; // As the workbench sorts them. The base of the next change may stand at the end of the list, and once more in it.
 // Those that the series of this group still has to draw count too, as on the way back.
-const toCome=j=>{const b=data.batch;return b&&data.jobs.some(o=>b.ids.includes(o.id)&&familyOf(o)===familyOf(j)&&placeOf(o)===placeOf(j))?Math.max(0,b.total-b.ids.length):0;};
-// The number of a picture in its group, and how many lie there. The number is its own for ever, see noctq_family.py. After others were deleted it can be higher than the count, so the two are never written as a part of a whole. null for one that stands alone.
-const turnOf=j=>{const size=groupAt(familyOf(j),placeOf(j))+toCome(j);return j.number&&!j.archived_at&&size>1?[j.number,size]:null;};
+const toCome=j=>{const b=data.batch;return b&&data.jobs.some(o=>b.ids.includes(o.id)&&familyOf(o)===familyOf(j))?Math.max(0,b.total-b.ids.length):0;};
+// The number of a picture in its group, and how many the group has, in all folders together, as the numbers go. The number is its own for ever, see noctq_family.py. After others were deleted it can be higher than the count, so the two are never written as a part of a whole. null for one that stands alone.
+const turnOf=j=>{const size=groupAll(familyOf(j),placeOf(j))+toCome(j);return j.number&&!j.archived_at&&size>1?[j.number,size]:null;};
 const turnWords=([number,size])=>'第 '+number+' 張 · 共 '+size+' 張';
+// How many there are stands in a part of its own. It goes when the line has no room, and the number stays whole, see versions.css.
+function putTurn(node,words){
+ if(node.textContent===words)return;const at=words.search(/ · |，/);if(at<0)return void(node.textContent=words);
+ const all=document.createElement('span');all.textContent=words.slice(at);node.replaceChildren(words.slice(0,at),all);
+}
 const groupAll=(id,place)=>data.spread?.[id]?Object.values(data.spread[id]).reduce((a,b)=>a+b,0):groupAt(id,place);
 // Rows loaded beyond the newest page of the history and of the trash.
 const pastRows=(key,more,size)=>({key,more,size,rows:[],query:'',left:null,cursor:Object.create(null)});
@@ -3228,8 +3233,8 @@ function previewPlace(){
  // Which one of the group it is, is the way to the others, unless they stand beside it.
  const which=turn?turnWords(turn):'',way=!!turn&&!window.noctqBatchView?.railed(),[about,nth,rest]=el('imagePreviewSize').children;
  const front=[narrow.matches&&previewJob.title,size?.join(' × '),!way&&which,!turn&&!previewJob.title&&at>=0&&all.length>1&&(previewList.fromNewest?all.length-at:at+1)+' / '+all.length].filter(Boolean).join(' · '),where=narrow.matches?'':noctqFolders.says(previewJob);
- for(const [node,words] of [[about,way?front:[front,where].filter(Boolean).join(' · ')],[nth,way?which:''],[rest,way?where:'']])if(node.textContent!==words)node.textContent=words;
- if(way&&!nth.firstElementChild){const all=document.createElement('span');all.textContent=which.slice(which.indexOf(' · '));nth.replaceChildren(which.slice(0,which.indexOf(' · ')),all);} // How many there are makes room on the narrowest screens.
+ for(const [node,words] of [[about,way?front:[front,where].filter(Boolean).join(' · ')],[rest,way?where:'']])if(node.textContent!==words)node.textContent=words;
+ putTurn(nth,way?which:'');
  about.hidden=!about.textContent;nth.hidden=!way;rest.hidden=!rest.textContent;imagePreview.classList.toggle('in-group',!!turn&&data.jobs.some(j=>j.reference_url&&familyOf(j)===familyOf(previewJob))); // Then room is kept for what a change says.
  el('previewTurn').hidden=!turn;el('previewTurn').textContent=turn?turnWords(turn):'';el('previewTurn').ariaLabel='看整組';
 }
@@ -4456,7 +4461,7 @@ function createStudio(){
   const H=upright?innerHeight-parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--foot'))-parseFloat(getComputedStyle(desktop).paddingTop)-140:surface.clientHeight;
   const few=noctqFour.fit(onWall()?'wall':'canvas',Math.min(n,4),setShape(s),W,H,spacing('s2')),left=Math.round((W-few.width)/2),top=upright?0:Math.round((H-few.height)/2);
   if(upright)desktop.style.setProperty('--set-h',few.height+'px');
-  noctqFour.fill(cells,fourOf(n,noctqFour.at(all)).map(i=>({i,number:slotNumber(all,i),job:all[i]})),(cell,{job:j,i})=>{
+  noctqFour.fill(cells,fourOf(n,noctqFour.at(all)).map(i=>({i,number:slotNumber(all,i,data.batch),job:all[i]})),(cell,{job:j,i})=>{
    cell.onclick=()=>j?pick(j.id,cell):noctqRead.open(Array.from({length:n},(_,k)=>data.batch?.ids[k]??''),'',i);
   },few,left,top);
   noctqFour.rest(el('setMore'),n,few,left,top);if(!was&&!onWall())renderNext();
@@ -6925,7 +6930,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
  const short=()=>!!loading||lost&&lacks(versionRoot),sizeOfGroup=ids=>short()?Math.max(groupAt(versionRoot,versionPlace),ids.length):ids.length;
  const position=id=>{
   if(!isOpen()||series)return null;
-  const ids=everyId(),j=find(id),size=sizeOfGroup(ids)+(j?toCome(j):0);return size>1&&ids.includes(id)?[j.number,size]:null;
+  const ids=everyId(),j=find(id),size=sizeOfGroup(ids)+groupAll(versionRoot,versionPlace)-groupAt(versionRoot,versionPlace)+(j?toCome(j):0);return size>1&&ids.includes(id)?[j.number,size]:null;
  };
  const nameOf=id=>'第 '+find(id)?.number+' 張';
  // ---- the steps
@@ -7065,7 +7070,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   return j.error||(row?.stuck?'等的那張沒畫成':j.options?.needs?'等上一張畫好':plainStage(j.stage)||'輪到就開始畫');
  }
  function stateKey(ids,here){
-  return JSON.stringify([here,view,gold,choosing,railed,single,innerWidth,versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,data.batch?.ids.length,!!loading,lost&&short(),everyId().length,series?null:sizeOfGroup(ids),ids.map(id=>{
+  return JSON.stringify([here,view,gold,choosing,railed,single,innerWidth,versionPlace,data.spread?.[versionRoot],series?.total,live(),live()?data.active:null,data.batch?.ids.length,live()&&data.batch.next,!!loading,lost&&short(),everyId().length,series?null:sizeOfGroup(ids),ids.map(id=>{
    const j=find(id);return [id,j.status,j.stage,j.step,j.total,j.preview,why(j),j.missing,j.result?.url,j.result?.checks,j.result?.followed,j.reference_url,j.options?.previous,j.starred];
   }),[...selected]]);
  }
@@ -7093,7 +7098,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
     if(!show.isConnected&&dialog.open&&series?.id===request)grid.querySelector('[data-batch-focus="view-'+series.ids[i]+'"]')?.focus();
    },{once:true});
   },'batch-open none');
-  show.ariaLabel=show.title='第 '+n+' 張，等待中，看它的字';show.dataset.batchFocus='slot-'+i;
+  show.ariaLabel=show.title=slotName(n,i)+'，等待中，看它的字';show.dataset.batchFocus='slot-'+i;
   const cap=part('p','quiet batch-cap'),number=part('span','batch-no'),reason=part('span','batch-reason');number.textContent=n;
   show.append(...lacking({status:'waiting'}));thumb.append(show);reason.textContent='等前面的圖畫好';cap.append(number,reason);
   card.append(thumb,cap);return card;
@@ -7219,7 +7224,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
    return node;
   });
   if(live()&&!gold)for(let i=series.ids.length;i<series.total;i++){
-   const next=slotNumber(series.ids.map(find),i),old=cards.get(i),entry=old?.next===next?old:{next,node:waiting(i,next)};keep.set(i,entry);nodes.push(entry.node);
+   const next=slotNumber(series.ids.map(find),i,data.batch),old=cards.get(i),entry=old?.next===next?old:{next,node:waiting(i,next)};keep.set(i,entry);nodes.push(entry.node);
   }
   if(loading){const entry=cards.get('loading')??{node:part('p','quiet batch-loading')};entry.node.textContent='正在載入更早的…';keep.set('loading',entry);nodes.push(entry.node);}
   const away=lost&&!series?sizeOfGroup(every)-every.length:0;if(away){const node=noctqVersions.lacksOlder(away,loadAgain);node.classList.add('batch-loading');nodes.push(node);}

@@ -128,17 +128,28 @@ def gave(c, group, last):
     c.execute('INSERT INTO numbers(family, last) VALUES (?, ?) ON CONFLICT(family) DO UPDATE SET last=MAX(last, excluded.last)', (group, last))
 
 
+def upcoming(c, jid):
+    """The number that the next picture gets which joins the group of this one, or None when this one is gone."""
+    row = c.execute('SELECT family FROM jobs WHERE id=?', (jid,)).fetchone()
+    return last_number(c, row[0]) + 1 if row else None
+
+
+def take_back(c, group, n):
+    """A repeat that nobody asked for goes without a trace, and its row with it. So its number is free again, unless a later one was given already."""
+    c.execute('UPDATE numbers SET last=last-1 WHERE family=? AND last=?', (group, n))
+
+
 def number(c, group=None):
     """Every row of this group that has no number yet gets the next one. The caller holds the write lock, so two never get the same.
 
     Without a group: all of them, at the start and after a backup. Rows of an older release have none. They get them in the order in which
-    the page showed them, so what could be seen keeps the number that it had there, and what lies in the trash comes behind."""
+    the page showed them, so what could be seen keeps the number that it had there. What lies in a folder, where the page counted anew, comes behind, and then the trash."""
     if group is None:
         for name, n in c.execute('SELECT family, number FROM jobs WHERE number IS NOT NULL GROUP BY family, number HAVING COUNT(*) > 1').fetchall():  # An older release put two groups together.
             _, *others = c.execute('SELECT id FROM jobs WHERE family=? AND number=? ORDER BY created, id', (name, n)).fetchall()
             c.executemany('UPDATE jobs SET number=NULL WHERE id=?', others)
     for name in [group] if group else [name for name, in c.execute('SELECT DISTINCT family FROM jobs WHERE number IS NULL AND family IS NOT NULL').fetchall()]:
-        rows = c.execute('SELECT id FROM jobs WHERE family=? AND number IS NULL ORDER BY archived_at IS NOT NULL, created, id', (name,)).fetchall()
+        rows = c.execute('SELECT id FROM jobs WHERE family=? AND number IS NULL ORDER BY archived_at IS NOT NULL, folder IS NOT NULL, created, id', (name,)).fetchall()
         last = last_number(c, name)
         c.executemany('UPDATE jobs SET number=? WHERE id=?', [(n, jid) for n, (jid,) in enumerate(rows, last + 1)])
         gave(c, name, last + len(rows))

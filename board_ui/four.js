@@ -16,12 +16,13 @@ function fourFit(n,shape,width,height,gap,was=0,foot=0){
  const {cols,rows}=best,w=Math.max(1,Math.floor(best.w)),h=Math.max(1,Math.floor(best.w/shape)),line=k=>k*w+(k-1)*gap;
  return {cols,rows,w,h,width:line(cols),height:rows*h+(rows-1)*gap,boxes:Array.from({length:n},(_,i)=>{const row=Math.floor(i/cols),here=Math.min(cols,n-row*cols);return {x:Math.round((line(cols)-line(here))/2)+i%cols*(w+gap),y:row*(h+gap)};})};
 }
-// The number of the picture at place i of a request, as in its group. jobs: what the request has so far, by place. One that is still to come will get the next numbers, as far as anybody can tell now.
-// Old pictures of one sentence can each be a group of their own. They are only counted.
-function slotNumber(jobs,i){
- const last=jobs.findLastIndex(j=>j?.number);if(last<0||jobs.some(j=>j&&j.family!==jobs[last].family))return i+1;
- return jobs[i]?.number??jobs[last].number+i-last;
+// The number of the picture at place i of a request, as in its group. jobs: what the request has so far, by place. batch: the request, while it is drawn. The workbench tells which number comes next, so those that are still to come get that one and the ones behind it.
+// null when nobody can tell: the request waits in line, or that place was never drawn. The number may go to another picture. Old pictures of one sentence can each be a group of their own. They are only counted.
+function slotNumber(jobs,i,batch){
+ const any=jobs.find(Boolean);if(jobs.some(j=>j&&j.family!==any.family))return i+1;
+ return jobs[i]?.number??(batch?.next&&i>=batch.ids.length?batch.next+i-batch.ids.length:null);
 }
+const slotName=(number,i)=>(number?'第 '+number:'這次的第 '+(i+1))+' 張';
 // END PURE
 const noctqFour=(()=>{
  const last=new Map(); // The columns of every place, so that nothing jumps.
@@ -33,7 +34,7 @@ const noctqFour=(()=>{
  // It fills its cell. One of another shape stands in it whole.
  const whole=e=>{const img=e.target,box=img.parentElement;if(box?.clientHeight&&img.naturalHeight)img.classList.toggle('loose',Math.abs(img.naturalWidth/img.naturalHeight/(box.clientWidth/box.clientHeight)-1)>.04);};
  function cellOf({i,number:n,job:j,state},old){
-  const still=state==='next'||state==='none',cell=document.createElement('button'),number=document.createElement('b'),name='第 '+n+' 張',word=still?state==='none'?'沒有畫':'等待中':'';
+  const still=state==='next'||state==='none',cell=document.createElement('button'),number=document.createElement('b'),name=slotName(n,i),word=still?state==='none'?'沒有畫':'等待中':'';
   cell.className='cell '+LOOKS[state];number.className='cell-number';number.textContent=n;
   cell.type='button';
   if(still){const said=document.createElement('span');said.textContent=word;cell.append(said);cell.setAttribute('aria-label',name+'，'+word+'，看它的字');}
@@ -43,7 +44,7 @@ const noctqFour=(()=>{
    const img=document.createElement('img'),step=old?.querySelector('img:not([hidden])')?.src;if(step&&old.dataset.id===j.id)cell.style.backgroundImage='url("'+step+'")'; // the last step, until the picture is there
    img.alt='';img.draggable=false;setThumb(img,j.result.thumb_url&&j.result.thumb_url+'?w=640',j.result.url);showClear(img,j.result);img.addEventListener('load',whole);cell.append(img);
   }else if(state==='lost')cell.append(...lacking(j));
-  cell.append(number);cell.dataset.id=j?.id??'';cell.dataset.at=i;return cell;
+  if(n)cell.append(number);cell.dataset.id=j?.id??'';cell.dataset.at=i;return cell;
  }
  // Only replace cells that changed. The canvas and the island use the same positions.
  function fill(box,all,wire,lay,left,top){

@@ -500,7 +500,7 @@ class History(unittest.TestCase):
     def setUp(self):
         self.c = sqlite3.connect(':memory:')
         self.addCleanup(self.c.close)
-        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT, number INTEGER)')
+        self.c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, prompt TEXT, options TEXT, archived_at TEXT, family TEXT, batch TEXT, nth INTEGER, picked TEXT, status TEXT, number INTEGER, folder TEXT)')
         family.prepare(self.c)
         self.time = 0
 
@@ -610,7 +610,7 @@ class TheOnePlace(History):
 
     def add_back(self, *rows):
         for row in rows:
-            row = [*row, None][:11]  # A backup of an older release has no number.
+            row = [*row, None, None][:12]  # A backup of an older release has no number and no folder.
             self.c.execute(f"INSERT INTO jobs VALUES ({','.join('?' * len(row))})", row)
         family.name_families(self.c)
         brothers.came_back(self.c, [row[0] for row in rows])

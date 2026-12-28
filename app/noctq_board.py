@@ -114,6 +114,7 @@ last_batch = None
 line = []  # Jobs that wait for the one before them: {id, text, count}, and needs when it is a change of a picture that is not there yet. The database keeps them too.
 recovering = set()  # Jobs of the last run that ComfyUI may still finish. Until that is known they count as failed in the database.
 stand = None, {}  # What standing() found, and for which state of the workbench.
+counted = None, None  # The same for next_number().
 line_note = None  # Why the line does not move, when it is not the running job.
 serving = None
 live = {}
@@ -1199,7 +1200,10 @@ def share(opts, token, reference, count):
 def forget(jid):
     """Remove a job that made no picture, with its own copies of the reference pictures."""
     with db() as c:
-        gone = c.execute('DELETE FROM jobs WHERE id=? AND result IS NULL', (jid,)).rowcount
+        c.execute('BEGIN IMMEDIATE')
+        if gone := c.execute('SELECT family, number FROM jobs WHERE id=? AND result IS NULL', (jid,)).fetchone():
+            c.execute('DELETE FROM jobs WHERE id=?', (jid,))
+            family.take_back(c, *gone)
     if gone:
         discard(INBOX.glob(f'board-{jid}*.png'))
         noctq_record.forget([jid])
@@ -1698,13 +1702,25 @@ def in_batch(name):
     return bool(json.loads(batch['options']).get(name))
 
 
+def next_number(jid):
+    """What the next picture of this group gets, so the places of a batch that still wait can say it. A page asks many times a second, so it is only read again after a change."""
+    global counted
+    if counted[0] != (now := (changes, jid)):
+        try:
+            with db() as c:
+                counted = now, family.upcoming(c, jid)
+        except sqlite3.OperationalError as exc:
+            log.warning('History is busy, the next number is read again: %s', exc)
+    return counted[1]
+
+
 def batch_view():
     if not batch:
         return None
     # texts: how many the pictures after this one still need. The page counts their time.
     vary = in_batch('vary')
     texts = batch['left'] - len(batch.get('words', ())) if vary else 0
-    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'vary': vary, 'texts': texts, 'words': [w['prompt'] for w in batch.get('words', ())]}
+    return {**{k: batch[k] for k in ('id', 'group', 'ids', 'total', 'done', 'failed', 'warned', 'left', 'current')}, 'next': next_number(batch['current']), 'vary': vary, 'texts': texts, 'words': [w['prompt'] for w in batch.get('words', ())]}
 
 
 def launch(work):

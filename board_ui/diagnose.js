@@ -175,7 +175,7 @@ function advice(text){
 function nextOf(blocks,{cast={},now='',ended=true}={}){
  const codes=blocks.map((b,at)=>({b,at})).filter(({b})=>b.kind==='code'&&(b.closed||ended)&&b.text.trim()).reverse();
  const found=(at,said,text)=>{
-  if(said==='0'&&!cast[0]&&cast[1])said='1'; // The first picture was made here.
+  if(said==='0'&&!cast[0]){const first=Object.keys(cast).find(tag=>/^\d+$/.test(tag));if(first)said=cast['B'+first]?'B'+first:first;} // The first picture was made here. When it was deleted, the oldest one that is left has a copy of what it was made from.
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.
   const versions=Object.keys(cast).filter(tag=>/^\d+$/.test(tag)&&tag!=='0'),base=said===''||said!==null&&cast[said]?said:cast[now]?now:versions.at(-1)??(cast[0]?'0':'');
   const instead=!base?'所以會畫新圖。':base===now?'先用你正在看的'+castName(base)+'。':'先用'+(base==='0'?'':'最新的')+castName(base)+'。';
@@ -240,7 +240,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const versions=sent.filter(isVersion).map(i=>({id:i.id,tag:i.tag})),{found}=story,plain=found?originText(found,versions,false):'',ruled=found?originText(found,versions,true):'',told=versions.length>0&&(!found||!!plain);
   const text=(shown,whole,origin='')=>askText({...about,shown,whole,origin}),all=pictures.map(i=>i.tag);let room=talkRoom.free(model,level)-4100-wordTokens(plain); // 4000 for the questions that follow.
   const long=wordTokens(text(all,true)),less=wordTokens(text(all,false)),cuts=long>room/3&&less<long,whole=!cuts||mine.whole,left=room-(whole?long:less);
-  const line=lined().reverse(),place=i=>likes(i)?0:i.now?1:isVersion(i)&&line.includes(i.id)?2+line.indexOf(i.id)/1e4:i.tag==='0'||i.tag==='1'?3:4,order=pictures.map((_,n)=>n).sort((a,b)=>place(pictures[a])-place(pictures[b])||b-a);
+  const line=lined().reverse(),place=i=>likes(i)?0:i.now?1:isVersion(i)&&line.includes(i.id)?2+line.indexOf(i.id)/1e4:i.tag==='0'||i===oldest?3:4,oldest=pictures.find(isVersion),order=pictures.map((_,n)=>n).sort((a,b)=>place(pictures[a])-place(pictures[b])||b-a);
   const sizes=pictures.map(i=>talkRoom.shotTokens({area:2100,size:i.job?.result.size},model)),forced=pictures.flatMap((i,n)=>mine.put.has(i.key)?[n]:[]);let {area,shown}=fitCast(sizes,left,order,forced);
   // The rules of the writer go along as long as no picture has to stay out for them, or gets hard to see. The switch decides otherwise.
   const extra=wordTokens(ruled)-wordTokens(plain),tight=extra>0&&(fit=>fit.shown.length<shown.length||fit.area<Math.min(area,900))(fitCast(sizes,left-extra,order)),rules=mine.rules??!tight;if(rules&&extra>0)({area,shown}=fitCast(sizes,left-extra,order,forced));
@@ -306,7 +306,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   put(el('diagnoseTitle'),total<2?'診斷這張圖':!count||count===total||loading&&!mine.only&&count===all.length?'診斷這組圖':count>1?'診斷這 '+count+' 張':'診斷其中 1 張');
   const part=mine.picked?.size??line.length,some=mine.picked?!!mine.only:mine.line;way.hidden=!part||part>=total;
   [...way.children].forEach((b,i)=>{put(b,!i?'整組 '+total+' 張':mine.picked?'勾選的 '+(mine.only?count:part)+' 張':'這張的來歷 '+part+' 張');b.setAttribute('aria-pressed',String(some===!!i));});
-  put(hint,reading?p.shots.length?'另外附上 '+p.shots.length+' 張圖'+(p.each?'，每張約 '+p.each:'')+'。':'沒有附圖。':[loading?due?'較早的圖載入後，就會自己送出。':'正在載入較早的圖…':lost&&away>0?'較早的 '+away+' 張沒有載入。現在送出，就只看這裡的。':'',!cast.some(i=>isVersion(i)&&!i.none)?'這組沒有成品，只會送出文字。':total<2?'看這張圖和你寫過的字，再寫一句新提示詞。':mine.every&&!p.liked.length?'這組全部都收藏過，所以沒有先標。點圖標出比較喜歡的。':'點圖標出比較喜歡的，會存成收藏。不標也可以。',places>1?'這組放在 '+places+' 個地方，這裡的編號是整組一起算的。':''].filter(Boolean).join('\n'));
+  put(hint,reading?p.shots.length?'另外附上 '+p.shots.length+' 張圖'+(p.each?'，每張約 '+p.each:'')+'。':'沒有附圖。':[loading?due?'較早的圖載入後，就會自己送出。':'正在載入較早的圖…':lost&&away>0?'較早的 '+away+' 張沒有載入。現在送出，就只看這裡的。':'',!cast.some(i=>isVersion(i)&&!i.none)?'這組沒有成品，只會送出文字。':total<2?'看這張圖和你寫過的字，再寫一句新提示詞。':mine.every&&!p.liked.length?'這組全部都收藏過，所以沒有先標。點圖標出比較喜歡的。':'點圖標出比較喜歡的，會存成收藏。不標也可以。',places>1?'這組放在 '+places+' 個地方。':''].filter(Boolean).join('\n'));
   const said=!p.sent.length?'沒有選任何一張，只會送出你寫的那一行。':missing?'圖太多，一次看不完。先附 '+p.tags.length+' 張圖，另外 '+missing+' 張只附文字。點 ＋ 就能放回。':p.area<400?'附 '+p.tags.length+' 張，每張縮到約 '+p.each+'，小地方可能看不清楚。':p.area<1200&&p.tags.length?'圖比較多，每張會縮到約 '+p.each+'。':'';
   put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.hidden=!size.children[0].textContent;
   const wish=total<2?'想改善哪裡？':'哪裡一直改不好？';if(!note.placeholder.startsWith(wish)){note.placeholder=wish+'可以不寫';note.setAttribute('aria-label',wish);}
