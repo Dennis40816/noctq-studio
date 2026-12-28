@@ -90,6 +90,7 @@ const room = `(r=>[r.x,r.y,r.width,r.height].map(Math.round).join())(document.qu
 const isle = {
   open: async () => { await p.until(`document.querySelector('#isle').dataset.form==='pill'`, 'the island is closed'); await p.click('#runtimeOpen'); await p.until(shown('#isleSheet'), 'the page of the island'); await p.until(`!document.querySelector('.i-fly')`); },
   shut: async () => { await p.key('Escape', 27); await p.until(`!${shown('#isleSheet')}`, 'the page of the island is closed'); },
+  list: async () => { await p.click('#isleUnfold'); await p.until(shown('#isleList'), 'the last tasks are unfolded'); },
   press: async (deed, id = '') => { const key = `#isleSheet [data-act=${deed}]${id && `[data-id="${id}"]`}`; await p.until(`!!document.querySelector('${key}')`, deed + ' is there'); await p.click(key); },
   says: text('#isleSay'), told: text('#isleTell'), rest: `document.querySelector('#isle').hasAttribute('data-rest')` // Nothing goes on: only the sign of the card is left.
 };
@@ -131,7 +132,7 @@ async function tidy(where) {
       if(r.width<2)continue;
       if(y<0||y>h)continue;                       // further down a scrolling list
       if(r.left<-1||r.right>w+1){let q=e.parentElement;while(q&&q.scrollWidth<=q.clientWidth+1)q=q.parentElement;if(!q||q===document.documentElement||q===document.body){out.push(name+' leaves the page');}continue;}
-      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().width>e.getBoundingClientRect().width+2&&!e.matches('#avoidOpen.own'))out.push(name+' text is cut');} // The room for a finger is wider too, and shows nothing. A button never gets shorter, but for words of his own in it.
+      if(e.tagName==='BUTTON'&&!e.querySelector('img')&&e.scrollWidth>e.clientWidth+2){const words=document.createRange();words.selectNodeContents(e);if(words.getBoundingClientRect().width>e.getBoundingClientRect().width+2&&!(e.matches('#avoidOpen.set:not([aria-expanded=true])')&&!e.textContent.includes('不排除東西')))out.push(name+' text is cut');} // The room for a finger is wider too, and shows nothing. A button never gets shorter, but for words of his own in it.
       const hit=document.elementFromPoint(x,y);
       if(hit?.closest('#toast')&&(e.closest('#jobs,#reel,.batch-grid,.tip')||e.closest('#homeRow')&&!document.querySelector('#history').hidden))continue; // a message may pass over the pictures and the notes
       if(hit?.closest('#toast')&&document.querySelector('#isle[data-form=page]')&&!e.closest('#isle'))continue; // the page of the island is open, and this lies behind it
@@ -494,7 +495,7 @@ const flows = {
       await p.type('#talkText', '這幅畫可以怎麼改？'); await press('#talkSend');
       await p.until("document.querySelector('.turn:last-child .answer')?.textContent.includes('暖黃色')");
       await p.run('document.activeElement.blur()'); await see('talk', '#talkSend'); assert.ok(await p.run(`(()=>{const at=[...document.querySelector('#talkForm>.row').children].filter(e=>e.checkVisibility()).map(e=>(r=>r.top+r.height/2)(e.getBoundingClientRect()));return Math.max(...at)-Math.min(...at)})()`) < 20, 'the buttons under the box of the conversation are one row'); await press('#talkClose');
-      await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet'); await press('#isleTasks .i-task'); await see('task', '#isleBack'); await press('#isleBack');
+      await start(); await see('closed', '#islePill'); await press('#runtimeOpen'); await see('island', '#isleSheet'); await press('#isleUnfold'); await see('last tasks', '#isleSheet'); await press('#isleTasks .i-task'); await see('task', '#isleBack'); await press('#isleBack');
       await start(); await p.run("toast('提示詞已放回輸入框。')"); await see('message', '#toast');
       await press('#trainOpen'); await p.until(shown('#trainDialog'));
       if (w === 412 && scale === 100) {

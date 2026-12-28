@@ -262,7 +262,7 @@
 
 /* The last tasks */
 #isleRecent{outline:0}
-#isleRecent>h3{line-height:28px}
+#isle #isleUnfold{width:100%;justify-content:space-between;color:inherit;font:inherit}
 #isleNone{color:var(--dim);font-size:14px}
 #isleTasks>h4{font-size:13px;line-height:20px;font-weight:400;color:var(--dim);margin:var(--s4) 0 0}
 #isleTasks>h4:first-child{margin-top:var(--s2)}

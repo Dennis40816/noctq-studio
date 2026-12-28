@@ -527,7 +527,7 @@ function createIsland(){
  // ---- the last tasks. They are read and drawn only while the page is open ----
  // chosen: the one that is shown in place of the work of now. listAt: where the list was then. old: what the server told beyond the page's own rows, and how far.
  // known: the tasks as they were counted last, with what they were counted from.
- const ROWS=24,lines=new Map(),gone=new Set();let chosen='',listAt=0,old=null,films=[],filmTag='',learnt={},known=null,drawnAs={};
+ const ROWS=24,lines=new Map(),gone=new Set();let chosen='',listed=false,listAt=0,old=null,films=[],filmTag='',learnt={},known=null,drawnAs={};
  const later=(a,b)=>a.created>b.created||a.created===b.created&&a.id>b.id;
  function tasks(){
   const key=[data,data.jobs,data.trash,data.batch,data.active,data.redrawing,old,old.turn,films,learnt];if(known?.key.every((x,i)=>x===key[i]))return known.all;
@@ -557,7 +557,9 @@ function createIsland(){
   const all=tasks();if(all.length>old.many){old.many+=ROWS;paint();}else if(known.more&&!old.lost)void older().then(()=>{if(open&&old.many<tasks().length)old.many+=ROWS;if(open)paint();});
  }
  const ending=new IntersectionObserver(seen=>{if(open&&!chosen&&seen.at(-1).isIntersecting)goOn();},{root:scroller,rootMargin:'0px 0px 600px'});
+ // The list is folded until he asks for it, at every opening anew. Folded it is not drawn, and nothing is asked for.
  function drawRecent(){
+  el('isleList').hidden=!listed;mark(el('isleUnfold'),'aria-expanded',String(listed));if(!listed)return;
   const all=tasks(),some=all.slice(0,old.many),end=el('isleEnd'),form=[old.many,old.busy,old.lost,old.turn,dayOf(Date.now(),Date.now())].join();
   if(drawnAs.all===all&&drawnAs.form===form)return;drawnAs={all,form};const w=about();
   const box=el('isleTasks'),rows=[];let day='';for(const t of some){const d=dayOf(t.at,w.now);if(d!==day)rows.push({key:'day '+d,day:day=d});rows.push({key:t.id,...lineOf(t,w)});}
@@ -606,7 +608,7 @@ function createIsland(){
  }
  // The later one is at the right, as in the large view.
  for(const [id,by,name] of [['isleEarlier',1,'較早的任務（←）'],['isleLater',-1,'較新的任務（→）']]){const b=el(id);b.innerHTML=icon(by>0?'left':'right');b.title=name;mark(b,'aria-label',name);b.onclick=()=>void step(by);}
- el('isleBack').innerHTML=icon('left');el('islePast').innerHTML=icon('past');
+ el('isleBack').innerHTML=icon('left');el('islePast').innerHTML=icon('past');el('isleUnfold').innerHTML='<span>最近的任務</span>'+icon('down');
  wireWipe(sheet,e=>!!chosen&&!moves.length&&!e.target.closest('.i-strip'),(x,y)=>{if(Math.abs(x)>Math.abs(y))void step(wayOf(x));});
 
  // ---- opening and closing: one movement, forward and back ----
@@ -639,7 +641,8 @@ function createIsland(){
   mark(sheet,'aria-label',[view.big,...view.sub].join('，'));sheet.ariaModal=writing?null:'true';if(!writing)sheet.focus({preventScroll:true});
  }
  // Everything of the list begins anew with each opening, and nothing of it stays while the page is closed.
- function begin(){old={rows:new Map(data.jobs.map(j=>[j.id,j])),first:data.has_more===true?firstPage('jobs').at(-1):null,base:null,left:null,busy:false,lost:false,many:ROWS,turn:0};chosen='';known=null;drawnAs={};sheet.dataset.to='';if(data.folders?.length)void older();void askFilms();runNext=0;void askTraining();}
+ function begin(){old={rows:new Map(data.jobs.map(j=>[j.id,j])),first:data.has_more===true?firstPage('jobs').at(-1):null,base:null,left:null,busy:false,lost:false,many:ROWS,turn:0};chosen='';listed=false;known=null;drawnAs={};sheet.dataset.to='';runNext=0;void askTraining();}
+ function unfold(){listed=true;if(data.folders?.length&&!old.turn)void older();void askFilms();paint();}
  // atOnce: a finger has pulled it away already.
  function hide(atOnce=false){
   if(!open)return;
@@ -698,7 +701,10 @@ function createIsland(){
   },
   curve(){noctqCurve.open(far);},words(b,id){noctqRead.from(jobOf(id));},set(b){deeds.group(b,page.id);},
   task(b,id){goTo(id);},back:()=>leave(),now(){leave();scroller.scrollTop=0;sheet.focus({preventScroll:true});},
-  recent(){const to=el('isleRecent');scroller.scrollTo({top:scroller.scrollTop+to.getBoundingClientRect().top-scroller.getBoundingClientRect().top,behavior:calmly()?'instant':'smooth'});to.focus({preventScroll:true});},
+  recent(b){
+   if(listed&&b.id==='isleUnfold'){listed=false;return;}
+   if(!listed)unfold();const to=el('isleRecent');scroller.scrollTo({top:scroller.scrollTop+to.getBoundingClientRect().top-scroller.getBoundingClientRect().top,behavior:calmly()?'instant':'smooth'});if(b.id!=='isleUnfold')to.focus({preventScroll:true});
+  },
   // The new picture is the work of now, so its page takes the place of the old one.
   async anew(b,id){const j=jobOf(id),was=data.jobs[0]?.id,mine=chosen;if(!j)return;await drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again');if(open&&chosen&&chosen===mine&&data.jobs[0]?.id!==was)deeds.now();},
   refill(){const t=lookAt();if(!t?.jobs)return;hide();const first=t.jobs.find(j=>j.options?.round===undefined)??t.jobs[0],count=wantedOf(t.jobs);if(count>1)void restore(first,count);else redo(first);},

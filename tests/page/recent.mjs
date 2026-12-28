@@ -4,7 +4,8 @@ import path from 'node:path';
 import {sleep} from './driver.mjs';
 
 // The last tasks in the island: the list, one of them, and the way between them, on a phone and on a computer.
-export async function recent({p, control, shown, text, isle, send, tidy, phones, fingersOf}) {
+export async function recent({p, control, shown, text, isle: page, send, tidy, phones, fingersOf}) {
+  const isle = {...page, open: async () => { await page.open(); await page.list(); }};
   const hand = fingersOf(p), sheet = shown('#isleSheet'), rows = `[...document.querySelectorAll('#isleTasks .i-task')]`, past = `document.querySelector('#isle').hasAttribute('data-past')`;
   const at = async ([w, h, letters = '']) => { await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters}')`); if (w > 900) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(150); };
   const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await p.run('hideToast()'); await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `recent-${name}.png`)); } };
@@ -34,6 +35,11 @@ export async function recent({p, control, shown, text, isle, send, tidy, phones,
   // ---- nothing runs
   await at([390, 844]); assert.equal(await p.run(isle.rest), true); await sleep(1200);
   assert.deepEqual(await p.run(`[wanted.filter(u=>/videos|folder=all/.test(u)),document.querySelectorAll('#isleTasks *').length]`), [[], 0], 'closed it asks for nothing and draws nothing');
+  // It opens folded. A press on its line unfolds it, and one more folds it again.
+  await page.open(); await sleep(400);
+  assert.deepEqual(await p.run(`[isleUnfold.ariaExpanded,isleList.checkVisibility(),document.querySelectorAll('#isleTasks *').length,wanted.filter(u=>/videos|folder=all/.test(u))]`), ['false', false, 0, []], 'folded it draws nothing and asks for nothing');
+  await everywhere('folded'); await isle.list(); await p.until(`${rows}.length>20`); assert.equal(await p.run('isleUnfold.ariaExpanded'), 'true');
+  await p.run('isleUnfold.scrollIntoView()'); await p.click('#isleUnfold'); await p.until(`!isleList.checkVisibility()&&isleUnfold.ariaExpanded==='false'&&${sheet}`, 'folded again'); await isle.shut();
   await isle.open(); await p.until(`${rows}.length>20`); await p.until(`!!${row('紙船慢慢漂走')}`, 'the videos');
   const first = await p.run(`${rows}.slice(0,8).map(b=>[b.querySelector('.i-title').textContent,b.querySelectorAll('img').length,b.querySelector('small').textContent])`);
   assert.deepEqual(first.map(r => r.slice(0, 2)), [['六艘紙船', 4], ['紙船慢慢漂走', 0], ['會停下來的一張', 0], ['「厚塗」', 0], ['山上的小屋', 0], ['「水墨」', 0], ['一條很長的老街，雨剛停，石板路上映著兩旁的燈籠和招牌', 1], ['一條很長的老街，雨剛停，石板路上映著兩旁的燈籠和招牌', 1]], 'a set is one task, the newest first');
