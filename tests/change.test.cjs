@@ -65,7 +65,7 @@ test('the same thing in another size is told, and nothing else is called larger'
   const dye = ([r, g, b]) => [b * .4, r * .5, g];
   for (const [name, a, b] of [['moved', mug(1), mug(1, 14)], ['far away now', mug(1), mug(1, 40)], ['new', undefined, mug(1)], ['gone', mug(1), undefined], ['a plain one is gone', plain(1), undefined], ['in another colour', mug(1), mug(1, 0, dye)], ['larger and in another colour', mug(1), mug(1.4, 0, dye)], ['another thing', plain(1), disc(1, body)], ['only its lower half', plain(1), plain(1, .5)], ['only taller', plain(1), plain(1, 1.5)], ['as it was', mug(1), mug(1)]]) assert.equal(grown(a, b), 1, name);
   // As the page measures it, and in its words.
-  assert.match(ui.foundWords(is(calm(mug(1)), calm(mug(1.25)))), /^畫面中間約 \d+% 的範圍變了，中間的東西放大了約 2[3-7]%$/); assert.match(ui.foundWords({...is(calm(mug(1)), calm(plain(.8, .8))), grown: .8}), /，中間的東西縮小了約 20%$/);
+  assert.match(ui.foundWords(is(calm(mug(1)), calm(mug(1.25)))), /^畫面中間約 \d+% 的範圍變了，中間的東西變大了約 2[3-7]%$/); assert.match(ui.foundWords({...is(calm(mug(1)), calm(plain(.8, .8))), grown: .8}), /，中間的東西變小了約 20%$/);
 });
 test('the frame holds the whole place and stays in the picture', () => {
   for (const p of [{x: 0, y: 0, w: .05, h: .6}, {x: .9, y: .9, w: .1, h: .1}, {x: .2, y: .4, w: .7, h: .1}]) {
@@ -90,7 +90,7 @@ test('a reader who sees no frame is told how much is another one now, and where'
   // As it comes out of two pictures: a thing that is new, and all of it lighter.
   assert.match(ui.foundWords(is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30]), 0, 12))), /^畫面中間約 \d+% 的範圍變了，整張的色調或明暗也變了$/);
   // And the thing there, when it is the same one in another size.
-  assert.equal(ui.foundWords({kind: 'places', places: [{x: .2326, y: .36, w: .4186, h: .64}, {x: 0, y: .9, w: .2, h: .1}], grown: 1.21, tone: true}), '畫面中間約 27%、左下約 2% 的範圍變了，中間的東西放大了約 21%，整張的色調或明暗也變了');
+  assert.equal(ui.foundWords({kind: 'places', places: [{x: .2326, y: .36, w: .4186, h: .64}, {x: 0, y: .9, w: .2, h: .1}], grown: 1.21, tone: true}), '畫面中間約 27%、左下約 2% 的範圍變了，中間的東西變大了約 21%，整張的色調或明暗也變了');
   // Nothing is claimed that was not measured.
   for (const none of [null, undefined, {kind: 'apart', places: []}]) assert.equal(ui.foundWords(none), '');
 });

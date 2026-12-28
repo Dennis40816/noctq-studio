@@ -62,7 +62,8 @@ function placesOf(a,b,w,h,drift){
  return {kind:loose?'many':own[0].w*own[0].h>.45?'much':'places',share,places:loose?[]:own};
 }
 // How many times as large the thing at a place stands now. 1: as large as before, or it cannot be told.
-// Only the points that differ count, and both ways: what stands there now has to come out of the old picture, and what stood there has to be in the new one. So nothing that was added, taken away, painted or made another thing is ever called larger.
+// Only the points that differ count, and both ways: what stands there now has to come out of the old picture, and what stood there has to be in the new one. So nothing that was added, taken away or painted is called larger.
+// Another thing of the same plain colour can be: of 283 drawn pairs such as a box in place of a ball it answered for 98, and a stricter rule lost the real cup too. So the words only say 變大, which is true of both.
 // Tried on 12-29 with 160 pairs made of real pictures: no wrong answer, and 57 of 70 other sizes were found and right to 5 %. A strongly patterned ground hides some. A pair takes about 7 ms.
 function growthOf(a,b,w,h,p){
  const {abs,max,min,round}=Math,x0=p.x*w,y0=p.y*h,x1=x0+p.w*w,y1=y0+p.h*h,cx=(x0+x1)/2,cy=(y0+y1)/2,all=[],off=(A,i,B,k)=>max(abs(A[i]-B[k]),abs(A[i+1]-B[k+1]),abs(A[i+2]-B[k+2]));
@@ -218,7 +219,7 @@ function foundWords(found){
  if(!found?.places?.length)return found?.kind==='tone'?'只有'+SAYS.tone:SAYS[found?.kind]??'';
  const sides=new Map();for(const p of found.places){const side=sideOf(p);sides.set(side,(sides.get(side)??0)+p.w*p.h);}
  const all=[...sides].sort((a,b)=>b[1]-a[1]),size=Math.round(((found.grown??1)-1)*100),much=area=>{const n=Math.min(100,Math.round(area*100));return n?'約 '+n+'%':'不到 1%';};
- return '畫面'+all.slice(0,3).map(([side,area])=>(side==='中間'&&area>.45?'':side)+much(area)).join('、')+' 的範圍變了'+(size?'，'+sideOf(found.places[0])+'的東西'+(size>0?'放大':'縮小')+'了約 '+Math.abs(size)+'%':'')+(all.length>3?'，另外 '+(all.length-3)+' 處也不同':'')+(found.tone?'，整張的色調或明暗也變了':'');
+ return '畫面'+all.slice(0,3).map(([side,area])=>(side==='中間'&&area>.45?'':side)+much(area)).join('、')+' 的範圍變了'+(size?'，'+sideOf(found.places[0])+'的東西'+(size>0?'變大':'變小')+'了約 '+Math.abs(size)+'%':'')+(all.length>3?'，另外 '+(all.length-3)+' 處也不同':'')+(found.tone?'，整張的色調或明暗也變了':'');
 }
 // END PURE
 
