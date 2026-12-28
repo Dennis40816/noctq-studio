@@ -1064,9 +1064,9 @@ const flows = {
     // A diagnosis proposes a set of settings. One press takes all of them with the words, a press before that leaves one out, and one press gives everything back.
     const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `advised-${name}.png`)); } }, calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where);
     const open = `document.querySelector('#diagnoseDialog').open`, card = `document.querySelector('.turn:last-child .next-step')`, chips = `[...${card}.querySelectorAll('.next-set button')].map(b=>b.textContent+(b.getAttribute('aria-pressed')==='true'?'':' off'))`;
-    const now = `[prompt.value,editSteps,quantity.value,testSeed.value,wantedAvoid,writesDetails(),wantedPreset]`, ask = async words => {
+    const now = `[prompt.value,editSteps,quantity.value,testSeed.value,wantedAvoid,writesDetails(),wantedPreset]`, ask = async (words, note = '') => {
       await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click();studio.make(false);studio.show(data.jobs.at(-1))`); await viewCurrent(); await model({answer: '主要原因：太含糊。\n\n```\n' + words + '\n```', pace: 0});
-      await previewAction('previewDiagnose'); await p.until(open); await p.click('#diagnoseGo'); await p.until(`!${open}&&${text('#talkSend')}==='送出'&&!!${card}`, 'the card'); await p.run(`${card}.scrollIntoView({block:'center'})`); await sleep(200); };
+      await previewAction('previewDiagnose'); await p.until(open); await p.run(`{const e=document.querySelector('#diagnoseNote');e.value=${JSON.stringify(note)};e.dispatchEvent(new Event('input'));}`); await p.click('#diagnoseGo'); await p.until(`!${open}&&${text('#talkSend')}==='送出'&&!!${card}`, 'the card'); await p.run(`${card}.scrollIntoView({block:'center'})`); await sleep(200); };
     await p.phone(412, 836); await p.go(HOME); await make('桌上的檯燈'); const before = await p.run(now);
     await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、畫風強度 0.8、補寫 關、光圈 8\n不要出現：杯子、文字\n把檯燈打開，桌面只剩木紋');
     assert.deepEqual(await p.run(chips), ['步數 完整', '張數 4', '種子 42', '畫風強度 0.8', '補寫 關', '不要出現：杯子、文字']); assert.equal(await p.run(`${card}.textContent.includes('要自己改的設定：光圈 8')`), true); await calm('the card'); await look('card');
@@ -1091,6 +1091,15 @@ const flows = {
     await ask('底圖：無\n設定：步數 加速，形狀 1:1，畫質 較快\n不要出現：招牌\n一條老街'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='一條老街'`);
     assert.deepEqual(await p.run(`[wantedAspect,pickedSteps(),wantedNegative.startsWith(negativePrompt.trim()),wantedNegative.endsWith('招牌')]`), ['1:1', 'turbo', true, true]);
     for (const [w, h] of [[360, 640], [320, 568], [844, 390]]) { await p.phone(w, h); await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、補寫 關\n不要出現：杯子、文字、招牌、電線桿、路邊停著的腳踏車\n把檯燈打開'); await calm(`the card at ${w}x${h}`); await look(`card-${w}`); }
+    // His note names settings by their names, and the card has nothing for one of them. It says which one.
+    const line = `[...${card}.querySelectorAll('.quiet')].map(x=>x.textContent)`; await p.phone(412, 836); await p.run(`wantedAspect='16:9';testSeed.value='';renderChoices();renderSeed()`);
+    await ask('底圖：無\n設定：種子 42\n不要出現：植物\n一張木桌，桌上一個黃色杯子', '全部重新畫一張，不用底圖。形狀 1:1，種子 42，補寫關掉，不要出現植物'); assert.deepEqual(await p.run(line), ['沒有寫到：形狀 1:1']); await calm('the card names what it lacks'); await look('lacks');
+    for (const [w, h] of [[320, 568], [844, 390], [1440, 900]]) { await (w === 1440 ? p.size(w, h) : p.phone(w, h)); await p.run(`${card}.scrollIntoView({block:'center'})`); await sleep(200); assert.deepEqual(await p.run(OVERLAPS), [], `what it lacks at ${w}x${h}`); await look('lacks-' + w); } await p.phone(412, 836);
+    // A question in the conversation counts for the answer that it gets.
+    await model({answer: '好。\n\n```\n底圖：第 1 張\n設定：種子 7\n把檯燈打開\n```'}); await p.type('#talkText', '種子 7，張數 9'); await p.click('#talkSend'); await p.until(`${text('#talkSend')}==='送出'&&!!${card}?.textContent.includes('種子 7')`, 'the second card'); assert.deepEqual(await p.run(line), ['沒有寫到：張數 9']);
+    // The page has it already, an edit keeps the shape of its picture, and usual sentences ask for no setting.
+    await p.run(`wantedAspect='1:1';renderChoices()`); await ask('底圖：無\n一張木桌', '形狀 1:1，種子 5'); assert.deepEqual(await p.run(line), ['沒有寫到：種子 5']);
+    await ask('底圖：第 1 張\n把檯燈打開', '形狀 16:9，檯燈亮一點'); assert.deepEqual(await p.run(line), []); await ask('底圖：第 1 張\n把檯燈打開', '檯燈的形狀怪怪的，種子 42 那張比較好，補寫打開了還是一樣'); assert.deepEqual(await p.run(line), []);
   },
   async choosing() {
     // A long press on a picture begins to choose, on the wall and in the library. Groups go as one, unless the switch says otherwise.

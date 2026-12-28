@@ -3631,6 +3631,21 @@ function takeSettings(set){
  for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))(TAKE[key]?.(value)===false||!TAKE[key]?missed:done).push(settingName(key,value));
  return {done,missed};
 }
+// Whether it is so already when the words of a card are taken over. base: the picture that they change, with its shape and its look. null: a new picture.
+function holdsSetting(key,value,base){
+ const plain=t=>setWords(t??'').replace(/[「」『』\s]/g,'').toLowerCase(),look=base?lookOf(base):artEntry(),parts=t=>(t??'').split(/[,，、;；和跟與及或\s]+/).map(plain).filter(Boolean);
+ switch(key){
+  case 'steps':return pickedSteps(!!base)===value;
+  case 'quality':return plain(presets[wantedPreset]?.label)===plain(value);
+  case 'style':return value==='不指定'?!look:plain(look?.name)===plain(value);
+  case 'strength':return !!look&&Number((base?look:artAs(look))?.strength??1)===Number(value);
+  case 'seed':return testSeed.value===value;
+  case 'count':return quantity.value===value;
+  case 'shape':{const [w,h]=base?base.result?.size??[]:wantedAspect.split(/[:x]/).map(Number),[a,b]=value.split(':').map(Number);return b?Math.abs(w/h/(a/b)-1)<.03:value[0]==='直'?w<h:w>h;}
+  case 'avoid':{const there=parts(base?wantedAvoid:wantedNegative??negativePrompt);return parts(value).every(w=>there.includes(w));}
+ }
+ return false; // 補寫: the words of a card are finished, so nobody writes more unless it says so.
+}
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
 // name, id, of, family: which picture. Without an id a new picture is drawn. set: the settings that go along, as [key, value] of settingsOf(). All others stay.
 // chat: any prompt of the conversation. here: for the picture that lies in the box, which stays with all that belongs to it. photo: a picture that was attached, when no job is known for it.

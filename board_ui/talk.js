@@ -498,7 +498,7 @@ function createTalk(){
  }
  const trim=(node,count)=>{while(node.childNodes.length>count)node.lastChild.remove();};
  function paint(view,text,open,turn){
-  const blocks=markPrompts(markNext(blocksOf(text,open),now.turns.slice(0,now.turns.indexOf(turn)+1).findLast(t=>t.cast),turn.end==='stop'),open),old=view.blocks;
+  const blocks=markPrompts(markNext(blocksOf(text,open),now.turns.slice(0,now.turns.indexOf(turn)+1).findLast(t=>t.cast),turn.end==='stop',next=>window.noctqDiagnose?.lacks(turn,next)??[]),open),old=view.blocks;
   blocks.forEach((b,i)=>{b.grows=open&&i===blocks.length-1;if(old[i]?.src!==b.src||old[i].grows!==b.grows)put(view.answer,i,treeOf(b,b.grows));});
   trim(view.answer,blocks.length);view.blocks=blocks;view.one=open?null:promptIn(blocks);
  }

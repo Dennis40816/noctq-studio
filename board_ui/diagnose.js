@@ -104,6 +104,8 @@ function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={}
   origin,['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
  return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(p=>typeof p==='string'?p:'【'+p[0]+'】\n'+p[1]).join('\n\n');
 }
+// The line that he wrote himself, out of such a text.
+const noteOf=question=>/【我最想改善的】\n([\s\S]*?)\n\n【我比較喜歡的】/.exec(question)?.[1]??'';
 // How large the pictures may be, and which of them go along. sizes: the tokens that each would take. order: which matter most. forced: those that the person put back.
 // First all get smaller, down to a size where one still sees what is on them. Then the last in the order stay out. Whatever the person puts back goes along, and all get smaller for it.
 const AREAS=[2100,1600,1200,900,600,400];
@@ -294,6 +296,43 @@ function settingsOf(said){
  return {set,unread};
 }
 const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關'}[value]??(value||'隨機'));
+// What a note asks for by the name of a setting, as [key, value]. A card that has nothing for one of them says so, see unmet(). styles, quality: the names that this page has.
+// Only a clause that says nothing else counts: 種子 42, 把步數改成完整, 補寫打開, 用水彩畫風. Whoever tells what he sees or did asks for nothing: 種子 42 那張比較好, 杯子的形狀怪怪的, 補寫打開了還是一樣.
+const WISH_LEAD='(?:[請请]|麻[煩烦]|[幫帮]我|我?想?要|我想|也|[還还]有|另外|[這这]次|下次|[並并]且?|然[後后]|同[時时]|[順顺]便|再|[把將将]|建[議议]|一起|直接|全部|都|[:\\s])*',WISH_BY='(?:改?用|[改換换](?:[成用為为])?|套用|跑)\\s*';
+const WISH_LINK='(?:[也請请都就要改換换調调設设定選选用成為为到=:\\s]|固定|指定|→|->)*',WISH_END='(?:\\s*(?:的|吧|喔|就好|就行|就可以|即可))?(?=\\s|$)';
+function wishesIn(note,{styles=[],quality=[]}={}){
+ const text=setWords(note),any=all=>'('+([...all].map(x=>setWords(x).trim()).filter(Boolean).sort((a,b)=>b.length-a.length).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')||'(?!)')+')',own=(all,said)=>all.find(x=>setWords(x).trim()===said);
+ const re=(...parts)=>RegExp('^'+WISH_LEAD+parts.join('')+WISH_END,'i'),name=(names,value,read)=>[re('(?:'+names+')',WISH_LINK,value),read],before=(value,names,read)=>[re(value,'\\s*的?\\s*(?:'+names+')'),read]; // 步數用完整, 用完整的步數
+ const steps=v=>['steps',SET_VALUES.steps(v)||/\d+/.exec(v)?.[0]||'all'],style=v=>['style',own(styles,v)],none=()=>['style','不指定'],shape=v=>['shape',/^正?方形$/.test(v)?'1:1':v.replace(/\s/g,'')],chance=()=>['seed',''],on=()=>['write','on'];
+ const READ=[
+  name('畫風強度|風格強度','(\\d*\\.?\\d+)',v=>['strength',SET_VALUES.strength(v)||v]),
+  name('步數','((?:完整|加速|turbo|full)(?:\\s*\\d+\\s*步)?|\\d+(?:\\s*步)?)',steps),before(WISH_BY+'(完整|加速|全部|\\d+)','步數?',steps),
+  name('畫質',any(quality),v=>['quality',own(quality,v)]),
+  name('畫風|風格',any(styles),style),before(WISH_BY+any(styles),'畫風|風格',style),name('畫風','(不指定|不用|拿掉|去掉|移除)',none),before('(不要|不用|拿掉|去掉|移除)','畫風',none),
+  name('種子','(\\d+)',v=>['seed',v]),name('種子','(隨機|留白)',chance),before('([換换]一?[個个]?(?:新的?)?)','種子',chance),
+  name('張數','(\\d+|[一二兩两三四五六七八九十]{1,3})\\s*張?',v=>['count',String(numberOf(v))]),
+  name('補寫','(打開|開啟|開著|開|on)',on),before('(打開|開啟|開)','補寫',on), // Off is never missed: the words of a card are drawn as they are.
+  name('(?:[圖图]片?|[畫画]面|整張圖?|照片)?的?(?:形狀|比例|長寬比)','(\\d+\\s*:\\s*\\d+|直式|直向|橫式|橫向)',shape),name('(?:[圖图]片?|[畫画]面|整張圖?|照片)的?形狀|比例|形狀(?=[:=\\s])','(正?方形)',shape), // 形狀改成方形 can be the shape of a cup.
+  [re('(?:'+WISH_BY+'|做成|畫成)?\\s*(\\d+\\s*:\\s*\\d+|直式|橫式|正?方形(?=\\s*的?\\s*(?:圖|構圖)))\\s*的?\\s*(?:比例|圖片?|構圖|畫面)?'),shape],
+ ];
+ const found=new Map();
+ for(const m of text.matchAll(/((?:[^,。;、!?\n.]|\.(?=\d))+)([!?]*)/g)){
+  if(m[2].includes('?')||/^[,;\s]*(?:但是?)?(?:[還还]是|仍|[卻却]|[結结]果|反而|也?[沒没]有?(?:用|差|效|[變变])|也?一[樣样]|也不|就[會会變变])/.test(text.slice(m.index+m[0].length)))continue; // A question, or what came of it.
+  const all=[];let rest=m[1].trim(),hit;
+  while(rest&&(hit=READ.map(([re,read])=>[re.exec(rest),read]).find(([k])=>k))){const [k,read]=hit;all.push(read(k[1]));rest=rest.slice(k[0].length).trim();} // 形狀 1:1 種子 42
+  if(!rest||/^(?:不要|[請请把]|[換换改]成)/.test(rest))for(const [key,value] of all)found.set(key,value); // Any other word behind them is about these settings.
+ }
+ // What he does not want to see. 不要出現在左邊, 不要出現兩次 and 不要出現這種情況 name no thing.
+ const out=[...text.matchAll(RegExp('(?:^|[,。;!?\\n:\\s])'+WISH_LEAD+'不要出[現现](?!在|過|过|\\s*(?:[一兩两二三四五六七八九十\\d]+次|[這这那]|同[樣样]|一[樣样]))([^,。;!?\\n]+)','g')),
+  ...text.matchAll(/(?:^|[,。;!?\n:、])([^,。;!?\n:、]+?)\s*[請请要也都]*(?:[寫写放加填][進进到在]|列入)\s*「?不要出[現现]/g)].map(m=>m[1].replace(/^[「」:\s]+|[「」\s]+$/g,'')).filter(Boolean);
+ if(out.length)found.set('avoid',out.join('、'));
+ return [...found];
+}
+// Those that a card has nothing for, as it names them. holds: whether it is so already, on the page or in the picture that the card goes on from.
+function unmet(wishes,{text,avoid,set=[],unread=[]},holds=()=>false){
+ const said=(key,value)=>key==='avoid'?!!avoid||value.split(/[、和跟與及或\s]+/).some(w=>w.length>1&&text.includes(w)):set.some(x=>x[0]===key)||unread.some(u=>setWords(u).includes(SET_NAMES[key]));
+ return wishes.filter(([key,value])=>!said(key,value)&&!holds(key,value)).map(([key,value])=>key==='avoid'?'不要出現'+value:settingName(key,value));
+}
 // Both lines may stand in any order in front of the words.
 function advice(text){
  let set=[],unread=[],avoid;
@@ -326,17 +365,17 @@ function nextOf(blocks,{cast={},now='',ended=true}={}){
  for(const {b,at} of codes){const said=baseOf(above(at));if(said!==null&&read(b)[0]===null)return found(at,said,bare(b.text.trim()));}
  const last=ended&&codes.find(({b})=>PLAIN_CODE.test(b.lang)&&read(b)[0]===null);return last?found(last.at,null,bare(last.b.text.trim())):null;
 }
-// The blocks of an answer, with the one that is the new prompt marked for nextTree(). turn: the diagnosis that the answer belongs to.
-function markNext(blocks,turn,ended){
- const next=turn?.cast?nextOf(blocks,{cast:turn.cast,now:turn.now,ended}):null;if(!next)return blocks;
+// The blocks of an answer, with the one that is the new prompt marked for nextTree(). turn: the diagnosis that the answer belongs to. lacks: what was asked for and this card has nothing for.
+function markNext(blocks,turn,ended,lacks=()=>[]){
+ const next=turn?.cast?nextOf(blocks,{cast:turn.cast,now:turn.now,ended}):null;if(!next)return blocks;const lack=lacks(next);if(lack.length)next.lack=lack;
  return blocks.map((b,at)=>at===next.at?{...next,family:turn.group?.family??'',kind:'next',src:b.src+'\n'+JSON.stringify(next)}:b);
 }
-function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
+function nextTree({name,text,note,id,of,family,avoid,set=[],unread,lack}){
  const all=[...set,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
  Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??''});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],
-  ['p',[text]],...all.length?[['div',chips,{class:'next-set',role:'group','aria-label':'一起套用的設定'}]]:[],...unread?[['p',['要自己改的設定：'+unread.join('、')],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
+  ['p',[text]],...all.length?[['div',chips,{class:'next-set',role:'group','aria-label':'一起套用的設定'}]]:[],...unread?[['p',['要自己改的設定：'+unread.join('、')],{class:'quiet'}]]:[],...lack?[['p',['沒有寫到：'+lack.join('、')],{class:'quiet'}]]:[],...note?[['p',[note],{class:'quiet'}]]:[],['div',[go,button('複製','copy','button'),button('繼續問','ask','button')],{class:'row'}]],{class:'next-step'}];
 }
 // END PURE
 
@@ -525,6 +564,11 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const words=make('p');words.append(make('b','',turn.shown),turn.about?'\n'+turn.about:'');deeds.append(more,again);
   if(row.children.length)node.append(row);node.append(words,deeds,text);return node;
  }
+ // What the question asks for by name and its card has nothing for. The page can have it already, and an edit keeps the shape and the look of its base.
+ function lacks(turn,next){
+  const names={styles:[...looks,GAME_LOOK,...ownLooks].map(x=>x.name),quality:Object.values(presets).map(p=>p.label)},base=next.id?next.of==='result'&&data.jobs.find(j=>j.id===next.id)||{}:null;
+  return unmet(wishesIn(turn.cast?noteOf(turn.question):turn.question,names),next,(key,value)=>holdsSetting(key,value,base));
+ }
  // leave(): somebody goes on at the canvas or in the conversation, so the window makes way and takes no focus back.
- window.noctqDiagnose={open,card,leave(){if(dialog.open){opener=null;dialog.close();}},sync:draw,button:(ids=[])=>ids.length>1?'診斷這 '+ids.length+' 張':ids.length?'診斷這張':'診斷'};
+ window.noctqDiagnose={open,card,lacks,leave(){if(dialog.open){opener=null;dialog.close();}},sync:draw,button:(ids=[])=>ids.length>1?'診斷這 '+ids.length+' 張':ids.length?'診斷這張':'診斷'};
 })();

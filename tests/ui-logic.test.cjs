@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'record.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
+const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'noteOf', 'wishesIn', 'unmet', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
 const ui = vm.runInNewContext(blocks.join('\n') + `\n;({${names.join(',')}})`, {PAGE, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -1019,4 +1019,32 @@ test('a diagnosis can propose settings that go along with its words', () => {
   assert.equal(found('設定：') .text, '拿掉招牌'); assert.equal(plain(ui.nextOf(ui.blocksOf('```\n底圖：無\n設定：夜晚的車站\n```'), {cast, now: '1'})).text, '設定：夜晚的車站', 'the only line is the prompt');
   const [marked] = ui.markNext(ui.blocksOf('```\n底圖：版本 1\n設定：步數 40 步\n不要出現：無\nx\n```'), {cast, now: '1'}, true), chips = plain(ui.treeOf(marked))[1].find(n => n[2]?.class === 'next-set')[1];
   assert.deepEqual(chips.map(c => [c[1][0], c[2]['data-key'], c[2]['data-value'], c[2]['aria-pressed']]), [['步數 40 步', 'steps', 'fine', 'true'], ['不要出現：清空', 'avoid', '', 'true']]);
+});
+
+test('a note that names a setting is read, and usual sentences ask for none', () => {
+  const page = {styles: ['水彩', '油畫', '水墨畫'], quality: ['品質優先', '較快']}, read = note => plain(ui.wishesIn(note, page)).map(([key, value]) => key + ' ' + value).join('，');
+  // Notes to a real model. The last one asked for a shape that its card did not have.
+  const last = '全部重新畫一張，不用底圖：同樣的桌面，換成黃色杯子。形狀 1:1，種子 42，補寫關掉，不要出現植物';
+  for (const [note, all] of [['杯子一直沒有變大', ''], ['這兩張裡，哪一張桌上還有盆栽？我要紅色杯子、書上有小鴨、沒有盆栽', ''], ['小鴨不該在書上，要在杯子旁邊的桌面上。請一起建議：張數 4、補寫打開、步數用完整，不要出現盆栽和文字', 'count 4，write on，steps all，avoid 盆栽和文字'],
+    ['小白狗的位置不對，我要牠坐在草地上，不是長椅上。路人和垃圾桶請寫進不要出現', 'avoid 路人和垃圾桶'], [last, 'shape 1:1，seed 42，avoid 植物'],
+    // In other words, in simplified letters, with the marks of a phone, and with nothing but a space between two.
+    ['請把形狀換成 9:16', 'shape 9:16'], ['形狀：1：1', 'shape 1:1'], ['改成 1:1', 'shape 1:1'], ['我要方形的圖', 'shape 1:1'], ['改成直式', 'shape 直式'], ['圖的形狀改成正方形', 'shape 1:1'], ['请把种子改成 5', 'seed 5'], ['種子用 7 就好', 'seed 7'], ['換個種子', 'seed '], ['用完整步數', 'steps all'], ['步數改成 40 步', 'steps fine'], ['步數 30', 'steps 30'], ['張數改成四張', 'count 4'],
+    ['打開補寫', 'write on'], ['補写：开', 'write on'], ['用水彩畫風', 'style 水彩'], ['畫風改成水墨畫', 'style 水墨畫'], ['拿掉畫風', 'style 不指定'], ['畫風強度調到 1.2', 'strength 1.2'], ['畫質用品質優先', 'quality 品質優先'], ['形狀 1:1 種子 42 步數完整 不要出現文字', 'shape 1:1，seed 42，steps all，avoid 文字'], ['不要出現盆栽，也不要出現路人', 'avoid 盆栽、路人']]) assert.equal(read(note), all, note);
+  // He tells what he sees or did, asks something, or wants that something stays.
+  for (const note of ['杯子的形狀怪怪的', '杯子太圓，形狀改成方形', '形狀不要變', '向日葵的種子要大一點', '桌上放 42 顆種子', '種子 3 顆就好', '種子 42 那張比較好', '第 3 張的種子是 42', '同一個種子畫出來都一樣', '補寫開始亂寫', '補寫打開了還是一樣', '補寫打開，還是一樣', '補寫開著也沒用', '補寫關掉', '補寫後的字太長', '步數 8 的時候糊掉', '步數太少了', '步數用完整，結果更糊', '上次用完整步數比較好', '用完整的句子寫',
+    '要不要把步數改成完整？', '步數要改成完整嗎', '不要把張數改成 4', '張數太多了', '四張都一樣', '畫四張都不對', '第 4 張', '只有第 3 張的杯子有變大', '貓不要出現在左邊', '同一個人不要出現兩次', '不要出現這種情況', '畫風走樣了', '畫風不要變', '畫風維持水彩', '水彩畫風，邊緣太硬', '畫質不好', '畫質好一點', '人物比例 1:7', '比例怪怪的', '延伸到 16:9 之後兩邊怪怪的', '直式的那張比較好', '方形桌子要大一點', '把杯子改成方形', '改成三個杯子', '畫風強度 1.6 太強', '不要那麼像水彩', '強度太強', '']) assert.equal(read(note), '', note);
+  // The note comes out of the whole question as he wrote it.
+  const asked = note => ui.askText({cast: ui.castOf([drawnJob(1)], hex(1)), shown: ['1'], total: 1, settings: '- 形狀：16:9、1:1。', note}); assert.equal(ui.noteOf(asked(last + '\n第二行')), last + '\n第二行'); assert.equal(read(ui.noteOf(asked(''))), ''); assert.equal(ui.noteOf('杯子大一點'), '');
+});
+
+test('the card says which setting it has nothing for, and is silent when nothing is missing', () => {
+  const page = {styles: ['水彩'], quality: ['較快']}, miss = (note, card, holds) => plain(ui.unmet(ui.wishesIn(note, page), {text: '一張木桌', ...card}, holds));
+  assert.deepEqual(miss('形狀 1:1，種子 42，補寫關掉，不要出現植物', {set: [['steps', 'all'], ['seed', '42']], avoid: ['植物']}), ['形狀 1:1'], 'as it was with the real model');
+  assert.deepEqual(miss('形狀 1:1，種子 42，補寫打開，畫風用水彩，不要出現植物'), ['形狀 1:1', '種子 42', '補寫 開', '畫風 水彩', '不要出現植物']);
+  assert.deepEqual(miss('形狀 1:1，種子 42', {set: [['shape', '16:9']], unread: ['種子 一樣']}), [], 'the card names both, whatever it says');
+  assert.deepEqual(miss('不要出現植物和文字', {text: '桌上沒有植物'}), [], 'the words deal with it'); assert.deepEqual(miss('不要出現植物', {avoid: []}), [], 'the card has a word on it');
+  assert.deepEqual(miss('形狀 1:1，步數完整', {}, key => key === 'steps'), ['形狀 1:1'], 'the page has the other one already');
+  const cast = {1: {id: hex(1), of: 'result'}}, blocks = ui.blocksOf('```\n底圖：無\n設定：種子 42\n一張木桌\n```'), shown = lacks => plain(ui.treeOf(ui.markNext(blocks, {cast, now: '1'}, true, lacks)[0]))[1].filter(n => n[2]?.class === 'quiet').map(n => n[1][0]);
+  assert.deepEqual(shown(next => ui.unmet(ui.wishesIn('形狀 1:1，種子 42', page), next)), ['沒有寫到：形狀 1:1']); assert.deepEqual(shown(() => []), []); assert.deepEqual(shown(), []);
+  assert.notEqual(ui.markNext(blocks, {cast, now: '1'}, true, () => ['形狀 1:1'])[0].src, ui.markNext(blocks, {cast, now: '1'}, true)[0].src, 'the card is drawn anew when the line comes or goes');
 });
