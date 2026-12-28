@@ -485,6 +485,8 @@ const noctqPaper=(()=>{
   by('paperTitle').onclick=grow;by('paperStop').onclick=()=>stop();by('paperEdit').onmousedown=e=>e.preventDefault();by('paperEdit').onclick=edit;by('paperMore').onclick=()=>more();
   by('paperPrev').onclick=()=>turn(-1);by('paperNext').onclick=()=>turn(1);by('paperNow').onclick=()=>{leave();list=!list;if(size==='line')size='some';by('paperList').dataset.key='';draw();by('paperList').scrollTop=0;};by('paperFresh').onclick=()=>{go({v:rowOf(fresh)});draw();};
   by('paperAgain').onmousedown=e=>{if(document.activeElement===hint)e.preventDefault();};by('paperAgain').onclick=again;hint.oninput=()=>draw();hint.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.ctrlKey&&!e.metaKey){e.preventDefault();again();}};
+  // The question in the field is there as a whole. Where the letters are too large for it, a shorter one is.
+  new ResizeObserver(([e])=>{const letters=e.contentRect.width/parseFloat(getComputedStyle(hint).fontSize);hint.placeholder=letters<3.9?'修改':letters<4.9?'怎麼改？':'想怎麼改？';}).observe(hint);
   // A finger that taps opens the text to read it. A mouse puts the cursor where it pressed.
   box.onclick=e=>{if(!getSelection().isCollapsed)return;if(!finger.matches&&e.pointerType!=='touch'){if(view()?.kind==='live')return;const at=document.caretPositionFromPoint?.(e.clientX,e.clientY)??null;if(at&&box.contains(at.offsetNode)){const r=document.createRange();r.setStart(box,0);r.setEnd(at.offsetNode,at.offset);picksAt=r.toString().length;}edit();}else wide();};
   box.onkeydown=e=>{if(e.key==='Enter'&&view()?.kind!=='live'){e.preventDefault();edit();}};box.addEventListener('scroll',()=>{scrolled();faded();},{passive:true});by('paperWide').onclick=()=>size==='all'?void smaller():wide();

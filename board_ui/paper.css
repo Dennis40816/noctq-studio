@@ -67,7 +67,7 @@
 #paperSet>.none{opacity:.55}
 
 /* ---- the foot: the versions, and what is to be different */
-#paperFoot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;padding:0 0 0 var(--s1)}
+#paperFoot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;padding:0 0 0 var(--s1);container-type:inline-size}
 #paper[data-kind=live] :is(#paperHint,#paperAgain),#paper[data-kind=coming] #paperHint{visibility:hidden}
 #paperFoot>#paperHint{order:2}#paperFoot>#paperAgain{order:3}
 #paperTurn{display:flex;align-items:center;gap:var(--s2);flex:none}
@@ -76,9 +76,14 @@
 #paperTurn #paperNow{width:max-content;padding:0 var(--s1);font-size:14px;font-variant-numeric:tabular-nums}
 #paperFoot #paperFresh{padding:0 var(--s2);color:var(--hue);font-size:14px}
 /* A finger gets its whole height, and what is seen of it keeps clear of the edge of the card. */
-#paperHint{flex:1 1 6em;min-width:0;height:36px;padding:0 var(--in);border:0 solid transparent;border-block-width:var(--s1);border-radius:10px/14px;background:#ffffff12 padding-box;color:var(--text);font-size:16px}
+#paperHint{flex:1 1 0;min-width:0;height:var(--tap);min-height:0;padding:0 var(--s2);border:0 solid transparent;border-block-width:var(--s1);border-radius:10px/14px;background:#ffffff12 padding-box;color:var(--text);font-size:16px}
 #paperHint::placeholder{color:var(--dim)}
 #paperFoot>#paperAgain{margin-left:auto}
+/* On a narrow card what he writes there gets the line, with the arrow behind it. The versions wait until the keyboard is gone, and stand above it then. */
+@media(min-width:360px){@container(max-width:480px){
+ #paperHint:is(:focus,:not(:placeholder-shown)){flex-basis:calc(100% - var(--tap) - 2*var(--s2))}
+ #paperFoot:has(#paperHint:focus)>#paperTurn{display:none}
+}}
 
 /* ---- every version */
 #paperList{flex:0 1 auto;min-height:0;max-height:max(112px,min(46dvh,420px,100dvh - 420px));margin:0;padding:0 var(--s1);list-style:none;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
