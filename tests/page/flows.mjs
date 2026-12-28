@@ -4114,13 +4114,11 @@ const flows = {
     await rightMenu.press('打開'); await p.until('imagePreview.open'); await p.key('Escape', 27); await p.until('!imagePreview.open'); await sleep(100); assert.deepEqual(await p.run(kept), place, 'back in the trash');
     await rightMenu.on(far, '複製提示詞'); await p.run('hideToast()'); assert.deepEqual(await p.run(kept), place, 'and after its words were copied');
     await p.run(`document.querySelector('#history').scrollTop=0`); await tidy('all of the trash');
-    // A row restored from the last page leaves the trash, and the rest stays loaded.
-    await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],false)`);
-    await p.until(`document.querySelector('#archiveDialog').open`);
-    await p.click('#archiveConfirm');
-    await p.until(`data.trash.length===229&&data.jobs.length===1`, 'one row goes back');
+    // A row restored from the last page leaves the trash at once, and the rest stays loaded.
+    await p.run(`void archiveNow(['${'3'.padStart(32, '0')}'],false)`);
+    await p.until(`data.trash.length===229&&data.jobs.length===1&&!archiving`, 'one row goes back'); assert.equal(await p.run(`document.querySelector('#archiveDialog').open`), false, 'without a question');
     // A newly deleted row pushes the last one off the first page.
-    await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'],true)`);
+    await p.run(`confirmArchive(['${'3'.padStart(32, '0')}'])`);
     await p.until(`document.querySelector('#archiveDialog').open`);
     await p.click('#archiveConfirm');
     await p.until(`data.trash.length===230&&new Set(data.trash.map(j=>j.id)).size===230`, 'no row is lost between the pages');
