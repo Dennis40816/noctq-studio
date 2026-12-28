@@ -68,7 +68,7 @@ const noctqHome=(()=>{
 
  // ---- what stands on home
  let first=false,heads='',style='',cells=[],shelf='row',most=30;const MANY=30;
- const words=j=>asked(j).replace(/\s+/g,' ').trim().slice(0,80)||kindName(j);
+ const words=j=>saysOf(j).replace(/\s+/g,' ').trim().slice(0,80);
  // The last picture that is finished. When all of them lie in folders, the one in there.
  const last=()=>{const done=data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at);return done.find(j=>!j.folder)??done[0]??null;};
  function cell(i,key,tag,make){

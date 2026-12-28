@@ -22,7 +22,7 @@ window.noctqWords=(()=>{
   const job=made;
   noctqRead.leave();studio.toBox(job);
   const old=prompt.value.trimEnd(),on=!!old&&append,text=on?old+'\n'+part.text:part.text;
-  replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark);
+  replacePrompt(text,on?'已接在後面。':'已放進輸入框。',on&&!part.mark?written:part.mark,on?guests:cameWith(job)); // What had to stay out of that picture comes with its words.
   studio.make(true);if(caret())prompt.setSelectionRange(text.length,text.length);
  }
  // Two signs beside a heading. When there are words in the box already, a small menu asks what becomes of them.

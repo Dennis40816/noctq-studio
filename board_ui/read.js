@@ -64,7 +64,7 @@ window.noctqRead=(()=>{
   show('readNow',j?.result?(j.result.thumb_url?j.result.thumb_url+'?w=640':j.result.url):step,step?'正在畫':'畫好的圖');
   el('readPictures').hidden=el('readBase').hidden&&el('readNow').hidden;
   const status=lost?wasStopped(j)?'已停止，沒有畫完。':'沒畫成：'+(j.error||'沒有回報原因。'):
-   over?'這張沒有畫。這是你寫的字。':own||waiting&&!later?'等待中。':waiting?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?'正在補寫，這是你寫的字。':'';
+   over?'這張沒有畫。這是你寫的字。':own||waiting&&!later?'等待中。':waiting?automatic?'等待中。':'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?automatic?'正在補寫。':'正在補寫，這是你寫的字。':'';
   const kind=automatic?kindName(j??any):!sent?'':sent===said?'照你寫的字畫':'補寫後的，共 '+sent.length.toLocaleString()+' 字';
   el('readAskedRow').hidden=!both;
   const key=JSON.stringify([said,sent,both,main,missedPoints(j)]);
@@ -75,7 +75,7 @@ window.noctqRead=(()=>{
    else el('readText').textContent=main||'這張沒有字。';
   }
   const heading=el('readKind');
-  put(heading,status&&both?status+' '+kind:status||kind);heading.hidden=!heading.textContent;heading.classList.toggle('error',!!lost&&!wasStopped(j));
+  put(heading,status&&(both||automatic)?status+' '+kind:status||kind);heading.hidden=!heading.textContent;heading.classList.toggle('error',!!lost&&!wasStopped(j));
   el('readPrev').hidden=el('readNext').hidden=!many;el('readPrev').disabled=!at;el('readNext').disabled=at>=ids.length-1;
   el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;wordless=!main;
   el('readDiagnose').hidden=!window.noctqDiagnose;el('readDiagnose').disabled=!j||!!j.archived_at;

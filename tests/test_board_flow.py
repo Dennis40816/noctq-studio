@@ -586,6 +586,20 @@ class BoardFlow(unittest.TestCase):
         plain = self.main.wait(self.main.submit(**{**edit, 'negative': '  '}))
         self.assertIsNone(plain['options'].get('negative'), plain)
 
+    def test_a_job_knows_which_words_to_avoid_came_with_its_sentence(self):
+        kept = lambda job: (job['status'], job['options'].get('negative'), job['options'].get('negative_guests'))
+        job = self.main.wait(self.main.submit(prompt='一座燈塔', negative='blurry，文字，浮水印，貓', negative_guests=['文字', ' 浮水印 ', '狗', '', 7]))
+        self.assertEqual(kept(job), ('done', 'blurry，文字，浮水印，貓', ['文字', '浮水印']), 'only those that are in the list')
+        again = self.main.wait(self.main.call('/api/again', {'id': job['id']})[1]['id'])
+        self.assertEqual(kept(again), kept(job), 'one more picture has them too')
+        for negative, guests in ((None, ['文字']), ('貓', ['文字']), ('貓', '貓'), ('貓', None), ('貓', {'貓': 1})):
+            with self.subTest(negative=negative, guests=guests):
+                job = self.main.wait(self.main.submit(prompt='一座燈塔', negative_guests=guests, **({'negative': negative} if negative else {})))
+                self.assertEqual(kept(job), ('done', negative, None), 'nothing is refused for it')
+        self.main.control(writer='桌面乾淨，木紋清楚，只有一盞檯燈亮著，暖黃色的光落在桌角，其他東西的位置和取景都維持不變。')
+        edit = {'prompt': '把檯燈打開', 'upload': png(picture()), 'negative': ' 杯子、文字 ', 'negative_guests': ['文字']}
+        self.assertEqual(kept(self.main.wait(self.main.submit(expand=True, **edit))), ('done', '杯子、文字', ['文字']))
+
     def test_details_can_be_read_before_anything_is_drawn(self):
         before = len(self.main.call('/api/jobs')[1]['jobs'])
         status, first = self.main.call('/api/write-preview', {'prompt': '一碗拉麵', 'preset': 'draft'})

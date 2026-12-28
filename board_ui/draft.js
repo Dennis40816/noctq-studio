@@ -51,7 +51,7 @@ draftBox=(()=>{
   return {
    key:kind==='new'?'new':shot(d.slots[0])?'photo':d.previous?.id??d.wants?.id??'new',
    body:{prompt:d.text,intent:d.intent,adoptedStyle:d.adoptedStyle,negative:c.negative,art:c.art,pictures:lost?lost.pictures??[null,null]:[shot(d.slots[0]),shot(d.slots[1])],area:area?.mask?{mask:area.mask,pose:area.pose??null}:null,
-    settings:{...c.settings,size:d.size,backdrop:d.backdrop,pin:d.pin,written:d.written,...(live()?{expand:writesNow()}:{}),reach:d.reach,role:d.role}},
+    settings:{...c.settings,size:d.size,backdrop:d.backdrop,pin:d.pin,written:d.written,guests:d.guests&&d.guests!==NO_GUESTS?d.guests:null,...(live()?{expand:writesNow()}:{}),reach:d.reach,role:d.role}},
   };
  }
  const material=({body:b})=>({prompt:b.prompt,pictures:b.pictures,area:b.area,adoptedStyle:b.adoptedStyle,size:b.settings.size});
@@ -66,7 +66,7 @@ draftBox=(()=>{
   const old=prompt.value;if(old===text)return;
   // His own last words stay one press away.
   if(wordsBack?.theirs&&old===wordsBack.now)wordsBack.now=text;
-  else if(old.trim()&&old!==theirs)wordsBack={text:old,mark:written,now:text,undone:false,theirs:true};
+  else if(old.trim()&&old!==theirs)wordsBack={text:old,mark:written,guests,now:text,undone:false,theirs:true};
   theirs=text;
   const here=document.activeElement===prompt,from=prompt.selectionStart,to=prompt.selectionEnd,top=prompt.scrollTop;
   prompt.value=text;if(here)prompt.setSelectionRange(caretAfter(old,text,from),caretAfter(old,text,to));prompt.scrollTop=top;
@@ -148,7 +148,7 @@ draftBox=(()=>{
   const has=k=>s[k]!==undefined;
   if(typeof s.preset==='string')wantedPreset=s.preset;if(typeof s.aspect==='string')wantedAspect=s.aspect;renderChoices();
   if([...size.options].some(o=>o.value===s.size))size.value=s.size;if(has('backdrop'))backdrop=s.backdrop??'';if(has('allSteps'))allSteps=s.allSteps===true;if(has('fineSteps'))fineSteps=s.fineSteps===true;if(STEP_KINDS.includes(s.editSteps))editSteps=s.editSteps;if(has('sampling'))noctqWays.put(s.sampling);if(has('places'))noctqPlaces.put(s.places);
-  if(has('pin'))pin=s.pin??null;if(has('written'))written=s.written??null;if(typeof s.avoid==='string')wantedAvoid=s.avoid;if(s.lengths)lengths={...lengths,...s.lengths};if(s.writes)writes={...writes,...s.writes};
+  if(has('pin'))pin=s.pin??null;if(has('written'))written=s.written??null;guests=guestsFrom(s.guests);if(typeof s.avoid==='string')wantedAvoid=s.avoid;if(s.lengths)lengths={...lengths,...s.lengths};if(s.writes)writes={...writes,...s.writes};
   if(typeof s.expand==='boolean'&&writesNow()!==s.expand&&(usesText()||slots[0]))bringWrites(s.expand);
   if(has('vary'))varyWords.checked=s.vary!==false;more(s);
  }
@@ -178,7 +178,7 @@ draftBox=(()=>{
  }
  // Sent or cleared elsewhere. A finished base picture stays, and the next one is a single picture again, as after 送出.
  function clear(){
-  setWords('');wordsBack=null;rest=null;setSlot2();if(regionFile||regionWaits)clearRegion();size.value='';quantity.value=usualCount();
+  setWords('');wordsBack=null;guests=NO_GUESTS;rest=null;setSlot2();if(regionFile||regionWaits)clearRegion();size.value='';quantity.value=usualCount();
   if(awayBase||slots[0]?.file||slots[0]?.waits){previous=pin=null;setSlot(0,null,null,null,true);}
   adoptedStyle='';intent='edit';giveBack(true);drawn();
  }

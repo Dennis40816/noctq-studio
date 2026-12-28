@@ -96,7 +96,7 @@ window.noctqDesk=(()=>{
   }
   const S=noctqLarge.SIGNS,original=j.result&&['另開原圖',S.original,alone(j)],info=['詳細',S.info,details(about)];
   if(!j.id)return [[original]]; // The photo that somebody added has nothing but itself.
-  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>void archiveNow([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,original]];
+  if(j.archived_at)return [[!large&&['打開',PATHS.open,()=>open(about)],['還原',PATHS.back,()=>void archiveNow([j.id],false)],['複製提示詞',PATHS.words,()=>void copy(wordsFor(j),'已複製提示詞。')],['怎麼畫的',PATHS.how,()=>noctqRead.from(j)],info,original]];
   const ready=!!j.result&&!j.missing,plain=ready&&!j.result.alpha&&j.options?.backdrop!=='tile',size=plain&&j.result.size,larger=size&&refineSize(limits.refine,...size);
   const nth=tile>1&&sure&&turnOf(j)?.[0],one=nth?'第 '+nth+' 張':'這張'; // On a tile that stands for a group it is said which one is meant.
   // In the window of its group, or in the list beside the large picture. The group is there already.
@@ -106,7 +106,7 @@ window.noctqDesk=(()=>{
    ready&&sure&&[tile>1?'只移'+one+'到資料夾':'移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],
    tile>1&&['整組 '+tile+' 張移到資料夾',PATHS.folder,()=>noctqFolders.group(familyOf(j),placeOf(j))],
    ready&&!!window.ClipboardItem&&['複製圖片',PATHS.copy,()=>void png(j)],
-   ['複製提示詞',PATHS.words,()=>void copy(asked(j),'已複製提示詞。')],
+   ['複製提示詞',PATHS.words,()=>void copy(wordsFor(j),'已複製提示詞。')],
    ready&&['下載',PATHS.save,()=>downloadPng(j.result).click()],
   ];
   const wider=size?Object.keys(ASPECT_NAMES).filter(r=>extendSize(presets[preset.value],...size,r)):[];

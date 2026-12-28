@@ -13,7 +13,7 @@
  function memory(){
   const draft=snapshotDraft(),was=studio.current(),wall=studio.onWall(),writing=studio.making();
   return ()=>{
-   const typed=prompt.value,mark=written;putDraft(draft);if(typed.trim()&&typed!==draft.text)wordsBack={text:typed,mark,now:draft.text,undone:true};
+   const typed=prompt.value,mark=written,came=guests;putDraft(draft);if(typed.trim()&&typed!==draft.text)wordsBack={text:typed,mark,guests:came,now:draft.text,undone:true};
    const j=data.jobs.find(x=>x.id===was);if(wall)studio.toWall();else if(j)studio.show(j);if(writing)studio.make(true);fitWriting();
   };
  }

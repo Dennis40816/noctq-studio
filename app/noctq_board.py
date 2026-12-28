@@ -3113,6 +3113,11 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
     (placed if instead else bump)()
 
 
+def came_along(words, negative):
+    """The words to avoid that belong to this one sentence. They stand in the list that goes out, and whoever takes the settings back takes them out of his own list again. See withGuests() in howto.js."""
+    return [word.strip() for word in words if isinstance(word, str) and word.strip() and word.strip() in negative] if isinstance(words, list) and negative else []
+
+
 def check_request(b):
     """Everything that can be refused without touching a file. Returns the clean options."""
     prompt = b.get('prompt', '')
@@ -3211,10 +3216,12 @@ def check_request(b):
     first = read and read[0] or first
     given = b.get('given') if first and isinstance(b.get('given'), str) else None  # The words in the box that the first picture is drawn from. Its settings bring them back.
     first = first or (prompt if writes and not style_only and long_enough(prompt, detail) and not is_short(prompt, bool(helpers)) else None)  # See _details_for(): the others get a few more words of their own.
+    negative = negative if not has_first else (negative or '').strip() or None if writes and not style_only else None
+    came = came_along(b.get('negative_guests'), negative)
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
-        'previous': b.get('previous') if has_first else None, 'negative': negative if not has_first else (negative or '').strip() or None if writes and not style_only else None, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
+        'previous': b.get('previous') if has_first else None, 'negative': negative, **({'negative_guests': came} if came else {}), **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}

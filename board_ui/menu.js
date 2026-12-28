@@ -22,6 +22,19 @@ const noctqMenu=(()=>{
   for(const [name,is] of Object.entries({fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(name,is);
   svg.append(path);return svg;
  };
+ // A name that needs two lines goes on with one of these, and a number stays with what it counts. A browser breaks Chinese after every letter, and the one of a phone has no list of Chinese words to ask.
+ // BEGIN PURE
+ const PIECES=/((?:移到|到?資料夾|垃圾桶|提示詞|加入對話|對照|圖片|畫風|輸入框|整組|一次|一張|很像的|那句|改這張|和後來|改的|做一個|自己的|會留下|最新一版|就永久|(?:第 |這 )?\d+ [張筆])，?)/;
+ const piecesOf=name=>name.split(PIECES).filter(Boolean);
+ // END PURE
+ function write(node,name){
+  node.replaceChildren();
+  for(const piece of piecesOf(name)){
+   if(node.firstChild)node.append(document.createElement('wbr'));
+   if(!/\d [張筆]/.test(piece)){node.append(piece);continue;}
+   const held=document.createElement('span');held.textContent=piece;node.append(held);
+  }
+ }
  // What stands under a press, or null. The nearest thing counts.
  function about(t){
   for(let n=t instanceof Element?t:null;n;n=n.parentElement)if(things.has(n)){const made=things.get(n)();return made?{at:n,...made}:null;}
@@ -73,9 +86,9 @@ const noctqMenu=(()=>{
    if(node.children.length)node.append(document.createElement('hr'));
    for(const item of list){
     if(item.of){node.append(choices(item));continue;}const [name,path,run,can=true,words='',picture='']=item;
-    const b=document.createElement('button'),says=document.createElement('span'),sign=picture?document.createElement('img'):signed(path);if(picture){sign.alt='';sign.src=picture;}b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can||!run;b.classList.toggle('only-tells',!run);says.textContent=name;b.append(sign,says);
+    const b=document.createElement('button'),says=document.createElement('span'),sign=picture?document.createElement('img'):signed(path);if(picture){sign.alt='';sign.src=picture;}b.type='button';b.className='menu-row';b.setAttribute('role','menuitem');b.disabled=!can||!run;b.classList.toggle('only-tells',!run);write(says,name);b.append(sign,says);
     let asked=0; // The second half of a quick double press is no answer to what the first one asked.
-    b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');says.textContent=words;lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
+    b.onclick=()=>{if(words&&!asked){asked=performance.now();b.classList.add('sure');write(says,words);lay();return;}if(words&&performance.now()-asked<HOLD)return;close(true);run();};
     node.append(b);
    }
   }
