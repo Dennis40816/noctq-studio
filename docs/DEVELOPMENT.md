@@ -11,7 +11,7 @@
 | `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
 | `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
 | `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
-| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查 repo 有沒有漏登記、擋下代理的危險指令、檢查測試環境、查訓練進度、手機的測試頁 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查 repo 有沒有漏登記、擋下代理的危險指令、檢查測試環境、查訓練進度、手機的測試頁、[不用網路的實測](#不用網路的實測) |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
 | `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
@@ -102,7 +102,7 @@ node --test "tests/*.test.cjs"
 - `check_repo.py` 找忘了一起改的地方：新的網頁檔案沒有登記、設定沒有說明、文件的連結失效、測試可能連到日常環境、流程沒有登記。加上 `--syntax` 會用 Node 檢查 `board_ui/` 的每一個 JavaScript 檔，所以新增檔案時不用再改這份文件。整套測試也會執行這些檢查。
 - 測試不需要模型、GPU 或執行中的服務。
 - 測試只用自己產生的假資料，不使用真實圖片、提示詞或歷史紀錄。
-- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。第一行會寫出正在測試哪個資料夾、分支和提交。
+- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。第一行會寫出正在測試哪個資料夾、分支和提交。 加上 `2/6` 只執行六份裡的第二份，六份合起來就是全部。
 - 失敗的測試不超過 6 組時，最後會單獨再跑一次。單獨跑會過的標成 `UNSTEADY`，表示當時電腦太忙，或那個測試沒有等到該等的事。再失敗的才算失敗。重跑超過 2 分鐘就不再重跑下一組，剩下的算失敗。在 GitHub Actions 上，`UNSTEADY` 會顯示成警告。
 - 測試的設定要寫明每一個位址。少寫一個，或寫到日常環境的埠，`tests/alone.py` 的 `own_ports()` 會停下來說是哪一個。測試自己寫設定檔時，也要經過它。
 - 需要服務的測試會啟動真的工作台，搭配模擬的 ComfyUI（`tests/fake_comfy.py`）。埠由系統分配，資料放在暫存資料夾。
@@ -289,6 +289,92 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
   - 選了思考強度時只送 `reasoning_effort`。引擎的 `answer-room` 會留下回答的長度。
 - `keep_model_seconds` 決定寫完或檢查完訓練圖的描述後，大模型再留多久，預設是 300 秒，0 是不留。寫描述的程序會照常結束，由工作台接手保留，見 `noctq_training.adopt()`。引擎自己卸載的時間（`noctq_ollama.KEPT` 和 `noctq_basalt.LEFT`）一定要比它長。
 - 測試環境的範例把 `gpu_lease_dir` 設成自己的資料夾，因為它只用 CPU。測試環境要使用 GPU 時，請改成和日常環境相同的資料夾。
+
+## 不用網路的實測
+
+只需要收集資料的實測，用 `tools/measure.py` 做。它把工作排成一列，一件接一件做，不需要網路，也不需要有人看著。之後再回來看結果。
+
+```powershell
+python tools/measure.py add tools/measure_plans/two-ways
+```
+
+| 指令 | 用途 |
+| --- | --- |
+| `check 資料夾` | 切斷網路，試做每個階段最小的一項 |
+| `add 資料夾` | 先做同樣的檢查，通過才排進佇列。`--as 名稱` 換名稱。`--later` 先排進去，輪到它時才檢查 |
+| `go` | 做完整列。`--away` 在背景執行，`--now` 不等 5 分鐘的安靜時間，`--stay` 做完也不結束 |
+| `list` | 誰在做、誰在等什麼、哪些結果還沒有人看 |
+| `look 名稱` | 數字、對照圖和文字的位置，並記成看過。`--key` 另外寫出每個字母是哪種做法 |
+| `up 名稱`、`down 名稱` | 往前或往後一格，執行中也可以 |
+| `stop`、`stop 名稱` | 停下全部，或把一件放到一旁。做完的都留著 |
+| `again 名稱` | 放回佇列，失敗的項目再試一次 |
+| `clear 名稱` | 刪掉一件看過的工作的圖。只刪工具自己做的檔案，數字、文字和對照圖留著 |
+
+**第一次使用**
+
+先執行一次 `list`，它會寫好 `settings.json`。在裡面填測試用引擎的位址和檔案，欄位名稱和 `noctq.example.json` 相同。`names` 是模型的短名稱，例如 `{"writer": "basalt:模型檔名", "judge": "ollama:名稱"}`。計畫只寫短名稱，換一台電腦就不用改。工具不讀 `noctq.local.json`，也不接受日常環境的埠。
+
+佇列在主資料夾的 `cache/measure`，所有工作樹共用。環境變數 `NOCTQ_MEASURE` 或 `--queue` 可以換地方。
+
+**計畫**
+
+一件工作是一個資料夾，裡面有 `plan.toml`，以及它用到的圖片、文字和腳本。`add` 會把整個資料夾複製進佇列，所以原來的資料夾可以刪掉。
+
+```toml
+question = "哪一種寫法畫得比較準？"   # 要回答的問題
+needs = "card"                        # card、browser 或 processor，可以是一串
+stages = ["write", "draw", "judge"]   # 依序做，另外還有 run
+seeds = [5101, 5102]
+tries = 3                             # 一項最多試幾次
+
+[write]                               # 每個階段的設定
+model = "writer"
+system = "@picture.txt"               # @ 開頭的是同一個資料夾裡的檔案
+[draw]
+preset = "draft"
+aspect = "3:2"
+[judge]
+model = "judge"
+
+[ways.typed]                          # 要比較的做法。只寫和上面不同的地方
+write = false                         # 直接用原句畫
+[ways.warmer]
+write.temperature = 0.9
+draw.steps = 40
+
+[cases.ball]                          # 題目
+words = "柴犬在窗邊推藍色的球"
+pictures = ["dog.png"]                # 有圖就是改圖
+questions = [["Is the ball blue?", "yes"], ["Is there a person?", "no"]]
+group = "動物"                        # 同一組的題目放在同一張對照圖
+```
+
+| 階段 | 做什麼 | 設定 |
+| --- | --- | --- |
+| `write` | Basalt、Ollama 或 ComfyUI 的文字模型寫一段文字 | `model`、`system`、`ask`、`tokens`、`temperature`、`think`、`traditional`、`fresh`（每題重新載入模型，用來量載入時間）、`extra`（原樣送給引擎的其他設定，例如 `top_p`） |
+| `draw` | 本機 ComfyUI 畫圖或改圖 | `prompt`、`preset`、`aspect`、`size`、`turbo`、`soft`、`steps`、`cfg`、`sampler`、`schedule`、`reuse`、`shaping`、`negative`、`tile`、`alpha`、`lora`、`strength`、`side`、`lead` |
+| `judge` | 看得到圖的模型回答是非題。順序打散，它不知道是哪一種做法 | `model`、`system`、`look`、`tokens`、`temperature`、`think` |
+| `run` | 執行自己的指令，結束代碼 0 才算做成 | `command`、`check`（檢查時改用的小指令）、`folder`、`env`、`numbers`（從輸出找數字）、`minutes`、`hold`（由工具替指令拿顯示卡） |
+
+指令裡可以用 `{python}`、`{repo}`、`{job}`、`{out}`、`{words}`、`{case}`、`{way}`、`{seed}`。`tools/measure_plans/` 有三個例子：兩種寫法的小比較、載入和寫字的時間、分成幾段的整套測試。
+
+**怎麼運作**
+
+- 每做完一項就存檔，先寫新檔再改名。停止、當掉、重開機或讓出顯示卡之後，從下一個沒做的項目接著做。工具不會在開機後自己啟動，要再執行一次 `go`。
+- `go` 一次只有一個。它每秒重讀佇列，所以執行中可以加工作。用顯示卡的工作一次一件。旁邊可以同時做一件只用處理器或瀏覽器的工作，條件是處理器負載低於 60%，而且有超過 12 GB 空的記憶體。
+- 顯示卡用工作台的租約排隊。`owners`（預設 `main` 和 `preview`）的工作台一來排隊，它就立刻結束自己的程式、取消 ComfyUI 裡自己的圖，並卸載模型。安靜 5 分鐘後接著做。讓出不算失敗。
+- 一項失敗會再試兩次，然後記下原因，其他的繼續做。引擎、模型或顯存不夠時，那件工作會等，`list` 會寫出它在等什麼，後面能做的先做。
+- 結果在 `jobs/名稱/result/`，工作一做完就有：`table.txt`、`sheet-*.jpg`、`texts.txt`、`failed.txt`、`key.txt`，以及給程式讀的 `result.json`。除了最後兩個，其他檔案都只寫字母，不寫是哪種做法。
+- 圖不會自動刪除。
+
+**網路怎麼切斷，又擋不住什麼**
+
+檢查和正式執行時，`tools/measure_offline.py` 都只讓工作連到 `127.0.0.1` 和 `localhost`，不會動到電腦本身的網路。工作想連到外面時，`add` 會寫出它要的位址，並且不收它。
+
+- 擋得住：Python 的每個連線和網域查詢，包括 asyncio，以及它用 `subprocess` 開的其他 Python 程式。
+- 間接擋住：讀代理設定的程式，例如 curl、git。它們會連到一個一律拒絕的代理。
+- 擋不住：不理會代理設定的其他程式、從批次檔或 shell 開的 Python、`multiprocessing` 的子程序、自己開連線的 C 函式庫，以及原本就在執行的 ComfyUI 和 Ollama。
+- 檢查只試最短的一題，每種做法各一次。只在別的題目才需要網路的指令，要等做到那一題才會失敗。
 
 ## 步驟和模型
 

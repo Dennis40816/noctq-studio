@@ -1,0 +1,32 @@
+# All tests of this checkout, in parts. After a stop it goes on with the next part. The Python tests take their places for browsers themselves.
+question = "Do all tests pass?"
+needs = "processor"
+stages = ["run"]
+tries = 1  # run_all.py tries a group that failed once more by itself.
+
+[run]
+command = ["{python}", "-s", "-B", "tests/run_all.py", "{words}"]
+check = ["{python}", "-s", "-B", "tests/run_all.py", "test_scan_private"]
+folder = "{repo}"
+minutes = 40
+
+[run.numbers]
+tests = '(\d+) tests in'
+unsteady = '(\d+) unsteady'
+
+[cases]
+part-1 = { words = "1/6" }
+part-2 = { words = "2/6" }
+part-3 = { words = "3/6" }
+part-4 = { words = "4/6" }
+part-5 = { words = "5/6" }
+part-6 = { words = "6/6" }
+
+[cases.forgotten]
+title = "What was forgotten beside a change, and the syntax of the page"
+run.command = ["{python}", "-s", "-B", "tools/check_repo.py", "--syntax"]
+
+[cases.page-logic]
+title = "The JavaScript tests"
+run.command = ["node", "--test", "tests/*.test.cjs"]
+run.numbers = { tests = 'tests (\d+)' }

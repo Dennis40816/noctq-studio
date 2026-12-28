@@ -1,0 +1,26 @@
+# How long a model takes to load, and how long to write. The two ways ask the same questions with the same seeds.
+# "cold" unloads the model before each question, "warm" leaves it on the card. The difference is the loading.
+# Read "載入模型" in the table: when another program took the card in between, a warm question had to load too.
+question = "How many seconds does the loading take, and how many the writing?"
+needs = "card"
+stages = ["write"]
+seeds = [1, 2, 3]
+
+[write]
+model = "writer"
+tokens = 700
+temperature = 0.6
+system = "Write the description of one picture for an image model, in Traditional Chinese, 150 to 300 characters. Nothing but the description."
+
+[ways.cold]
+title = "The model is loaded for each question"
+write.fresh = true
+
+[ways.warm]
+title = "The model is there already"
+
+[cases.short]
+words = "柴犬在窗邊推藍色的球"
+
+[cases.long]
+words = "清晨的漁港，老漁夫在小木船上收漁網，船邊有三隻海鷗，遠處的山坡上有一座白色燈塔，天空是淡橘色，水面有霧，畫面像水彩畫"

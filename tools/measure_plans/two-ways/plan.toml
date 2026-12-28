@@ -1,0 +1,71 @@
+# A small comparison: the words as they are typed, and the same words made longer by a local model.
+# 4 cases x 2 ways x 1 seed: 4 texts, 8 pictures, 8 looks. One picture for each case and way says only a little.
+question = "Does a picture show more of a short request when a model writes it out first?"
+needs = "card"
+stages = ["write", "draw", "judge"]
+seeds = [5101]
+
+[write]
+model = "writer"  # A short name from "names" in settings.json, or a full one such as "ollama:NAME".
+tokens = 700
+temperature = 0.6
+traditional = true
+
+[draw]
+preset = "draft"
+aspect = "3:2"
+turbo = true
+
+[judge]
+model = "judge"
+
+[ways.typed]
+title = "The words as they are typed"
+write = false
+
+[ways.written]
+title = "Written out first"
+write.system = """
+You write the description of one picture for an image model, in Traditional Chinese, from a short request.
+- Everything in the request is in the description, with its number, side, order, colour and words exactly as it stands there.
+- What the request leaves open you decide, so that the picture is of one piece: where each thing stands, the place, the light and the materials.
+- Say only what can be seen. Begin with the main subject and what it does, then the things around it, then light and colours.
+- 150 to 300 characters, whole sentences, no headings and no remarks.
+"""
+
+[cases.ball]
+words = "柴犬在窗邊推藍色的球，球在前面"
+questions = [
+  ["Is there a dog?", "yes"],
+  ["Is the ball blue?", "yes"],
+  ["Is the ball in front of the dog, nearer to the viewer?", "yes"],
+  ["Is there a window?", "yes"],
+  ["Is there a person?", "no"],
+]
+
+[cases.cakes]
+words = "五個杯子蛋糕排一排，只有中間那個插一根點亮的蠟燭"
+questions = [
+  ["Are there exactly five cupcakes?", "yes"],
+  ["Do the cupcakes stand in one row?", "yes"],
+  ["Is there exactly one candle?", "yes"],
+  ["Is the candle in the middle cupcake?", "yes"],
+]
+
+[cases.roof]
+words = "前面紅色小汽車，車頂坐一隻狗，後面藍色大巴士"
+questions = [
+  ["Is there a small red car?", "yes"],
+  ["Is there a blue bus behind the car?", "yes"],
+  ["Does a dog sit on the roof of the red car?", "yes"],
+  ["Is there a dog on the bus?", "no"],
+]
+
+[cases.cup]
+words = "透明的杯子裡有半杯茶，杯子放在一本打開的書上"
+questions = [
+  ["Is the cup transparent?", "yes"],
+  ["Is the cup about half full?", "yes"],
+  ["Does the cup stand on a book?", "yes"],
+  ["Is the book open?", "yes"],
+]

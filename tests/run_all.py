@@ -1,4 +1,6 @@
-"""Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...]
+"""Run every Python test in parallel processes. python tests/run_all.py [part of a test name ...] [2/6]
+
+2/6 takes the second of six shares. All of them together are the whole run, for a run that may be ended between two of them (tools/measure.py).
 
 It first says which folder and branch it tests. A group that fails runs once more by itself at the end, so a busy computer can be told from a broken program."""
 import os
@@ -51,6 +53,14 @@ def place():
     return f'tests of {HERE.parent.as_posix()} [{branch or "no branch"}] at {said[:80] or "no commit"}'
 
 
+def shared(parts, share):
+    """Every sixth group for 2/6, counted from the second. The long ones stand first, so each share gets some of them."""
+    part, of = map(int, share.split('/'))
+    if not 1 <= part <= of:
+        sys.exit(f'{share} is no share. The first of six is 1/6.')
+    return parts[part - 1::of]
+
+
 def split(groups):
     return [tests[i:i + size] for (_, size), tests in groups.items() for i in range(0, len(tests), size)]
 
@@ -64,7 +74,8 @@ def main():
 
 
 def run_tests(wanted):
-    groups = {}
+    share = next((w for w in wanted if re.fullmatch(r'\d+/\d+', w)), None)
+    wanted, groups = [w for w in wanted if w != share], {}
     for name, size in names(unittest.defaultTestLoader.discover(str(HERE))):
         if not wanted or any(w in name for w in wanted):
             groups.setdefault((name.rsplit('.', 1)[0], size), []).append(name)
