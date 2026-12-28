@@ -1592,8 +1592,9 @@ function showStar(control,j){
 }
 const toggleStar=j=>setStars([j.id],!j.starred);
 // It shows at the press, and the workbench hears of one press after the other. When it refuses the last one, the page shows again what it has.
-const starring=new Map();let lastStar=Promise.resolve(); // {id: {kept: as the workbench has it, on: as it was pressed last, left: how many presses it has not answered}}
-const asPressed=jobs=>{for(const j of jobs??[]){const s=starring.get(j.id);if(s)j.starred=s.on;}};
+const starring=new Map();let lastStar=Promise.resolve(); // {id: {kept: as the workbench has it, on: as it was pressed last, left: how many presses it has not answered, until: the last list that was asked for before its answer}}
+// A list that was already on its way knows nothing of the press. Only a later one takes over.
+const asPressed=jobs=>{for(const j of jobs??[]){const s=starring.get(j.id);if(!s)continue;if(!s.left&&applied>s.until)starring.delete(j.id);else j.starred=s.on;}};
 function setStars(ids,on){
  const show=()=>{asPressed(data.jobs);draw();studio.sync(data);},mine=new Map();
  for(const {id,starred} of data.jobs)if(ids.includes(id)){const s=starring.get(id)??{kept:!!starred,left:0};s.on=on;if(!mine.has(id))s.left++;starring.set(id,s);mine.set(id,s);}
@@ -1605,7 +1606,7 @@ function setStars(ids,on){
    if(!r.ok)throw Error((await r.json()).error||'沒有存下收藏。');
   }catch(e){failed=e;}
   for(const s of mine.values()){if(!failed)s.kept=on;if(!--s.left)s.on=s.kept;}
-  show();for(const [id,s] of mine)if(!s.left)starring.delete(id);
+  for(const s of mine.values())s.until=requestNumber;show();
   if(failed){toastError(reason(failed,'沒有存下收藏，請再試一次。'));listingTag=null;listingBody=null;void poll();} // Its list says whether it has it after all.
   return !failed;
  });
