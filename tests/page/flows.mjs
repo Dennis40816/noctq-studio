@@ -6899,6 +6899,10 @@ const flows = {
     await open(); await p.until(shown('#trainName')); await p.type('#trainName', '厚塗人物'); await p.click('text=建立'); await p.until(`${go}==='加入圖片'`);
     await p.file('#trainFile', [path.join(folder, 'base.png'), path.join(folder, 'small.png')]); await p.until('window.came'); await sleep(200);
     await p.until(`document.querySelectorAll('.train-card').length===2`, 'the pictures stay', 5000);
+    // The workbench starts anew while the pictures are read. They stay grey, and come by themselves.
+    const read = `[...document.querySelectorAll('.train-pair>img:first-child')]`; await p.send('Network.enable'); await p.send('Network.setCacheDisabled', {cacheDisabled: true}); await p.send('Network.setBlockedURLs', {urls: ['*/picture/*']});
+    await p.click('#trainClose'); await open(); await p.until(`${read}.length===2&&${read}.every(i=>i.classList.contains('unread')&&getComputedStyle(i).visibility==='hidden')`, 'no torn picture'); await look('unread');
+    await p.send('Network.setBlockedURLs', {urls: []}); await p.until(`${read}.length===2&&${read}.every(i=>i.naturalWidth>0&&!i.classList.contains('unread'))`, 'they come without a click', 12000); await p.send('Network.setCacheDisabled', {cacheDisabled: false}); assert.ok(p.problems.splice(0).every(x => /picture/.test(x)), 'nothing else went wrong');
     // From the words straight to the switch. The words are stored while the button of the mouse is still down, and nothing may move away under it.
     await p.type('.train-card textarea', '我寫的描述'); const at = await p.run(`(()=>{const e=document.querySelector('#trainCut');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
     await p.press(...at, 400); await p.until(`!document.querySelector('#trainCut').checked`, 'the click counts', 3000);

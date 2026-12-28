@@ -183,6 +183,15 @@ class Copying(unittest.TestCase):
         self.assertEqual((kept / '海邊.png').read_bytes(), (self.there / '海邊.png').read_bytes(), 'as it came')
         self.assertEqual(as_it_is(self.there), was, 'the folder of the person is as it was')
 
+    def test_a_name_with_braces(self):
+        at = '/api/training/' + urllib.parse.quote('線稿 {二}')
+        self.ask(at + '/create')
+        picture((64, 48)).save(self.there / 'a {1}.png')
+        self.assertEqual([p['file'] for p in self.ask(at + '/copy', path=str(self.there / 'a {1}.png'))['pictures']], ['a {1}.png'])
+        self.assertEqual(self.lab.call(at)[0], 200, 'it opens')
+        code, data = self.lab.call(at + '/picture/' + urllib.parse.quote('a {1}.png') + '?whole=1', raw=True)
+        self.assertEqual((code, Image.open(io.BytesIO(data)).size), (200, (64, 48)), 'and its picture is there')
+
     def test_another_site_learns_nothing(self):
         for path in ('/api/pick/folder', '/api/pick/count', '/api/pick/preview', '/api/training/a/copy'):
             for headers in ({'Origin': 'https://example.com'}, {'X-NoctQ-Board': ''}):

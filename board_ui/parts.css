@@ -83,3 +83,7 @@ input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--
 .blanks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:var(--s2);align-content:start;min-height:0;overflow:hidden;animation:blanks .2s .25s both}
 .blanks>i{height:200px;border-radius:12px;background:var(--hover)}
 @keyframes blanks{from{opacity:0}}
+
+/* A picture that could not be read stays grey until it comes, see again.js. */
+.unread{visibility:hidden}
+.train-pair:has(>.unread){border-radius:12px;background:var(--hover)}

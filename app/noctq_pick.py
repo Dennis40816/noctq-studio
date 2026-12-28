@@ -215,4 +215,4 @@ def mount_pick(app, board):
             return board.error(500, f'檔案寫不進去：{exc.strerror or exc}')
 
     app.add_routes([web.post('/api/pick/folder', answers(folder)), web.post('/api/pick/count', answers(counts)), web.post('/api/pick/preview', answers(preview)),
-                    web.post('/api/training/{name}/copy', answers(copy))])
+                    web.post('/api/training/{name:[^/]+}/copy', answers(copy))])

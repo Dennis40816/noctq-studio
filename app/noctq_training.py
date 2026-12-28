@@ -1453,5 +1453,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
-                    web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])
+    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name:[^/]+}', show), web.get('/api/training/{name:[^/]+}/needs', needs),
+                    web.get('/api/training/{name:[^/]+}/picture/{file:[^/]+}', picture), web.post('/api/training/{name:[^/]+}/{what}', write)])
