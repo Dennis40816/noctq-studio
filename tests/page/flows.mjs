@@ -2434,7 +2434,7 @@ const flows = {
     await p.click('#imagePreviewMenu summary');
     for (const id of HOMES.more) { await p.hover(id); assert.equal(await p.run(shown(id)), true, id + ' in the menu'); }
     await p.key('Escape', 27); await p.until('imagePreview.open&&!imagePreviewMenu.open'); await p.key('Escape', 27); await p.until('!imagePreview.open');
-    await p.phone(390, 844); await p.click('#canvasEdit'); await calm('a change'); assert.match(await p.run(words), /^改這張/); await look('edit-390'); await p.click('#setOpen'); await tidy('the rows of a change'); await look('edit-sheet-390'); await p.size(1366, 768); await tidy('the rows of a change on a computer'); await look('edit-sheet-1366');
+    await p.phone(390, 844); await p.click('#canvasEdit'); await calm('a change'); assert.equal(await p.run(words), '同原圖 · 1 張', 'it says what is set'); await look('edit-390'); await p.click('#setOpen'); await tidy('the rows of a change'); await look('edit-sheet-390'); await p.size(1366, 768); await tidy('the rows of a change on a computer'); await look('edit-sheet-1366');
     await walk('a change', HOMES.edit); assert.deepEqual(lost, []);
   },
   // What the sentence says itself, what will be added to it, and what a picture is for.

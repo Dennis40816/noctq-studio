@@ -47,7 +47,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  :is(#addImage,#homeArt,#circleOpen){min-width:var(--control)!important;width:var(--control);padding:0!important}
  :is(#addImage,#homeArt,#circleOpen)>span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
  [data-view=home] #homeArt.changed:not(:has(img)){color:var(--hue)}
- [data-sheet] #setWords>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
+ [data-sheet] #setWords:not([data-change])>:is([data-part=style],[data-dot=style]){display:none} /* Its picture stands beside it. */
 }
 #addImage>svg{flex:none}
 #chips>:is(#homeArt,#circleOpen){font-size:15px}
