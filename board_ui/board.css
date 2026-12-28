@@ -668,7 +668,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
  .history.for-talk #bulkTalk{display:inline-flex;width:auto;padding:0 var(--s4);border-radius:999px;background:var(--moon);color:var(--on-moon)}
  .history.for-talk #bulkTalk>svg{display:none}
  .history.for-talk #bulkTalk>span{position:static;width:auto;height:auto;clip-path:none}
- .history.is-managing #manage{visibility:hidden} /* The cross of the bar does it. */
+ .history.is-managing #manage{display:none} /* The cross of the bar does it. */
  .history #purgeAll:not([hidden]){order:8}
  .history:has(#purgeAll:not([hidden]))>.bulk{margin-top:0} /* The sign above it takes all the free room, so both stand together at the bottom. */
  .history.is-managing #purgeAll:not([hidden]){bottom:calc(var(--s2) + 56px + var(--s4) - var(--side))}

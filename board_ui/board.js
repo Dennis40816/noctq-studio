@@ -2962,7 +2962,7 @@ const eligible=j=>['done','failed'].includes(j.status);
 // A card of the library stands for its group while the groups are together. A search shows single ones.
 const rowPiled=()=>noctqChoose.piled()&&!el('search').value&&el('filter').value==='all',chosenRow=j=>noctqChoose.state(j,rowPiled())==='true';
 function bulkUI(){
- el('history').classList.toggle('is-managing',managing);el('historyTip').hidden=managing;
+ el('history').classList.toggle('is-managing',managing);
  el('trash').setAttribute('aria-pressed',String(showTrash));el('gallery').setAttribute('aria-pressed',String(!showTrash&&!noctqFolders.open()));noctqFolders.bulk();
  const n=data.trash_count??(data.trash??[]).length;el('trash-count').textContent=n;el('trash-count').hidden=!n;
  el('trashHint').hidden=!showTrash;
@@ -2976,13 +2976,16 @@ function bulkUI(){
  if(purge.title!==says){purge.title=says;purge.setAttribute('aria-label',says);}
  purge.lastElementChild.hidden=!some;purge.lastElementChild.textContent=some||'';
  el('manage').setAttribute('aria-pressed',String(managing));el('manage').textContent=managing?'完成':'多選';
- el('bulkbar').hidden=!managing;const count=el('selectedCount').children[1];if(count.textContent!==String(selected.size))count.textContent=selected.size;
+ const bar=el('bulkbar'),there=!managing&&bar.contains(document.activeElement);bar.hidden=!managing;if(there)el('manage').focus({preventScroll:true}); // The keyboard was in the bar that goes.
+ const count=el('selectedCount').children[1];if(count.textContent!==String(selected.size))count.textContent=selected.size;
  barSays('bulkAction',showTrash?'還原所選':'移到垃圾桶',showTrash?'M4 5v5h5M4.600 10a8 8 0 1 1-.6 4':'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');el('bulkAction').classList.toggle('archive-row',!showTrash);el('bulkAction').disabled=!selected.size||archiving;
  const list=visibleJobs.filter(eligible);
  barSays('selectVisible',list.length&&list.every(chosenRow)?'全部不選':'全選');
  el('selectVisible').disabled=archiving||!list.length;talk?.bulk();
  el('bulkMore').hidden=selected.size!==1||!!talk?.choosing(); // The menu of the one that is chosen takes the place of 加入對話, which is a row in it. So no other button moves.
 }
+// What was thrown away, moved or brought back is chosen no longer. Whoever did that with all of them is done with choosing, as on the wall. Only taking the last one out again is no end.
+function unchoose(ids){const had=selected.size;for(const id of ids)selected.delete(id);if(had&&!selected.size&&!talk?.choosing())managing=false;}
 // A button of the bar for the chosen ones. On a phone it shows its sign, on a computer its words.
 function barSays(id,words,path){
  const b=el(id);if(b.title===words)return;b.title=words;b.setAttribute('aria-label',words);b.lastElementChild.textContent=words;if(path)b.querySelector('path').setAttribute('d',path);
@@ -3042,7 +3045,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
  if(archive&&imagePreview.open&&ids.includes(previewJob?.id))afterDrop(ids);
  const now=performance.now(),unread=failedSince(now-1500),since=unread?now-1500:now; // unread: the failure of the press before this one has only just come. It stays.
  const from=archive?'jobs':'trash',rows=(data[from]??[]).filter(j=>ids.includes(j.id)),done=n=>'已移到垃圾桶 '+n+' 筆'+(kept?'，收藏的 '+kept+' 張留下':''),chosen=ids.filter(id=>selected.has(id));
- for(const id of ids)selected.delete(id);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(fromPage===seen.page)fromPage=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
+ unchoose(ids);const marks=sendOff(ids,from);if(seen?.page){goBeside(seen,ids);if(fromPage===seen.page)fromPage=studio.current();}if(archive&&!unread)toast(done(ids.length),true);
  let parked=null;if(!returnTo?.isConnected||document.activeElement===document.body){parked=next?.()??restingPlace();parked.focus({preventScroll:true});}
  return oneByOne(async()=>{
  if(archive)lastArchive=null; // Whoever undoes it in the meantime means this one.
@@ -3055,7 +3058,7 @@ async function archiveNow(ids,archive,next=null,returnTo=document.activeElement,
   if(!archive&&lastArchive){lastArchive.ids=lastArchive.ids.filter(id=>!ids.includes(id));if(!lastArchive.ids.length)lastArchive=null;}
   if(!failedSince(since)){if(!archive)toast('已還原 '+changed+' 筆');else if(atWork<2)toast(done(changed),!!changed,undefined,true);}
   if(document.activeElement===document.body)(next?.()??restingPlace()).focus({preventScroll:true});
- }catch(e){for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)backInView(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
+ }catch(e){if(chosen.length&&!el('history').hidden&&showTrash===!archive)managing=true;for(const id of chosen)selected.add(id);putBack(marks,from,rows);if(seen)backInView(seen);toastError('變更沒有完成。'+reason(e,'請看過圖庫再試一次。'));if(parked&&[parked,document.body].includes(document.activeElement))cameBack(returnTo)?.focus({preventScroll:true});}
  finally{atItsPlace(marks);}
  });
 }
@@ -3083,7 +3086,7 @@ el('purgeDialog').addEventListener('close',async()=>{
   const res=await fetch('/api/trash/purge',{method:'POST',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(request)});
   const result=await res.json();if(!res.ok)throw Error(result.error??'刪除未完成。');
   if(request.ids)forget(request.ids);
-  selected.clear();if(request.mode==='all')managing=false;lastArchive=null;el('trash').focus({preventScroll:true}); // In an empty trash there is nothing to choose.
+  selected.clear();managing=false;lastArchive=null;el('trash').focus({preventScroll:true}); // All that was chosen is gone, and in an empty trash there is nothing to choose.
   const note=request.delete_owned_png&&Number.isInteger(result.removed_png)?'刪除成品 '+result.removed_png+' 張，保留 '+result.kept_png+' 張。':'保留所有圖片。';
   toast('已永久刪除 '+result.changed+' 筆記錄。'+note+(result.record_left?'過程紀錄正忙，還沒清掉，下次啟動時會再清。':''));
  }catch(e){toastError('永久刪除沒有確認。'+reason(e,'請查看更新後的垃圾桶。'));}
@@ -3096,7 +3099,7 @@ async function undoArchive(){
  if(!lastArchive||lastArchive.expires<Date.now())return;
  const {ids,rows,seen}=lastArchive,gone=(data.trash??[]).filter(j=>ids.includes(j.id)),marks=new Set(rows.map(familyOf)).size===rows.length?sendOff(ids,'trash',rows):new Map(); // How many a group has, only the server knows.
  try{
-  const j=await changeArchive(ids,false);lastArchive=null;selected.clear();await poll();if(seen)backInView(seen);
+  const j=await changeArchive(ids,false);lastArchive=null;unchoose([...selected]);await poll();if(seen)backInView(seen);
   if(document.activeElement===el('undoArchive')||document.activeElement===document.body)restingPlace().focus({preventScroll:true});
   if(!failedSince(since))toast('已復原 '+j.changed+' 筆');
  }catch(e){putBack(marks,'trash',gone);toastError('復原沒有完成。'+reason(e,'請到垃圾桶還原。'));}finally{atItsPlace(marks);}
