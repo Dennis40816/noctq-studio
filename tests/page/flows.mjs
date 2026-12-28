@@ -1195,6 +1195,7 @@ const flows = {
       const press = await p.run(`[...document.querySelectorAll('button,a,summary,select,input,textarea')].filter(e=>!e.closest('#reel')&&e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&(r=>r.width>4&&r.top<innerHeight&&r.bottom>0)(e.getBoundingClientRect())).map(e=>e.id||e.className)`);
       assert.ok(press.length <= most, `beside the pictures there are ${press.length} things to press at ${w}: ${press}`);
       assert.equal(await p.run(`(a=>a.bottom<=document.querySelector('#nextRow').getBoundingClientRect().top)(document.querySelector('#aboutWords').getBoundingClientRect())`), true, 'its words are on the first screen');
+      const [dark, bar] = await p.run(`[parseFloat(getComputedStyle(document.querySelector('.composer'),'::before').width),document.querySelector('#nextRow').getBoundingClientRect().width]`); assert.ok(dark >= bar && (w < 1000 || dark < bar + 60), `${dark} px are dark behind the bar of ${bar} at ${w}`);
     }
     await p.click('#aboutWords'); await p.until(`readDialog.open&&(readAskedRow.hidden?readText:readAsked).textContent==='a green apple'`, 'even the short caption on the wall opens the reader');
     await p.click('#readBack'); await p.until(`!readDialog.open&&${onWall}`);
