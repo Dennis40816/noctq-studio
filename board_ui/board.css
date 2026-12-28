@@ -801,7 +801,7 @@ dialog label:has(>select) select{width:auto}
 .backup-date{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s2)}
 #backupDate{min-width:0;width:100%}
 #backupGone{max-height:25dvh;overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
-#backupBare{justify-self:start}
+#backupBare,#backupHurt{justify-self:start}
 /* Room for a finger on a phone too, where the other folded groups are lower. */
 #backupBox .fold>summary{min-height:48px}
 #backupTools,.backup-head,.backup-entry,.backup-entry button,.backup-entry label{display:flex;align-items:center;gap:var(--s2);min-width:0}
@@ -811,7 +811,7 @@ dialog label:has(>select) select{width:auto}
 #backupChosen{color:var(--dim);font-size:var(--caption-size)}
 #backupList{display:grid;grid-auto-rows:max-content;gap:var(--s2);min-width:0;max-height:min(46dvh,400px);overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
 #backupList:empty{display:none}
-#backupFiles :is(button,label),#backupDateTrash,#backupBare,.backup-entry{min-height:var(--tap)}
+#backupFiles :is(button,label),#backupDateTrash,#backupBare,#backupHurt,.backup-entry{min-height:var(--tap)}
 .backup-entry,.backup-entry button{white-space:normal;padding:var(--s2);border:0;border-radius:10px;background:none;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .backup-entry{background:var(--hover)}
 .backup-entry:has(input:checked){background:var(--press);box-shadow:inset 0 0 0 1px var(--hue)}

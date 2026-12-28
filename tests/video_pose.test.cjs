@@ -1,4 +1,5 @@
 'use strict';
+// The figure of the video page: it moves between poses, and its bones keep their length. See board_ui/video_pose.js.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const P=require('../board_ui/video_pose.js');

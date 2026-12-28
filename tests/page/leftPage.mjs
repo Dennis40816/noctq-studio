@@ -1,3 +1,4 @@
+// Room above the start button, plain words in the trash, and a group that is stopped halfway.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';

@@ -1,4 +1,5 @@
 'use strict';
+// The versions of the written words in the card: what he reads, what is sent and what comes back.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
