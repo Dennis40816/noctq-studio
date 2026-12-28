@@ -226,8 +226,6 @@ class Writing(unittest.TestCase):
                 raise RuntimeError('一個秘密')
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
         from noctq_live import Live
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-        from noctq_live import Live
         live = Live()
         live._also.append(Bad())
         with self.assertLogs('noctq-board.live', 'WARNING') as log:
@@ -551,6 +549,158 @@ class Writing(unittest.TestCase):
         self.assertEqual((texts, rounds), ({n: r['prompt'] for n, r in enumerate(rows)}, {(2, 'again'), (3, 'again')}))
         self.assertEqual(self.words(rows[0]['options']['sheet'])[0]['texts'], [r['prompt'] for r in rows])
 
+    def record(self, jid):
+        """The steps of the record of a finished picture."""
+        self.made_of(jid)
+        return self.env.call(f'/api/jobs/{jid}/record')[1]['steps']
+
+    def ways(self, jid):
+        """[(the words, what a model answered for them, changed by hand, not kept)] of a finished picture."""
+        return [(s['made'], [q.get('answer') for q in s['asked']], s.get('edited', False), s.get('lost', False)) for s in self.record(jid) if s['kind'] == 'words']
+
+    def read(self, sentence, count=3, **body):
+        """A set that was written and read: (its version, its sheet, its texts)."""
+        self.engine(answer=MANY)
+        id, sheet = self.begin(prompt=sentence, count=count, vary=True, **body)
+        return id, sheet, self.hear(id)[-1][1]['done']['texts']
+
+    def changed(self, sheet, version, texts, sentence, **more):
+        """The version that the page makes of words that were changed by hand."""
+        id = name()
+        code, said = self.env.call('/api/words/' + sheet, {'id': id, 'texts': texts, 'how': 'hand', 'sentence': sentence, 'from': version, **more})
+        self.assertEqual(code, 200, said)
+        return said
+
+    def test_two_texts_that_are_nearly_the_same_are_told_wherever_the_set_is_read(self):
+        id, sheet = self.begin(count=2, vary=True)
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual(done['alike'], {'1': 2})
+        draft = {'prompt': '湖邊的小木船', 'expand': True, 'helper': FAST, 'count': 2, 'vary': True, 'sheet': sheet}
+        notes = lambda rows: [bool(r['options'].get('same_note')) for r in rows]
+        self.assertEqual(notes(self.rows(self.env.submit(**draft, version=id, texts=done['texts']))), [False, True], 'it begins at once')
+        self.engine(pace=.03)
+        self.busy()
+        self.assertEqual(notes(self.rows(self.env.submit(**draft, version=id, texts=done['texts']))), [False, True], 'it stood in the line')
+        # He makes one of them another text. Then nothing is like it any more, and the version says so too.
+        for texts, alike in ([done['texts'][0], NIGHT], None), ([done['texts'][0], done['texts'][1] + '遠處有燈。'], {'1': 2}):
+            with self.subTest(alike=alike):
+                hand = self.changed(sheet, id, texts, '湖邊的小木船', alike=done['alike'])
+                self.assertEqual(hand.get('alike'), alike)
+                self.assertEqual(notes(self.rows(self.env.submit(**draft, version=hand['id'], texts=texts))), [False, bool(alike)])
+
+    def test_a_text_of_a_set_that_was_changed_by_hand_keeps_its_record(self):
+        for at in (0, 1, 2):
+            with self.subTest(at=at):
+                sentence = '一碗麵' + '湯' * at
+                id, sheet, texts = self.read(sentence)
+                mine = [t + '碗裡多了一顆蛋。' if n == at else t for n, t in enumerate(texts)]
+                hand = self.changed(sheet, id, mine, sentence)
+                rows = self.rows(self.env.submit(prompt=sentence + '，碗裡多了一顆蛋', typed=sentence, expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=hand['id'], texts=mine))
+                self.assertEqual([self.ways(r['id']) for r in rows],
+                                 [[(t, [t], False, False), *([(m, [], True, False)] if n == at else [])] for n, (t, m) in enumerate(zip(texts, mine))])
+                self.assertEqual({s['shared'] for r in rows for s in self.record(r['id']) if s['kind'] == 'words'}, {0}, 'and none has the words of another one')
+
+    def test_a_change_of_an_older_version_names_that_one(self):
+        self.engine(answer=LONG)
+        one, sheet = self.begin()
+        first = self.hear(one)[-1][1]['done']['texts']
+        self.engine(answer=LONG.replace('清晨', '夜晚'))  # Nearly the same, and newer.
+        two, _ = self.begin(sheet, hint='改成夜景', texts=first, **{'from': one})
+        self.hear(two)
+        mine = self.changed(sheet, one, [first[0] + '船上有一盞燈。'], '湖邊的小木船')
+        again = self.changed(sheet, mine['id'], [mine['texts'][0] + '岸邊有人。'], '湖邊的小木船')
+        jid = self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, sheet=sheet, version=again['id'], texts=again['texts'])
+        self.env.wait(jid)
+        self.assertEqual(self.ways(jid), [(first[0], first, False, False), (again['texts'][0], [], True, False)])
+        # When that writing is not known any more, nothing else takes its place.
+        other = self.changed(sheet, one, ['完全沒有人寫過的字，湖面停著一艘深綠色的小木船。'], '湖邊的小木船')
+        mine = self.changed(sheet, other['id'], ['完全沒有人寫過的字，湖面停著一艘深綠色的小木船。有燈。'], '湖邊的小木船')
+        self.env.call('/api/words/' + sheet, {'id': name(), 'texts': ['x'], 'how': 'first', 'sentence': 'x'})
+        jid = self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, sheet=sheet, version=mine['id'], texts=mine['texts'])
+        self.env.wait(jid)
+        self.assertEqual([w[2:] for w in self.ways(jid)], [(False, False), (True, False)], 'the first writing is behind it')
+
+    def test_words_that_were_stopped_half_way_have_a_record(self):
+        self.engine(pace=.03)
+        id, sheet = self.begin()
+        letters = []
+        self.hear(id, until=lambda part: letters.append(part.get('whole') or part.get('add') or '') or len(''.join(letters)) >= LONG.index('。') + 8)
+        self.env.call(f'/api/writing/{id}/stop', {})
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual(done['how'], 'half')
+        jid = self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, sheet=sheet, version=id, texts=done['texts'])
+        self.env.wait(jid)
+        [step] = [s for s in self.record(jid) if s['kind'] == 'words']
+        asked = step['asked'][0]
+        self.assertEqual((step['made'], step.get('lost'), asked['end'], asked['used']), (done['texts'][0], None, 'stopped', True))
+        self.assertTrue(asked['answer'].startswith(done['texts'][0]) and LONG.startswith(asked['answer']), asked['answer'])
+
+    def test_a_stop_while_a_like_text_is_written_again_keeps_the_whole_one(self):
+        self.engine(pace=.01)
+        id, sheet = self.begin(count=2, vary=True)
+        self.hear(id, until=lambda part: part.get('like'))
+        self.env.call(f'/api/writing/{id}/stop', {})
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual((done['how'], done['texts'], done['alike']), ('half', [done['texts'][0]] * 2, {'1': 0}))
+        rows = self.rows(self.env.submit(prompt='湖邊的小木船', expand=True, helper=FAST, count=2, vary=True, sheet=sheet, version=id, texts=done['texts']))
+        self.assertEqual(rows[1]['options']['same_note'], '這份字和同一批的另一張幾乎一樣，所以照樣畫了。')
+        self.assertEqual([w[2:] for w in self.ways(rows[1]['id'])], [(False, False)])
+
+    def test_a_set_that_breaks_off_says_why(self):
+        self.engine(answer=MANY, pace=.02)
+        id, sheet = self.begin(prompt='一碗麵', count=4, vary=True)
+        self.hear(id, until=lambda part: part.get('n') == 1)
+        self.engine(fail=500)
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual([bool(t) for t in done['texts']], [True, True, False, False])
+        self.assertTrue(done['failed'])
+        self.assertEqual(self.words(sheet)[0]['failed'], done['failed'], 'also after a reload')
+        self.engine(fail=0, pace=.02)
+        id, _ = self.begin(sheet, prompt='一碗麵', hint='改成夜景', texts=[LONG, NIGHT])
+        self.hear(id, until=lambda part: part.get('n') == 0)
+        time.sleep(.3)
+        self.engine(answer='短', pace=0)
+        done = self.hear(id)[-1][1]['done']
+        self.assertEqual((done['stayed'], done['texts'][1], done['failed']), ([1], NIGHT, '補寫的內容不完整'))
+
+    def test_a_change_that_makes_all_texts_the_same_is_tried_again_and_told(self):
+        id, sheet, texts = self.read('一碗拉麵')
+        self.engine(answer=NIGHT)
+        for change in {'hint': '改成夜晚'}, {'more': True}:
+            with self.subTest(change=change):
+                chats = self.engine()['chats']
+                if 'more' in change:
+                    texts = [NIGHT, NIGHT]
+                    self.engine(answer='牆邊有三個空的玻璃罐，木棧橋的欄杆上搭著一條米白色的粗繩，遠處的山頂還留著一點雪。')
+                two, _ = self.begin(sheet, prompt='一碗拉麵', texts=texts, **change)
+                done = self.hear(two)[-1][1]['done']
+                self.assertEqual(done['alike'], {str(n): 2 for n in range(1, len(texts))}, done)
+                self.assertGreaterEqual(self.engine()['chats'] - chats, 1 + 3 * (len(texts) - 1))
+        # Every try is asked the same as for a text alone, and only its seed is another one.
+        def asked():
+            said = self.engine()['asked']
+            said.pop('seed', None)
+            return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
+        for change in {'hint': '改成夜晚'}, {'more': True}:
+            seen = []
+            for before in ['湖面停著一艘紅色的船，天很亮。' * 3, LONG], [LONG]:
+                self.hear(self.begin(sheet, prompt='一碗拉麵', texts=before, **change)[0])
+                seen.append(asked())
+            self.assertEqual(seen[0], seen[1], change)
+
+    def test_what_must_not_appear_was_told_to_the_writer_or_not(self):
+        self.engine(answer=MANY)
+        id, sheet = self.begin(prompt='一座碼頭', count=3, vary=True, negative='雨傘')
+        texts = self.hear(id)[-1][1]['done']['texts']
+        self.assertIn('雨傘', json.dumps(self.engine()['asked'], ensure_ascii=False))
+        said = lambda jid: next((c['is'], c['why']) for s in self.record(jid) if s['kind'] == 'choices' for c in s['list'] if c['what'] == 'avoid')
+        told, late = '送進繪圖模型，也交給補寫', '只送進繪圖模型'
+        for negative, read, ends in ('雨傘', texts, [told] * 3), ('雨傘，釣魚的人', [texts[0], None, texts[2]], [late, told, late]):
+            with self.subTest(negative=negative):
+                rows = self.rows(self.env.submit(prompt='一座碼頭', expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=id, texts=read, negative=negative))
+                self.assertEqual([said(r['id'])[0] for r in rows], ends)
+        self.assertEqual(said(rows[0]['id'])[1], '補寫之後才加的，補寫的模型沒有看到')
+
     def test_words_that_were_written_ahead_for_a_set(self):
         self.engine(answer=MANY)
         draft = {'prompt': '一鍋粥', 'expand': True, 'helper': FAST, 'count': 2, 'vary': True}
@@ -603,6 +753,91 @@ class Writing(unittest.TestCase):
         rows = self.rows(self.env.submit(**draft, sheet=sheet))
         self.assertEqual(self.job_text(rows[0]['id']), box)
         self.assertEqual([v['texts'] for v in self.words(sheet)], [[None, rows[1]['prompt']]], 'a version has what a model wrote')
+
+
+class Restarted(Writing):
+    """The workbench is killed at a bad moment. The words that were read are drawn, and each picture still knows how its own came about."""
+    GROUP = 3
+
+    def again(self, sentence, count, **control):
+        """Kill it, start it, and wait for the pictures of this sentence, in their order."""
+        self.env.board.kill()
+        self.env.control(steps_delay=.01)
+        self.env.board.start()
+        self.env.call('/api/jobs')
+        self.engine(answer='後來才寫的：' + MANY, pace=0)
+        return self.all_of(sentence, count)
+
+    def all_of(self, sentence, count):
+        until = time.monotonic() + 60
+        while (now := self.env.call('/api/jobs')[1])['active'] or now['line'] or now.get('batch'):
+            self.assertLess(time.monotonic(), until)
+            time.sleep(.1)
+        rows = sorted((j for j in now['jobs'] if j['options'].get('typed') == sentence), key=lambda j: j.get('nth') or 0)
+        self.assertEqual((len(rows), {r['status'] for r in rows}, len({r['options']['seed'] for r in rows})), (count, {'done'}, count))
+        return rows
+
+    def held(self):
+        with closing(sqlite3.connect(self.env.folder / 'data/how-drawn.sqlite3')) as c:
+            return c.execute("SELECT count(*) FROM told WHERE job LIKE '~%'").fetchone()[0]
+
+    def right(self, rows, texts):
+        self.assertEqual([r['prompt'] for r in rows], texts, 'what he read')
+        self.assertEqual([self.ways(r['id']) for r in rows], [[(t, [t], False, False)] for t in texts], 'and where it comes from')
+        self.assertEqual(self.held(), 0, 'nobody waits for them any more')
+
+    def test_between_the_end_of_the_writing_and_the_card(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
+        import noctq_lease
+        self.engine(answer=MANY, pace=.03)
+        for count in 3, 1:
+            with self.subTest(count=count):
+                sentence = '一碗麵' + '湯' * count
+                id, sheet = self.begin(prompt=sentence, **({'count': count, 'vary': True} if count > 1 else {}))
+                self.hear(id, until=lambda part: part.get('n') == 0)
+                jid = self.env.submit(prompt=sentence, expand=True, helper=FAST, sheet=sheet, writing=id, **({'count': count, 'vary': True} if count > 1 else {}))
+                other = noctq_lease.Lease(self.env.folder / 'lease', 'other')
+                with other.hold('train', wait=30):  # It stands in the line behind the writing, and before the picture.
+                    texts = self.hear(id)[-1][1]['done']['texts']
+                    self.env.wait(jid, states=('running',), where=lambda j: 'writing' not in j['options'] and j['stage'].startswith('等待顯卡'))
+                    self.env.board.kill()
+                self.right(self.again(sentence, count), texts)
+                self.assertEqual([v['texts'] for v in self.words(sheet)], [texts])
+                self.engine(answer=MANY, pace=.03)
+
+    def test_words_that_were_changed_by_hand(self):
+        for at in 0, 2:
+            with self.subTest(at=at):
+                self.engine(answer=MANY)
+                sentence = '一碗粥' + '湯' * at
+                id, sheet, texts = self.read(sentence)
+                mine = [t + '碗裡多了一顆蛋。' if n == at else t for n, t in enumerate(texts)]
+                hand = self.changed(sheet, id, mine, sentence)
+                self.env.control(steps_delay=.3)
+                first = self.env.submit(prompt=sentence + '，碗裡多了一顆蛋', typed=sentence, expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=hand['id'], texts=mine)
+                self.env.wait(first, states=('running',), where=lambda j: j['step'] >= 1)
+                rows = self.again(sentence, 3)
+                self.assertEqual([r['prompt'] for r in rows], mine)
+                self.assertEqual([self.ways(r['id']) for r in rows],
+                                 [[(t, [t], False, False), *([(m, [], True, False)] if n == at else [])] for n, (t, m) in enumerate(zip(texts, mine))])
+
+    def test_what_waits_in_the_line(self):
+        for how in 'texts', 'writing', 'one':
+            with self.subTest(how=how):
+                sentence, count = '一鍋湯' + how, 1 if how == 'one' else 3
+                self.engine(answer=MANY)
+                id, sheet = self.begin(prompt=sentence, **({'count': count, 'vary': True} if count > 1 else {}))
+                texts = self.hear(id)[-1][1]['done']['texts']
+                self.env.control(steps_delay=.4)
+                self.env.wait(self.env.submit(prompt='a tower', expand=False), states=('running',), where=lambda j: j['step'] >= 1)
+                self.env.submit(prompt=sentence, expand=True, helper=FAST, sheet=sheet, **({'count': count, 'vary': True} if count > 1 else {}), **({'writing': id} if how == 'writing' else {'texts': texts, 'version': id}))
+                time.sleep(.5)  # The record is written beside the work.
+                rows = self.again(sentence, count)
+                self.right(rows, texts)
+
+
+for _name in [n for n in dir(Writing) if n.startswith('test_')]:
+    setattr(Restarted, _name, None)  # Only its own.
 
 
 class Alone(unittest.TestCase):

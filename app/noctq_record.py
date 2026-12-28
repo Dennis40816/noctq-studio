@@ -10,7 +10,8 @@ A picture that is deleted for good takes its record along, see forget().
 Words are often written before their picture has a job. They wait in memory, and the job that is drawn with the text that came out, from
 the sentence that was typed, takes them. The pictures of one sentence point to the same words. What nobody sends never reaches the disk.
 Words for a picture that waits in line or comes later in its batch are stored with that job already. So are these, held under its id with
-a mark in front (see hold()), and they last as long as somebody may still draw them.
+a mark in front (see hold()), and they last as long as somebody may still draw them. Words that the person changed are found by the text
+that he changed: before(text) tells that one, and what it was before, the last one first.
 """
 import functools
 import hashlib
@@ -22,7 +23,7 @@ import sys
 import threading
 import time
 import zlib
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -135,9 +136,9 @@ def quiet(work):
 
 
 @quiet
-def start(jid, opts, reference, prompt, batch=None):
+def start(jid, opts, reference, prompt, batch=None, before=None):
     """The work of this context is for this picture from now on. Returns what end() needs. batch: (which picture, how many, whether each has its own words) of one sentence."""
-    token = _job.set((jid, opts, bool(reference), batch))
+    token = _job.set((jid, opts, bool(reference), batch, before))
     fixed = any(opts.get(k) for k in ('refine', 'extend_only', 'cutout_only', 'style_only'))  # Then the prompt is a sentence of the workbench.
     typed, look = '' if fixed else (opts.get('typed') or prompt).strip(), opts.get('style')
     names = [typed, *([opts['composed']] if opts.get('composed') else [])]
@@ -150,7 +151,7 @@ def start(jid, opts, reference, prompt, batch=None):
         _later(_placed, jid, names, opts['places'])
     if not opts.get('expand') and (not fixed or opts.get('style_details')):  # Without other words of the person only the text itself can tell where it comes from.
         told = opts.get('typed') or opts.get('expanded') or opts.get('style_details')
-        _later(_known, jid, opts.get('style_details') or prompt, names if told else [], bool(opts.get('expanded') or opts.get('style_details')))
+        _later(_known, jid, opts.get('style_details') or prompt, names if told else [], bool(opts.get('expanded') or opts.get('style_details')), before)
     return token
 
 
@@ -180,7 +181,7 @@ def _close(box):
     if box.asked:
         _later(_keep, box, job and job[0])
     elif job and box.made and box.made != box.typed:
-        _later(_known, job[0], box.made, [box.typed, box.said])
+        _later(_known, job[0], box.made, [box.typed, box.said], True, job[4])
 
 
 @contextmanager
@@ -248,7 +249,7 @@ def question(system, text, model, pictures=0, **settings):
 def sent(graph):
     """The graph of the picture, right before ComfyUI gets it."""
     if job := _job.get():
-        jid, opts, edit, batch = job
+        jid, opts, edit, batch, _ = job
         what = why.told(graph)
         _later(_note, jid, 'choices', {'list': why.choices(opts, what, edit, has_turbo=bool(CONFIG.turbo_lora), batch=batch)})
         _later(_note, jid, 'sent', what)
@@ -259,9 +260,14 @@ def note(jid, kind, **about):
     _later(_note, jid, kind, about)
 
 
-def hold(jid, texts, *names):
+def hold(jid, texts, *names, before=None):
     """These words are stored with this job, or with the batch that it belongs to, for pictures that are drawn later. names: what they were written from."""
-    _later(_hold, jid, tuple(texts), names)
+    _later(_hold, jid, tuple(texts), names, before)
+
+
+def cut(text, letters, *names):
+    """This is what somebody kept of the last writing for these words that was stopped. letters: what had come of its answer."""
+    _later(_cut_off, text, letters, names)
 
 
 def hand_over(ids, jid):
@@ -321,6 +327,7 @@ _db = None  # These are only touched by the thread.
 _gone = set()
 _owed = set()  # To be forgotten, and the file did not let us.
 _kept = OrderedDict()  # {Box: None}, the oldest first.
+_cuts = deque(maxlen=8)  # Writings that were stopped. Only cut() makes something of them.
 
 
 def _later(work, *args):
@@ -523,9 +530,21 @@ def _keep(box, jid):
     """A text, a look or a search is complete."""
     if box.made is not None or box.kind == 'places':
         _remember(box)
+    elif box.kind == 'words' and box.asked[-1]['end'] == 'stopped':
+        _cuts.append(box)
     if jid and jid not in _gone:
         with _open_file() as c:
             _tell(c, jid, _stored(c, box, jid))
+
+
+def _cut_off(text, letters, names):
+    names = {_sha(name) for name in names}
+    if box := next((b for b in reversed(_cuts) if names & {_sha(b.typed), _sha(b.said)}), None):
+        _cuts.remove(box)
+        box.made = text
+        if letters:
+            box.asked[-1]['answer'] = letters
+        _remember(box)
 
 
 def _remember(box):
@@ -586,7 +605,7 @@ def _stored(c, box, jid=None):
     return box.item
 
 
-def _known(jid, text, typed, sure=True):
+def _known(jid, text, typed, sure=True, before=None):
     """This picture is drawn from words that were written before. Find out how, in memory and then in the file.
 
     typed: what they can have been written from. Empty when nobody said it, and then the words alone have to do.
@@ -604,12 +623,19 @@ def _known(jid, text, typed, sure=True):
             return None
         if text.strip() in {t.strip() for t in typed}:
             return None  # Nobody wrote anything.
-        box = next((b for b in reversed(_kept) if b.made and any(t.strip() and name in b.names for t, name in zip(typed, names))), None)
-        if box and why.compared([box.made], text)[0][0]:  # The person has changed what was written.
+        if earlier := before(text) if before else []:  # The person has changed what was written, and the versions tell what that was.
+            box = _of_these(earlier, names)
+        else:
+            box = next((b for b in reversed(_kept) if b.made and any(t.strip() and name in b.names for t, name in zip(typed, names)) and why.compared([b.made], text)[0][0]), None)
+        if box:
             _tell(c, jid, _stored(c, box))
-            return _tell(c, jid, _put(c, 'words', {'for': 'write', 'edited': True, 'asked': [], 'made': text}))
-        if sure:
-            _tell(c, jid, _put(c, 'words', {'for': 'write', 'lost': True, 'asked': [], 'made': text}))
+        if box or earlier or sure:
+            _tell(c, jid, _put(c, 'words', {'for': 'write', **({'edited': True} if box or earlier else {}), **({} if box else {'lost': True}), 'asked': [], 'made': text}))
+
+
+def _of_these(texts, names):
+    """The writing that one of these texts came from, by what it was written from. Without that the text itself has to do."""
+    return next(filter(None, (_came(text, name) for text in texts for name in (*names, None))), None)
 
 
 def _placed(jid, typed, places):
@@ -620,12 +646,13 @@ def _placed(jid, typed, places):
             _tell(c, jid, _stored(c, found))
 
 
-def _hold(jid, texts, typed):
-    names = [_sha(t) for t in typed]
+def _hold(jid, texts, typed, before=None):
+    names = [_sha(t) for t in dict.fromkeys(typed)]
     if jid not in _gone:
         with _open_file() as c:
             for text in texts:
-                if found := next(filter(None, (_came(text, name) for name in names)), None):
+                found = next(filter(None, (_came(text, name) for name in names)), None)
+                if found := found or before and _of_these(before(text), names):
                     _tell(c, HELD + jid, _stored(c, found))
 
 
@@ -712,12 +739,19 @@ def _read(jid):
         if kind == 'typed':
             begun = at
         if kind == 'words':
-            step['shared'] = c.execute('SELECT COUNT(*) - 1 FROM told WHERE item=? AND substr(job, 1, 1)<>?', (item, HELD)).fetchone()[0]  # How many other pictures.
+            drawn = _drawn_from(c, item)
+            step['shared'] = len(drawn - {jid}) if jid in drawn else 0  # How many other pictures.
             if begun and at < begun - .05 and not step.get('lost') and not step.get('edited'):
                 step['ahead'] = True
         steps.append(step)
     # Words that were noted while the job still waited stand before what was typed. A person reads it the other way round.
     return sorted(steps, key=lambda s: s['kind'] != 'typed')
+
+
+def _drawn_from(c, item):
+    """The pictures that have these words. One whose words were changed by hand has others by now."""
+    return {row[0] for row in c.execute("""SELECT job FROM told d WHERE item=? AND substr(job, 1, 1)<>? AND NOT EXISTS
+                                         (SELECT 1 FROM told t JOIN items i ON i.id=t.item WHERE t.job=d.job AND i.id<>d.item AND i.kind='words' AND json_extract(i.about, '$.edited'))""", (item, HELD))}
 
 
 def _rule(jid, number):

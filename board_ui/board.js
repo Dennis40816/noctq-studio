@@ -328,22 +328,23 @@ async function loadOptions(){
   renderChoices();controls(true);count();
  }catch{optionsState='todo';}
 }
-// null keeps the server's own words, an empty text switches them off.
+// null keeps the server's own words, an empty text switches them off. avoidNote: what the heading says about them, see around() in paper.js.
+let avoidNote='';
 function renderNegative(){
  const edit=!usesText();
  setTip('negativeHint',...edit?['寫不想看到的東西，例如「杯子、文字」。','補寫會看著底圖，改寫成那裡應該是什麼樣子。']:['請模型避開這些內容。清空就不使用。']);
  el('negativeReset').textContent=edit?'清空':'恢復預設';el('negativeText').placeholder=edit?'例如：杯子、文字':'';
  if(edit){
   if(document.activeElement!==el('negativeText'))el('negativeText').value=wantedAvoid;
-  el('negativeState').textContent=!wantedAvoid.trim()?'':!avoidInEdit()?' · 先寫要改什麼':avoidWaits()&&!writesDetails()?' · 補寫關著，這次用不到':' · 由補寫避開';el('negativeReset').hidden=!wantedAvoid;renderSteps();markExtras();return;
+  avoidNote=!wantedAvoid.trim()?'':!avoidInEdit()?' · 先寫要改什麼':avoidWaits()&&!writesDetails()?' · 補寫關著，這次用不到':' · 由補寫避開';el('negativeReset').hidden=!wantedAvoid;renderSteps();markExtras();return;
  }
  const changed=wantedNegative!==null&&wantedNegative!==negativePrompt,field=el('negativeText');
  if(document.activeElement!==field)field.value=wantedNegative??negativePrompt;
- el('negativeState').textContent=!changed?'':wantedNegative.trim()?' · 已修改':' · 不使用';
+ avoidNote=!changed?'':wantedNegative.trim()?' · 已修改':' · 不使用';
  el('negativeReset').hidden=!changed;renderSteps();markExtras();
 }
-el('negativeText').oninput=()=>{touchComposer();if(usesText())wantedNegative=el('negativeText').value;else{wantedAvoid=el('negativeText').value;writes.avoid=true;}renderNegative();count();save();planAhead();};
-el('negativeReset').onclick=()=>{touchComposer();if(usesText())wantedNegative=null;else{wantedAvoid='';el('negativeText').value='';}renderNegative();count();save();planAhead();};
+el('negativeText').oninput=()=>{touchComposer();if(usesText())wantedNegative=el('negativeText').value;else{wantedAvoid=el('negativeText').value;writes.avoid=true;}renderNegative();count();save();planAhead();noctqPaper.draw();};
+el('negativeReset').onclick=()=>{touchComposer();if(usesText())wantedNegative=null;else{wantedAvoid='';el('negativeText').value='';}renderNegative();count();save();planAhead();noctqPaper.draw();};
 const keepWarm=el('keepWarm');
 try{const v=localStorage.getItem('noctq.keepWarm');if([...keepWarm.options].some(o=>o.value===v))keepWarm.value=v;}catch{}
 keepWarm.onchange=()=>{try{localStorage.setItem('noctq.keepWarm',keepWarm.value)}catch{}};
@@ -876,6 +877,7 @@ function planAhead(wait=1200,tries=6){
 function count(){
  window.noctqRefreshRoles?.();
  refreshEdit();
+ if(artDrawn!==artUse().key)renderArt(); // The sentence names another style, or none any more.
  const n=finalText().length;
  const near=n>=limits.prompt*.8;
  const own=prompt.value.trim().length; // A style adds its own words. They only count where they fill the room.
@@ -1267,8 +1269,9 @@ function lookItem(key,name,picture){
  radio.onclick=e=>{if(!e.detail)e.stopPropagation();};
  label.append(radio,shown,said);return label;
 }
-let artListed='',artShownFields='',artShownLoras='';
+let artListed='',artShownFields='',artShownLoras='',artDrawn='';
 function renderArt(){
+ artDrawn=artUse().key;
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
  nameEnds(el('artLabel'),now?.name??'不套用');artMenu.querySelector('summary').title=now?'畫風：'+brief(now.name,11):'畫風';
@@ -1500,7 +1503,7 @@ async function restore(j,images=0){
   else if(wantsDetails())bringWrites(false);
   if(!written&&!look)written=noctqPaper.markOf(j); // Its words come along, with every other version of them.
   if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
-  controls(true);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
+  controls(true);noctqPaper.avoid(false);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
 }

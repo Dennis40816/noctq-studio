@@ -76,7 +76,8 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #setOpen>svg{grid-column:4;justify-self:end}
 #setOpen>#oddCount:not([hidden])~svg{display:none} /* The number says as well that there is more. */
 #desktop:not([data-low],.typing) #setOpen>#oddCount:not([hidden])~svg{display:block}
-@container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}}
+@container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}
+ #setWords[data-change]:has([data-part=count])>:not([data-part=count],[data-part=same],[data-dot=same]){display:none}} /* The switch above says that it is a change, and the number has the room. */
 :is([data-view=home],.making) .tools>#submit{order:5;grid-column:4;margin-left:var(--s2)}
 :is([data-view=home],.making) .tools>#submit.says{grid-column:1/-1;margin-left:0}
 .making #form>:is(#setBox,#setShade){order:1}

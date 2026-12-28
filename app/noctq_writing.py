@@ -22,8 +22,10 @@ from contextlib import suppress
 from aiohttp import web
 
 import noctq_beside as beside
+import noctq_each
 import noctq_effort
 import noctq_extend as extension
+import noctq_record
 import noctq_shared as shared
 import noctq_stop
 from noctq_expand import Unchanged, tidy
@@ -57,6 +59,7 @@ class Writing:
         self.texts = []  # What is ready of a set.
         self.alike = {}  # {number: how often it was written again} of those that are nearly another one all the same.
         self.spent = 0  # Seconds that the model needed.
+        self.failed = None  # Why a set has no more texts than these.
 
 
 def going():
@@ -126,6 +129,25 @@ def filled(board, sheet, version, id, texts, body):
     return keep(board, sheet, uuid.uuid4().hex if taken else id, {**body, 'texts': now})['id']
 
 
+def changed_from(c, id, text):
+    """What this text of a version was before a person changed it, the last one first. An empty list: he did not."""
+    found, seen, v = [], set(), find(c, id)
+    n = v['texts'].index(text) if v and text in v['texts'] else None
+    while n is not None and v and v['how'] == 'hand' and v['id'] not in seen:
+        seen.add(v['id'])
+        v = find(c, v.get('from'))
+        before = v['texts'][n] if v and n < len(v['texts']) else None
+        if before and before != (found or [text])[-1]:
+            found.append(before)
+    return found
+
+
+def still_alike(alike, texts, fixed):
+    """What was noted about texts that are nearly another one of their set, {number: how often they were written again}, as far as it is true of these texts."""
+    return {n: tries for n, tries in alike.items() if n.isdecimal() and int(n) < len(texts) and texts[int(n)] and type(tries) is int
+            and noctq_each.alike(texts[int(n)], [t for m, t in enumerate(texts) if t and m != int(n)], fixed)} if isinstance(alike, dict) else {}
+
+
 def of_jobs(c, ids):
     """The sheets that these pictures name."""
     found = set()
@@ -185,11 +207,12 @@ def said(exc):
 def mount_writing(app, board):
     turn, closing = asyncio.Lock(), []
 
-    def write(w, opts, prompts, sources):
-        """In a thread that holds the card. prompts: what each text begins with. Those that are there already are not written again."""
+    def write(w, opts, prompts, sources, sentence):
+        """In a thread that holds the card. prompts: what each text begins with. Those that are there already are not written again. sentence: what the person wrote."""
         from noctq_comfy import clear_staged, upload
         from noctq_reference import flatten
         uid, texts, forever = uuid.uuid4().hex, w.texts, float('inf')
+        asked = '\n'.join(filter(None, (sentence, opts.get('hint')))) if opts.get('hint') or opts.get('more') else None
         try:
             with board.shown_text(opts['helper'], forever) if is_large(opts.get('helper')) else board.image_slot(board.noctq_comfy.api, uses=board.noctq_names.helper(opts.get('helper')), wait=forever):
                 names = [upload(extension.png(flatten(source())), uid, n) for n, source in enumerate(sources, 1)]
@@ -201,13 +224,14 @@ def mount_writing(app, board):
                     if theirs.get('style_only') and theirs.get('more'):
                         theirs['style_details'] = prompt
                     try:
-                        if len(prompts) > 1 and not (opts.get('hint') or opts.get('more')):  # Every picture of the set gets words of its own.
-                            keep_one(w, n, board.own_details(theirs, prompt, names, n, [t for t in texts if t]))
+                        if len(prompts) > 1:  # Every picture of the set gets words of its own, also when a change makes them alike.
+                            keep_one(w, n, board.own_details(theirs, prompt, names, n, [t for t in texts if t], asked))
                         else:
                             texts[n] = board.details_for(theirs, prompt, names)
-                    except Unchanged:
+                    except Unchanged as exc:
                         if not any(texts):
                             raise
+                        w.failed = said(exc)
                         break  # The pictures without one get theirs when it is their turn. What was to be changed stays as it is, see go().
                     finally:
                         w.spent += time.monotonic() - w.since
@@ -221,6 +245,17 @@ def mount_writing(app, board):
         w.texts[n], tries, same = found
         if same:
             w.alike[str(n)] = tries
+
+    def cut_off(w, n, prompt, opts, sentence):
+        """What a stop leaves of this text, or None: whole sentences of it, or else the whole text that was only too near another one."""
+        letters = w.live.texts.get(n, ('', ''))[1]
+        if text := half(w.live, n, prompt, bool(opts.get('own_words')), sentence):
+            noctq_record.cut(text, letters, prompt, opts.get('typed') or prompt)
+            return text
+        text, tries = w.live.whole.get(n, (None, 0))
+        if text:
+            w.alike[str(n)] = tries
+        return text
 
     async def from_ahead(w, key, opts, count):
         """The words that were written while he typed, also when they are still on their way."""
@@ -273,7 +308,7 @@ def mount_writing(app, board):
                 if any(p is not None and t is None for p, t in zip(prompts, w.texts)):
                     noctq_stop.check()
                     await board.clear_way(key=None)  # What the workbench does by itself makes way. A picture that somebody asked for does not, so this one stands in the line.
-                    work = asyncio.ensure_future(asyncio.to_thread(write, w, opts, prompts, sources))
+                    work = asyncio.ensure_future(asyncio.to_thread(write, w, opts, prompts, sources, prompt))
                     while not (await asyncio.wait({work}, timeout=.5))[0]:
                         if w.since and time.monotonic() - max(w.since, w.live.fresh) > limit and not failed:  # For every try of a text.
                             failed = LATE
@@ -282,26 +317,28 @@ def mount_writing(app, board):
             finally:
                 turn.release()
         except noctq_stop.Stopped:
-            how = 'half'
-            w.texts = [t or p and half(w.live, n, p, bool(opts.get('own_words')), prompt) for n, (t, p) in enumerate(zip(w.texts, prompts))]
+            if not failed:
+                how = 'half'
+                w.texts = [t or p and cut_off(w, n, p, opts, prompt) for n, (t, p) in enumerate(zip(w.texts, prompts))]
         except noctq_stop.Detached:
             return
         except Exception as exc:
             log.warning('A text was not written: %s', type(exc).__name__)
             failed = said(exc)
-        end, texts, told = {'done': None}, w.texts, {}
-        if failed:
-            end = {'failed': failed}
-        elif any(texts):
+        end, texts, told, failed = {'done': None}, w.texts, {}, failed or w.failed
+        if any(texts):  # What is there of a set stays, and the version says why there is no more.
             if stayed := [n for n, (text, before) in enumerate(zip(texts, prompts)) if edits and before and not text]:  # A change of several texts that got only so far. The others are still those that he has read.
                 texts, told = [text or before for text, before in zip(texts, prompts)], {'stayed': stayed}
-            told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'alike': w.alike} if w.alike else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
+            told.update({'seconds': round(w.spent)} if w.spent >= 1 else {}, **({'failed': failed} if failed else {}), **({'alike': w.alike} if w.alike else {}), **({'rounds': rounds} if (rounds := sum(w.live.tries.values())) else {}))
             try:
                 w.result = await asyncio.to_thread(keep, board, w.sheet, w.id, {**body, **told, 'how': how, 'texts': texts})
                 end = {'done': w.result}
+                board.hold_for_line(w.id, texts)
             except Exception as exc:  # The text itself is there, so the page gets it all the same.
                 log.exception('A version was not stored')
                 end = {'done': {'id': w.id, **body, **told, 'how': how, 'texts': texts}, 'lost': type(exc).__name__}
+        elif failed:
+            end = {'failed': failed}
         w.live.close(**end)
 
     async def run(w, *args):
@@ -425,6 +462,8 @@ def mount_writing(app, board):
         except (ValueError, TypeError, AttributeError) as exc:
             return board.error(400, str(exc) or WRONG)
         body = {k: b[k] for k in ('sentence', 'typed', 'how', 'hint', 'from', 'helper', 'think', 'style', 'seed', 'base', 'look', 'avoid', 'whole', 'places', 'seconds', 'rounds') if b.get(k) is not None}
+        if alike := still_alike(b.get('alike'), texts, b['sentence']):  # A change by hand may have made two of them different.
+            body['alike'] = alike
         return board.reply(await asyncio.to_thread(keep, board, sheet, id, {**body, 'texts': texts}))
 
     async def sent(req):

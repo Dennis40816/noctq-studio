@@ -38,6 +38,7 @@ class Live:
         self.since = None  # When its turn came.
         self.fresh = 0  # When a text was begun anew.
         self._like = None  # Why, until the next question: whether the one before was nearly that of another picture.
+        self.whole = {}  # {number: (a whole text that was nearly another one, how often it had been written again by then)}. A stop falls back on it.
         self._lock, self._news, self._also = threading.RLock(), {}, []
 
     # ---------- the thread that writes ----------
@@ -71,10 +72,12 @@ class Live:
                 other.settled(text)
 
     @safely
-    def anew(self, like=False):
-        """What was written for this picture does not count, and the next question begins with nothing. like: it was nearly the text of another picture of the set."""
+    def anew(self, like=''):
+        """What was written for this picture does not count, and the next question begins with nothing. like: the whole text, when it was only too near that of another picture of the set."""
         with self._lock:
             self.texts[self.at], self.fresh, self._like = ['', ''], time.monotonic(), like
+            if like:
+                self.whole[self.at] = like, self.whole[self.at][1] + 1 if self.at in self.whole else 0
             self._changed()
             for other in self._also:
                 other.at = self.at
@@ -117,7 +120,7 @@ class Live:
     def joins(self, other):
         """other goes on as a copy of this one: somebody asked for the very words that are on their way."""
         with self._lock:
-            other.at, other.texts, other.state, other.since = self.at, {n: [*text] for n, text in self.texts.items()}, self.state, self.since
+            other.at, other.texts, other.state, other.since, other.whole = self.at, {n: [*text] for n, text in self.texts.items()}, self.state, self.since, {**self.whole}
             self._also.append(other)
             other._changed()
 

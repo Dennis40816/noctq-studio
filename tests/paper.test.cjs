@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/paper.js'), 'utf8').replaceAll('\r\n', '\n');
 const pure = source.slice(source.indexOf('// BEGIN PURE'), source.indexOf('// END PURE'));
-const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, textsFor, his};')();
+const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his};')();
 const plan = new Function(fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1] + 'return {request, wishes};')();
 
 test('the head says what goes on, in few words', () => {
@@ -31,6 +31,14 @@ test('a version says who wrote it, how long it took and what stayed', () => {
   assert.equal(paper.madeOf({how: 'first', texts: ['a', 'b'], seconds: 38, rounds: 2}, 'Qwen4'), 'Qwen4 · 38 秒', 'one round for each text');
   assert.equal(paper.madeOf({how: 'hint', texts: ['a', 'b', 'c'], stayed: [1, 2]}), '第 2、3 張沒改到');
   assert.equal(paper.madeOf({how: 'hand', texts: ['a'], seconds: 38}, 'Qwen4'), '', 'he did it himself');
+  assert.equal(paper.madeOf({how: 'first', texts: ['a', 'a'], alike: {1: 2}, seconds: 38}, 'Qwen4'), '第 2 張太像 · Qwen4 · 38 秒');
+  assert.equal(paper.madeOf({how: 'hand', texts: ['a', 'a', 'a'], alike: {1: 0, 2: 0}}), '第 2、3 張太像', 'also when he changed another one of them');
+});
+test('a set that broke off says how much of it is there, and why', () => {
+  const failed = '補寫失敗：本機模型服務沒有回應。', broke = v => paper.brokeOff({how: 'first', texts: ['a', 'b', null, null], ...v});
+  assert.equal(broke({failed}), '寫好 2 / 4 份，第 3、4 份沒寫成：本機模型服務沒有回應。');
+  assert.equal(broke({failed: failed + '舊的還在。', texts: ['a', 'b'], stayed: [1]}), '第 2 張沒改到：本機模型服務沒有回應。');
+  assert.deepEqual([broke({}), broke({failed, texts: ['a', 'b']})], ['', ''], 'nothing failed, or the picture wrote its own words meanwhile');
 });
 test('what differs is marked, and nothing is lost', () => {
   const old = '一艘綠色的小船，停在湖邊。遠處是山。', now = '一艘藍色的小船，停在湖邊。遠處是山。';

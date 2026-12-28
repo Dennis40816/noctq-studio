@@ -80,16 +80,18 @@ def _steps(opts, sent, edit, has_turbo):
 
 
 def _avoid(opts, sent, edit, writes):
-    """(what happened to the words that must not appear, why), or None when there is nothing to say."""
-    asked = opts.get('negative')
+    """(what happened to the words that must not appear, why), or None when there is nothing to say. avoid_after: they were added when the words were written already."""
+    asked, late = opts.get('negative'), writes and bool(opts.get('avoid_after'))
     own = to_avoid(asked, edit)
     if sent['negative'] is None:
         if not own:
             return None
         why = '加速時，繪圖模型不讀這一欄' if opts.get('turbo') and not edit else '改圖時，繪圖模型不讀這一欄' if edit else '從別的圖畫新圖時，繪圖模型不讀這一欄'
-        return ('只交給補寫', why) if writes else ('沒有用到', why + '，這次也沒有補寫')
+        return ('沒有用到', '補寫之後才加的。' + why) if late else ('只交給補寫', why) if writes else ('沒有用到', why + '，這次也沒有補寫')
     if not sent['negative'].strip():
         return '不使用', '你把這一欄清空了'
+    if own and late:
+        return '只送進繪圖模型', '補寫之後才加的，補寫的模型沒有看到'
     if own:
         return '送進繪圖模型' + ('，也交給補寫' if writes else ''), '你寫了不要出現的東西'
     return '用平常的那一串', '你沒有另外寫' if asked in (None, NEGATIVE) else '你寫的都已經在那一串裡'

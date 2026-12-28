@@ -795,18 +795,18 @@ const flows = {
     await p.phone(412, 836); await p.go(HOME); await make('桌上的檯燈'); await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until('!!slots[0]&&!usesText()');
     await p.type('#prompt', '把檯燈打開'); assert.deepEqual(await p.run(`[writesNow(),writesDetails(),document.querySelector('#writeDetails').disabled]`), [false, false, false]);
     await p.click('#avoidOpen'); await p.until(see('#negativeText')); assert.equal(await p.run(`document.querySelector('#negativeText').value`), '', 'the words for a new picture stay there');
-    await p.type('#negativeText', '杯子、文字'); assert.deepEqual(await p.run(`[document.querySelector('#negativeState').textContent,writesDetails(),wantedNegative]`), [' · 由補寫避開', true, null]); await p.run(`document.querySelector('#negativeBox').scrollIntoView({block:'center'})`); await calm('the field'); await look('field');
+    await p.type('#negativeText', '杯子、文字'); assert.deepEqual(await p.run(`[document.querySelector('#avoidOpen').textContent,writesDetails(),wantedNegative]`), ['不要出現 · 由補寫避開', true, null]); await p.run(`document.querySelector('#negativeBox').scrollIntoView({block:'center'})`); await calm('the field'); await look('field');
     await p.click('#avoidOpen'); await p.until(`!${see('#negativeText')}&&${line}==='不要出現：杯子、文字'`); await calm('its line'); await look('sign');
     const writing = `[document.querySelector('#writeDetails').checked,document.querySelector('#writeDetails').disabled,writesDetails(),wantedAvoid]`; assert.deepEqual(await p.run(writing), [true, false, true, '杯子、文字']);
     // Whoever turns the writing off keeps the words. They rest, the page says so, and nothing of them is sent.
     await p.run(`document.querySelector('#writeDetails').click()`); assert.deepEqual(await p.run(writing), [false, false, false, '杯子、文字']); await p.until(`${line}==='不要出現：杯子、文字（補寫關著）'`); await calm('its line while it rests'); await look('rests');
-    assert.equal(await p.run(`document.querySelector('#negativeState').textContent`), ' · 補寫關著，這次用不到'); assert.equal(await p.run(`draftBody(prompt.value).then(b=>[!!b.expand,b.negative??null].join())`), 'false,');
+    assert.equal(await p.run(`document.querySelector('#avoidOpen').textContent`), '不要出現：杯子、文字（補寫關著）'); assert.equal(await p.run(`draftBody(prompt.value).then(b=>[!!b.expand,b.negative??null].join())`), 'false,');
     await p.run(`document.querySelector('#writeDetails').click()`); assert.deepEqual(await p.run(writing), [true, false, true, '杯子、文字']);
     await p.run(`quantity.value='2';quantity.oninput()`); const before = await p.run('data.jobs.length'); await p.click('#submit'); await p.until(`data.jobs.length===${before + 2}&&data.jobs.slice(0,2).every(j=>j.status==='done')`, 'both are drawn');
     assert.deepEqual(await p.run(`data.jobs.slice(0,2).map(j=>[j.options.negative,j.options.expanded,j.options.typed])`), Array(2).fill(['杯子、文字', true, '把檯燈打開']), 'the first one as well');
     // It is kept through a new load, says nothing to a new picture, and goes at its place.
     await p.go(HOME); await p.until('studio&&data.jobs.length>0'); assert.deepEqual(await p.run(`[wantedAvoid,ownNegative()]`), ['杯子、文字', false]);
-    await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`!!slots[0]&&${line}==='不要出現：杯子、文字'`); await p.click('#avoidOpen'); await p.click('#negativeReset'); await p.until(`!wantedAvoid&&!${chips}.length&&${line}==='＋ 不要出現'`, 'and they are gone');
+    await p.run(`asPrevious(data.jobs[0]);studio.make(true)`); await p.until(`!!slots[0]&&${line}==='不要出現：杯子、文字'`); await p.click('#avoidOpen'); await p.click('#negativeReset'); await p.until(`!wantedAvoid&&!${chips}.length&&${line}==='不要出現'`, 'and they are gone'); await p.click('#avoidOpen'); await p.until(`${line}==='＋ 不要出現'`);
     // The settings of that job bring it back.
     await p.run(`restore(data.jobs[0])`); await p.until(`wantedAvoid==='杯子、文字'`); assert.equal(await p.run('writesDetails()'), true);
   },
@@ -935,8 +935,8 @@ const flows = {
       const ways=q('#homeWays');if(home&&seen(ways)&&innerWidth<700&&box(ways).bottom>form.top+1)bad.push('the signs are over the box');
       if(new Set(chips.map(e=>Math.round(box(e).top))).size>1)bad.push('the chips take more than one line');
       if(chips.length&&(r=>chips.some(e=>box(e).top<r.top-1||box(e).bottom>r.bottom+1))(box(q('#oddRow'))))bad.push('the chips are cut');
-      const rows=['#prompt','#addsRow','#setRow','#form>.tools'].map(q).filter(seen);rows.slice(1).forEach((e,i)=>{if(box(e).top<box(rows[i]).bottom-1.5&&box(e).left<box(rows[i]).right-1.5&&box(e).right>box(rows[i]).left+1.5)bad.push((e.id||'tools')+' is over '+rows[i].id);});
-      if(!chips.length&&home&&!(seen(q('#oddCount'))&&q('#oddCount').textContent==='＋5'))bad.push('nothing says that five things are unusual');
+      const rows=['#prompt','#addsRow','#setRow','#form>.tools'].map(q).filter(seen);rows.slice(1).forEach((e,i)=>{if(box(e).top<box(rows[i]).bottom-1.5&&box(e).bottom>box(rows[i]).top+9&&box(e).left<box(rows[i]).right-1.5&&box(e).right>box(rows[i]).left+1.5)bad.push((e.id||'tools')+' is over '+rows[i].id);});
+      if(!chips.length&&home&&!(seen(q('#oddCount'))&&q('#oddCount').textContent==='＋4'))bad.push('nothing says that four things are unusual');
       if(q('#desktop').scrollWidth>innerWidth+1)bad.push('it scrolls to the side');const pill=q('#islePill');if(seen(pill)&&seen(head)&&(a=>(b=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1)(box(head)))(box(pill)))bad.push('the island is over the title');return bad;})()`;
     const all = `(()=>{const put=(id,v)=>{const e=document.getElementById(id);e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));};preset.value='draft';if(!preset.value)preset.selectedIndex=preset.options.length-1;preset.onchange();setSteps('fine');setBackdrop('none');put('testSeed','123456789');put('negativeText','路人, 招牌上的文字, 汽車, 電線, 浮水印, 影子');})()`;
     for (const [w, h] of [[412, 836], [412, 760], [390, 664], [360, 640], [360, 560], [320, 568], [412, 430], [844, 390], [740, 340], [1024, 768], [1440, 900]]) for (const scale of [100, 130, 160]) {
@@ -951,8 +951,8 @@ const flows = {
     assert.deepEqual(wrong, []);
     // One line of signs goes on to the side, and each still goes back with one press. With room again they are all there.
     await p.touch(true); await p.phone(412, 836); await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await sleep(120);
-    const chips = `[...document.querySelectorAll('#oddRow .chip')].filter(e=>e.checkVisibility()).length`; await p.until(`${chips}===5`, 'with room again all of them are there'); assert.ok(await p.run(`oddRow.scrollWidth>oddRow.clientWidth`));
-    await p.run(`document.querySelector('#stepsChip').click()`); await p.until(`${chips}===4`); await sleep(100); assert.equal(await p.run(shown('#oddCount')), await p.run(`oddRow.scrollWidth>oddRow.clientWidth+1`), 'the number says that there is more at the side');
+    const chips = `[...document.querySelectorAll('#oddRow .chip')].filter(e=>e.checkVisibility()).length`; await p.until(`${chips}===4`, 'with room again all of them are there'); assert.ok(await p.run(`oddRow.scrollWidth>oddRow.clientWidth`));
+    await p.run(`document.querySelector('#stepsChip').click()`); await p.until(`${chips}===3`); await sleep(100); assert.equal(await p.run(shown('#oddCount')), await p.run(`oddRow.scrollWidth>oddRow.clientWidth+1`), 'the number says that there is more at the side');
     await p.run(`document.querySelector('#setUsual').click()`); await p.until(`${chips}===0`);
     // The conversation: with the longest names, and with both buttons of an answer that is being written, every control is on the screen and as large as a thumb needs.
     await p.run(`document.querySelector('#talkOpen').click()`); await p.until(shown('#talkText')); await sleep(300);
