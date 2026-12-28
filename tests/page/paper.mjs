@@ -132,6 +132,13 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       for (const n of [1, 4, 100]) { await number(n); for (const [w, h] of [[412, 836], [375, 667], [360, 740], [320, 568]]) for (const letters of ['', '130%']) {
         const where = `at ${w}x${h} ${letters}`; await at(w, h, letters); await told(n, where); if (w === 360 && n === 4) { await look('fits-line' + (letters && '-large')); await calm(where); }
       } }
+      // The settings: what the rows say ends in one line.
+      const box = `(()=>{const words=q=>{const r=document.createRange();r.selectNodeContents(document.querySelector(q));return r.getBoundingClientRect();},end=q=>Math.round(words(q).right),mid=q=>{const r=words(q);return Math.round((r.top+r.bottom)/2);};return {ends:['#artLabel','#placesSay','#writeSay','#moreLabel'].map(end),level:mid('#placesSay')-mid('#moreLabel')};})()`;
+      for (const n of [1, 4]) { await number(n); for (const [as, w, h, letters] of [['412x836', 412, 836], ['360x740-large', 360, 740, '130%'], ['1280x640', 1280, 640], ['1280x720', 1280, 720], ['1366x768', 1366, 768], ['1440x900', 1440, 900]]) {
+        await at(w, h, letters); await p.click('#setOpen'); await until(shown('#setBox'), 'the settings'); await sleep(350); const {ends, level} = await p.run(box), where = `the settings for ${n} at ${as}`; await look(`fits-set-${n}-${as}`); assert.ok(await p.run(shown('#placesRow')), where);
+        assert.deepEqual(w > 1000 ? [ends[0], ends[2]] : ends.slice(0, 3), w > 1000 ? [ends[1], ends[3]] : Array(3).fill(ends[3]), where + ': the ends of the rows ' + ends); if (w > 1000) assert.equal(level, 0, where + ': one row');
+        await p.run('openSet(false)'); await sleep(150);
+      } }
     },
     // Every text stays, and one gets back to each of them.
     async versions() {
