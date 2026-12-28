@@ -31,4 +31,7 @@
  .place-things>li>select{grid-area:1/3;justify-content:space-between;width:auto}
  .place-things>li>select~input{grid-area:1/4}
  .place-things>li>button{grid-area:1/5}
+ /* What is not there leaves its room to its neighbour, so no line has a hole in it. */
+ .place-things>li:not(:has(>select))>input{grid-area:1/2/2/5}
+ .place-things>li:not(:has(>select~input))>select{grid-area:1/3/2/5}
 }
