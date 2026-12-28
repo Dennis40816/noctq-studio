@@ -488,7 +488,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 #talkTitle{white-space:nowrap}
 #talkModel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #talkModel::picker-icon{flex:none}
-.name-probe{position:absolute;visibility:hidden;white-space:nowrap}
+.name-probe{position:absolute;visibility:hidden;white-space:nowrap;-webkit-text-size-adjust:none;text-size-adjust:none} /* Its letters come enlarged from the menu. The phone would enlarge them once more. */
 /* The words fade out below the head and above the line about the card. */
 #talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
 #talk>.side-head{padding-bottom:0;box-shadow:0 4px 8px var(--raised)}

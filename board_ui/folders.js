@@ -5,12 +5,15 @@ function nameEnds(node,name){const parts=nameParts(name,node.classList.contains(
 function nameOption(name,value,room=24){const o=new Option(name,value),wide=c=>c.charCodeAt(0)>0x2e7f?2:1,all=[...String(name)],size=list=>list.reduce((n,c)=>n+wide(c),0);if(size(all)<=room)return o;const from=[],to=[];while(from.length+to.length<all.length&&size(from)+size(to)<room-2){to.unshift(all[all.length-1-to.length]);if(size(from)+size(to)<room-2)from.push(all[from.length]);}o.dataset.short=o.label=from.join('')+'…'+to.join('');return o;}
 // The same for a menu whose room changes: with the phone, the size of the letters and what stands beside it. It is measured, and again when its names or its width change.
 function fitNames(menu,most=60){
- const probe=document.createElement('span');probe.textContent='永'.repeat(10);probe.setAttribute('aria-hidden','true');probe.className='name-probe';
+ const probe=document.createElement('span');probe.setAttribute('aria-hidden','true');probe.className='name-probe';
  const fit=()=>{
   if(!menu.clientWidth)return;
-  menu.after(probe);const css=getComputedStyle(menu);probe.style.font=css.font;const sign=probe.offsetWidth/20;probe.remove();if(!sign)return;
-  const arrow=menu.classList.contains('plain-select')?16:24,room=Math.max(8,Math.min(most,Math.floor((menu.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow)/sign)));
-  for(const o of menu.options){const short=nameOption(o.textContent,'',room).dataset.short;if(short===o.dataset.short)continue;if(short)o.dataset.short=o.label=short;else{delete o.dataset.short;o.removeAttribute('label');}}
+  const css=getComputedStyle(menu),arrow=menu.classList.contains('plain-select')?16:24,room=menu.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow,names=[...menu.options];
+  probe.replaceChildren(...names.map(o=>{const one=document.createElement('bdi');one.textContent=o.textContent;return one;}));
+  menu.after(probe);probe.style.font=css.font;const wide=[...probe.children].map(one=>one.getBoundingClientRect().width);probe.remove();
+  // A name that has the room stays whole. Of another one as many letters as its own width allows are left, a narrow one counted as half of a wide one.
+  const count=(name,i)=>wide[i]<=room?most:Math.max(8,Math.min(most,Math.floor([...name].reduce((n,c)=>n+(c.charCodeAt(0)>0x2e7f?2:1),0)*room/wide[i])));
+  names.forEach((o,i)=>{const short=nameOption(o.textContent,'',count(o.textContent,i)).dataset.short;if(short===o.dataset.short)return;if(short)o.dataset.short=o.label=short;else{delete o.dataset.short;o.removeAttribute('label');}});
  };
  new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});
 }

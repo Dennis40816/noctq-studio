@@ -51,3 +51,20 @@ test('an entry of the round menu keeps its sign and the word below it', () => {
   const emptied = board.match(/for\(const \[id,label,d\] of \[([\s\S]*?)\n\]\)\{\n const action=el\(id\);action\.replaceChildren\(\)/)[1];
   assert.deepEqual(ways.map(w => w.id).filter(id => emptied.includes(`['${id}'`)), [], 'that list leaves nothing but a sign, for buttons beside their content');
 });
+
+// A page with one menu. A wide letter takes 20 points, a narrow one 10, and wide ones that lean as many as they need.
+function menuWith(names, room) {
+  const options = names.map(textContent => ({textContent, dataset: {}, label: textContent, removeAttribute() { this.label = this.textContent; }})), made = [];
+  const node = () => ({style: {}, children: [], setAttribute() {}, remove() {}, replaceChildren(...all) { this.children = all; }, getBoundingClientRect() { return {width: [...this.textContent].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e7f ? 20 : c === 'W' ? 15 : 10), 0)}; }});
+  const all = read('board_ui', 'folders.js').split('\n'), from = start => all[all.findIndex(l => l.startsWith(start))], at = all.findIndex(l => l.startsWith('function fitNames(')), whole = all.slice(at, all.indexOf('}', at) + 1).join('\n');
+  const watch = class { constructor(run) { made.push(run); } observe() { return this; } };
+  const fit = vm.runInNewContext(from('function nameOption(') + '\n' + whole + '\nfitNames', {Option: class { constructor(name) { this.dataset = {}; this.textContent = name; } }, document: {createElement: node}, getComputedStyle: () => ({paddingLeft: '8', paddingRight: '8', font: 'x'}), ResizeObserver: watch, MutationObserver: watch});
+  const menu = {clientWidth: room + 16 + 24, classList: {contains: () => false}, options, after() {}}; fit(menu); made[0](); return options.map(o => o.label);
+}
+test('the name of a model stays whole where it has the room', () => {
+  assert.deepEqual(menuWith(['Fast · Basalt', 'Qwen4 · Basalt'], 140), ['Fast · Basalt', 'Qwen4 · Basalt']);
+  const [short, other] = menuWith(['Second-20B-Long · Ollama', 'Fast · Basalt'], 160); assert.equal(other, 'Fast · Basalt'); assert.match(short, /^Second.*….*Ollama$/); assert.ok([...short].length <= 16, short);
+  assert.match(menuWith(['WWWWWWWWWWWWWWWW'], 170)[0], /…/, 'it is measured, and not counted');
+  // The menu gives its letters as the phone has enlarged them. Without this the phone enlarges the ones that are measured once more, and whole names seem to have no room.
+  assert.match(read('board_ui', 'board.css'), /\.name-probe\{[^}]*;-webkit-text-size-adjust:none;text-size-adjust:none\}/);
+});
