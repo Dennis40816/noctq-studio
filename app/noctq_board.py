@@ -613,7 +613,7 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
         text, tries, same = own_details(opts, prompt, pictures, number, others) if vary else (details_for(opts, prompt, pictures, number), 0, False)
         given = opts.pop('first', None) and not number
         opts.pop('wants', None)
-        if given and avoids_more(opts, version_of(opts)):
+        if given and avoids_more(opts, version_of(opts), text):
             opts['avoid_after'] = True
         if text == prompt and (pictures or given):  # The first picture is drawn from the words as they were typed.
             return prompt, None
@@ -779,7 +779,7 @@ def written_words(name, opts):
     return {'prompt': name, **{k: opts[k] for k in WRITTEN if k in opts}, **({'style_only': True} if opts.get('style_only') else {})}
 
 
-AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed', 'avoid_after'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
 
 
 def seen_by(opts, reference):
@@ -1593,11 +1593,11 @@ def version_of(opts):
         log.warning('A version was not read: %s', exc)
 
 
-def avoids_more(opts, version):
-    """Whether the person added something that must not appear after these words were written, so whoever wrote them did not hear of it."""
+def avoids_more(opts, version, text):
+    """Whether the person added something that must not appear after this text of the version was written, so whoever wrote it did not hear of it."""
     def words(negative):
         return set(filter(None, noctq_graph.to_avoid(negative, not opts.get('aspect')).split('、')))
-    return bool(version) and not words(opts.get('negative')) <= words(version.get('avoid'))
+    return bool(version) and not words(opts.get('negative')) <= words(noctq_writing.told_of(version, text))
 
 
 def before_hand(opts):
@@ -1634,8 +1634,7 @@ def later_words(texts, opts, prompt, left, version=None):
             return {'prompt': prompt, 'style_only': True, 'expanded': True, 'style_details': text}
         return {'prompt': text, 'expanded': True, 'typed': opts.get('typed') or prompt, **({'composed': prompt} if opts.get('typed') else {})}
     alike = noctq_writing.still_alike((version or {}).get('alike'), [opts.get('first'), *texts], fixed_words(opts, prompt))
-    late = {'avoid_after': True} if avoids_more(opts, version) else {}
-    return [text and {**shape(text), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **late} for n, text in enumerate(texts[:left], 1)]
+    return [text and {**shape(text), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **({'avoid_after': True} if avoids_more(opts, version, text) else {})} for n, text in enumerate(texts[:left], 1)]
 
 
 def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False, plan=None):
