@@ -11,6 +11,14 @@ const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/
 const {isleView: ui, encodedSize, extendSize, refineSize} = vm.runInNewContext(blocks.join('\n') + '\n;({isleView,encodedSize,extendSize,refineSize})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('every deed of the island is there once', () => {
+  // Of two with one name the second one wins without a word, and a button does something else. A merge of two branches did that to the films.
+  const [, body] = fs.readFileSync(path.join(__dirname, '../board_ui/island.js'), 'utf8').replace(/\r\n/g, '\n').match(/\n const deeds=\{\n([\s\S]*?)\n \};\n/);
+  const names = [...body.matchAll(/(?:^ {2}|[}],)(?:async )?(\w+)\([^()]*\)\{/gm)].map(m => m[1]);
+  assert.ok(names.length > 15, names.join(' '));
+  assert.deepEqual(names.filter((name, n) => names.indexOf(name) !== n), []);
+});
+
 const NOW = new Date(2026, 11, 25, 14).getTime(), text = {'16:9': [1920, 1080], '3:4': [1248, 1664], '1:1': [1440, 1440]};
 const presets = {quality: {label: '高品質', text, render: {'1:1': [1024, 1024]}, edit_side: 1440, edit_least: 1024, edit_pair_side: 896}};
 const limits = {refine: 2752 * 1536}, own = {least: 256, most: 4096, shape: 3};

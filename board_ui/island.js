@@ -676,7 +676,7 @@ function createIsland(){
  // ---- what can be done here. Each one is something that the page could do already ----
  const jobOf=id=>data.jobs.find(j=>j.id===id)??news.find(n=>n.id===id)?.job,read=id=>{for(const n of news)if(n.id===id)n.seen=true;};
  const deeds={
-  film(b,id){noctqFilms.open(id);},filmStop(b,id){void noctqFilms.stop(id);},filmSeen(){noctqFilms.seen();hide();},
+  film(b,id){const f=lookAt()?.films?.[0];if(f)location.assign('/video#watch='+f.id);else noctqFilms.open(id);},filmStop(b,id){void noctqFilms.stop(id);},filmSeen(){noctqFilms.seen();hide();},
   all(b){const on=el('isleAsked').querySelector('.i-asked').classList.toggle('all');mark(b,'aria-expanded',String(on));b.firstChild.textContent=on?'收起':'全文';edges();},
   sent(b){const p=el('isleWhat').querySelector('.i-sent');p.hidden=!p.hidden;mark(b,'aria-expanded',String(!p.hidden));edges();},
   rare(b){const more=el('isleRare');more.hidden=!more.hidden;mark(b,'aria-expanded',String(!more.hidden));edges();},
@@ -697,7 +697,7 @@ function createIsland(){
   async anew(b,id){const j=jobOf(id),was=data.jobs[0]?.id,mine=chosen;if(!j)return;await drawAgain(j,noctqRepair.weighs(j)?'/api/redraw':'/api/again');if(open&&chosen&&chosen===mine&&data.jobs[0]?.id!==was)deeds.now();},
   refill(){const t=lookAt();if(!t?.jobs)return;hide();const first=t.jobs.find(j=>j.options?.round===undefined)??t.jobs[0],count=wantedOf(t.jobs);if(count>1)void restore(first,count);else redo(first);},
   onward(){old.lost=false;goOn();},
-  film(){const f=lookAt()?.films?.[0];if(f)location.assign('/video#watch='+f.id);},training(){trainingOpen(lookAt()?.train?.name);}, // Its window lies over the island, so closing it leads back to the task.
+  training(){trainingOpen(lookAt()?.train?.name);}, // Its window lies over the island, so closing it leads back to the task.
   first(b,id){const j=otherOf(jobOf(id));if(j)deeds.show(b,j.id);},
   group(b,id){const t=lookAt();if(t){const ids=t.jobs.map(j=>j.id);window.noctqBatchView.openBatch({id:ids[0],ids,total:ids.length,done:t.jobs.filter(j=>j.result).length},b);return;}const of=news.find(n=>n.id===id)?.batch??(data.batch?.ids.includes(id)?data.batch:null);hide();read(id);if(of)window.noctqBatchView.openBatch(of,tap);else window.noctqBatchView.openVersions(id,tap);},
   // The large picture is only the ground of the details here. So it closes with them, and he is back at the task.

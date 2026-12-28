@@ -602,6 +602,13 @@ class Writing(unittest.TestCase):
                 self.assertEqual({s['shared'] for r in rows for s in self.record(r['id']) if s['kind'] == 'words'}, {0}, 'and none has the words of another one')
                 self.assertEqual([bool(r['options'].get('apart')) for r in rows], [n != at for n in range(3)], 'what was asked of a text is said below its picture, as long as the text is that one')
 
+    def test_one_text_for_all_of_them_carries_no_name(self):
+        """What stands below a picture sets it apart from the others. With the same words for each of them there is nothing to say."""
+        id, sheet, texts = self.read('一碗湯麵')
+        for count in (2, 3):
+            rows = self.rows(self.env.submit(prompt='一碗湯麵', expand=True, helper=FAST, count=count, sheet=sheet, version=id, texts=texts[:1]))
+            self.assertEqual([(r['prompt'], r['options'].get('apart')) for r in rows], [(texts[0], None)] * count)
+
     def test_a_text_that_is_only_taken_over_keeps_its_name(self):
         """A version that goes on from another one knows what was asked of the texts that it has from there, see heard_before()."""
         id, sheet, texts = self.read('一碗湯麵')

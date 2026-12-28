@@ -126,6 +126,12 @@ class Repo(unittest.TestCase):
         self.finds({'tests/page/flows.mjs': '// Flows.\nconst flows = {\n  async home() {\n  },\n  async lost() {\n  },\n};\n'}, ('flows.mjs:5', 'lost'))
         self.finds({'tests/page/flows.mjs': '// Flows.\nconst flows = {\n  async home() {\n    await flows.part([1]);\n  },\n  async part(sizes) {\n  },\n  async lost({p}) {\n    if (p) {\n    }\n  },\n};\n'}, ('flows.mjs:8', 'lost'))
 
+    def test_two_of_the_same_name(self):
+        one = '"""A."""\nimport unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n'
+        self.finds({'tests/test_a.py': one + '\n    async def test_a(self):\n        pass\n'}, ('test_a.py:9', '第 6 行'))
+        self.finds({'tests/test_a.py': one + '\n\nclass B(unittest.TestCase):\n    def test_a(self):\n        def test_a():\n            pass\n'})  # Another class, and one inside of another.
+        self.finds({'tests/page/flows.mjs': '// Flows.\nconst flows = {\n  async home() {\n  },\n  async home() {\n  },\n};\n'}, ('flows.mjs:5', '有兩個'))
+
     def test_the_signs_of_a_locked_section(self):
         self.finds({'app/noctq_prompt.py': LOCK.replace('END', 'BEGIN')}, ('noctq_prompt.py', '成對'))
 

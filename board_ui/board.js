@@ -2800,6 +2800,7 @@ async function poll(hold=0){
   if(r.status===304||body===listingBody){
    if(r.status!==304)listingTag=r.headers.get('ETag');
    applied=seq;lastBoardRead=Date.now();draftBox.polled(seq);
+   asPressed(data.jobs);
    if(pollingError){pollingError=false;draw();}
    else if(busyAfter&&Date.now()>=busyAfter){busyAfter=0;setButton();}
    if(!reading&&data.analyzing&&data.vision?.stage!=='prompt')updateVisionProgress();
@@ -3253,7 +3254,7 @@ function previewPlace(){
  const turn=previewJob.id&&!previewJob.archived_at?window.noctqBatchView?.position(previewJob.id)??turnOf(previewJob):null;
  // Which one of the group it is, is the way to the others, unless they stand beside it.
  const which=turn?'第 '+turn.join(' / ')+' 張':'',way=!!turn&&!window.noctqBatchView?.railed(),[about,nth,rest]=el('imagePreviewSize').children;
- const front=[narrow.matches&&previewJob.title,size?.join(' × '),!way&&which,!turn&&!previewJob.title&&at>=0&&all.length>1&&(previewList.fromNewest?all.length-at:at+1)+' / '+all.length].filter(Boolean).join(' · '),where=narrow.matches?'':noctqFolders.says(previewJob);
+ const front=[narrow.matches&&previewJob.title,size?.join(' × '),!way&&which,!turn&&at>=0&&all.length>1&&(previewList.fromNewest?all.length-at:at+1)+' / '+all.length].filter(Boolean).join(' · '),where=narrow.matches?'':noctqFolders.says(previewJob);
  for(const [node,words] of [[about,way?front:[front,where].filter(Boolean).join(' · ')],[nth,way?which:''],[rest,way?where:'']])if(node.textContent!==words)node.textContent=words;
  about.hidden=!about.textContent;nth.hidden=!way;rest.hidden=!rest.textContent;imagePreview.classList.toggle('in-group',!!turn&&data.jobs.some(j=>j.reference_url&&familyOf(j)===familyOf(previewJob))); // Then room is kept for what a change says.
  el('previewTurn').hidden=!turn;el('previewTurn').textContent=turn?turn.join(' / '):'';el('previewTurn').ariaLabel='看整組';
