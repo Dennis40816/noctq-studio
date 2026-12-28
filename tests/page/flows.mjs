@@ -469,7 +469,7 @@ const flows = {
       await press(await deedRow('previewInfo')); await see('info', '#infoClose'); await press('#infoClose');
       await p.until('imagePreview.open && !document.querySelector("#info").open');
       await p.pick('#previewZoom', '200'); await see('zoom', '#imagePreviewPhoto'); await p.pick('#previewZoom', 'fit');
-      await more(); await press(await deedRow('previewGroup')); await see('group', '.batch-steps .vstep'); await press('.batch-views>button:last-child'); await see('group-pictures', '.batch-sheet .batch-card'); await p.key('Escape', 27);
+      await more(); await press(await deedRow('previewGroup')); await see('group', '.batch-steps .vstep'); await press('.batch-views>button:last-child'); await see('group-pictures', '.batch-sheet .batch-card'); await p.key('Escape', 27); await p.until(`!${groupOpen}`);
       await press('#bigOpen'); await more(); await press(await deedRow('previewDiagnose')); await see('diagnosis', '#diagnoseDialog'); await p.key('Escape', 27);
       await press('#bigOpen'); await press('#previewEdit'); await p.until(shown('#circleOpen'), 'region button', 3000); await press('#circleOpen');
       await p.until('document.querySelector("#drawBase").naturalWidth>0'); await see('region', '#drawDialog'); await press('#drawClose');
