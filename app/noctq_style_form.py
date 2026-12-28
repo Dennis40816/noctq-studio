@@ -5,8 +5,8 @@ tells how people and things are drawn in general, and a last line holds the gaps
 how a picture is made, and the request says what is in it. So what belongs to one picture comes back in a list of its own, and the person can put it back.
 
 Nothing is saved here. The model writes, and the program compares: every gap, every pic number and every quotation has to be there again. A "沒有輪廓線"
-must not come back as "輪廓線", nor 3 as 13. What is missing is asked for once more, and what is missing then is named to the person, together with
-the words that are gone and the words that are new.
+must not come back as "輪廓線", nor 3 as 13. What is missing is asked for once more. A gap that is missing then gets its words back from the program, see
+put_back(). Whatever else is missing then is named to the person, together with the words that are gone and the words that are new.
 """
 import difflib
 import json
@@ -91,6 +91,8 @@ NOT = re.compile(r"沒有|没有|(?<!淹)[沒没]|[無无](?![論论])|(?<!差)�
                  r"|(?<![特分個个類类性级級區区差辨])[別别](?![人具緻致])|\b(?:no|not|non|without|never|avoid)\b|n't\b", re.I)
 DEGREE = re.compile(r'[太很要有是會会用那麼么到得需該该能可再畫画任何什\s-]*(?:(?:a|an|any|the|too|very|so|much|many|be|to|have|use)\b\s*)*', re.I)
 CLAUSE = re.compile(r'[，,。；;：:！!？?\n的]|\.(?=\s|$)')
+ENDS = re.compile(r'[，,、。；;：:！!？?\n]|\.(?=\s|$)')  # Where the words around a gap end. 柔和的[光線] belongs together.
+ROUND = re.compile(r'（[^（）\n]*）|\([^()\n]*\)')
 WORD = rf"[{HAN}]+|[A-Za-z0-9][A-Za-z0-9.'%-]*"
 ONES, WORDS, COUNTED = '〇一二三四五六七八九', ('two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'), '種种個个色層层條条張张筆笔塊块階阶'
 COUNT = re.compile(rf'(?<![\d.])\d+(?:\.\d+)?|[二兩两三四五六七八九十]+(?=[{COUNTED}])|\b(?:{"|".join(WORDS)})\b', re.I)
@@ -278,6 +280,71 @@ def begins_with(sentence, text):
     return sentence + ('。' if re.search(f'[{HAN}]', sentence) else '. ') + rest
 
 
+def says(words, text):
+    """Whether these words say something that the text does not."""
+    return bool(strange(words, text) or counts(words) or denied(words))
+
+
+def parted(source, gone, text):
+    """([each clause of the source with one of these gaps], [what stands between them, where it says more than the text]).
+
+    A gap that the text has already ends a clause like a comma does. The words between the two stay away when the text has them, too, such as a 和."""
+    hidden = source
+    for whole in (QUOTED, ROUND):  # A comma in there ends nothing.
+        hidden = whole.sub(lambda m: ' ' * len(m[0]), hidden)
+    ends = sorted([*((*m.span(), False) for m in ENDS.finditer(hidden)), *((*m.span(), True) for m in GAP.finditer(hidden) if m[1].strip() not in gone)])
+    held, left, begin, since, beside = [], [], 0, 0, False
+    for end, after, gap in [*ends, (len(source), len(source), False)]:
+        spots = [m.span() for m in GAP.finditer(source, begin, end) if m[1].strip() in gone]
+        if spots:
+            first, last = spots[0][0], spots[-1][1]
+            held.append(source[first if beside and not says(source[begin:first], text) else begin:last if gap and not says(source[last:end], text) else end].strip())
+            left.append(source[since:begin])
+            since = end
+        begin, beside = after, gap
+    left = [x.strip(' \t\n，,、。；;：:！!？?.') for x in (*left, source[since:])]
+    return held, [x for x in left if says(x, text)]
+
+
+def put_back(original, got):
+    """The answer with every gap of the person. A clause of theirs whose gap is still missing goes on the last line, letter by letter, where the form has the gaps about a subject.
+
+    The model often counts it among what belongs to one picture. It leaves that list then, and whatever else stands there stays."""
+    text, gone = got['text'], [name for name in names(original) if name not in names(got['text'])]
+    if not gone:
+        return got
+    cut, apart, held, line = [], [], [], []
+    for piece in got['apart']:
+        words, left = parted(piece, gone, text)
+        cut += words
+        apart += left if words else [piece]
+    for words in dict.fromkeys(parted(original, gone, text)[0]):
+        rest, parts, now = words, [], {'text': text, 'apart': apart}
+        for part in cut:  # Where there is no comma, the model may have cut the clause. Its pieces will do when nothing of the rest is lost.
+            if part in rest and GAP.sub('', part).strip():
+                rest = rest.replace(part, '，', 1)
+                parts.append(part)
+        held += [words] if any(name in gone for name in names(rest)) or lost(rest, now) or changed(rest, now) else sorted(parts, key=words.find)
+    for words in held:
+        plain, at = GAP.sub(r'\1', words), -1
+        if GAP.sub('', words).strip() and plain not in GAP.sub(' ', original):
+            at = GAP.sub(lambda m: ' ' * len(m[0]), text).find(plain)
+        if at < 0:
+            line.append(words)
+        else:  # Only its brackets were left out.
+            text = text[:at] + words + text[at + len(plain):]
+    if line:
+        comma, stop = ('，', '。') if re.search(f'[{HAN}]', GAP.sub('', text) or original) else (', ', '.')
+        *before, last = text.split('\n')
+        if before and GAP.search(last):  # The form has this line already.
+            text, line = '\n'.join(before), [re.sub(r'[\s，,、；;。.]+$', '', last), *line]
+        text += '\n' + comma.join(line) + stop
+    whole = '\n'.join(held)
+    apart = [x for x in apart if x not in whole or original.count(x) > whole.count(x)]  # It is in the text now.
+    apart += [x for x in cut if strange(x, '\n'.join([text, *apart]))]  # The model put something into the clause that stands nowhere else.
+    return {**got, 'text': text, 'apart': apart}
+
+
 async def rewrite(text, helper=None, *, lora=False, trained='', pictures=False, ask=ask):
     """{'text', 'apart', 'open', 'missing', 'added', 'lost', 'fresh', 'same'} for the text of a style.
 
@@ -313,10 +380,11 @@ async def rewrite(text, helper=None, *, lora=False, trained='', pictures=False, 
         if not lacks and not best['added']:
             break
         more = (AGAIN.format(', '.join(lacks)) if lacks else '') + (ONLY.format(', '.join(f'[{n}]' for n in names(text)) or 'none') if best['added'] else '')
+    best = put_back(text, best)
     if lora:
         best['open'] = []
     same = not best['apart'] and re.sub(r'\s', '', bare(best['text'])) == re.sub(r'\s', '', bare(text))
-    return {**best, 'missing': lacks, 'lost': lost(text, best), 'fresh': fresh(text, best), 'same': same}
+    return {**best, 'missing': lacking(text, best), 'lost': lost(text, best), 'fresh': fresh(text, best), 'same': same}
 
 
 def mount_style_form(app, board):

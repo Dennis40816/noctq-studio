@@ -85,25 +85,27 @@ export async function styleForm({p, control, ollama, folder, home, shown, text, 
 
   // With the keyboard open: the switch, what it says and what is missing are seen without scrolling, and a part of the field too.
   const seen = q => p.run(`(()=>{const e=document.querySelector('${q}'),r=e.getBoundingClientRect(),b=document.querySelector('.style-editor').getBoundingClientRect();return e.checkVisibility()&&r.top>=b.top-1&&r.bottom<=b.bottom+1})()`);
-  await anew(); await p.type('#recipeSource', spoken + '，邊緣軟'); await p.type('#recipeFields [data-key=髮色]', '銀色'); await p.type('#recipeFields [data-key=光線]', '晨光');
+  const typed = spoken + '，沒有輪廓線'; await anew(); await p.type('#recipeSource', typed); await p.type('#recipeFields [data-key=髮色]', '銀色'); await p.type('#recipeFields [data-key=光線]', '晨光');
   for (const [w, h, letters] of [[390, 480, ''], [320, 400, '130%']]) {
     if (await p.run(shown('#formChoice'))) await version('old'); await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters}')`); await p.click('#recipeSource'); await p.run(`document.querySelector('${go}').scrollIntoView({block:'start'})`);
-    await answer({text: '水彩畫。柔和的[光線]。', apart: ['高畫質'], open: []}); await p.click(go); await p.until(shown('#formMissing')); await sleep(150); assert.equal(await p.run(focus), 'recipeSource', 'the keyboard stays'); await look(`keyboard-${w}`);
+    await answer({text: '水彩畫。輪廓線，柔和的[光線]。', apart: ['高畫質'], open: []}); await p.click(go); await p.until(shown('#formMissing')); await sleep(150); assert.equal(await p.run(focus), 'recipeSource', 'the keyboard stays'); await look(`keyboard-${w}`);
     for (const q of [go, '#formChoice', '#formSay', '#formMissing']) assert.equal(await seen(q), true, `${w}x${h} ${q}`);
     assert.ok(await p.run(`document.querySelector('.style-editor').getBoundingClientRect().bottom-document.querySelector('#recipeSource').getBoundingClientRect().top`) > 40, `${w}x${h}: the field`);
     assert.equal(await p.run(`document.querySelector('.recipe-footer').checkVisibility()`), false); await tidy('with the keyboard'); await p.run('document.activeElement.blur()');
   }
   await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await p.phone(390, 844);
 
-  // A gap that does not come back is asked for once more, and then named. In the version of the person it is there.
-  await version('old'); await answer({text: '水彩畫。柔和的[光線]。', apart: [], open: []}); await p.click(go); await p.until(shown('#formMissing')); assert.match(await p.run(text('#formMissing')), /^新版少了：\[髮色\]/); await scroll(); await tidy('a gap is missing'); await look('missing');
-  await version('old'); assert.equal(await p.run(shown('#formMissing')), false); assert.match(await p.run(values), /髮色=銀色/, 'with what was filled in');
+  // A gap that does not come back is asked for once more. Then its words stand on the last line, and not among what was taken out. What was filled in stays.
+  await version('old'); await answer({text: '水彩畫。沒有輪廓線，柔和的[光線]。', apart: ['高畫質', '[髮色]頭髮'], open: []}); const asked = (await (await control({}, ollama)).json()).chats; await p.click(go); await p.until(`${field}==='水彩畫。沒有輪廓線，柔和的[光線]。\\n[髮色]頭髮。'`, 'the gap is on the last line');
+  assert.equal((await (await control({}, ollama)).json()).chats, asked + 2, 'the model was asked twice'); assert.equal(await p.run(shown('#formMissing')), false); assert.equal(await p.run(text('#formApartWords')), '這些像是畫面內容，已拿出來：高畫質'); assert.match(await p.run(values), /髮色=銀色/); await scroll(); await tidy('a gap is put back'); await look('gap-back');
+  await version('old'); assert.match(await p.run(values), /髮色=銀色/, 'with what was filled in');
   // Nothing to change, and an answer that is none.
-  await answer({text: spoken + '，邊緣軟', apart: [], open: []}); await p.click(go); await p.until(`${said}==='已經是公版的寫法。'`);
-  await answer('我不知道'); await p.click(go); await p.until(`/^沒有編排好，原文沒有變。/.test(${said})`); assert.equal(await p.run(field), spoken + '，邊緣軟'); assert.equal(await seen('#formSay'), true, 'a failure is seen at once'); await look('failed'); assert.match(p.problems.splice(0).join(), /503/, 'the browser notes the answer of the server');
+  await answer({text: typed, apart: [], open: []}); await p.click(go); await p.until(`${said}==='已經是公版的寫法。'`);
+  await answer('我不知道'); await p.click(go); await p.until(`/^沒有編排好，原文沒有變。/.test(${said})`); assert.equal(await p.run(field), typed); assert.equal(await seen('#formSay'), true, 'a failure is seen at once'); await look('failed'); assert.match(p.problems.splice(0).join(), /503/, 'the browser notes the answer of the server');
 
   // A "not" that got lost is missing too.
-  await p.type('#recipeSource', '水彩，沒有輪廓線，不是黑色'); await answer({text: '水彩畫。輪廓線，黑色，霓虹燈。', apart: ['穿著制服'], open: []}); await p.click(go); await p.until(shown('#formMissing')); assert.match(await p.run(text('#formMissing')), /^新版少了：沒有輪廓線、不是黑色。/); assert.match(await p.run(text('#formFresh')), /霓虹燈/); assert.equal(await p.run(shown('#formApart')), false, 'nobody wrote it'); await scroll(); await look('turned');
+  await p.type('#recipeSource', '水彩，沒有輪廓線，不是黑色'); await answer({text: '水彩畫。輪廓線，黑色，霓虹燈。', apart: ['穿著制服'], open: []}); await p.click(go); await p.until(shown('#formMissing')); assert.match(await p.run(text('#formMissing')), /^新版少了：沒有輪廓線、不是黑色。/); assert.match(await p.run(text('#formFresh')), /霓虹燈/); assert.equal(await p.run(shown('#formApart')), false, 'nobody wrote it'); await scroll(); await tidy('a not is missing'); await look('turned');
+  await version('old'); assert.equal(await p.run(shown('#formMissing')), false, 'in the version of the person it is there'); await version('new');
   // Longer than a style may be: it is said right there.
   const long = '水彩很淡，紙紋明顯，'.repeat(399); await version('old'); await p.type('#recipeSource', long + '一隻貓在大雨的街上'); await answer({text: long, apart: ['一隻貓在大雨的街上'], open: []}); await p.click(go); await p.until(shown('#formApart')); await p.click('#formBack');
   assert.match(await p.run(said), /^已放回最後一行。現在 4,001 字，超過 4,000 字就不能套用/); await version('old'); await p.type('#recipeSource', spoken); await p.run('document.activeElement.blur()');

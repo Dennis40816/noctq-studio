@@ -47,28 +47,57 @@ class Rewriting(unittest.TestCase):
         got, asked = self.ask(SPOKEN, said(FORMED.replace('，[髮色]頭髮', '')), said(FORMED))
         self.assertEqual((got['text'], got['missing'], len(asked)), (FORMED, [], 2))
         self.assertIn('letter by letter: [髮色]', asked[1]['user'])
-        # Gone again: the person sees the text, and which gap is missing.
+        # Gone again: the program puts it back. The one with another name is not from the person, and the page says so.
         got, asked = self.ask(SPOKEN, said(FORMED.replace('[髮色]', '[頭髮顏色]')))
-        self.assertEqual((got['missing'], got['added'], len(asked)), (['[髮色]'], ['[頭髮顏色]'], 2))
+        self.assertEqual((got['text'], got['missing'], got['added'], len(asked)), (FORMED.replace('[髮色]頭髮。', '[頭髮顏色]頭髮，[髮色]頭髮。'), [], ['[頭髮顏色]'], 2))
         self.assertIn('exactly these: [角色], [場景], [光線], [髮色]', asked[1]['user'])
-        # A gap among the things that were taken out is not in the text, so nobody could fill it.
-        self.assertEqual(self.ask('水彩，[角色]在海邊', said('水彩。', ['[角色]在海邊']))[0]['missing'], ['[角色]'])
+        # A gap among the things that were taken out is not in the text, so nobody could fill it. It is asked for as well.
+        got, asked = self.ask('水彩，[角色]在海邊', said('水彩。', ['[角色]在海邊']), said('水彩。\n[角色]在海邊。'))
+        self.assertEqual((got['text'], got['apart'], len(asked)), ('水彩。\n[角色]在海邊。', [], 2))
+
+    def test_a_gap_that_does_not_come_back_is_put_on_the_last_line(self):
+        """Qwen4 counted 頭髮是[髮色] among what belongs to one picture, also when it was asked for once more."""
+        text = '色鉛筆老繪本風格，線條細細的咖啡色不要黑色，然後有一隻狐狸在森林裡喝茶，頭髮是[髮色]'
+        got, asked = self.ask(text, said('色鉛筆老繪本風格。線條細細的咖啡色，不要黑色。', ['有一隻狐狸在森林裡喝茶', '頭髮是[髮色]']))
+        self.assertEqual({k: got[k] for k in ('text', 'apart', 'missing', 'added', 'lost', 'fresh')},
+                         {'text': '色鉛筆老繪本風格。線條細細的咖啡色，不要黑色。\n頭髮是[髮色]。', 'apart': ['有一隻狐狸在森林裡喝茶'], 'missing': [], 'added': [], 'lost': [], 'fresh': []})
+        self.assertEqual(len(asked), 2, 'the model is asked first')
+        for text, answer, apart, wanted, left in (
+                ('水彩，狐狸在喝茶，牠的毛是[毛色]，戴著帽子', '水彩畫。', ['狐狸在喝茶，牠的毛是[毛色]，戴著帽子'], '水彩畫。\n牠的毛是[毛色]。', ['狐狸在喝茶', '戴著帽子']),  # Only its own clause leaves the list.
+                ('水彩，[場景]，頭髮是[髮色]', '水彩畫。\n[場景]。', [], '水彩畫。\n[場景]，頭髮是[髮色]。', []),  # The last line is there already.
+                ('水彩，人物都是大眼睛，[表情]', '水彩畫。\n人物都是大眼睛。', [], '水彩畫。\n人物都是大眼睛。\n[表情]。', []),  # And this one is about all people.
+                ('版畫，一個[人物]穿著[衣服]在[地點]', '版畫。\n[人物]，[地點]。', [], '版畫。\n[人物]，[地點]，穿著[衣服]。', []),  # The other gaps of the clause do not come twice.
+                ('版畫，[人物]和3個[東西]', '版畫。\n[人物]。', [], '版畫。\n[人物]，和3個[東西]。', []),
+                ('水彩，頭髮是[髮色]，眉毛也是[髮色]', '水彩畫。', ['頭髮是[髮色]'], '水彩畫。\n頭髮是[髮色]，眉毛也是[髮色]。', []),  # And the clause that the list forgot.
+                ('水彩，頭髮是[髮色]', '水彩畫。', ['[髮色]'], '水彩畫。\n頭髮是[髮色]。', []),  # The words are those of the person, whatever the model made of them.
+                ('水彩，頭髮是[髮色]', '水彩畫。', ['頭髮不是[髮色]'], '水彩畫。\n頭髮是[髮色]。', []),
+                ('水彩，有3隻[動物]', '水彩畫。', ['有5隻[動物]'], '水彩畫。\n有3隻[動物]。', []),
+                ('水彩，狐狸有3根尾巴，毛是[毛色]', '水彩畫。', ['狐狸的3根尾巴是[毛色]'], '水彩畫。\n毛是[毛色]。', ['狐狸的3根尾巴是[毛色]']),  # What stands nowhere else stays in the list.
+                ('水彩，畫一隻狐狸頭髮是[髮色]在喝茶', '水彩畫。', ['一隻狐狸在喝茶', '頭髮是[髮色]'], '水彩畫。\n頭髮是[髮色]。', ['一隻狐狸在喝茶']),  # No comma, and the model cut it well.
+                ('水彩，畫一隻狐狸頭髮是[髮色]在喝茶', '水彩畫。', ['頭髮是[髮色]'], '水彩畫。\n畫一隻狐狸頭髮是[髮色]在喝茶。', []),  # Here it lost the fox.
+                ('水彩，牌子寫著「歡迎，[名字]」（大字，[顏色]），暖色', '水彩畫。暖色。', [], '水彩畫。暖色。\n牌子寫著「歡迎，[名字]」（大字，[顏色]）。', []),  # What belongs together stays together.
+                ('水彩，柔和的[光線]，紙紋明顯', '水彩畫。柔和的光線，紙紋明顯。', [], '水彩畫。柔和的[光線]，紙紋明顯。', []),  # Only the brackets were gone, so the words do not come twice.
+                ('水彩，[場景]，背景留白多', '水彩畫。場景留白多。', [], '水彩畫。場景留白多。\n[場景]。', []),  # But this 場景 is another word for 背景.
+                ('Woodcut, a [subject] wearing [outfit], hair is [hair color], a fox', 'Woodcut.\nA [subject].', ['a fox, hair is [hair color]'], 'Woodcut.\nA [subject], wearing [outfit], hair is [hair color].', ['a fox'])):
+            with self.subTest(text):
+                got, _ = self.ask(text, said(answer, apart))
+                self.assertEqual((got['text'], got['apart'], got['missing'], got['added']), (wanted, left, [], []))
 
     def test_the_better_one_of_two_answers_counts(self):
         one = said(FORMED.replace('[髮色]', ''))
         for second in (said('水彩插畫。'), 'not finished {', RuntimeError('gone'), TimeoutError()):
             got, asked = self.ask(SPOKEN, one, second)
-            self.assertEqual((got['missing'], len(asked)), (['[髮色]'], 2), second)
+            self.assertEqual((got['text'], got['missing'], len(asked)), (one['text'][:-1] + '，[髮色]頭髮。', [], 2), second)
         with self.assertRaises(noctq_stop.Stopped):
             self.ask(SPOKEN, one, noctq_stop.Stopped())
 
     def test_a_gap_in_other_brackets_or_characters_is_the_same_gap(self):
         got, asked = self.ask(SPOKEN, said(FORMED.replace('[髮色]', '【发色】').replace('[場景]', '［場景］')))
         self.assertEqual((got['text'], len(asked)), (FORMED, 1))
-        # It stands where the trained sentence is put back, so it goes with it. It is asked for again, and then named.
+        # It stands where the trained sentence is put back, so it goes with it. It is asked for again, and then put back.
         text = '日系厚塗插畫，[髮色]頭髮，偏暖'
         got, asked = self.ask(text, said('[髮色]日系的厚塗插畫。偏暖。'), lora=True, trained='日系厚塗插畫')
-        self.assertEqual((got['text'], got['missing'], len(asked)), ('日系厚塗插畫。偏暖。', ['[髮色]'], 2))
+        self.assertEqual((got['text'], got['missing'], len(asked)), ('日系厚塗插畫。偏暖。\n[髮色]頭髮。', [], 2))
         got, _ = self.ask(text, said('[髮色]日系的厚塗插畫。偏暖。'), said('日系的厚塗插畫。[髮色]頭髮，偏暖。'), lora=True, trained='日系厚塗插畫')
         self.assertEqual((got['text'], got['missing']), ('日系厚塗插畫。[髮色]頭髮，偏暖。', []))
         got, _ = self.ask('水彩，[发色]的人', said('水彩。\n[髮色]的人。'))

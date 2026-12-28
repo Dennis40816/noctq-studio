@@ -1331,7 +1331,7 @@ class Helpers(unittest.TestCase):
             self.assertEqual((code, out), (200, {'text': '水彩畫。顏色淡。\n[髮色]頭髮。', 'apart': ['一隻貓'], 'open': ['線條'], 'missing': [], 'added': [], 'lost': [], 'fresh': [], 'same': False}), helper)
         chats = self.main.control('ollama_url')['chats']
         code, out = self.main.call('/api/style-form', {'text': '淡淡的水彩，[場景]', 'helper': 'ollama'})
-        self.assertEqual((code, out['missing'], out['added'], self.main.control('ollama_url')['chats'] - chats), (200, ['[場景]'], ['[髮色]'], 2), 'it asked once more')
+        self.assertEqual((code, out['text'], out['missing'], out['added'], self.main.control('ollama_url')['chats'] - chats), (200, '水彩畫。顏色淡。\n[髮色]頭髮，[場景]。', [], ['[髮色]'], 2), 'it asked once more, and then put it there itself')
         self.assertEqual(self.main.call('/api/style-form', {'text': ' '})[0], 400)
         self.answers('不是 JSON')
         self.assertEqual(self.main.call('/api/style-form', {'text': '水彩', 'helper': 'ollama'}), (503, {'error': '模型的回覆不完整。'}))
