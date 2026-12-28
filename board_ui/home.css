@@ -89,9 +89,11 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #homeLow .ghost{height:var(--tool-size);border-radius:14px;font-size:14px;gap:var(--s1)}
 #homeLow svg{width:18px;height:18px;stroke-width:1.6}
 #homeTry{color:var(--dim);font-size:14px}
-#homeOn{flex:0 1 auto;min-width:44px;padding:0 var(--s2) 0 0}
-#homeOn>span{overflow:hidden;text-overflow:ellipsis}
-#homeOn>b{flex:none}
+/* Its name is there whole or not at all: without room it goes to a second line, which nobody sees, and the sign stays. The words of a draft beside it may end anywhere. */
+#homeOn{flex:0 1 auto;flex-wrap:wrap;place-content:flex-start;min-width:44px;padding:0 var(--s2) 0 0;overflow:hidden}
+#homeLow #homeOn>svg{height:var(--tool-size)}
+#homeOn>span{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#homeOn>b,#homeOn>b[hidden]+span{flex:none}
 #homeOn>b:not([hidden])+span{color:var(--dim)}
 #homeAll{flex:none;padding:0 0 0 var(--s2)}
 #homeRow{display:grid;grid-template-columns:repeat(5,var(--tile));gap:var(--s2);align-items:center;min-height:var(--round-size)}

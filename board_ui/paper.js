@@ -28,7 +28,7 @@ const noctqPaper=(()=>{
  const roundOf=({round=1,why='',like})=>round<2?'':why==='again'?'第 '+round+' 次，前一次'+(like?'和另一張太像':'不能用'):'接著寫第 '+round+' 段';
  // How a version was made: who wrote it, how long that took, and what it did not reach.
  const numbers=list=>'第 '+list.map(n=>Number(n)+1).join('、');
- const madeOf=(v,model='')=>[v.stayed?.length?numbers(v.stayed)+' 張沒改到':'',Object.keys(v.alike??{}).length?numbers(Object.keys(v.alike))+' 張太像':'',...(v.how==='hand'?[]:[model,v.seconds?v.seconds+' 秒':'',v.rounds>v.texts.filter(Boolean).length?'寫了 '+v.rounds+' 輪':''])].filter(Boolean).join(' · ');
+ const madeParts=(v,model='')=>[v.stayed?.length?numbers(v.stayed)+' 張沒改到':'',Object.keys(v.alike??{}).length?numbers(Object.keys(v.alike))+' 張太像':'',...(v.how==='hand'?[]:[model,v.seconds?v.seconds+' 秒':'',v.rounds>v.texts.filter(Boolean).length?'寫了 '+v.rounds+' 輪':''])].filter(Boolean),madeOf=(v,model)=>madeParts(v,model).join(' · ');
  // A set that broke off: how much of it is there, and why the rest is not.
  function brokeOff(v){
   const none=v.texts.flatMap((t,n)=>t?[]:[n]),why=(v.failed??'').replace(/^補寫失敗：/,'').replace(/舊的還在。$/,'');
@@ -276,6 +276,11 @@ const noctqPaper=(()=>{
 
  // ---------- the card ----------
  const label=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
+ // The note tells a few things, one after the other. On a narrow page each of them is there whole or not at all, see paper.css.
+ function note(node,parts){
+  const told=[].concat(parts||[]).filter(Boolean).map((part,i)=>(i?' · ':'')+part);if(node.children.length===told.length&&node.textContent===told.join(''))return;
+  node.replaceChildren(...told.map(part=>{const one=document.createElement('bdi');one.textContent=part;return one;}));
+ }
  const icon=(b,name,path)=>{if(b.title===name)return;b.replaceChildren();setIcon(b,name,path);};
  const names=id=>HELPERS[id]??HELPERS[helper.value]??'';
  // Letters come in at the end and fade in. Nothing before them is touched, so a text that is read or marked stays as it is.
@@ -299,7 +304,7 @@ const noctqPaper=(()=>{
  function view(){
   const m=mark(),r=run(),p=picked(),n=nth();if(failed&&(failed.sheet!==m?.sheet||failed.asks!==asks()))failed=null;
   if(r&&r.watch&&(p?.run||!p)){const text=r.texts[n]??'',at=r.now??0,done=r.texts[at]?.length??0,ran=r.began?Math.floor((Date.now()-r.began)/1000):0,old=!text&&r.old?rowOf(r.old)?.texts[n]??rowOf(r.old)?.texts[0]:'';
-   const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':''].filter(Boolean).join(' · ')};}
+   const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':'']};}
   if(aheadHere()){const t=ahead.texts?.[n]??(n?'':ahead.text);return {kind:'ahead',text:t,says:'先寫好了'+(size==='line'?'':' · '+letters(t.length))};}
   if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.live?'先寫著…':'先寫著 · '+stateOf({...ahead.state,model:names(ahead.state.helper)},0)};
   if(m?.at===0)return {kind:'plain',text:asks(),says:'照你寫的畫'};
@@ -309,7 +314,7 @@ const noctqPaper=(()=>{
   const t=texts(v)[n]??'',mine=changed(),long=t.length+artLength()>limits.prompt,from=v.from?rowOf(v.from):null;
   const other=(onlyAvoid(v)?'不要出現':'句子')+'改了，會',broke=p&&!failed&&!long&&!m.hand?.[n]?brokeOff(v):'';
   const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
-  return {kind:p?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,note:failed?p?'送出時照這一版'+instead:again:broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),p&&t?madeOf(v,HELPERS[v.helper]):''].filter(Boolean).join(' · '),failed:!!failed||!!broke};
+  return {kind:p?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,note:failed?p?'送出時照這一版'+instead:again:broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),...p&&t?madeParts(v,HELPERS[v.helper]):[]],failed:!!failed||!!broke};
  }
  function draw(){
   if(!studio||drawing)return;drawing=true;
@@ -324,7 +329,7 @@ const noctqPaper=(()=>{
    // Whoever writes the sentence on a phone, or has a low screen, gets one line of it. So does what must not appear while its field is open on a low one.
    const low=avoiding&&LOW.matches||finger.matches&&document.activeElement===prompt||line||x.kind==='plain'&&!list&&!open||!!x.failed&&!x.v||x.kind==='failed',now=low?'line':size;card.dataset.size=desk.dataset.paper=now;card.dataset.kind=x.kind;card.classList.toggle('list',list&&now!=='line');card.classList.toggle('held',!!held&&held===mark()?.at&&x.kind==='done');
    const small=now==='line',going=x.kind==='live',words=small&&!x.failed&&['ahead','coming','done'].includes(x.kind)&&x.text?x.text.replace(/\s+/g,' ').slice(0,80):'';
-   label(by('paperSays'),x.says);label(by('paperNote'),words||x.note||'');card.classList.toggle('wrong',!!x.failed||x.kind==='failed');by('paperSays').classList.toggle('over',!!x.long||!!x.failed||x.kind==='failed');by('paperTitle').setAttribute('aria-expanded',String(!small));
+   label(by('paperSays'),x.says);if(words)label(by('paperNote'),words);else note(by('paperNote'),x.note);card.classList.toggle('wrong',!!x.failed||x.kind==='failed');by('paperSays').classList.toggle('over',!!x.long||!!x.failed||x.kind==='failed');by('paperTitle').setAttribute('aria-expanded',String(!small));
    const told=going?x.says.replace(/ · [\d,]+ 字$/,''):x.kind==='coming'?'':x.says;label(by('paperTell'),told);
    by('paperStop').hidden=!going;by('paperStop').disabled=!!x.run?.stopping;by('paperMore').hidden=going||x.kind==='coming';
    by('paperEdit').hidden=going||small||list||!(x.v||x.kind==='ahead')||!x.text;by('paperEdit').setAttribute('aria-pressed',String(editing));icon(by('paperEdit'),editing?'改好了':'改這些字',editing?'M5 12.500l4.500 4.500L19 7.500':'M4 20h4L19 9l-4-4L4 16zM13 7l4 4');

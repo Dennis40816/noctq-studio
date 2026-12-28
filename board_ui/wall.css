@@ -55,7 +55,8 @@
 .way:is(.news,.warned)::after{right:calc(50% - 20px)!important;top:9px!important;box-shadow:0 0 0 2px var(--raised2)!important}
 #deeds>summary svg{stroke-width:2.8}
 #chooseMore path{stroke-width:3.8} /* As easy to see as the signs beside it. */
-.way{position:relative;display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:76px;padding:var(--s2) var(--s1);border:0;border-radius:14px;background:none;color:var(--text);font-size:13px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;list-style:none}
+/* The signs of a row stand in one line, also beside a name that needs two. A name breaks only where it has a <wbr>. */
+.way{position:relative;display:grid;justify-items:center;align-content:start;gap:var(--s1);min-width:0;min-height:76px;padding:var(--s4) var(--s1) var(--s2);word-break:keep-all;overflow-wrap:anywhere;border:0;border-radius:14px;background:none;color:var(--text);font-size:13px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;list-style:none}
 .way:hover:not(:disabled),.way:is([aria-expanded=true],[aria-pressed=true]){background:var(--hover)}
 .way:disabled{opacity:.4}
 .way svg{width:23px;height:23px;stroke-width:1.5}
@@ -575,7 +576,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #desktop.wide:not(.wall,[data-view=home])>.composer{left:0} /* the whole screen for the words */
  #moreBox{position:fixed;right:var(--side);bottom:calc(var(--foot) + var(--s2));width:min(700px,calc(100vw - 2*var(--side)));max-height:calc(100dvh - var(--foot) - var(--s4))}
  .ways{grid-template-columns:repeat(8,minmax(0,1fr))}
- .way{min-height:66px}
+ .way{min-height:66px;padding-top:calc(var(--s2) + var(--s1))}
  .wall#desktop{--caption:60px;--gutter:var(--s2);grid-template-columns:var(--gutter) var(--big-w) minmax(0,1fr) var(--gutter)}
  .wall>#reel{grid-area:1/2/5/4}
 }

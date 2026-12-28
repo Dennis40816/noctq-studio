@@ -1091,6 +1091,9 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .menu-row:is(:hover,:focus-visible){background:var(--press);outline:none}
 .menu-row:disabled{opacity:.45}
 .menu-row.sure{color:var(--error)}
+/* A name breaks between its pieces, see write() in menu.js, and only a single one that is too long breaks inside. */
+.menu-row>span{word-break:keep-all;overflow-wrap:anywhere}
+.menu-row>span>span{white-space:nowrap}
 .menu-row.only-tells:has(img){padding-block:var(--s1);color:var(--dim);opacity:1}
 .menu-row img{flex:none;width:44px;height:44px;border-radius:8px;object-fit:cover}
 @media(pointer:coarse){.menu-row{min-height:var(--tap)}}
@@ -1109,7 +1112,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 .context-menu.in-five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .as-sheet>.menu-row{display:grid;justify-items:center;align-content:start;gap:var(--s1);min-width:0;min-height:64px;padding:var(--s1) 0;font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
 .as-sheet>.menu-row svg{width:22px;height:22px;color:inherit}
-.as-sheet>.menu-row span{max-width:100%;overflow-wrap:anywhere;text-wrap:balance}
+.as-sheet>.menu-row>span{max-width:100%;text-wrap:balance}
 .as-sheet>.menu-row.only-tells{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:var(--s2);min-height:24px;padding:0;color:var(--dim);opacity:1;cursor:default}
 .as-sheet>.menu-row.only-tells svg{width:18px;height:18px}
 .as-sheet>.menu-choices{grid-column:1/-1;align-items:center;padding:0}

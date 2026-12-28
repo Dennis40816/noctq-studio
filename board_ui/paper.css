@@ -27,6 +27,11 @@
 #paperSays{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--hue);font-variant-numeric:tabular-nums}
 #paperSays.over{color:var(--error)}
 #paperNote{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+/* The beginning of the words may end anywhere. A name is there whole or not at all: what does not fit goes to a second line, which nobody sees. */
+#paper:not(.wrong) #paperNote:has(>bdi){display:flex;flex-wrap:wrap;height:1lh}
+#paper:not(.wrong) #paperNote:has(>bdi)::before{content:"";height:1lh}
+#paperNote>bdi{flex:none;white-space:pre}
+#paper.wrong #paperNote>bdi{white-space:inherit}
 #paper[data-size=line]:is([data-kind=ahead],[data-kind=coming],[data-kind=done]) #paperSays{flex:0 0 auto}
 #paper[data-kind=plain] #paperSays,#paper[data-kind=old] #paperSays:not(.over){color:var(--text)}
 #paperHead>.ghost{flex:none;width:var(--tap);min-width:var(--tap);height:var(--tap);padding:0;color:var(--dim)}
