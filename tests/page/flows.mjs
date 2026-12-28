@@ -5256,7 +5256,10 @@ const flows = {
     for (const [w, h, letters] of [[412, 836], [360, 740, '130%'], [844, 390], [1440, 900]]) {
       if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters ?? ''}')`); await sleep(150);
       assert.deepEqual(await p.run(whole(6)), ['＋ 不要出現', true], 'the button is whole at ' + w); await tidy('a style with gaps at ' + w);
-      await p.run(`wantedNegative=negativePrompt+'、招牌、電線桿、路過的人、模糊的背景';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(5)), ['不要出現：', true], 'and so is its name at ' + w); await p.run(`wantedNegative=null;noctqPaper.draw()`);
+      await p.run(`wantedNegative=negativePrompt+'、招牌、電線桿、路過的人、模糊的背景、浮水印、多餘的手指';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(letters ? 8 : 10)), [letters ? '不要出現：招牌、' : '不要出現：招牌、電線', true], 'and so is its name, with the first of his words, at ' + w);
+      // The sentence keeps no more than its beginning while his words are cut. When they are short, they are whole.
+      const room = await p.run(`['#addsSays','#avoidOpen'].map(q=>document.querySelector(q).getBoundingClientRect().width)`); assert.ok(room[0] > 40 && room[0] < room[1], 'his words have the larger part at ' + w + ': ' + room);
+      await p.run(`wantedNegative=negativePrompt+'、招牌、傘';noctqPaper.draw()`); assert.deepEqual(await p.run(whole(9)), ['不要出現：招牌、傘', true], 'a few words are whole at ' + w); await tidy('a few words of his own at ' + w); await p.run(`wantedNegative=null;noctqPaper.draw()`);
     }
     await p.run(`document.documentElement.style.removeProperty('text-size-adjust')`); await p.size(1366, 768);
     // It is still there after a reload.

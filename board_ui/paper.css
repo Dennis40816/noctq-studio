@@ -5,7 +5,7 @@
 #addsRow:not([hidden]){display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--tap);padding:0 var(--in)}
 #addsSays{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px}
 #addsSays[hidden]{display:none}
-#addsSays:has(+.own){flex:0 1 auto}
+#addsSays:has(+.own){min-width:5em} /* His own words have the room that they need. What explains keeps its beginning. */
 #avoidOpen{flex:none;display:block;min-width:0;height:var(--tap);margin-left:auto;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:14px;text-align:left}
 #avoidOpen[hidden]{display:none}
 #avoidOpen.own{flex:0 1 auto;min-width:7em} /* Its name in front of them stays whole. */
