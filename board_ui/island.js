@@ -97,7 +97,7 @@ const isleView=(()=>{
   const log=w.log(j.id);
   v.way=wayOf(j,{log,looking:data.looking,again:data.jobs.some(x=>x.id===data.redrawing&&x.options?.redraw_of===j.id),slow:w.slow(j),now});
   const time=left==null?'':left<1.5?'快好了':'剩 '+longLeft(left),short=left==null?'':left<1.5?'快好了':'剩 '+shortLeft(left),first=!why?stage:away(j.stage)?'等待 ComfyUI':'等待顯卡';
-  v.big=done?'畫好了':halt?'停了':bad?'沒畫成':asks?'停止中':time||first;v.say=done||halt||bad||asks?v.big:short||first;
+  v.big=done?'畫好了':halt?'已停止':bad?'沒畫成':asks?'停止中':time||first;v.say=done||halt||bad||asks?v.big:short||first;
   const b=n?n.batch:data.batch,again=data.redrawing===j.id,whole=!!n&&b?.total>1,took=n?.took!==undefined?n.took:whole?(Date.parse(b.ended)-Date.parse(data.jobs.find(x=>x.id===b.ids[0])?.created))/1000:j.result?.timing?.total??j.result?.seconds;
   v.sub=done?[took>0&&(whole?'整組用了 ':'用了 ')+span(took),n?.again&&(n.missed.length?'上一張沒有照做「'+n.missed.join('、')+'」，所以補畫了這張':'上一張是壞的，所以重畫了這張')].filter(Boolean):halt?[n?.back?'句子已放回輸入框':'']:bad?[j.error||'沒有回報原因']:
    [time&&!asks?again?'自動重畫'+(o.round>1?'，第 '+o.round+' 次':''):key==='draw'?'繪製中':first:again?'自動重畫':'',gone>=1&&(why?'已等 ':'已用 ')+span(gone),left>120&&'約 '+clockAt(now+left*1000)+' 畫好'];
@@ -109,7 +109,7 @@ const isleView=(()=>{
    const at=b.total-(b.left??0),sum=w.batchLeft,rest=b.total-b.done;v.of=n?'':at+'/'+b.total;
    v.series={title:!n?'第 '+at+' 張，共 '+b.total+' 張':rest?'畫好 '+b.done+' 張，共 '+b.total+' 張':b.total+' 張都畫好了',time:!n&&sum&&!w.lost&&!why?'全部剩 '+longLeft(sum)+(sum>120?'，約 '+clockAt(now+sum*1000):''):'',
     frames:Array.from({length:b.total},(_,i)=>{const x=data.jobs.find(y=>y.id===b.ids[i]),runs=!n&&x?.id===j.id;return {n:i+1,id:x?.id??'',src:x?.result?.thumb_url??(runs&&x.preview?w.preview(x):''),state:!x?n?'none':'next':x.result?'done':x.status==='failed'?halted(x)?'halt':'bad':'now',share:runs&&x.total?x.step/x.total:0};})};
-   if(n&&rest){v.big=halt?'停了':'沒有畫完';v.say=v.big;v.sub=['畫好 '+b.done+' 張，共 '+b.total+' 張',!halt&&(j.error||b.reason)];}
+   if(n&&rest){v.big=halt?'已停止':'沒有畫完';v.say=v.big;v.sub=['畫好 '+b.done+' 張，共 '+b.total+' 張',!halt&&(j.error||b.reason)];}
    if(n&&!rest&&b.warned){v.sub.push('其中 '+b.warned+' 張請確認');v.ask=true;}
    if(n)v.missing=rest; // Not v.rest: that one says that nothing goes on.
   }
@@ -124,7 +124,7 @@ const isleView=(()=>{
    if(v.missing)v.foot.push({do:'more',icon:'back',word:'帶回設定，準備剩下 '+v.missing+' 張',main:true},...(b.done?[{do:'group',icon:'go',word:'看這一組',only:true}]:[]),...(bad?[{do:'seen',icon:'cross',word:'知道了',only:true}]:[]));
    else if(done)v.foot.push(v.series?{do:'group',icon:'go',word:'看這一組',main:true}:{do:'show',icon:'go',word:'看這張圖',main:true},...(n.again&&n.first?[{do:'first',icon:'back',word:'看上一張'}]:[]));
    else if(halt)v.foot.push(n.back?{do:'box',icon:'pen',word:'回到輸入框',main:true}:{do:'redo',icon:'back',word:w.redo(j,'帶回設定'),main:true});
-   else v.foot.push({do:'redo',icon:'back',word:w.redo(j,'放回去再試'),main:true},{do:'seen',word:'知道了'});
+   else v.foot.push({do:'redo',icon:'back',word:w.redo(j,'帶回設定'),main:true},{do:'seen',word:'知道了'});
    v.fresh=done;
   }else v.foot.push({do:'show',icon:'go',word:'到畫面上看'});
   return v;
@@ -193,7 +193,7 @@ const isleView=(()=>{
   for(const n of others.filter(n=>n.kind!=='done')){
    if(n.kind==='halt'&&!n.batch)continue;
    const short=n.batch&&n.batch.total-n.batch.done;v.signs.push({icon:'need',tone:'need'});
-   v.needs.push({key:'n'+n.id,tone:'need',icon:'need',title:short?'畫好 '+n.batch.done+' 張，共 '+n.batch.total+' 張':'沒畫成：'+(w.asked(n.job).trim()||w.kind(n.job)),sub:[short&&n.kind==='halt'?'':n.job.error||n.batch?.reason||'沒有回報原因',n.goesOn&&'其餘的接著畫'],act:short?{do:'more',id:n.id,word:'準備剩下 '+short+' 張'}:{do:'redo',id:n.id,word:w.redo(n.job,'放回去再試')},open:'show',id:n.id});
+   v.needs.push({key:'n'+n.id,tone:'need',icon:'need',title:short?'畫好 '+n.batch.done+' 張，共 '+n.batch.total+' 張':'沒畫成：'+(w.asked(n.job).trim()||w.kind(n.job)),sub:[short&&n.kind==='halt'?'':n.job.error||n.batch?.reason||'沒有回報原因',n.goesOn&&'其餘的接著畫'],act:short?{do:'more',id:n.id,word:'準備剩下 '+short+' 張'}:{do:'redo',id:n.id,word:w.redo(n.job,'帶回設定')},open:'show',id:n.id});
   }
   if(fine.length>1){v.signs.push({icon:'done',src:fine[0].job.result?.thumb_url});v.needs.push({key:'fine',icon:'done',src:fine[0].job.result?.thumb_url,title:'另外畫好 '+fine.length+' 張',sub:[],open:'library'});}
   else for(const n of fine){v.signs.push({icon:'done',src:n.job.result?.thumb_url});v.needs.push({key:'n'+n.id,icon:'done',src:n.job.result?.thumb_url,title:'畫好了：'+(w.asked(n.job).trim()||w.kind(n.job)),sub:[n.batch?.warned&&'其中 '+n.batch.warned+' 張請確認'],open:n.batch?'group':'show',id:n.id});}
@@ -213,7 +213,7 @@ const isleView=(()=>{
   if(w.backup&&v.kind!=='backup')v.after.push({key:'backup',icon:'disk',share:w.backup.total?w.backup.done/w.backup.total:0,title:w.backup.do==='restore'?'還原':'備份',sub:[w.backup.total&&w.backup.done+' / '+w.backup.total+' 個檔案'],open:'backup'});
   v.lined=waits.length>0||!!run?.waits?.length;v.sub=v.sub.filter(Boolean);
   // What ended while something else goes on is heard once, although the island tells of the work.
-  const ended=others.find(n=>n.age<4);v.heard=!ended?'':ended.kind==='done'?'畫好了：'+(w.asked(ended.job).trim()||w.kind(ended.job)):ended.kind==='halt'?'停了'+(job||w.between?'，接著畫下一件':''):'沒畫成：'+(w.asked(ended.job).trim()||w.kind(ended.job));
+  const ended=others.find(n=>n.age<4);v.heard=!ended?'':ended.kind==='done'?'畫好了：'+(w.asked(ended.job).trim()||w.kind(ended.job)):ended.kind==='halt'?'已停止'+(job||w.between?'，接著畫下一件':''):'沒畫成：'+(w.asked(ended.job).trim()||w.kind(ended.job));
   const ask=v.ask||v.tone==='need'||v.signs.some(s=>s.tone==='need');v.dot=ask?'ask':v.fresh||v.signs.some(s=>!s.tone&&s.icon==='done')?'new':'';
   if(w.close&&!v.rest)v.small=v.lone=true;
   return v;
@@ -255,21 +255,21 @@ const isleView=(()=>{
   const day=t=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMonth(),d.getDate());},a=day(ms),far=Math.round((day(now)-a)/864e5);
   return far===0?'今天':far===1?'昨天':(a.getFullYear()===new Date(now).getFullYear()?'':a.getFullYear()+' 年 ')+(a.getMonth()+1)+' 月 '+a.getDate()+' 日（'+'日一二三四五六'[a.getDay()]+'）';
  }
- const FILM={done:'做好了',failed:'沒做成',stopped:'停了'};
+ const FILM={done:'做好了',failed:'沒做成',stopped:'已停止'};
  // What a line of the list says. signs: [word, does it need somebody]. faces: the small pictures, none for what has no picture.
  function lineOf(t,w){
   const at=clockAt(t.at),told=(took,...more)=>[...more,at,took>0&&span(took)].filter(Boolean);
-  if(t.train){const s=t.train;return {title:'「'+s.name+'」',icon:'train',faces:[],signs:s.failed?[[s.stopped?'停了':'沒有完成',!s.stopped]]:[],sub:told(s.seconds,s.failed?TRAIN[s.step]??'訓練':'訓練，'+(TRAINED[s.step]??'做好了'))};}
+  if(t.train){const s=t.train;return {title:'「'+s.name+'」',icon:'train',faces:[],signs:s.failed?[[s.stopped?'已停止':'沒有完成',!s.stopped]]:[],sub:told(s.seconds,s.failed?TRAIN[s.step]??'訓練':'訓練，'+(TRAINED[s.step]??'做好了'))};}
   if(t.films){const v=t.films[0];return {title:v.words,icon:'film',faces:v.picture?['/api/videos/'+v.id+'/first.png']:[],film:true,signs:v.state==='done'?[]:[[FILM[v.state],v.state==='failed']],sub:told(v.took,'影片'+(t.films.length>1?' '+t.films.length+' 支':''))};}
   const all=t.jobs,many=all.length>1,n=is=>all.filter(is).length,count=(k,word)=>k&&[many?k+' 張'+word:word,true],bad=n(j=>j.status==='failed'&&!halted(j)),seen=all.filter(j=>j.result);
-  const signs=[count(bad,'沒畫成'),n(halted)&&['停了',false],count(n(j=>j.missing),'原檔不在'),count(n(w.warns),'請確認')].filter(Boolean),first=seen[0]??all[0];
+  const signs=[count(bad,'沒畫成'),n(halted)&&['已停止',false],count(n(j=>j.missing),'原檔不在'),count(n(w.warns),'請確認')].filter(Boolean),first=seen[0]??all[0];
   return {title:w.asked(all[0]).trim()||w.kind(first),icon:bad?'need':'stop',faces:seen.length?seen.slice(0,4).map(j=>j.result.thumb_url??j.result.url):all[0].reference_thumb_url?[all[0].reference_thumb_url]:[],none:!seen.length,signs,sub:told(secondsOf(all),w.kind(first)+(many?' '+all.length+' 張':''))};
  }
  // One of them on the page, with the same parts as the work of now.
  function pastOf(t,w){
   const v={tone:'run',signs:[],needs:[],after:[],foot:[],way:[],sub:[],checks:[],past:t.id},when=dayOf(t.at,w.now)+' '+clockAt(t.at);
   if(t.train){
-   const s=t.train;Object.assign(v,{kind:'trained',icon:'train',tone:s.failed&&!s.stopped?'need':'run',big:s.failed?s.stopped?'停了':'沒有完成':TRAINED[s.step]??'做好了',sub:[when,s.seconds>0&&'用了 '+span(s.seconds),s.failed&&!s.stopped&&(s.text||'訓練視窗裡寫著原因')],
+   const s=t.train;Object.assign(v,{kind:'trained',icon:'train',tone:s.failed&&!s.stopped?'need':'run',big:s.failed?s.stopped?'已停止':'沒有完成':TRAINED[s.step]??'做好了',sub:[when,s.seconds>0&&'用了 '+span(s.seconds),s.failed&&!s.stopped&&(s.text||'訓練視窗裡寫著原因')],
     what:{asked:'訓練「'+s.name+'」',sent:'',pictures:[],facts:[s.failed&&(TRAIN[s.step]??'訓練'),s.pictures&&s.pictures+' 張圖'].filter(Boolean)},foot:[{do:'training',icon:s.failed?'again':'go',word:s.failed?'到訓練視窗再試':'打開訓練視窗',main:true}]});
   }else if(t.films){
    const f=t.films[0],[width,height]=f.shown??[16,9];Object.assign(v,{kind:'film',icon:'film',tone:f.state==='failed'?'need':'run',big:FILM[f.state],sub:[when,f.took>0&&'用了 '+span(f.took),f.error],shape:f.picture?framed({w:width,h:height,exact:!!f.shown},{src:'/api/videos/'+f.id+'/first.png',sharp:true,under:'',base:'',act:'film'}):null,
@@ -303,7 +303,7 @@ const isleView=(()=>{
  function nowOf(view){
   if(!view.kind||view.rest)return [];
   const asks=view.tone==='need',said=view.what?.asked?.trim();
-  return [{key:'now',tone:asks?'need':'',icon:asks?'need':view.icon??(view.fresh?'done':'pen'),share:view.shape?.share??view.share??0,title:said||'現在的工作',sub:[view.fresh||['停了','沒畫成','沒有畫完'].includes(view.big)?'剛才':'現在',view.big,view.of&&'第 '+view.of.replace('/',' 張，共 ')+' 張',view.told],open:'now',...(view.stop?{act:{do:'stop',id:'',icon:'stop',word:view.of?'停止整組':'停止'}}:{})}];
+  return [{key:'now',tone:asks?'need':'',icon:asks?'need':view.icon??(view.fresh?'done':'pen'),share:view.shape?.share??view.share??0,title:said||'現在的工作',sub:[view.fresh||['已停止','沒畫成','沒有畫完'].includes(view.big)?'剛才':'現在',view.big,view.of&&'第 '+view.of.replace('/',' 張，共 ')+' 張',view.told],open:'now',...(view.stop?{act:{do:'stop',id:'',icon:'stop',word:view.of?'停止整組':'停止'}}:{})}];
  }
  // The words that hold the place of the closed island: digits are 0 and seconds take two places, so its width stands still while it counts.
  const ghostOf=t=>t.replace(/(剩 )\d( 秒)/,'$100$2').replace(/\d/g,'0').replace('快好了','剩 00 秒');
@@ -465,7 +465,7 @@ function createIsland(){
   part(node,rows.map(r=>[r.key,r.state,!!r.time,r.note,r.share!==undefined].join()).join('|'),()=>rows.map(r=>'<li class="'+r.state+'"'+(r.state==='now'?' aria-current="step"':'')+' data-key="'+r.key+'"><span class="i-m" role="img" aria-label="'+MARKS[r.state]+'">'+({done:icon('done'),bad:icon('need'),halt:icon('stop')}[r.state]??'')+'</span><span class="i-n">'+r.name+'</span><span class="i-t"></span>'+(r.share!==undefined?'<span class="i-bar" aria-hidden="true"><i></i></span><span class="i-num"><span></span><span></span></span>':'')+(r.note?'<span class="i-x'+(/^沒有照做/.test(r.note)?' warned':'')+'">'+safe(r.note)+'</span>':'')+'</li>').join(''),
    ()=>rows.forEach((r,i)=>{const li=node.children[i];put(li.querySelector('.i-t'),r.time);if(r.share!==undefined){grow(li.querySelector('.i-bar i'),r.share);const [a,b]=li.querySelector('.i-num').children;put(a,r.count);put(b,r.percent);}}));
  }
- const TILES={done:'畫好了',now:'正在畫',next:'還沒畫',bad:'沒畫成',halt:'停了',none:'沒有畫'};
+ const TILES={done:'畫好了',now:'正在畫',next:'還沒畫',bad:'沒畫成',halt:'已停止',none:'沒有畫'};
  function drawSeries(v){
   const s=v.series,node=el('isleSeries');if(!s||v.past)return part(node,'',()=>'');
   const r=v.shape.ratio,high=Math.round(Math.max(r<1?44/r:0,58)),wide=Math.round(high*r);
@@ -819,7 +819,7 @@ function createIsland(){
   const rested=view.rest;view=viewOf(facts());if(open&&rested&&!view.rest)begins=performance.now()+600;pill.hidden=false;isle.toggleAttribute('data-rest',!!view.rest&&!(open&&chosen));if(!open&&!moves.length)isle.dataset.form='pill';
   if(!moves.length)drawPill(view);if(open){const t=lookAt();if(chosen&&!t)return leave();page=t?pastOf(t,about()):view;isle.toggleAttribute('data-past',!!t);isle.toggleAttribute('data-bad',!!t&&page.tone==='need');if(t){const all=tasks(),i=all.indexOf(t);el('isleLater').hidden=!i;el('isleEarlier').hidden=i===all.length-1&&!known.more;}drawPage(page);}
   // Read out is only what is new: an end, a failure, a wait, a lost connection. The stages are in #runtimeState, and the seconds nowhere.
-  tell(view.heard||(view.tone!=='run'?[view.big,view.told,...view.sub].filter(Boolean).join('，'):view.big==='停了'?[view.big,...view.sub].join('，'):view.fresh?view.big:''));
+  tell(view.heard||(view.tone!=='run'?[view.big,view.told,...view.sub].filter(Boolean).join('，'):view.big==='已停止'?[view.big,...view.sub].join('，'):view.fresh?view.big:''));
  }
  const tell=text=>{if(text!==heard){heard=text;put(el('isleTell'),text);}};
  // now: what showRuntime() has found out about the card. While one look fails, the last one still counts.

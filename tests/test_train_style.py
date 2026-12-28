@@ -3917,7 +3917,7 @@ class TrainStyle(unittest.TestCase):
         tool.run('我的', 'try')
         self.assertEqual(drawn, everything + bad)
         run = training.last('我的')
-        self.assertEqual((run['text'], run['tells'], run['failed'], training.next_step('我的')), ('訓練的結果都在，但有 4 張試畫沒有畫成，按「試畫比較」會補畫。原因：顯存不足', True, False, 'try'))
+        self.assertEqual((run['text'], run['tells'], run['failed'], training.next_step('我的')), ('訓練的結果都在，但有 4 張試畫沒畫成，按「試畫比較」會補畫。原因：顯存不足', True, False, 'try'))
         drawn.clear(), bad.clear()
         tool.run('我的', 'try')
         self.assertEqual((drawn, training.last('我的')['text'], training.next_step('我的')), ([('300', p) for p in '一二三四'], tool.TRIED, 'pick'), 'only what is missing')
@@ -3926,7 +3926,7 @@ class TrainStyle(unittest.TestCase):
             file.unlink()
         drawn.clear()
         bad += everything
-        with self.assertRaisesRegex(SystemExit, '有 12 張試畫沒有畫成'):
+        with self.assertRaisesRegex(SystemExit, '有 12 張試畫沒畫成'):
             tool.run('我的', 'try')
         self.assertEqual(len(drawn), 10)
 

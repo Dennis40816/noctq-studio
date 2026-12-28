@@ -36,7 +36,7 @@ function wayRows(steps,shown=''){
   let before='';
   (step.asked??[]).forEach((q,n)=>{
    const rule=q.system?.name??'',name=!n&&(/^(?:照意見|換畫風)/.test(rule)?RECORD_MORE[rule]:first)||RECORD_MORE[rule]||(rule===before?'再問一次':first||rule);before=rule;
-   const end={failed:'沒有問成',stopped:'被停下了',short:'沒有寫完'}[q.end]??(q.used===false?'沒有採用':''),same=!!shown&&String(q.answer??'').trim()===shown.trim();
+   const end={failed:'沒有問成',stopped:'已停止',short:'沒有寫完'}[q.end]??(q.used===false?'沒有採用':''),same=!!shown&&String(q.answer??'').trim()===shown.trim();
    const set=Object.entries({temperature:'溫度',seed:'種子',tokens:'token 上限',think:'思考'}).filter(([k])=>q.set?.[k]!==undefined&&q.set[k]!==null&&q.set[k]!=='').map(([k,label])=>label+' '+q.set[k]).join('，');
    row(at+'.'+n,name,[q.model,saysSeconds(q.seconds),end],[['給它的內容',q.user],['附的圖',q.pictures?q.pictures+' 張':''],same?['它的回答','就是上面補寫後的字。',q.answer]:['它的回答',q.answer],['設定',set],['出錯的種類',q.error]],{rule:q.system?.id?q.system:null,off:!!end});
   });
@@ -50,7 +50,7 @@ function wayRows(steps,shown=''){
   }else if(step.kind==='places')questions(step,at,'找誰在前面');
   else if(step.kind==='choices')step.list.forEach((c,n)=>row(at+'.'+n,c.name,[c.is,c.why]));
   else if(step.kind==='sent'){const facts=[Number.isFinite(step.cfg)&&'CFG '+step.cfg,Number.isFinite(step.denoise)&&'重畫強度 '+step.denoise,step.pictures>0&&'附 '+step.pictures+' 張圖',step.more?.length&&'加上 '+step.more.join('、')].filter(Boolean);if(facts.length)row(at+'','送進繪圖模型',facts);}
-  else if(step.kind==='result')row(at+'','結果',[{done:'畫好了',stopped:'停下了',failed:'沒有畫成'}[step.state]??step.state,saysSeconds(step.seconds),step.again?'ComfyUI 中途重開，所以又送了一次':'']);
+  else if(step.kind==='result')row(at+'','結果',[{done:'畫好了',stopped:'已停止',failed:'沒畫成'}[step.state]??step.state,saysSeconds(step.seconds),step.again?'ComfyUI 中途重開，所以又送了一次':'']);
   else if(step.kind==='looked'){
    const points=step.points??[],all=v=>points.filter(p=>p.verdict===v),of=v=>all(v).length,mark={yes:'有',no:'沒有',unsure:'看不出來'};
    row(at+'','看圖核對',[of('yes')&&of('yes')+' 項有',of('no')&&of('no')+' 項沒有：'+all('no').map(p=>p.want).join('、'),of('unsure')&&of('unsure')+' 項看不出來',!points.length&&'沒有結果，模型的回答不能用'],[['看到的',points.map(p=>p.want+'：'+(mark[p.verdict]??p.verdict)+(p.verdict!=='yes'&&p.seen?'，看到的是'+p.seen:'')+(p.verdict==='yes'||!p.written?'':p.written==='yes'?'。送出的字裡有同樣的字':'。送出的字裡沒有找到同樣的字')).join('\n')]],{looked:true});
