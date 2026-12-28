@@ -50,6 +50,7 @@ HALF = '沒寫完.json'  # {file: its description}, when that one reached the mo
 DRAFTS = '初稿'  # One file for every picture whose description is made of several, until that one is there. Only the run writes it.
 MERGED = '合成.json'  # {file: its description, how many it was made of, and whether they really became one}.
 BONES = '骨架.json'  # {file: where the limbs are, as SDPose measured them}. Only the run writes it, and it can measure them again.
+MEASURED = CONFIG.data_dir / 'measured'  # The same for all trainings, one small file for every picture, named after what is in the picture. A training that is made anew from the same pictures begins with it.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 SAID = '每張的提示.json'  # {file: what the person says about that picture}. It holds for every description of it, until the person changes it. Only the workbench writes it.
 FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
@@ -320,9 +321,66 @@ def bones(path):
 
 
 @guarded
-def keep_bones(path, size, joints):
-    there = {file: one for file, one in noted(path.parent / BONES).items() if (path.parent / file).is_file()}
-    put(path.parent / BONES, json.dumps({**there, path.name: {'of': _as_it_is(path), 'size': size, 'joints': joints}}, ensure_ascii=False))
+def _add_bones(folder, new):
+    """new: {path: the model that measured it, the size and the joints}"""
+    there = {file: one for file, one in noted(folder / BONES).items() if (folder / file).is_file()}
+    put(folder / BONES, json.dumps({**there, **{path.name: {'of': _as_it_is(path), **one} for path, one in new.items()}}, ensure_ascii=False))
+
+
+def _content(path):
+    with path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()[:40]
+
+
+def _share_bones(content, one):
+    """A full disk costs only this copy. The training has its own."""
+    try:
+        MEASURED.mkdir(parents=True, exist_ok=True)
+        put(MEASURED / f'{content}.json', json.dumps(one, ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def keep_bones(path, size, joints, by=''):
+    """by: the model that measured it. Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
+    one = {'by': by, 'size': size, 'joints': joints}
+    _add_bones(path.parent, {path: one})
+    _share_bones(_content(path), one)
+
+
+def recall_bones(paths, by=''):
+    """Take over what was measured of these very pictures before, whatever they are called and whenever their files were written. Those that nobody measured come back.
+
+    by: the model of today, or '' for any. A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
+    known, elsewhere = {}, None
+    fits = lambda one: 'joints' in one and (not by or one.get('by') in (None, '', by))
+    for path in paths:
+        try:
+            content = _content(path)
+            one = noted(MEASURED / f'{content}.json')
+            if not fits(one):
+                if elsewhere is None:
+                    elsewhere = _bones_elsewhere(paths[0].parent)
+                one = next((it for other, it in elsewhere.get(path.stat().st_size, ()) if fits(it) and other.is_file() and it['of'] == _as_it_is(other) and _content(other) == content), None)
+                if not one:
+                    continue
+                _share_bones(content, {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']})
+            known[path] = {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
+        except (OSError, KeyError, TypeError):  # It was removed meanwhile, or somebody changed a file by hand. Measuring puts it right.
+            continue
+    if known:
+        _add_bones(paths[0].parent, known)
+    return [path for path in paths if path not in known]
+
+
+def _bones_elsewhere(but):
+    """{size of the file: [(picture, what is known of it)]} in all other trainings."""
+    found = {}
+    for folder in HOME.iterdir():
+        if folder != but and (folder / BONES).is_file():
+            for file, one in noted(folder / BONES).items():
+                found.setdefault(one['of'][0], []).append((folder / file, one))
+    return found
 
 
 @guarded

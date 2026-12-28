@@ -2123,13 +2123,20 @@ DOING = {'cut': '正在替 {} 去背', 'describe': '正在替 {} 寫描述', 'ch
 def measure(folder, files=()):
     """Where the limbs are in these pictures, before the first question, so that ComfyUI and the language model take the card only once each. files: () for those without words, (ALL,) for every one.
 
-    It takes under a second for each. The others in the folder come along for a moment, because a person often asks for them next. Whatever goes wrong here costs only these lines."""
+    What was measured in another training, or before a stop, is taken from there. The others in the folder come along for a moment, because a person often asks for them next.
+    Whatever goes wrong here costs only these lines."""
     chosen = settings(folder)
     if not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
         return
     left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
-    now = [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]
-    if not now:
+    wanted = lambda some: [p for p in some if p.name in files or files == (ALL,) or not files and not words_of(p)]
+    if not wanted(left):
+        return
+    training.note(text='正在找以前量過的手腳', file=None)
+    known, left = len(left), training.recall_bones(left, CONFIG.pose_model)
+    if known > len(left):
+        say(f'{known - len(left)} 張的手腳以前量過，直接用。')
+    if not (now := wanted(left)):
         return
 
     def work():
@@ -2147,7 +2154,7 @@ def measure(folder, files=()):
                     training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
                 if path.is_file() and training.bones(path) is None:
                     seen = shown(path)
-                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model))
+                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
     try:
         patient(work)
     except (Stopped, GpuAdmissionError, LeaseBusy):

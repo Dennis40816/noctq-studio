@@ -18,7 +18,7 @@
 | `Start-Test.ps1` | 啟動測試環境，見[建立測試環境](#建立測試環境) |
 | `models.json` | 模型清單：來源、大小、SHA-256 |
 
-這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`styles`（自訂畫風）、`style-training`（訓練圖）、`backup`（備份的設定）、`phone.json`（從手機連線的開關）、`logs`、`cache`。更新程式不會動到它們。
+這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`styles`（自訂畫風）、`style-training`（訓練圖）、`measured`（量好的手腳座標）、`backup`（備份的設定）、`phone.json`（從手機連線的開關）、`logs`、`cache`。更新程式不會動到它們。
 
 ## 一次修改的流程
 

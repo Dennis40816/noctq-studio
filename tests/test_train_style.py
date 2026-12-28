@@ -54,7 +54,7 @@ TINY = base64.b64decode(png(picture((640, 640))))
 class TrainStyle(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
+        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras', MEASURED=self.root / 'measured'))
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.object(noctq_harness, 'speak', lambda text, chosen: text))  # the class Harness is about the language
         self.enterContext(mock.patch.object(tool, 'laid', lambda words, lines: words))  # the class Lines is about the line breaks
@@ -2898,8 +2898,8 @@ class TrainStyle(unittest.TestCase):
 
     def test_the_limbs_are_measured_once_and_before_the_first_question(self):
         order, ready = [], mock.Mock(large={'ollama': 'large:35b'}, pose_model='sdpose.safetensors', helper_clip='')
-        for name in 'abc':
-            picture((640, 640)).save(self.folder / f'{name}.png')
+        for n, name in enumerate('abc'):
+            picture((640, 640), (n, 0, 0)).save(self.folder / f'{name}.png')
         (self.folder / 'c.txt').write_text('已經有描述。', 'utf-8')
         training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
 
@@ -2910,7 +2910,7 @@ class TrainStyle(unittest.TestCase):
                 mock.patch.object(noctq_pose, 'measured', side_effect=lambda data, model: order.append('one') or self.WAVES) as measured:
             tool.measure(self.folder)
             self.assertEqual(order, ['SDPose', 'one', 'one'], 'only those without words, and the card is taken once')
-            self.assertEqual(training.bones(self.folder / 'a.png'), {'of': mock.ANY, 'size': [640, 640], 'joints': self.WAVES})
+            self.assertEqual(training.bones(self.folder / 'a.png'), {'of': mock.ANY, 'by': 'sdpose.safetensors', 'size': [640, 640], 'joints': self.WAVES})
             tool.measure(self.folder)
             self.assertEqual(len(order), 3, 'it is known by now')
             tool.measure(self.folder, (training.ALL,))
@@ -2924,6 +2924,106 @@ class TrainStyle(unittest.TestCase):
                 del order[:]
                 tool.measure(self.folder, ('a.png',))
                 self.assertEqual(order, [], off)
+
+    @contextmanager
+    def sdpose(self, *answers, model='sdpose.safetensors'):
+        """A graphics card that measures. It gives the widths of what it was shown."""
+        shown, answers = [], list(answers)
+
+        def one(data, used):
+            shown.append(Image.open(io.BytesIO(data)).size[0])
+            if answers and (now := answers.pop(0)):
+                raise now
+            return self.WAVES
+        ready = mock.Mock(large={'ollama': 'large:35b'}, pose_model=model, helper_clip='')
+        with mock.patch.multiple(tool, CONFIG=ready, image_slot=lambda *_, **__: nullcontext(), ALONG=0, comfy_there=mock.Mock()), mock.patch.object(noctq_pose, 'reader', return_value=model), \
+                mock.patch.object(noctq_pose, 'measured', side_effect=one):
+            yield shown
+
+    def another(self, name, **files):
+        """Another training that is measured, with these pictures of the first one: name='the file there'."""
+        folder = training.HOME / name
+        folder.mkdir()
+        training.change(folder, {'去背': False, '描述模型': 'ollama', '檢查模型': 'ollama'})
+        for ours, theirs in files.items():
+            shutil.copyfile(self.folder / f'{theirs}.png', folder / f'{ours}.png')  # The time of the file is a new one.
+        return folder
+
+    def test_a_picture_that_was_measured_once_is_never_measured_again(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        for width in (640, 650, 660):
+            picture((width, 640)).save(self.folder / f'{width}.png')
+        with self.sdpose(None, None, tool.Stopped()) as shown, self.assertRaises(tool.Stopped):
+            tool.measure(self.folder)
+        self.assertEqual((shown, [training.bones(p) is not None for p in training.pictures(self.folder)]), ([640, 650, 660], [True, True, False]), 'each is kept as soon as it is measured')
+        other = self.another('另一個', x='640', y='650', z='660')
+        with self.sdpose() as shown:
+            tool.measure(other)
+        self.assertEqual((shown, training.bones(other / 'x.png')), ([660], {'of': mock.ANY, 'by': 'sdpose.safetensors', 'size': [640, 640], 'joints': self.WAVES}), 'another name in another training')
+        shutil.rmtree(self.folder)
+        shutil.rmtree(other)
+        with mock.patch.object(tool, 'comfy_there', side_effect=AssertionError('nobody needs ComfyUI for this')):
+            self.folder.mkdir()
+            for width in (640, 650, 660):
+                picture((width, 640)).save(self.folder / f'{width}.png')
+            training.change(self.folder, {'去背': False, '描述模型': 'ollama', '檢查模型': 'ollama'})
+            with self.sdpose() as shown:
+                tool.measure(self.folder, (training.ALL,))
+        self.assertEqual((shown, None in [training.bones(p) for p in training.pictures(self.folder)]), ([], False), 'the training was deleted and made anew')
+        kept = b''.join(p.read_bytes() for p in training.MEASURED.iterdir()).decode('utf-8')
+        self.assertNotRegex(kept, '我的|另一個|png')
+        with self.sdpose(model='a newer one') as shown:
+            tool.measure(self.another('新的', x='640'))
+        self.assertEqual(shown, [640], 'another model sees better or worse')
+
+    def test_what_an_older_release_measured_is_found_in_its_training(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        for n in range(3):
+            Image.new('RGB', (640, 640), (n, 0, 0)).save(self.folder / f'{n}.png')  # The three files have the same size.
+        with self.sdpose():
+            tool.measure(self.folder)
+        shutil.rmtree(training.MEASURED)
+        Image.new('RGB', (640, 640), (9, 0, 0)).save(self.folder / '1.png')  # Another picture under the same name since then.
+        training.put(training.HOME / 'run.json', '{}')
+        other = self.another('另一個', a='0', b='1', c='2')
+        with self.sdpose() as shown:
+            tool.measure(other)
+        self.assertEqual((len(shown), [training.bones(p)['joints'] == self.WAVES for p in training.pictures(other)]), (1, [True] * 3))
+        self.assertEqual(len([*training.MEASURED.iterdir()]), 3, 'from now on it is known without that training')
+
+    def test_notes_that_cannot_be_read_or_kept_cost_only_the_measuring(self):
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        path, put = self.add('a.png'), training.put
+
+        def full(to, text):
+            if to.parent == training.MEASURED:
+                raise OSError(28, 'No space left on device')
+            put(to, text)
+        with self.sdpose() as shown, mock.patch.object(training, 'put', full):
+            tool.measure(self.folder)
+        self.assertEqual((shown, training.bones(path)['joints']), ([800], self.WAVES), 'a full disk')
+        for broken in ('{', '[]', '{"by": "", "size": [1, 1]}', '{"joints": {}}'):
+            training.MEASURED.mkdir(exist_ok=True)
+            (training.MEASURED / f'{training._content(path)}.json').write_text(broken, 'utf-8')
+            (self.folder / training.BONES).unlink()
+            with self.subTest(broken), self.sdpose() as shown:
+                tool.measure(self.folder)
+                self.assertEqual((shown, training.bones(path)['joints']), ([800], self.WAVES))
+
+    def test_a_photo_is_made_smaller_once_for_all_questions(self):
+        photo, part, sent = tool.shown(self.add(size=(3000, 2000))), base64.b64decode(png(picture((2000, 2000)))), []
+        chosen = {**training.settings(self.folder), '描述模型': 'ollama'}
+        with mock.patch.object(tool, 'smaller', wraps=tool.smaller) as made, mock.patch.object(tool, 'is_large', return_value=True), \
+                mock.patch.object(tool, 'question', side_effect=lambda system, *_, png, raw=False, **__: sent.append(png) or (('好。', True) if raw else '好。')):
+            for system in (tool.LIST, tool.JUDGE, tool.CLASH):
+                tool.answered(system, photo, chosen)
+            tool.plainly(photo, chosen)
+            self.assertEqual(made.call_count, 1)
+            tool.answered(tool.LIST, part, chosen)
+            self.assertEqual(made.call_count, 2, 'a part that is cut out for one question')
+            tool.answered(tool.LIST, None, chosen)
+        self.assertEqual([one and max(Image.open(io.BytesIO(one)).size) < 2000 for one in sent], [True] * 5 + [None])
+        self.assertEqual(len({*sent[:4]}), 1)
 
     def test_without_comfyui_the_descriptions_go_on(self):
         picture((640, 640)).save(self.folder / 'a.png')
@@ -2940,6 +3040,7 @@ class TrainStyle(unittest.TestCase):
                 tool.measure(self.folder)
             measured.assert_called_once_with(mock.ANY, 'sdpose.safetensors')
             (self.folder / training.BONES).unlink()
+            shutil.rmtree(training.MEASURED)
             api.side_effect, reader.return_value = None, ''
             tool.measure(self.folder)  # A ComfyUI without SDPose.
             measured.assert_called_once()
@@ -4112,7 +4213,7 @@ class English(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras'))
+        self.enterContext(mock.patch.multiple(training, HOME=self.root / 'style-training', LORAS=self.root / 'loras', MEASURED=self.root / 'measured'))
         self.enterContext(mock.patch.object(tool, 'say'))
         self.enterContext(mock.patch.multiple(tool, LOOK_AGAIN=.01, BREATH=.01, LONGEST=.01))
         self.folder = training.HOME / 'Eng'
