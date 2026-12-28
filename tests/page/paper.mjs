@@ -139,6 +139,12 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
         assert.deepEqual(w > 1000 ? [ends[0], ends[2]] : ends.slice(0, 3), w > 1000 ? [ends[1], ends[3]] : Array(3).fill(ends[3]), where + ': the ends of the rows ' + ends); if (w > 1000) { assert.equal(steps, true, where + ': the steps are in sight'); assert.equal(level, 0, where + ': one row'); assert.equal(await p.run(title), was, where + ': the title stays'); if (h > 640) assert.ok(more <= 1, `${where}: ${more} px of it are not`); }
         await p.run('openSet(false)'); await sleep(150);
       } }
+      // A set, with a few pictures there already: their row stands right below its words, and no empty strip.
+      await at(412, 836); await number(1); await engine({answer: BOAT}); for (const [k, door] of ['紅色的門', '藍色的門'].entries()) { await p.type('#prompt', door); await p.click('#submit'); await until(finished(k + 1), door, 60000); await p.click('#newPicture'); await until('studio.home()'); }
+      await control({mode: 'ok', steps_delay: .8}); await number(4); await engine({answer: '第<number>種畫面：<scene>' + BOAT, pace: .02}); await p.type('#prompt', '山谷裡的紅色列車'); await p.click('#submit');
+      await until(`desktop.classList.contains('abreast')&&${shown('#reel .tile')}&&${text('#reel .tile')}==='補寫'&&/^補寫第 [0-9] 份/.test(${text('#aboutFacts')})`, 'its tile says that the words are written', 30000); await engine({pace: 0}); await until(`data.jobs.find(j=>j.id===data.active)?.step>0`, 'it is drawn', 60000);
+      await every('fits-few', async as => assert.deepEqual(await p.run(`(()=>{const row=document.querySelector('#reel'),facts=document.querySelector('#aboutFacts').getBoundingClientRect(),far=row.querySelector('.tile').getBoundingClientRect().top-facts.bottom;return [desktop.classList.contains('few'),row.checkVisibility({visibilityProperty:true}),far>0&&far<=24||far];})()`), [true, true, true], as + ': the row of the others'), SEEN);
+      await control({mode: 'ok', steps_delay: .004}); await until(finished(6), 'the set', 90000);
     },
     // Every text stays, and one gets back to each of them.
     async versions() {

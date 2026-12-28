@@ -133,8 +133,6 @@ button.cell{cursor:pointer}
 .abreast .canvas-tools,.abreast #canvasZoom{visibility:hidden!important}
 
 .batch-strip>span:empty{display:none}
-/* On a small screen the strip of four pictures side by side lies where the low row would be. The wall has no such row either. */
-@media(max-width:960px){#desktop.few.abreast>#reel{visibility:hidden}}
 
 /* One line, and only when something is not as it was asked for. */
 #said{padding-top:var(--s2)}
