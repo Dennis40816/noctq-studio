@@ -8,12 +8,14 @@
     python tools/measure.py up JOB | down JOB       change the line, also while it runs
     python tools/measure.py stop [JOB]              stop all, or set one job aside. What is finished stays
     python tools/measure.py again JOB               put it back into the line, and try its failed items again
+    python tools/measure.py drop JOB                take it out of the line. Its folder is moved to dropped/, and nothing is deleted
     python tools/measure.py clear JOB               delete the pictures of a job that was read
 
 The line lies in cache/measure of the main folder. NOCTQ_MEASURE or --queue names another place. docs/DEVELOPMENT.md has the form of a plan."""
 import argparse
 import contextlib
 import ctypes
+import http.client
 import json
 import msvcrt
 import os
@@ -31,10 +33,11 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'app'), str(HERE.parent / 'tests')]
 import measure_look  # noqa: E402
 import measure_offline as offline  # noqa: E402
-from measure_plan import NAME, ROOT, Job, PlanError, get_json, put_json  # noqa: E402
-from measure_work import WAITS, lacks, plain, sweep  # noqa: E402
+import measure_plan  # noqa: E402
+from measure_plan import NAME, ROOT, Job, PlanError, changed, get_json, gone, patiently, put_json  # noqa: E402
+from measure_work import WAITS, answers, lacks, plain, sweep  # noqa: E402
 from noctq_lease import Lease, process_key  # noqa: E402  It knows no settings and no port.
-from programs import Together  # noqa: E402
+from programs import Together, kernel  # noqa: E402
 
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 DEFAULTS = {
@@ -51,6 +54,13 @@ DEFAULTS = {
 
 class Trouble(Exception):
     """In words for the person at the keyboard."""
+
+
+def reason(exc):
+    """The same words every time for the same mistake, so that it is said only once."""
+    if isinstance(exc, PermissionError) and exc.filename:
+        return f'別的程式正開著 {exc.filename2 or exc.filename}'
+    return str(exc) if isinstance(exc, (PlanError, Trouble)) else f'{type(exc).__name__}: {exc}'
 
 
 def main_folder():
@@ -92,20 +102,25 @@ class Queue:
         self.jobs = self.folder / 'jobs'
         self._read = {}
 
-    def settings(self):
+    def settings(self, begin=True):
         """settings.json beside the line. The first call writes one that can be filled in."""
-        file = self.folder / 'settings.json'
-        if not file.exists():
-            put_json(file, {**DEFAULTS, 'comfy_url': '', 'comfy_output': '', 'comfy_input': '', 'ollama_url': '', 'basalt_url': '', 'basalt_exe': '', 'basalt_models': {}, 'turbo_lora': ''})
+        file, blank = self.folder / 'settings.json', {'comfy_url': '', 'comfy_output': '', 'comfy_input': '', 'ollama_url': '', 'basalt_url': '', 'basalt_exe': '', 'basalt_models': {}, 'turbo_lora': ''}
+        if begin and not file.exists():
+            put_json(file, {**DEFAULTS, **blank})
         said = get_json(file)
         if not isinstance(said, dict):
             raise Trouble(f'{file} 讀不懂，請檢查格式。')
+        for key, usual in {**DEFAULTS, **blank}.items():
+            form = (int, float) if isinstance(usual, (int, float)) else type(usual)
+            if key in said and (not isinstance(said[key], form) or isinstance(said[key], bool)):
+                raise Trouble(f'{file} 的 {key} 寫法不對，要像 {json.dumps(usual, ensure_ascii=False)}。')
         return {**DEFAULTS, **said}
 
     def names(self):
         """The line, first job first. A job that is there and in no line, because the computer went off in that moment, comes last."""
         there = {p.parent.name for p in self.jobs.glob('*/plan.toml')}
-        line = [n for n in get_json(self.folder / 'line.json', []) if n in there]
+        line = get_json(self.folder / 'line.json')
+        line = [n for n in line if n in there] if isinstance(line, list) else []
         return line + sorted(there - set(line))
 
     def change(self, how):
@@ -118,10 +133,11 @@ class Queue:
         """The job, read again only when its plan changed."""
         file = self.jobs / name / 'plan.toml'
         if not NAME.match(name) or not file.is_file():
-            raise Trouble(f'沒有叫 {name} 的工作。用 list 看有哪些。')
+            raise Trouble(f'沒有叫 {name} 的工作。用 list 看有哪些。' if not file.is_file() else f'資料夾的名稱 {name} 不能用。只用英文字母、數字、- 和 _。')
         stamp = file.stat().st_mtime_ns
         if self._read.get(name, (None,))[0] != stamp:
-            self._read[name] = stamp, Job(file.parent)
+            real = next((n for n in os.listdir(self.jobs) if n.lower() == name.lower()), name)  # As it is written there. The letters of the ways come from the name.
+            self._read[name] = stamp, Job(self.jobs / real)
         return self._read[name][1]
 
     def running(self):
@@ -150,21 +166,24 @@ class Owner:
     def __init__(self, queue, settings, patient=True):
         self.lease = Lease(Path(settings['gpu_lease_dir']).expanduser(), settings['environment'])
         self.names, self.quiet, self.given = set(settings['owners']), settings['quiet_seconds'] if patient else 0, queue.folder / 'now'
-        self.last = None  # When one of them was seen last.
+        self.last = None  # When one of them was seen last, by a clock that nobody sets.
+        self.seen = self.stamp()
+
+    def stamp(self):
+        return self.given.stat().st_mtime_ns if self.given.exists() else 0
 
     def here(self):
         """Somebody of them has the card or stands in the line for it."""
         now = self.lease.describe()
         if now.get('environment') in self.names or any(w['environment'] in self.names for w in now['waiting']):
-            self.last = time.time()
+            self.last, self.seen = time.monotonic(), self.stamp()
             return True
         return False
 
     def calm(self):
         if self.here():
             return False
-        given = self.given.stat().st_mtime if self.given.exists() else 0
-        return self.last is None or time.time() - self.last >= self.quiet or given > self.last
+        return self.last is None or time.monotonic() - self.last >= self.quiet or self.stamp() not in (0, self.seen)
 
     def holder(self):
         return get_json(self.lease.folder / 'holder.json', {}).get('pid')
@@ -199,6 +218,14 @@ class Computer:
         return self.load < settings['busy_percent'] and self.free_gb() > settings['free_gb']
 
 
+def out_of_line(ids, settings):
+    """Take away the places in the line for the card of programs that have ended. Each would count for five seconds more, and whoever asks for the card would stand behind it."""
+    for pid in ids:
+        with contextlib.suppress(OSError):
+            for ticket in Path(settings['gpu_lease_dir']).expanduser().glob(f'ticket-*-{pid}-*.json'):
+                gone(ticket)
+
+
 class Child:
     """One job at work, in a process that ends with everything that it started, also when this one is killed."""
 
@@ -206,57 +233,78 @@ class Child:
         self.job, self.settings, self.small = Job(job.folder, small), settings, small
         self.job.at.mkdir(exist_ok=True)
         for name in ('waits.json', 'wanted.txt'):
-            (self.job.at / name).unlink(missing_ok=True)
+            gone(self.job.at / name)
         put_json(queue.folder / 'settings-now.json', settings)
         self.family, self.begun = Together(), time.monotonic()
         with open(self.job.at / 'log.txt', 'ab') as log:
             self.process = subprocess.Popen([sys.executable, '-s', '-B', '-u', str(HERE / 'measure_work.py'), str(job.folder), str(queue.folder), *(['--small'] if small else [])],
                                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=HIDDEN, env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1'})
-        self.family.add(self.process)
+        try:
+            self.family.add(self.process)
+        except OSError:  # Nobody could end it with this process.
+            self.process.kill()
+            raise
 
     def end(self, holder=None):
         """End it now and take the card back from the engines that go on without it. holder: who has the card, by the note of the lease."""
-        ours = holder in self.family.members()
-        self.family.end()
+        ids = self.family.members()
+        kernel.TerminateJobObject(self.family.job, 1)  # Before anything else. Together.end() first looks at every thread of the computer, and that took up to 2.7 s on a busy one.
         self.process.wait()
-        give_back(self.job, self.settings, ours)
+        out_of_line(ids, self.settings)
+        give_back(self.job, self.settings, holder in ids)
+        self.tidy()
+
+    def tidy(self):
+        """After the process has ended: nothing that it started stays, and it stands in no line."""
+        out_of_line([self.process.pid], self.settings)
+        if self.family.members():
+            self.family.end()
 
     def over(self):
         return self.process.poll() is not None
 
 
 def give_back(job, settings, ours=False):
-    """Stop what our ComfyUI still draws for this job, and unload the models. ours: the job had the card, so everything that this ComfyUI does was for it."""
+    """Stop what our ComfyUI still draws for this job, and unload the models. ours: the job had the card, so everything that this ComfyUI did until now was for it."""
     try:
         use, kinds = job.engines(settings), job.kinds(settings)
         models = [m.partition(':')[2] for m in job.models(settings) if m.startswith('ollama:')]
     except PlanError:
         return
+    now, at = get_json(job.at / 'now.json') or {}, time.time()  # Before the next start of this job writes a new one.
 
     def tell(url, body):
-        with contextlib.suppress(OSError, ValueError), plain(urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json'}), timeout=3) as reply:
+        with contextlib.suppress(OSError, ValueError, http.client.HTTPException), plain(urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json'}), timeout=3) as reply:
             return reply.read()
+
+    def for_job(row):
+        """Whether ComfyUI has it from this job. What came after its end belongs to whoever has the card now, or to the next start of the job."""
+        if len(row) < 4:
+            return False
+        if now.get('uid') and now['uid'] in json.dumps(row[2]):  # The picture at work, by its own name.
+            return True
+        more = row[3] or {}
+        when = more.get('create_time', at * 1000 if time.time() - at < 3 else float('inf'))
+        return (ours or more.get('client_id') == job.mark()) and when <= at * 1000
 
     def comfy():
-        url = use['comfy_url']
-        rows = json.loads(tell_get(url + '/queue') or b'{}')
-        rows = rows.get('queue_running', []) + rows.get('queue_pending', [])
-        mine = [r for r in rows if len(r) > 3 and (r[3] or {}).get('client_id') == job.mark()]
+        url, said = use['comfy_url'], None
+        for _ in range(6):  # It answers late while it loads a model. Nobody waits for this thread.
+            if (said := answers(url + '/queue', 10)) is not None:
+                break
+        rows = [r for key in ('queue_running', 'queue_pending') for r in (said or {}).get(key, [])]
+        mine = [r for r in rows if for_job(r)]
         for row in mine:
             tell(f'{url}/api/jobs/{row[1]}/cancel', {})
-        if ours and len(rows) > len(mine):
-            tell(url + '/queue', {'clear': True})
-            tell(url + '/interrupt', {})
-        if ours or mine:
+        if (ours or mine) and len(mine) == len(rows):
             tell(url + '/free', {'unload_models': True, 'free_memory': True})
-        uid = (get_json(job.at / 'now.json') or {}).get('uid')
-        if uid:
-            time.sleep(1 if mine else 0)  # The picture may be written in this moment.
-            sweep(use.get('comfy_output'), uid)
-
-    def tell_get(url):
-        with contextlib.suppress(OSError), plain(url, timeout=3) as reply:
-            return reply.read()
+        for pause in (0, 1) if now.get('uid') else ():  # Once more after a second, because it may write one of them in this moment.
+            time.sleep(pause)
+            sweep(use.get('comfy_output'), now['uid'])
+            for name in now.get('staged', []) if use.get('comfy_input') else ():
+                if re.fullmatch(r'[0-9a-f]{32}\.png', str(name)):
+                    with contextlib.suppress(OSError):
+                        gone(Path(use['comfy_input']) / name)
     tasks = [lambda name=name: tell(use['ollama_url'] + '/api/generate', {'model': name, 'keep_alive': 0}) for name in models if ours and use.get('ollama_url')]
     if use.get('comfy_url') and ('comfy' in kinds or ours):
         tasks.append(comfy)
@@ -272,65 +320,137 @@ class Line:
         self.settings = queue.settings()
         self.owner, self.computer = Owner(queue, self.settings), Computer()
         self.places = {'card': None, 'processor': None}
-        self.again, self.said, self.told = {}, {}, None  # Until when a job waits, and for what.
+        self.again, self.said, self.told, self.look = {}, {}, None, 0  # Until when a job waits, and for what.
+        self.checks, self.built = {}, {}  # How often the check of a job went wrong. For which state of its items a result was made.
+        self.wrong, self.unsaid = {}, False
 
     def note(self):
+        """What the other commands may know. A file that cannot be written in this moment is written a second later."""
         me = os.getpid()
-        put_json(self.queue.folder / 'running.json', {'pid': me, 'key': process_key(me), 'since': self.since, 'jobs': [c.job.name for c in self.places.values() if c], 'gives_way': self.told == 'owner'})
+        try:
+            put_json(self.queue.folder / 'running.json', {'pid': me, 'key': process_key(me), 'since': self.since, 'jobs': [c.job.name for c in self.places.values() if c], 'gives_way': self.told == 'owner'})
+            self.unsaid = False
+        except OSError:
+            self.unsaid = True
+
+    def once(self, what, why):
+        """Say it when it is new, and not every time that it looks."""
+        if why and self.wrong.get(what) != why:
+            self.say(why)
+        self.wrong[what] = why
 
     def run(self):
-        self.since = time.time()
-        (self.queue.folder / 'stop').unlink(missing_ok=True)
-        for name in self.queue.names():  # The last process may have been killed in the middle of a picture.
-            with contextlib.suppress(PlanError, Trouble):
-                job = self.queue.job(name)
-                if (job.at / 'now.json').is_file():
-                    give_back(job, self.settings)
+        self.since, measure_plan.patience = time.time(), 8
+        gone(self.queue.folder / 'stop')
         self.note()
+        for name in self.queue.names():
+            with contextlib.suppress(PlanError, Trouble, OSError):
+                job = self.queue.job(name)
+                if (job.at / 'now.json').is_file():  # The last process may have been killed in the middle of a picture.
+                    give_back(job, self.settings)
+                job.count()  # The first time it reads every item. Nobody waits for the card yet.
         self.say('開始')
-        look = 0
         try:
             while not (self.queue.folder / 'stop').exists():
-                self.computer.look()
-                here = self.owner.here()
-                card = self.places['card']
-                if here and card:
-                    at = time.monotonic()
-                    card.end(self.owner.holder())
-                    self.say(f'{card.job.name} 讓出顯示卡，用了 {time.monotonic() - at:.1f} 秒')
-                    self.leave('card')
-                for place, child in self.places.items():
-                    if child and child.over():
-                        self.finish(place, child)
-                        look = 0
-                    elif child and (child.job.folder / 'stopped.json').is_file():
-                        child.end(self.owner.holder())
-                        self.say(f'{child.job.name} 已停止')
-                        self.leave(place)
-                if time.monotonic() >= look:
-                    look = time.monotonic() + 1
-                    if not self.fill() and not self.stay:
+                try:
+                    if not self.step():
                         break
+                    self.once('step', None)
+                except Exception as exc:  # Whatever it is, the jobs that can run must go on.
+                    self.once('step', f'這一步沒有做成，會再試：{reason(exc)}')
                 time.sleep(.15)
             self.say('佇列裡沒有要做的工作了' if not (self.queue.folder / 'stop').exists() else '已停止')
         finally:
             for child in filter(None, self.places.values()):
                 child.end(self.owner.holder())
             for name in ('stop', 'running.json', 'now'):
-                (self.queue.folder / name).unlink(missing_ok=True)
+                with contextlib.suppress(OSError):
+                    gone(self.queue.folder / name)
+
+    def step(self):
+        """One look at everything. False when nothing is left to do."""
+        self.computer.look()
+        here, card = self.owner.here(), self.places['card']
+        if here and card:
+            at = time.monotonic()
+            try:
+                card.end(self.owner.holder())
+            finally:
+                self.leave('card')
+            self.say(f'{card.job.name} 讓出顯示卡，用了 {time.monotonic() - at:.1f} 秒')
+        for place, child in self.places.items():
+            if child and child.over():
+                try:
+                    self.finish(place, child)
+                except Exception as exc:
+                    self.later(child.job.name, exc, child.job)
+                self.leave(place)
+                self.look = 0
+            elif child and (child.job.folder / 'stopped.json').is_file():
+                try:
+                    child.end(self.owner.holder())
+                finally:
+                    self.leave(place)
+                self.say(f'{child.job.name} 已停止')
+        if time.monotonic() < self.look:
+            return True
+        self.look = time.monotonic() + 1
+        if self.unsaid:
+            self.note()
+        return self.fill() or self.stay
 
     def leave(self, place):
         self.places[place] = None
         self.note()
 
+    def later(self, name, exc, job=None):
+        """One job must not end the line for all the others. It is looked at again a moment later, as when an engine is missing. job: when list should say why."""
+        why = reason(exc)
+        self.again[name] = time.monotonic() + self.settings['look_again']
+        with contextlib.suppress(OSError):
+            if job and (job.folder / 'plan.toml').is_file():
+                put_json(job.folder / 'waits.json', {'why': why, 'at': time.time()})
+        if self.said.get(name) != why:
+            self.said[name] = why
+            self.say(f'{name} 等一下再試：{why}')
+
+    def result(self, job):
+        """Make what a person reads. What is wrong with it must not end the line."""
+        items = changed(job.folder / 'items')
+        try:
+            with contextlib.suppress(PlanError, Trouble, OSError):
+                job = self.queue.job(job.name)  # With the plan as it is now, when it can be read.
+            measure_look.build(job)
+            self.built[job.name] = items
+        except Exception as exc:
+            self.later(job.name, exc)
+
+    def results(self, names):
+        """The results that are missing, because a job was ended between its last item and its result. Not while a job has the card: a large sheet takes seconds, and whoever comes would wait for it."""
+        for name in names if not self.places['card'] else ():
+            with contextlib.suppress(PlanError, Trouble, OSError):
+                job = self.queue.job(name)
+                if state(job, None)[0] == 'done' and job.due() and self.built.get(name) != changed(job.folder / 'items') and self.again.get(name, 0) <= time.monotonic():
+                    self.result(job)
+
+    def renew(self):
+        """The settings as they are now. While somebody changes the file, the last good ones count."""
+        try:
+            self.settings, wrong = self.queue.settings(begin=False), None
+        except Trouble as exc:
+            wrong = f'{exc}先用原來的設定。'
+        self.once('settings', wrong)
+
     def fill(self):
         """Give the free places to the first jobs that can run. False when nothing is left to wait for."""
-        self.settings = self.queue.settings()
-        busy = {c.job.name for c in self.places.values() if c}
-        calm, room, left = self.owner.calm(), self.computer.room(self.settings), bool(busy)
-        for name in self.queue.names():
+        self.renew()
+        busy, names = {c.job.name for c in self.places.values() if c}, self.queue.names()
+        self.results(names)
+        calm, room, left, heard = self.owner.calm(), self.computer.room(self.settings), bool(busy), {}
+        for name in names:
             if name in busy:
                 continue
+            job = None
             try:
                 job = self.queue.job(name)
                 if state(job, None)[0] in ('done', 'stopped'):
@@ -339,17 +459,17 @@ class Line:
                 place = 'card' if 'card' in job.plan['needs'] else 'processor'
                 if self.places[place] or not (calm if place == 'card' else room) or self.again.get(name, 0) > time.monotonic():
                     continue
-                if why := lacks(job, self.settings):
+                if why := lacks(job, self.settings, heard):
                     self.wait(job, why)
                     continue
-            except (PlanError, Trouble, OSError) as exc:  # Somebody changed the plan by hand.
-                put_json(self.queue.jobs / name / 'stopped.json', {'why': str(exc)})
-                self.say(f'{name} 放到一旁：{exc}')
+                unchecked = (job.folder / 'unchecked').is_file()
+                if unchecked:
+                    shutil.rmtree(job.folder / 'check', ignore_errors=True)
+                self.places[place] = Child(self.queue, job, self.settings, small=unchecked)
+            except Exception as exc:  # Somebody changes the plan by hand, or another program holds a file. The other jobs go on, and this one as soon as that is over.
+                left = left or name not in self.said  # Perhaps the plan is just being saved, so it looks at least twice.
+                self.later(name, exc, job)
                 continue
-            unchecked = (job.folder / 'unchecked').is_file()
-            if unchecked:
-                shutil.rmtree(job.folder / 'check', ignore_errors=True)
-            self.places[place] = Child(self.queue, job, self.settings, small=unchecked)
             busy.add(name)
             self.said.pop(name, None)
             self.say(f'{name} {"先試最小的一項" if unchecked else "開始"}（{"／".join(map(str, job.count()[:2]))} 已完成）')
@@ -369,19 +489,25 @@ class Line:
 
     def finish(self, place, child):
         """The process of a job has ended by itself."""
-        job, code = self.queue.job(child.job.name), child.process.returncode
-        child.family.end()
-        if code == WAITS:
-            why = (get_json(child.job.at / 'waits.json') or {}).get('why', '')
+        child.tidy()
+        job, code = child.job, child.process.returncode  # As it was when it began. Meanwhile somebody may have changed the plan.
+        if not (job.folder / 'plan.toml').is_file():
+            self.say(f'{job.name} 的資料夾不見了，所以不再做它。')
+        elif code == WAITS:
+            why = (get_json(job.at / 'waits.json') or {}).get('why', '')
             self.wait(job, why, 3 * self.settings['look_again'])
         elif child.small:
-            if problem := verdict(child):
+            problem, turn = verdict(child), self.checks.pop(job.name, 0) + 1
+            if not problem:
+                gone(job.folder / 'unchecked')
+            elif turn < job.plan['tries'] and not offline.wanted(job.at / 'wanted.txt'):  # It may pass, so it gets a few tries like any other item.
+                self.checks[job.name] = turn
+                self.wait(job, f'最小的一項沒有做成，會再試。{problem}')
+            else:
                 put_json(job.folder / 'stopped.json', {'why': problem})
                 self.say(f'{job.name} 沒有通過檢查，放到一旁：{problem}')
-            else:
-                (job.folder / 'unchecked').unlink(missing_ok=True)
         elif code == 0:
-            measure_look.build(job)
+            self.result(job)
             done, all_, failed = job.count()
             self.say(f'{job.name} 完成 {done}／{all_}，失敗 {failed}')
         else:  # It fell over, so the item that it was at has one try less.
@@ -393,7 +519,6 @@ class Line:
                 self.wait(job, why)
             give_back(job, self.settings)
             self.say(job.name, why)
-        self.leave(place)
 
 
 def verdict(child):
@@ -434,7 +559,7 @@ def tried(queue, job, wait):
                 raise late if card else Trouble(f'最小的一項過了 {wait:.0f} 秒還沒做完。請在 [run] 寫 check，用小一點的指令檢查。')
         finally:
             if child.over():
-                child.family.end()
+                child.tidy()
             else:
                 child.end(owner.holder())
     if child.process.returncode == WAITS:
@@ -442,6 +567,30 @@ def tried(queue, job, wait):
     if problem := verdict(child):
         raise Trouble(problem)
     return get_json(job.folder / 'checked.json')
+
+
+MADE = {'result', 'check', 'out', 'log.txt', 'wanted.txt', 'unchecked', *(f'{n}.json' for n in ('about', 'checked', 'read', 'cleared', 'stopped', 'waits', 'now'))}
+
+
+def fresh(source):
+    """Which files copytree leaves out. In the folder of a job these are the ones that the tool wrote, because a job that is repeated measures everything anew. What a person put there stays, also under the same names."""
+    job = (source / 'about.json').is_file()
+
+    def leave_out(folder, names):
+        made = MADE if Path(folder) == source else ()
+        return [n for n in names if n in ('__pycache__', '.git') or job and (n in made or re.fullmatch(r'(?:write|draw|judge|run)\..+\.\d+\.(?:json|png|txt)|\..+\.[0-9a-f]{32}\.new', n))]
+    return leave_out
+
+
+def move(folder, to):
+    to.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if not to.exists():
+            return patiently(os.replace, folder, to)
+    except PermissionError:
+        if not to.exists():
+            raise Trouble(f'別的程式正開著 {folder} 裡的檔案，所以搬不動。關掉它再試一次。') from None
+    raise Trouble(f'剛剛有另一個指令加了叫 {to.name} 的工作。用 --as 換一個名稱。')
 
 
 def add(queue, source, name=None, later=False, accept=True, wait=900):
@@ -454,9 +603,13 @@ def add(queue, source, name=None, later=False, accept=True, wait=900):
     if accept and (queue.jobs / name).exists():
         raise Trouble(f'已經有叫 {name} 的工作。用 --as 換一個名稱。')
     Job(source)  # A mistake in the plan is told before anything is copied.
+    for old in (queue.folder / 'trials').glob('*'):  # Of commands that were killed.
+        if old.name.isdecimal() and not process_key(int(old.name)):
+            shutil.rmtree(old, ignore_errors=True)
     trial = queue.folder / 'trials' / str(os.getpid()) / name
+    shutil.rmtree(trial.parent, ignore_errors=True)
     try:
-        shutil.copytree(source, trial, ignore=shutil.ignore_patterns('__pycache__', '.git'))
+        shutil.copytree(source, trial, ignore=fresh(source))
         put_json(trial / 'about.json', {'repo': str(ROOT), 'from': str(source), 'added': time.time()})
         job = Job(trial)
         job.engines(queue.settings())  # Refuses the ports of the daily workbench.
@@ -465,8 +618,7 @@ def add(queue, source, name=None, later=False, accept=True, wait=900):
         if accept:
             if later:
                 (trial / 'unchecked').touch()
-            queue.jobs.mkdir(parents=True, exist_ok=True)
-            os.replace(trial, queue.jobs / name)
+            move(trial, queue.jobs / name)
             queue.change(lambda line: [n for n in line if n != name] + [name])
         return name, got, job
     finally:
@@ -488,7 +640,11 @@ def left(job):
 
 
 def listing(queue):
-    settings, running, out, unread = queue.settings(), queue.running(), [], []
+    settings, running, out, unread = DEFAULTS, queue.running(), [], []
+    try:
+        settings = queue.settings()
+    except Trouble as exc:
+        out.append(f'{exc}' + ('go 先用原來的設定。' if running else ''))
     out.append(f'佇列在 {queue.folder}。' + (f'go 正在執行（PID {running["pid"]}，{time.strftime("%m-%d %H:%M", time.localtime(running["since"]))} 開始）。' if running else 'go 沒有在執行，用 go --away 開始。'))
     if running and running.get('gives_way'):
         out.append(f'有人在用顯示卡，或剛用完。顯示卡的工作先讓開，安靜 {settings["quiet_seconds"] / 60:g} 分鐘後接著做。')
@@ -496,8 +652,8 @@ def listing(queue):
     for n, name in enumerate(names, 1):
         try:
             job = queue.job(name)
-        except PlanError as exc:
-            out.append(f'{n:>3}. {name}　計畫讀不懂：{exc}')
+        except (PlanError, Trouble, OSError) as exc:
+            out.append(f'{n:>3}. {name}　現在不能做：{exc}')
             continue
         (word, more), (done, all_, failed) = state(job, running), job.count()
         said = {'runs': '正在做', 'done': '完成', 'stopped': '放在一旁', 'waits': '等待中', 'line': '排隊中'}[word]
@@ -566,7 +722,7 @@ def main(args=None):
     for flag in ('--away', '--now', '--stay'):
         one.add_argument(flag, action='store_true')
     commands.add_parser('list')
-    for name in ('up', 'down', 'again', 'clear', 'stop', 'look'):
+    for name in ('up', 'down', 'again', 'drop', 'clear', 'stop', 'look'):
         one = commands.add_parser(name)
         one.add_argument('job', nargs='?' if name == 'stop' else None)
         if name == 'look':
@@ -577,7 +733,9 @@ def main(args=None):
         return act(queue, said)
     except (Trouble, PlanError) as exc:
         print(exc)
-        return 1
+    except PermissionError as exc:
+        print(f'{reason(exc)}。關掉它再試一次。')
+    return 1
 
 
 def act(queue, said):
@@ -607,10 +765,10 @@ def act(queue, said):
     elif said.command == 'list':
         print(listing(queue))
     elif said.command in ('up', 'down'):
-        queue.job(said.job)
+        name = queue.job(said.job).name
 
         def moved(line):
-            at = line.index(said.job)
+            at = line.index(name)
             to = max(0, min(len(line) - 1, at + (-1 if said.command == 'up' else 1)))
             line.insert(to, line.pop(at))
             return line
@@ -638,6 +796,16 @@ def act(queue, said):
         for name in ('stopped.json', 'waits.json', *(['read.json'] if tried_again else [])):
             (job.folder / name).unlink(missing_ok=True)
         print(f'{said.job} 回到佇列' + (f'，{len(tried_again)} 個失敗的項目會再試。' if tried_again else '。'))
+    elif said.command == 'drop':
+        folder = (queue.jobs / said.job).resolve()  # Also one whose plan cannot be read any more.
+        if folder.parent != queue.jobs.resolve() or not folder.is_dir():
+            raise Trouble(f'沒有叫 {said.job} 的工作。用 list 看有哪些。')
+        if folder.name in (queue.running() or {}).get('jobs', []):
+            raise Trouble(f'{folder.name} 正在做。先執行 stop {folder.name}。')
+        to = queue.folder / 'dropped' / f'{folder.name}-{time.strftime("%m%d-%H%M%S")}'
+        move(folder, to)
+        queue.change(lambda line: line)
+        print(f'{folder.name} 不在佇列裡了。檔案都還在 {to}，不需要時可以自己刪。')
     elif said.command == 'look':
         job = queue.job(said.job)
         done, all_, _ = job.count()

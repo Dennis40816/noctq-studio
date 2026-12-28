@@ -5,7 +5,7 @@ POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_re
 code. leaves ends it too, with the first question after that many pictures were collected. trip lets the picture with this number
 from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
 finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
-refuses to describe its nodes. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut.
+refuses to describe its nodes. late is how many seconds it takes to tell what is in its line. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut.
 It answers with "loaded_at", a list of [when, the files of the models that a graph had to load]. loading is how many seconds that takes.
 """
 import asyncio
@@ -58,7 +58,7 @@ def real_film(wish):
     return data.getvalue()
 
 
-state = {'film': 'I cannot help with that.', 'plan': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'real_film': False, 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
+state = {'film': 'I cannot help with that.', 'plan': 'I cannot help with that.', 'dummy': 'I cannot help with that.', 'real_film': False, 'steps_delay': .01, 'mode': 'ok', 'history_errors': 0, 'lose_reply': False, 'trip': 0, 'leaves': 0, 'no_info': False, 'late': 0, 'shaped': False, 'writer': '', 'pointer': '', 'verdicts': '1｜對', 'instead': '', 'people': 1, 'asked': [], 'loaded_at': [], 'loading': 0, 'texts': '{"texts": []}',
          'loras': ['mine-600.safetensors', 'other.safetensors', 'chatrlabs-omni-turbo-8step-fp32.safetensors', 'notes.txt'],
          'seen': '{"points": [{"want": "主體", "seen": "橢圓", "verdict": "yes"}]}'}
 running, pending, history, sockets = {}, [], {}, {}
@@ -291,7 +291,7 @@ async def prompt(request):
                                                                     'details': f"unet_name: '{name}' not in []"}]}}}, status=400)
     counts['prompt'] += 1
     pid = body.get('prompt_id') or str(uuid.uuid4())
-    pending.append([counts['prompt'], pid, body['prompt'], {**body.get('extra_data', {}), 'client_id': body.get('client_id')}])
+    pending.append([counts['prompt'], pid, body['prompt'], {**body.get('extra_data', {}), 'client_id': body.get('client_id'), 'create_time': int(time.time() * 1000)}])
     if state['lose_reply']:
         state['lose_reply'] = False
         request.transport.abort()
@@ -299,6 +299,7 @@ async def prompt(request):
 
 
 async def queue(request):
+    await asyncio.sleep(state['late'])
     return web.json_response({'queue_running': [*running.values(), *([[0, 'somebody else']] if state.get('others') else [])], 'queue_pending': pending})
 
 

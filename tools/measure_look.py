@@ -31,7 +31,8 @@ def numbers(job):
     plan, signs = job.plan, letters(job)
     rows = [(item, job.record(item)) for item in job.items()]
     done = [(i, r) for i, r in rows if r and not r.get('failed')]
-    right = {(i['case'], i['way'], i['seed']): r['right'] for i, r in done if i['stage'] == 'judge'}
+    expected = {case: [answer for _, answer in said.get('questions', [])] for case, said in plan['cases'].items()}  # By the plan of now. Somebody may have corrected it after the model looked.
+    right = {(i['case'], i['way'], i['seed']): [a == b for a, b in zip(r['answers'], expected[i['case']])] for i, r in done if i['stage'] == 'judge' and len(r['answers']) == len(expected[i['case']])}
     ways = {}
     for way, said in plan['ways'].items():
         own, mine = [(i, r) for i, r in done if i['way'] == way], {k: v for k, v in right.items() if k[1] == way}
@@ -52,6 +53,7 @@ def numbers(job):
     questions = [{'case': case, 'question': q, 'expected': want, 'right': {way: [sum(got), len(got)] for way in plan['ways'] if (got := [v[n] for (c, w, _), v in right.items() if (c, w) == (case, way)])}}
                  for case, said in plan['cases'].items() if right for n, (q, want) in enumerate(said['questions'])]
     return {'job': job.name, 'question': plan['question'], 'plan': job.digest(), 'made': round(time.time()), 'seeds': plan['seeds'], 'items': len(rows), 'done': len([r for _, r in rows if r]),
+            'changed': [i['id'] for i, r in rows if r and r.get('made') not in (None, job.made(i))],
             'failed': [{**{k: i[k] for k in ('stage', 'case', 'way', 'seed')}, 'tries': r.get('tries', 0), 'why': r['failed']} for i, r in rows if r and r.get('failed')], 'ways': ways, 'questions': questions,
             'runs': [{'case': i['case'], 'way': i['way'], 'seed': i['seed'], 'seconds': r['seconds'], 'numbers': r.get('numbers', {})} for i, r in done if i['stage'] == 'run']}
 
@@ -62,12 +64,13 @@ def wide(text):
 
 def columns(rows):
     """Rows of cells as lines whose columns stand below each other, also with Chinese in them."""
+    rows = [[' '.join(cell.split()) for cell in row] for row in rows]  # A question may have line breaks.
     widths = [max(wide(r[n]) for r in rows) for n in range(len(rows[0]))]
     return [('  '.join(cell + ' ' * (width - wide(cell)) for cell, width in zip(row, widths))).rstrip() for row in rows]
 
 
 def told(s):
-    return '–' if not s else f'{s["median"]:g}（{s["low"]:g}–{s["high"]:g}）' if s['n'] > 1 else f'{s["median"]:g}'
+    return '–' if not s else f'{s["median"]:.15g}（{s["low"]:.15g}–{s["high"]:.15g}）' if s['n'] > 1 else f'{s["median"]:.15g}'
 
 
 def table(job, got):
@@ -109,7 +112,9 @@ def table(job, got):
     if got['runs']:
         names = sorted({n for r in got['runs'] for n in r['numbers']})
         out += ['', '每一次執行：', *('  ' + line for line in columns([['題目', '做法', '種子', '秒', *names], *(
-            [r['case'], by[r['way']], str(r['seed']), f'{r["seconds"]:g}', *(f'{r["numbers"][n]:g}' if n in r['numbers'] else '–' for n in names)] for r in got['runs'])]))]
+            [r['case'], by[r['way']], str(r['seed']), f'{r["seconds"]:g}', *(f'{r["numbers"][n]:.15g}' if n in r['numbers'] else '–' for n in names)] for r in got['runs'])]))]
+    if got['changed']:
+        out += ['', f'注意：有 {len(got["changed"])} 項是用別的設定做的，因為計畫後來改過。要全部重做，請用 add 加一個新的工作。']
     if got['failed']:
         out += ['', '失敗的項目寫在 failed.txt。']
     if many:
@@ -164,9 +169,10 @@ def sheets(job):
                     try:
                         with Image.open(path) as image:
                             images.append((label, ImageOps.contain(image.convert('RGB'), (cell, cell))))
-                    except (OSError, AttributeError):
+                    except (OSError, AttributeError, SyntaxError, ValueError):  # Pillow has all of these for a broken picture.
                         images.append((label, None))
-                lines.append((f'{case}・{said.get("title") or said.get("words", "")}・種子 {seed}', images, max([i.height for _, i in images if i] or [60])))
+                caption = ' '.join(f'{case}・{said.get("title") or said.get("words", "")}'.split())  # Words may have line breaks, and the caption is one line.
+                lines.append((f'{caption[:300]}・種子 {seed}', images, max([i.height for _, i in images if i] or [60])))
             page = Image.new('RGB', ((cell + 8) * (len(ways) + given) + 8, sum(h + 66 for *_, h in lines) + 8), '#1b1b1c')
             pen, y = ImageDraw.Draw(page), 6
             for text, images, high in lines:

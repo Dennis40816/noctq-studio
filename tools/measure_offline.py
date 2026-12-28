@@ -5,8 +5,10 @@
 What it covers: every connection, message and question for a name that Python makes, also in asyncio, and the same in each Python program that this one starts
 with subprocess. Other programs, such as curl, git or node, get proxy variables that lead to a proxy which refuses everything. The wanted address is written down in both cases.
 
-What it does not cover: a program that is not Python and ignores the proxy variables, a Python started through a batch file, a shell or multiprocessing, a library in C that
-opens its own connection, and an engine that ran before, such as ComfyUI or Ollama. It is a guard against mistakes, not a wall. The network of the computer itself is never touched."""
+What it does not cover: a program that is not Python and ignores the proxy variables. A Python that is started through a batch file, a shell, the launcher py, multiprocessing or os.spawnv,
+or that reads its program from the keyboard (python -). A library in C that opens its own connection. An engine that ran before, such as ComfyUI or Ollama.
+It is a guard against mistakes, not a wall. The network of the computer itself is never touched."""
+import ctypes
 import importlib.util
 import json
 import os
@@ -35,11 +37,17 @@ def note(address):
 
 def wanted(path):
     """The addresses that were asked for, each once."""
+    found = []
     try:
-        with open(path, encoding='utf-8') as file:
-            return list(dict.fromkeys(json.loads(line) for line in file if line.strip()))
-    except (OSError, ValueError):
-        return []
+        with open(path, encoding='utf-8', errors='replace') as file:
+            for line in file:
+                try:
+                    found.append(json.loads(line))
+                except ValueError:  # The program was ended in the middle of this line.
+                    pass
+    except OSError:
+        pass
+    return list(dict.fromkeys(found))
 
 
 def allow(address):
@@ -70,19 +78,33 @@ def watch(event, args):
         allow(args[0])
 
 
-def guarded(command):
-    """The same command for a Python program, started through this file. Everything else stays as it is."""
-    if not isinstance(command, (list, tuple)) or not command:
+def split(line):
+    """The words of a command line, as Windows gives them to a program."""
+    count, words = ctypes.c_int(), ctypes.WinDLL('shell32').CommandLineToArgvW
+    words.argtypes, words.restype = (ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_int)), ctypes.POINTER(ctypes.c_wchar_p)
+    found = words(line, ctypes.byref(count))
+    return [found[n] for n in range(count.value)] if found else []
+
+
+def guarded(command, program=None):
+    """The same command for a Python program, started through this file. Everything else stays as it is. program: what really runs, when the first word is only a name."""
+    parts = split(command) if isinstance(command, str) and command.strip() and sys.platform == 'win32' else command
+    if not isinstance(parts, (list, tuple)) or not parts:
         return command
-    parts = [os.fsdecode(p) for p in command]
-    if not re.fullmatch(r'python(?:w|[\d.]+)?(?:\.exe)?', os.path.basename(parts[0]), re.I):
+    parts = [os.fsdecode(p) for p in parts]
+    if not re.fullmatch(r'python(?:w|[\d.]+)?(?:\.exe)?', os.path.basename(os.fsdecode(program or parts[0])), re.I):
         return command
     n = 1
     while n < len(parts) and parts[n].startswith('-') and parts[n] not in ('-c', '-m'):
         flag = parts[n]
-        if flag == '-' or flag.startswith('--') or flag[1] in 'Vh?' or flag[1] not in 'XW' and flag[-1] in 'cm':
-            return command  # A program from the keyboard, a question for the version, or flags in one word.
-        n += 2 if flag in ('-X', '-W') else 1
+        if flag == '-' or flag.startswith('--') or flag[1] in 'Vh?':
+            return command  # A program from the keyboard, or a question for the version.
+        at = next((i for i, letter in enumerate(flag) if i and letter in 'cmXW'), None)  # These take a value: the rest of the word, or the next one.
+        if at and flag[at] in 'cm':  # -Bc in one word
+            parts[n:n + 1] = [*([flag[:at]] if at > 1 else []), '-' + flag[at], *([flag[at + 1:]] if flag[at + 1:] else [])]
+            n += at > 1
+            break
+        n += 2 if at and not flag[at + 1:] else 1
     if n >= len(parts) or os.path.normcase(os.path.abspath(parts[n])) == os.path.normcase(FILE):
         return command
     return [*parts[:n], FILE, *parts[n:]]
@@ -128,7 +150,9 @@ def install():
     first = subprocess.Popen.__init__
 
     def begin(self, args, *more, **options):
-        first(self, guarded(args), *more, **options)
+        if not (isinstance(args, str) and options.get('shell')):  # Such a line belongs to the shell.
+            args = guarded(args, options.get('executable') or (more[1] if len(more) > 1 else None))
+        first(self, args, *more, **options)
     subprocess.Popen.__init__ = begin
     if sys.platform == 'win32':  # asyncio connects through a function of Windows there, and nobody is told.
         from asyncio.windows_events import IocpProactor

@@ -1,6 +1,7 @@
 """A job of tools/measure.py: its plan file, its items and what was stored of them. No engine is needed to read any of it.
 
 The folder of a job holds plan.toml and what the plan names, and beside them what the tool writes: items/ (one JSON for each finished item), pictures/, logs/, tries/, result/ and a few small notes."""
+import contextlib
 import hashlib
 import json
 import os
@@ -25,13 +26,36 @@ KEYS = {
     'way': {'title', 'write', 'draw', 'run'},
     'case': {'title', 'group', 'words', 'pictures', 'questions', 'write', 'draw', 'run'},
 }
+FORMS = (  # What the value of a field has to be, whichever table it stands in.
+    (str, '文字，前後加引號', {'question', 'title', 'group', 'words', 'model', 'system', 'ask', 'prompt', 'preset', 'aspect', 'sampler', 'schedule', 'negative', 'lora', 'folder'}),
+    ((int, float), '數字', {'tokens', 'temperature', 'steps', 'cfg', 'strength', 'side', 'look', 'minutes'}),
+    (bool, 'true 或 false', {'fresh', 'traditional', 'turbo', 'soft', 'tile', 'alpha', 'hold'}),
+    (dict, '一個表格', {'extra', 'env', 'numbers', 'lead', 'engines', 'cases', 'ways'}),
+    (list, '一串，前後加 [ ]', {'seeds', 'pictures', 'questions', 'size', 'command', 'check'}),
+)
 # The engines of a plan or of settings.json, by the names that noctq.example.json has for them.
 ENGINES = {'comfy_url', 'comfy_dir', 'comfy_output', 'comfy_input', 'ollama_url', 'ollama_exe', 'ollama_models', 'ollama_autostart', 'basalt_url', 'basalt_exe', 'basalt_models', 'basalt_options',
            'models', 'helper_clip', 'turbo_lora', 'gpu_admission_mib'}
+patience = 20  # How often it tries to change a file that another program holds, about four seconds. The process of go takes less, because somebody may wait for the card meanwhile.
 
 
 class PlanError(ValueError):
     """What is wrong with a plan, in words for the person who wrote it."""
+
+
+def patiently(do, *what, **how):
+    """Another program may be reading the file in this moment, such as an editor, a backup or a virus scanner. Then Windows does not let it be replaced, moved or deleted."""
+    for turn in range(patience):
+        try:
+            return do(*what, **how)
+        except PermissionError:
+            if turn == patience - 1:
+                raise
+            time.sleep(.02 * (turn + 1))
+
+
+def gone(path):
+    patiently(path.unlink, missing_ok=True)
 
 
 def put(path, data):
@@ -42,13 +66,11 @@ def put(path, data):
         file.write(data if isinstance(data, bytes) else data.encode())
         file.flush()
         os.fsync(file.fileno())
-    for turn in range(20):
-        try:
-            return os.replace(fresh, path)
-        except PermissionError:  # Somebody reads the old one.
-            if turn == 19:
-                raise
-            time.sleep(.02 * (turn + 1))
+    try:
+        patiently(os.replace, fresh, path)
+    except PermissionError:
+        fresh.unlink(missing_ok=True)
+        raise
 
 
 def put_json(path, value):
@@ -58,7 +80,7 @@ def put_json(path, value):
 def get_json(path, default=None):
     """What is broken counts as not there."""
     try:
-        return json.loads(Path(path).read_text('utf-8'))
+        return json.loads(Path(path).read_text('utf-8-sig'))
     except (OSError, ValueError):
         return default
 
@@ -77,10 +99,18 @@ def filled(text, words):
     return re.sub(r'\{(\w+)\}', lambda m: str(words[m[1]]) if m[1] in words else m[0], text)
 
 
-def closed(url):
-    """The port of an address when it is one of the daily workbench."""
-    port = re.search(r':(\d+)/?$', str(url))
-    return port and int(port[1]) in CLOSED
+def port_of(url):
+    """The port of an address, also when a path follows it, or None."""
+    port = re.match(r'\s*(?:\w+://)?[^/?#]*:(\d+)', str(url))
+    return int(port[1]) if port else None
+
+
+def changed(path):
+    """When something was last written there, or 0."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
 
 
 class Job:
@@ -89,6 +119,7 @@ class Job:
         self.folder, self.small = Path(folder), small
         self.name = self.folder.name
         self.at = self.folder / 'check' if small else self.folder
+        self._counted = (), (0, 0, 0)
         self.plan = self.read()
 
     # --- the plan --------------------------------------------------------
@@ -106,13 +137,16 @@ class Job:
                 raise PlanError(f'{where} 要是一個表格。')
             if strange := set(table) - KEYS[kind]:
                 raise PlanError(f'{where} 有不認得的欄位：{", ".join(sorted(strange))}。可用的有：{", ".join(sorted(KEYS[kind]))}。')
+            for form, said, names in FORMS:
+                if wrong := [k for k in table if k in names and (not isinstance(table[k], form) or form is not bool and isinstance(table[k], bool))]:
+                    raise PlanError(f'{where} 的 {", ".join(wrong)} 要寫成{said}。')
         known(plan, 'plan', 'plan.toml')
         for key in ('question', 'needs', 'stages'):
             if not plan.get(key):
                 raise PlanError(f'plan.toml 少了 {key}。')
         plan['needs'] = [plan['needs']] if isinstance(plan['needs'], str) else plan['needs']
         for key, allowed in (('needs', NEEDS), ('stages', STAGES)):
-            if not isinstance(plan[key], list) or not set(plan[key]) <= set(allowed):
+            if not isinstance(plan[key], list) or any(v not in allowed for v in plan[key]):
                 raise PlanError(f'{key} 只能是：{", ".join(allowed)}。')
         plan['stages'] = [s for s in STAGES if s in plan['stages']]
         plan.setdefault('seeds', [1])
@@ -133,7 +167,7 @@ class Job:
                     raise PlanError(f'{group}.{name}：名稱只用英文字母、數字、- 和 _。')
                 known(said, kind, f'{group}.{name}')
                 for stage in set(said) & set(STAGES):
-                    if said[stage] is not False:
+                    if said[stage] is not False or (kind, stage) != ('way', 'write'):  # Only a way without words of its own has something else to draw.
                         known(said[stage], stage, f'{group}.{name}.{stage}')
         for stage in STAGES:
             known(plan.setdefault(stage, {}), stage, stage)
@@ -152,14 +186,16 @@ class Job:
                 raise PlanError('judge 看的是 draw 畫的圖，所以 stages 也要有 draw。')
             for name, case in plan['cases'].items():
                 asked = case.get('questions')
-                if not asked or any(not isinstance(q, list) or len(q) != 2 or q[1] not in ('yes', 'no') for q in asked):
+                if not asked or any(not isinstance(q, list) or len(q) != 2 or not isinstance(q[0], str) or q[1] not in ('yes', 'no') for q in asked):
                     raise PlanError(f'cases.{name} 的 questions 要寫成 [["Is the ball blue?", "yes"], …]。')
         for name, case in plan['cases'].items():
             if not case.get('words') and {'write', 'draw'} & set(plan['stages']):
                 raise PlanError(f'cases.{name} 少了 words。')
             for picture in case.get('pictures', []):
                 self.inside(picture)
-        for item in self.items():
+        if not (items := self.items()):
+            raise PlanError('這份計畫沒有要做的項目。')
+        for item in items:
             said = self.said(item)
             if item['stage'] in ('write', 'judge') and not said.get('model'):
                 raise PlanError(f'{item["stage"]} 少了 model。')
@@ -174,11 +210,15 @@ class Job:
                     fits = False
                 if not fits:
                     raise PlanError(f'run.numbers.{name} 要是有一對括號的正規表示式，例如 \'(\\d+) tests in\'。')
+            if item['stage'] == 'draw' and 'size' in said and (len(said['size']) != 2 or any(type(v) is not int or v < 1 for v in said['size'])):
+                raise PlanError('draw 的 size 要寫成 [寬, 高]，例如 [1024, 768]。')
+            if item['stage'] == 'draw' and 'lead' in said and (not isinstance(said['lead'].get('prompt'), str) or type(said['lead'].get('steps')) is not int):
+                raise PlanError('draw 的 lead 要寫成 {prompt = "文字", steps = 數字}。')
             if item['stage'] == 'draw' and said.get('strength') is not None and not said.get('lora'):
                 raise PlanError('draw 有 strength，但沒有 lora。')
 
     def inside(self, name):
-        path = (self.folder / name).resolve()
+        path = (self.folder / str(name)).resolve()
         if not path.is_relative_to(self.folder.resolve()) or not path.is_file():
             raise PlanError(f'找不到 {name}。檔案要放在 plan.toml 的資料夾裡。')
         return path
@@ -237,17 +277,34 @@ class Job:
         """The record of an earlier stage for the same case, way and seed."""
         return self.record({**item, 'stage': stage, 'id': f'{stage}.{item["case"]}.{item["way"]}.{item["seed"]}'})
 
+    def made(self, item):
+        """A mark of all that the plan says about this item, so that look can tell when it was changed in the middle. The expected answers are not in it, because they are compared later."""
+        case, said = self.plan['cases'][item['case']], self.said(item)
+        with contextlib.suppress(PlanError):
+            said = {k: self.text(v) if isinstance(v, str) and v.startswith('@') else v for k, v in said.items()}
+        about = [said, case.get('words'), case.get('pictures'), [q for q, _ in case['questions']] if item['stage'] == 'judge' else None]
+        return hashlib.sha256(json.dumps(about, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+
     def keep(self, item, **record):
-        put_json(self.file(item), {**item, **record})
-        self.tries(item).unlink(missing_ok=True)
+        put_json(self.file(item), {**item, 'made': self.made(item), **record})
+        gone(self.tries(item))
 
     def missing(self):
         return next((i for i in self.items() if self.record(i) is None), None)
 
     def count(self):
-        """(finished, all, failed)"""
-        got = [self.record(i) for i in self.items()]
-        return sum(g is not None for g in got), len(got), sum(bool(g and g.get('failed')) for g in got)
+        """(finished, all, failed). The line asks for all of its jobs every second, so this reads the items again only when something was added or taken away.
+        The clock of the files makes small steps. What changed a moment ago may change once more in the same step, so that is read again too."""
+        stamp = tuple(map(changed, (self.at / 'items', self.at / 'pictures', self.folder / 'cleared.json')))
+        if self._counted[0] != stamp or max(stamp) > time.time_ns() - 2 * 10 ** 9:
+            got = [self.record(i) for i in self.items()]
+            self._counted = stamp, (sum(g is not None for g in got), len(got), sum(bool(g and g.get('failed')) for g in got))
+        return self._counted[1]
+
+    def due(self):
+        """Whether items were stored after the result was made."""
+        made = changed(self.folder / 'result/table.txt')
+        return not made or made < changed(self.at / 'items')
 
     def tries(self, item):
         return self.at / 'tries' / f'{item["id"]}.json'
@@ -283,7 +340,7 @@ class Job:
         """The addresses and files of the engines: those of the plan, or else those of settings.json."""
         out = merged({k: v for k, v in settings.items() if k in ENGINES}, self.plan.get('engines'))
         for key in ('comfy_url', 'ollama_url', 'basalt_url'):
-            if closed(out.get(key, '')):
+            if port_of(out.get(key, '')) in CLOSED:
                 raise PlanError(f'{key} 是正式版的埠（{out[key]}）。量測工具不連那裡，請換成測試用的引擎。')
         return out
 

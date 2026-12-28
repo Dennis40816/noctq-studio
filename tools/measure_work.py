@@ -4,10 +4,12 @@ tools/measure.py starts it and ends it at any moment, so every finished item is 
 It ends with 0 when no item is missing, and with WAITS when an engine, a model or the room on the card is not there. waits.json then says what it waits for."""
 import asyncio
 import contextlib
+import http.client
 import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -16,11 +18,13 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent / 'tests')]
 import measure_offline as offline  # noqa: E402
-from measure_plan import ROOT, Job, PlanError, filled, get_json, put, put_json  # noqa: E402
+import programs  # noqa: E402
+from measure_plan import ROOT, Job, PlanError, filled, get_json, gone, port_of, put, put_json  # noqa: E402
 
 WAITS = 75
+HANGS = 300  # Seconds. What goes wrong only after such a time says more about the engine than about the item.
 STAYS = 60  # Seconds that a model stays for the next item. Whoever else asks for the card ends that at once.
 JUDGE = ('You look at one picture and answer questions about it. Judge only what the picture shows, not what would be usual. Many answers are no. '
          'Count one by one before you answer a question about a number. Output JSON only.')
@@ -40,19 +44,26 @@ def answers(url, seconds=2):
     """What a program of this computer says there, or None."""
     try:
         with plain(url, timeout=seconds) as reply:
-            return json.loads(reply.read() or b'{}')
-    except (OSError, ValueError):
+            said = json.loads(reply.read() or b'{}')
+            return said if isinstance(said, dict) else None
+    except (OSError, ValueError, http.client.HTTPException):  # The last one: the answer breaks off, or the program there is something else.
         return None
 
 
-def lacks(job, settings):
-    """What the job needs and does not find, in words, or None. It loads nothing, so it may be asked often."""
+def lacks(job, settings, heard=None):
+    """What the job needs and does not find, in words, or None. It loads nothing, so it may be asked often. heard: what the engines have just said to the jobs before this one."""
+    heard = {} if heard is None else heard
+
+    def ask(url):
+        if url not in heard:
+            heard[url] = answers(url)
+        return heard[url]
     use, names = job.engines(settings), job.models(settings)
     for kind in sorted(job.kinds(settings)):
         if kind == 'comfy':
             if missing := [k for k in ('comfy_url', 'comfy_output', 'comfy_input') if not use.get(k)]:
                 return f'settings.json 還沒有寫 {", ".join(missing)}'
-            if answers(use['comfy_url'] + '/queue') is None:
+            if ask(use['comfy_url'] + '/queue') is None:
                 return f'ComfyUI 沒有回答（{use["comfy_url"]}）'
         elif kind == 'basalt':
             if not Path(use.get('basalt_exe') or '-').is_file():
@@ -64,7 +75,7 @@ def lacks(job, settings):
                 if not files[name].is_file():
                     return f'找不到模型檔 {files[name].name}'
         elif not (use.get('ollama_autostart') and Path(use.get('ollama_exe') or '-').is_file()):
-            if not use.get('ollama_url') or (there := answers(use['ollama_url'] + '/api/tags')) is None:
+            if not use.get('ollama_url') or (there := ask(use['ollama_url'] + '/api/tags')) is None:
                 return f'Ollama 沒有回答（{use.get("ollama_url") or "settings.json 還沒有寫 ollama_url"}）'
             have = {m.get('name') for m in there.get('models', [])}
             for name in (n.partition(':')[2] for n in names if n.startswith('ollama:')):
@@ -73,19 +84,19 @@ def lacks(job, settings):
     return None
 
 
-def port_of(url):
-    return int(url.rstrip('/').rpartition(':')[2])
-
-
 def settle(job, settings, queue):
     """The settings with which the program of the workbench runs in here. Those of the workbench itself are never read."""
     use = job.engines(settings)
-    data = queue / ('engine-check' if job.small else 'engine')
+    data = job.at / 'engine' if job.small else queue / 'engine'  # Several checks may run at the same time, and beside the line.
     data.mkdir(parents=True, exist_ok=True)
     comfy, ollama = (use.get(key) or f'http://127.0.0.1:{port}' for key, port in (('comfy_url', 18299), ('ollama_url', 18298)))
     port = port_of(use.get('basalt_url') or ':18247')
-    if job.small:  # A job may run beside a check. Two Basalts with one folder and one port would end each other.
-        port = next(p for p in range(port + 1, 65536) if p not in {port_of(comfy), port_of(ollama), settings['board_port'], *offline.CLOSED})
+    taken = {port_of(comfy), port_of(ollama), settings['board_port'], *offline.CLOSED}
+    while job.small:  # Two Basalts with one folder and one port would end each other.
+        with socket.create_server(('127.0.0.1', 0)) as free:
+            port = free.getsockname()[1]
+        if port not in taken:
+            break
     said = {'environment': settings['environment'], 'data_dir': str(data), 'board_port': settings['board_port'], 'ollama_autostart': False, 'other_ollama_url': '', 'tailscale_exe': str(data / 'none.exe'),
             'gpu_lease_dir': settings['gpu_lease_dir'], 'vision_models': {n.partition(':')[2]: '' for n in job.models(settings) if n.startswith('ollama:')},
             **{k: v for k, v in use.items() if v not in ('', None)},
@@ -104,6 +115,7 @@ def settle(job, settings, queue):
 class Worker:
     def __init__(self, job, settings, queue):
         self.job, self.settings, self.queue, self.card, self.more = job, settings, queue, False, {}
+        self.env = dict(os.environ)  # For the commands, before settle() names a file that is gone a moment later.
 
     def engines(self):
         """Load what talks to them, for the first item that needs it. A job that only runs commands never does."""
@@ -178,7 +190,7 @@ class Worker:
     def draw(self, item, turn):
         self.engines()
         import noctq_sizes as sizes
-        from noctq_comfy import api, clear_staged, finished, upload
+        from noctq_comfy import api, clear_staged, finished, staged_name, upload
         from noctq_config import CONFIG
         from noctq_gpu import image_slot
         from noctq_graph import NEGATIVE, edit_graph, text_graph, trained
@@ -198,15 +210,17 @@ class Worker:
         how = {'seed': seed, 'prefix': 'Measure_' + uid, **{k: bool(said.get(k)) for k in ('tile', 'alpha')}}
         size, side, lead = said.get('size'), said.get('side'), said.get('lead')
         if small:
+            shaped(job, sizes)
             sampling['steps'], size, side = min(2, sampling['steps']), None if names else [512, 512], 512
         pictures = [as_png(job.inside(name), sizes.STAGE_EDGE) for name in names]
-        put_json(job.at / 'now.json', {**item, 'at': time.time(), 'uid': uid})
+        slots = [n if n < 3 else n + 2 for n in range(1, len(pictures) + 1)]
+        put_json(job.at / 'now.json', {**item, 'at': time.time(), 'uid': uid, 'staged': [staged_name(uid, n) for n in slots]})
         try:
             with image_slot(api, uses=drawing(said if said.get('lora') else None)):
                 if pictures:
                     shapes = [shape for _, shape in pictures]
                     side = side or sizes.edit_side(preset, shapes)
-                    graph = edit_graph(prompt, uploads=[upload(data, uid, n if n < 3 else n + 2) for n, (data, _) in enumerate(pictures, 1)], encoded=[sizes.encoded_size(s, side) for s in shapes],
+                    graph = edit_graph(prompt, uploads=[upload(data, uid, n) for n, (data, _) in zip(slots, pictures)], encoded=[sizes.encoded_size(s, side) for s in shapes],
                                        side=side, negative=said.get('negative', ''), canvas=tuple(size) if size else None,
                                        lead=(filled(lead['prompt'], words), max(1, min(lead['steps'], sampling['steps'] - 1))) if lead else None, **how, **sampling)
                 else:
@@ -239,8 +253,7 @@ class Worker:
                                             png=smaller(self.job.picture(item), look), look=look,
                                             schema={'type': 'object', 'additionalProperties': False, 'required': keys, 'properties': {k: WORD for k in keys}}))
         told = json.loads(answer)
-        got = [str(told[k]).lower() for k in keys]
-        return {'answers': got, 'right': [a == want for a, (_, want) in zip(got, asked)], 'model': said['model'], **took}
+        return {'answers': [str(told[k]).lower() for k in keys], 'model': said['model'], **took}  # Whether they are right, look finds out by the plan of that moment.
 
     def run(self, item, turn):
         job, said = self.job, self.job.said(item)
@@ -249,12 +262,10 @@ class Worker:
         words = {'python': sys.executable, 'repo': get_json(job.folder / 'about.json', {}).get('repo') or str(ROOT), 'job': str(job.folder), 'out': str(job.at / 'out'),
                  'words': job.plan['cases'][item['case']].get('words', ''), **{k: item[k] for k in ('case', 'way', 'seed')}}
         command = [filled(w, words) for w in (job.small and said.get('check') or said['command'])]
-        env = {**os.environ, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1', **{k: filled(str(v), words) for k, v in said.get('env', {}).items()}}
+        env = {**self.env, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1', **{k: filled(str(v), words) for k, v in said.get('env', {}).items()}}
         log, minutes = job.at / 'logs' / f'{item["id"]}.txt', said.get('minutes')
         with contextlib.ExitStack() as held:
             if 'browser' in job.plan['needs']:
-                sys.path.insert(0, str(ROOT / 'tests'))
-                import programs
                 held.enter_context(programs.place())
                 env['NOCTQ_TEST_PLACED'] = '1'
             if said.get('hold'):
@@ -263,14 +274,19 @@ class Worker:
                 from noctq_gpu import IMAGE_WAIT, LEASE, admit_gpu
                 held.enter_context(LEASE.hold('vision', wait=IMAGE_WAIT, uses={'model': job.name, 'use': '測試'}))
                 admit_gpu(api, needed=False)
-            at = time.monotonic()
+            at, family = time.monotonic(), programs.Together()
             with open(log, 'wb') as file:
+                process = subprocess.Popen(command, cwd=filled(said.get('folder', '{job}'), words), env=env, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 try:
-                    code = subprocess.run(command, cwd=filled(said.get('folder', '{job}'), words), env=env, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, timeout=minutes and minutes * 60,
-                                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).returncode
+                    family.add(process)
+                    code = process.wait(minutes and minutes * 60)
+                    seconds = time.monotonic() - at
                 except subprocess.TimeoutExpired:
                     raise RuntimeError(f'超過 {minutes} 分鐘，已經停止。') from None
-            seconds = time.monotonic() - at
+                finally:  # With everything that it started, or the next try would run beside it.
+                    process.kill()
+                    family.end()
+                    process.wait()
         text = log.read_text('utf-8', 'replace')
         if code:
             raise RuntimeError(f'結束代碼 {code}\n' + '\n'.join(text.strip().splitlines()[-12:]))
@@ -293,6 +309,7 @@ class Worker:
         job = self.job
         while item := job.missing():
             put_json(job.at / 'now.json', {**item, 'at': time.time()})
+            at = time.monotonic()
             try:
                 record = getattr(self, item['stage'])(item, job.turns(item))
             except Pointless as exc:
@@ -301,13 +318,33 @@ class Worker:
             except Exception as exc:
                 if wait := self.later(exc):
                     raise Waits(wait) from exc
-                why = f'{type(exc).__name__}: {exc}' if type(exc) is not RuntimeError else str(exc)
+                minutes = (time.monotonic() - at) / 60
+                why = str(exc) if type(exc) is RuntimeError and str(exc) else f'{type(exc).__name__}: {str(exc) or f"沒有說原因，過了 {minutes:.1f} 分鐘"}'
                 again = job.failed(item, why)
                 say(item['id'], '沒有做成，再試一次：' if again else '沒有做成：', why.splitlines()[0][:200])
+                if item['stage'] != 'run' and minutes * 60 > HANGS:  # The jobs behind this one may use the card better meanwhile.
+                    raise Waits(f'{item["id"]} 過了 {minutes:.0f} 分鐘才失敗，引擎可能停住了') from exc
             else:
                 job.keep(item, **record, at=round(time.time()))
                 say(item['id'], f'{record["seconds"]:.1f} 秒')
-        (job.at / 'now.json').unlink(missing_ok=True)
+        gone(job.at / 'now.json')
+
+
+def shaped(job, sizes):
+    """The picture of a check has a small size of its own. So this works out what every real one will have, or a wrong word for it would first be found in the night."""
+    for item in Job(job.folder).items():
+        if item['stage'] != 'draw':
+            continue
+        said, edit = job.said(item), job.plan['cases'][item['case']].get('pictures')
+        preset, aspect = said.get('preset', 'draft'), said.get('aspect', '1:1')
+        try:
+            (sizes.edit_sampling if edit else sizes.text_sampling)(preset)
+            if not edit and not said.get('size'):
+                sizes.text_size(preset, aspect)
+        except KeyError as exc:
+            raise RuntimeError(f'{item["id"]} 的 preset 或 aspect 沒有 {exc} 這一種。') from None
+        except ValueError as exc:
+            raise RuntimeError(f'{item["id"]} 的 aspect 不能用：{exc}') from None
 
 
 def as_png(path, edge):
