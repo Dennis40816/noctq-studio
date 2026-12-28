@@ -1,4 +1,4 @@
-# Shared by Start-NoctQ.ps1 and Start-Test.ps1.
+# Shared by Start-NoctQ.ps1, Restart-NoctQ.ps1 and Start-Test.ps1.
 
 # Keep the last three logs as NAME.1 (newest) to NAME.3, so a restart does not erase the reason for it.
 function Backup-Log([string]$Path){
@@ -33,10 +33,19 @@ function Enter-Turn([int]$Port){
   return $turn
 }
 
+# Who listens on a port, as an object with its OwningProcess, or nothing. Get-NetTCPConnection says the same, but with 1300 connections on the computer it took 2 seconds each time, and a restart asks more than ten times.
+# The word for the state is another one in each language of Windows. The address of the other side is not: only somebody who listens has none.
+function Get-Listener([int]$Port){
+  foreach($line in (netstat.exe -ano)){
+    $part=$line.Trim() -split '\s+'
+    if($part.Count -ge 5 -and $part[1].EndsWith(":$Port") -and $part[2] -in '0.0.0.0:0','[::]:0'){return [pscustomobject]@{OwningProcess=[int]$part[-1]}}
+  }
+}
+
 # A service that is closing holds its port for a moment. Returns whether the port became free.
 function Wait-PortFree([int]$Port,[int]$Seconds=20){
   $until=(Get-Date).AddSeconds($Seconds)
-  while(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue){
+  while(Get-Listener $Port){
     if((Get-Date) -ge $until){return $false}
     Start-Sleep -Milliseconds 250
   }

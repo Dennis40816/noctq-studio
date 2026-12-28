@@ -2,6 +2,7 @@
 # Only processes of this folder are stopped, and the Ollama and the Basalt that it started. A style that learns goes on meanwhile. -Force restarts even while a job is running. -Stop leaves all of them stopped, which frees their memory.
 param([switch]$Force,[switch]$Stop)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Service-Tools.ps1')
 $settings=Join-Path $PSScriptRoot 'noctq.local.json'
 if(-not (Test-Path -LiteralPath $settings)){throw 'First run: use Setup-NoctQ.ps1 -Write to create noctq.local.json.'}
 $private=Join-Path $PSScriptRoot 'python_embeded\python.exe'
@@ -33,9 +34,6 @@ function Test-Busy([string]$Board,[switch]$All){
   $name=try{(Invoke-RestMethod "$Board/api/training" -TimeoutSec 5).running}catch{$null}
   $run=if($name){try{(Invoke-RestMethod "$Board/api/training/$([uri]::EscapeDataString($name))" -TimeoutSec 5).run}catch{$null}}
   return $run.phase -ne 'train'
-}
-function Get-Listener([int]$Port){
-  Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
 # Check everything before the first stop, so that a refusal leaves both services as they were.
