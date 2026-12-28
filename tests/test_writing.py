@@ -756,6 +756,18 @@ class Writing(unittest.TestCase):
         self.assertEqual([said(r['id'])[0] for r in rows], ['只交給補寫', '沒有用到', '只交給補寫'])
         self.assertTrue(any(s.get('edited') for s in self.record(rows[1]['id']) if s['kind'] == 'words'), 'the record still says that he changed them')
 
+    def test_a_base_that_comes_as_a_file_can_still_say_which_finished_picture_it_is(self):
+        change, sheet, base = {'prompt': '把船改成紅色', 'expand': True, 'helper': FAST}, name(), name()
+        jid = self.env.submit(**change, upload=png(picture()), copy_of=base, sheet=sheet)
+        self.env.wait(jid)
+        self.assertEqual([v['base'] for v in self.words(sheet)], [base], 'the words that it wrote for itself are for that picture')
+        again = self.env.submit(**change, reference_from=jid, sheet=name())
+        self.env.wait(again)
+        self.assertEqual([self.env.job(id)['options'].get('copy_of') for id in (jid, again)], [base, base])
+        other = self.env.submit(**change, upload=png(picture()), copy_of=['x'], sheet=(sheet := name()))
+        self.env.wait(other)
+        self.assertEqual((self.env.job(other)['options'].get('copy_of'), 'base' in self.words(sheet)[0]), (None, False), 'a photo of his own is none')
+
     def test_a_set_that_waits_says_the_same_about_what_must_not_appear(self):
         """Its words are written while it stands in the line. What is true of the first one is not told of the others."""
         change = {'prompt': '把船改成紅色', 'upload': png(picture())}

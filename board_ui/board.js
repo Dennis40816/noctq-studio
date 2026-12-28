@@ -75,7 +75,8 @@ function candidateNotice(){
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.nextSibling;if(name.data!==' '+said){name.data=' '+said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
+ const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear, words that a model wrote are written again, see goes() in paper.js.
+ const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(anew?'你改過的張照你的字畫，其他張重寫。':noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
 quantity.oninput=()=>{noctqPlan.tap('count');touchDrawing();setButton();taskSteps.changed();planAhead();}; // More pictures take longer.
@@ -1540,7 +1541,7 @@ async function restore(j,images=0){
   studio.goFor(a?'change':'new'); // Into the box of its own kind.
   const before=snapshotDraft(),styled=!a&&(splitStyle(j.options?.composed)||splitStyle(j.prompt));
   restoreController=null;epoch++;
-  intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;slots[0].of=j.options?.previous;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';}
+  intent='edit';adoptedStyle='';clearRefs();if(a){setSlot(0,a);slots[0].look=j.options?.kept?j.options.style:j.options?.wears??null;slots[0].of=j.options?.previous??j.options?.copy_of;}if(b)setSlot(1,b);if(m){regionFile=m;el('regionReach').checked=!j.options.region_exact;el('regionClear').hidden=false;el('regionStatus').textContent='已帶回歷史遮罩，尚未送出。';}
   const look=j.options?.style_only&&!j.options.expanded&&j.options.style_details||'';
   const given=j.options?.style_only&&j.options.version?'':j.options?.given; // These words of his were the first of several pictures. Those of a look come back in the card when they are a version.
   prompt.value=given?given:look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
@@ -3658,7 +3659,7 @@ async function takeNext(text,{name='',id='',of='',family='',chat=false,here=fals
  if(job){intent='edit';pin=null;setBase(job,true);studio.show(job);}
  else if(file){
   // The job that brought this picture still has it, so the new one stays in its group. That needs a job without a second picture or an area.
-  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;if(of==='reference')slots[0].of=from?.options?.previous;layAside();
+  const from=data.jobs.find(j=>j.id===id);previous=pin=null;intent='edit';setSlot(0,file);slots[0].look=null;if(of==='reference')slots[0].of=from?.options?.previous??from?.options?.copy_of;layAside();
   if(from&&!from.reference2_url&&!from.options?.region_mask)reuse={id,slots:[...slots],region:null};
  }else if(here){if(!studio.making()&&studio.onWall())studio.toBase();}else if(!change&&!chat)intent='edit';
  const wish=Object.fromEntries(set),news=usesText(),{done,missed}=takeSettings(set),field=fields[news?0:1];
@@ -3706,11 +3707,12 @@ const sentPictures=()=>artNow()?.text&&usesText()&&!backdropNow()?artPictures():
 // encode: what becomes of a picture. Whoever only asks for the words sends a mark in its place.
 async function draftBody(text,drawn=true,encode=bytes){
  await looksReady;
- const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[];
+ const mode=intent,mask=regionFile,again=reusable(),look=artNow(),seed=testSeed.value,ready=isLook(),examples=drawn?sentPictures():[],copy=slots[0]?.of;
  if(usesText()&&isOwn(aspectNow())&&!ownNow())throw Error(ownRange());
  const body=await makeImageBody({text,mode,style:adoptedStyle,quality:preset.value,extend:extendTo(),backdrop:backdropNow(),ratio:again?'':aspectNow(),source:again?null:previous?.id,files:again?[]:slots.map(s=>s?.file)},encode);
  if(again)body.reference_from=again;
  else if(mask&&mode==='edit'){body.region_mask=await encode(mask);if(mask.pose)body.pose=await encode(mask.pose);}
+ if(body.upload&&copy)body.copy_of=copy; // Which finished picture the file is, see baseNow() in paper.js.
  if(mask&&mode==='edit')body.region_exact=!el('regionReach').checked;
  if(look?.gaps)body.style_gaps=true;
  if(look?.text)body.style={name:look.name,text:look.text,...lookWays(look)};
