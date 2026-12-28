@@ -585,9 +585,9 @@ function createTalk(){
   if(!log.querySelector('.talk-start'))binOpen=false; // What was deleted is out of sight again the next time.
   const start=make('div','talk-start'),hello=make('div','talk-hello');
   hello.append(make('h3','','想問什麼？'),make('p','','可以貼圖片給它看，也可以請它寫提示詞，直接拿來畫。'),make('p','quiet',!here()?'對話先存在這個瀏覽器。':moving.length?'正在把這個瀏覽器的對話存到電腦，還有 '+moving.length+' 段。':'對話存在這台電腦上，手機和電腦看得到同樣的內容。'));start.append(hello);
-  const lost=make('section','talk-bin'),show=on=>{binOpen=on;lost.hidden=!on;back.replaceChildren();setIcon(back,(on?'收起':'看')+'刪掉的對話（'+bin.length+' 段）','M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2');back.setAttribute('aria-expanded',on);},back=btn('',()=>{show(!binOpen);if(binOpen)lost.scrollIntoView({block:'nearest'});},'icon bin-open');
+  const lost=make('section','talk-bin'),show=on=>{binOpen=on;lost.hidden=!on;binButton.replaceChildren();setIcon(binButton,(on?'收起':'看')+'刪掉的對話（'+bin.length+' 段）','M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2');binButton.setAttribute('aria-expanded',on);},binButton=btn('',()=>{show(!binOpen);if(binOpen)lost.scrollIntoView({block:'nearest'});},'icon bin-open');
   if(past.length||bin.length){
-   const list=make('section'),titles=pastTitles(past);const head=make('header','talk-head'),free=past.filter(talk=>!answered(talk));head.append(make('h4','',past.length?'先前的對話':'沒有先前的對話'));if(bin.length)head.append(back);list.append(head);
+   const list=make('section'),titles=pastTitles(past);const head=make('header','talk-head'),free=past.filter(talk=>!answered(talk));head.append(make('h4','',past.length?'先前的對話':'沒有先前的對話'));if(bin.length)head.append(binButton);list.append(head);
    if(free.length>1)head.append(setIcon(btn('',()=>clearAll(free,past.length-free.length),'icon'),'清空所有對話','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'));
    for(const [i,talk] of past.entries()){
     const row=make('div','talk-row'),open=make('button','talk-past'),going=answered(talk),first=talk.turns[0],head=heads.get(talk.id),pic=head?head.picture?.folder?null:head.picture:first.cast?.[first.now]??Object.values(first.cast??{}).at(-1),date=new Date(when(talk)).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
