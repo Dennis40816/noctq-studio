@@ -7256,7 +7256,7 @@ let trainingLook=()=>{},trainingAdds=()=>false;let trainingRuns=async()=>''; // 
   const px=(node,...names)=>names.reduce((sum,name)=>sum+parseFloat(getComputedStyle(node)[name]),0),gap=px(grid,'columnGap'),line=px(grid,'rowGap')-gap,side=px(dialog,'paddingLeft','paddingRight'),edge=2*parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s2'));
   let best;
   for(let i=0;i<2;i++){ // What stands below a picture may take another line once its width is known.
-   const foot=line+Math.max(0,...[...grid.children].map(c=>c.offsetHeight-c.querySelector('.batch-thumb').offsetHeight));
+   const foot=line+1+Math.max(0,...[...grid.children].map(c=>c.offsetHeight-c.querySelector('.batch-thumb').offsetHeight));
    const room=railed?[grid.clientWidth-px(grid,'paddingLeft','paddingRight'),grid.clientHeight-px(grid,'paddingTop','paddingBottom')]:[innerWidth-edge-side,innerHeight-edge-(dialog.offsetHeight-grid.offsetHeight)];
    best=fourFit(n,shape,...room,gap,0,foot);
    if(!railed)dialog.style.width=Math.max(best.width+side,Math.min(560,innerWidth-edge))+'px';grid.style.gridTemplateColumns='repeat('+best.cols+','+best.w+'px)';

@@ -147,6 +147,7 @@ html:not(.motion-off) #previewLit{transition:opacity .2s}
  .railed #previewMates,.railed #previewTurn{display:none!important} /* The list shows both. */
  .railed :is(.batch-steps,.batch-grid){padding-bottom:var(--side)}
  .railed .batch-grid{flex:1;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));column-gap:var(--s2);row-gap:var(--s4)}
+ .railed .batch-places{flex-wrap:wrap}
  .railed .batch-line{align-self:stretch;min-width:0;margin-bottom:var(--side)}
  .railed .vstep.now,.railed .vstep.now:hover{background:var(--press)}
  .by-keys button.vstep:not(.now):hover{background:none} /* The mouse lies there, and nobody points with it. */
