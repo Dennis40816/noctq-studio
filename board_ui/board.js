@@ -1608,7 +1608,7 @@ const trashOne=(id,next)=>e=>{if(!samePress(e))void archiveNow([id],true,next);}
 function archiveIcon(job,permanent=false,next){
  const action=permanent?()=>openPurge('selected',[job.id]):trashOne(job.id,next);
  const control=btn('',action,'button inline-icon archive-row');
- return setIcon(control,permanent?'永久刪除此筆記錄':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
+ return setIcon(control,permanent?'永久刪除':'移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5');
 }
 // A place that stands for a whole group takes all of it along, except the favourites. Where there are only favourites, it asks first.
 async function trashFamily(id,control,next=null,place=''){
@@ -2970,9 +2970,10 @@ function openPurge(mode,items=selected){
  if(dlg.open)return;
  const remove=data.owned_png_purge===true;
  pendingPurge={mode,ids:mode==='all'?undefined:ids,revision:data.trash_revision,confirm:true,delete_owned_png:remove};
- el('purgeText').textContent=remove?'刪除記錄後不能復原。只有確定沒被其他記錄用到的成品圖才會一起刪掉。參考圖和遮罩會留著。想重畫，請先還原並下載回放封裝。':'只刪除工作台記錄，保留圖片。';
- el('purgeConfirm').textContent=remove?'永久刪除記錄與成品':'永久刪除記錄';
- el('purgeTitle').textContent=mode==='all'?'清空垃圾桶：'+count+' 筆':count===1?'永久刪除這筆記錄':'永久刪除所選 '+count+' 筆';
+ el('purgeTitle').textContent='永久刪除'+(mode==='all'?'垃圾桶裡的 '+count+' 張圖':count===1?'這張圖':'這 '+count+' 張圖')+'？';
+ // What he put in as a base or a reference stays in every case, also when no other picture uses it.
+ el('purgeText').textContent=remove?'不能復原。參考圖和別張還在用的檔案會留著。':'只刪除工作台記錄，保留圖片。';
+ el('purgeConfirm').textContent='永久刪除';
  dlg.returnValue='cancel';dlg.showModal();
 }
 el('purgeAll').onclick=()=>openPurge('all');

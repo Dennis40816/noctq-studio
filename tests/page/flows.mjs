@@ -3474,7 +3474,7 @@ const flows = {
     await p.until(`document.querySelectorAll('#jobs .job').length===1`);
     await tidy('trash'); await phones('trash');
     await p.click('#purgeAll');
-    await p.until(`document.querySelector('#purgeDialog').open`);
+    await p.until(`document.querySelector('#purgeDialog').open`); assert.equal(await p.run(text('#purgeTitle')), '永久刪除垃圾桶裡的 1 張圖？');
     await tidy('purge');
     await p.click('#purgeConfirm');
     await p.until(`!data.trash_count`, 'the trash is empty');
