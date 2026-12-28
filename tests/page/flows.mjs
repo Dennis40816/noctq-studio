@@ -3833,6 +3833,9 @@ const flows = {
       await p.run(`document.querySelector('#talkClose')?.click()`); await sleep(200);
       const ends = await p.run(`(()=>{const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;width:150px;z-index:99';const s=nameEnds(document.createElement('span'),${JSON.stringify(b)});box.append(s);document.body.append(box);const r=s.lastChild.getBoundingClientRect(),out=[s.textContent,r.right<=150.5,r.width>20,s.lastChild.textContent];box.remove();return out;})()`);
       assert.deepEqual(ends, [b, true, true, b.slice(-8)]);
+      // A wide letter counts twice. However little room a folder has, the end of its name stays whole and one sign stands for all that is missing.
+      const chips = await p.run(`[150,90].map(room=>{const box=document.createElement('div');box.style.cssText='position:fixed;top:0;left:0;z-index:99;display:flex;width:'+room+'px';const s=document.createElement('span');s.className='folder-name';box.append(nameEnds(s,'秋天的湖邊與紅葉和雪山那一批圖'));document.body.append(box);const out=[s.lastChild.textContent,s.lastChild.scrollWidth<=s.lastChild.clientWidth,[...s.children].filter(e=>getComputedStyle(e).textOverflow==='ellipsis'&&e.scrollWidth>e.clientWidth).length];box.remove();return out;})`);
+      assert.deepEqual(chips, Array(2).fill([w < 380 ? '批圖' : '那一批圖', true, 1]), 'a long Chinese name at ' + w);
     }
   },
   async number() {

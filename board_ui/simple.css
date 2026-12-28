@@ -455,7 +455,7 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 #artFields label,#recipeFields label{min-width:0;grid-template-columns:minmax(0,1fr)}
 #artLoraPick{min-width:0;max-width:100%;flex:1 1 200px}
 #artLora{flex:1 1 0;overflow:hidden;text-overflow:ellipsis}
-.ends>bdi:last-child{max-width:60%;overflow:hidden;text-overflow:ellipsis;direction:rtl}
+.ends>bdi:last-child{max-width:100%;overflow:hidden;direction:rtl} /* Only its beginning gets shorter, so there is one sign for what is missing. */
 @media(max-width:380px){
  #isleFoot{display:grid;grid-template-columns:minmax(0,1fr) auto}
  #isleFoot>.i-act:has(+.i-act+.i-act){grid-column:1/-1}
