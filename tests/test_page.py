@@ -194,6 +194,8 @@ class PageTest(unittest.TestCase):
                 more = {'basalt': True}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
                 more = {'ollama': True, 'basalt': True}
+            if name == 'once':
+                more = {'ollama': True, 'helper_clip': ''}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name in ('steps', 'advised') else '',
@@ -274,6 +276,7 @@ for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listme
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_groupsize', lambda self: self.flow('groupsize'))
+setattr(PageTest, 'test_once', lambda self: self.flow('once'))
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
 setattr(PageTest, 'test_filmback', lambda self: self.flow('filmback'))
 setattr(PageTest, 'test_filmlate', lambda self: self.flow('filmlate'))

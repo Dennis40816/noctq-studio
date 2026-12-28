@@ -1037,6 +1037,7 @@ const flows = {
     await p.click('#newPicture'); await control({steps_delay: .5}); await p.click('#setOpen'); await p.click('#countMenu [data-count="2"]'); await p.run('openSet(false)'); await send('兩艘小船'); await p.until(`document.querySelectorAll('#canvasSet .cell').length===2&&${shown('#canvasEdit')}`, 'two are drawn'); assert.equal(await p.run(says), '再寫一句'); assert.deepEqual(await p.run(OVERLAPS), []); await look('series');
     await p.click('#canvasEdit'); await p.until(`studio.home()&&document.activeElement===prompt&&prompt.value===''`); await control({steps_delay: .01}); await p.until(finished(8));
   },
+  async once() { const {once} = await import('./called.mjs'); await once({p, control, ollama, shown, text, make, HOME}); },
   async leaveout() {
     // An edit has words of its own for what is not to be seen. Only the writer reads them, so every picture of it gets written words, and the page says so.
     const chips = `[...document.querySelectorAll('#oddThings .chip')].map(e=>e.textContent)`, line = text('#avoidOpen'), see = id => `document.querySelector('${id}').checkVisibility()`, look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(200); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `leaveout-${name}.png`)); } };
@@ -1063,7 +1064,7 @@ const flows = {
     // A diagnosis proposes a set of settings. One press takes all of them with the words, a press before that leaves one out, and one press gives everything back.
     const model = values => control(values, ollama).then(r => r.json()), look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `advised-${name}.png`)); } }, calm = async where => assert.deepEqual([...await p.run(OVERLAPS), ...await p.run(SMALL)], [], where);
     const open = `document.querySelector('#diagnoseDialog').open`, card = `document.querySelector('.turn:last-child .next-step')`, chips = `[...${card}.querySelectorAll('.next-set button')].map(b=>b.textContent+(b.getAttribute('aria-pressed')==='true'?'':' off'))`;
-    const now = `[prompt.value,editSteps,quantity.value,testSeed.value,wantedAvoid,writesDetails(),wantedPreset]`, ask = async words => {
+    const now = `[prompt.value,editSteps,quantity.value,testSeed.value,avoidNow(),writesDetails(),wantedPreset]`, ask = async words => {
       await p.run(`document.querySelector('#talk').hidden||document.querySelector('#talkClose').click();studio.make(false);studio.show(data.jobs.at(-1))`); await viewCurrent(); await model({answer: '主要原因：太含糊。\n\n```\n' + words + '\n```', pace: 0});
       await previewAction('previewDiagnose'); await p.until(open); await p.click('#diagnoseGo'); await p.until(`!${open}&&${text('#talkSend')}==='送出'&&!!${card}`, 'the card'); await p.run(`${card}.scrollIntoView({block:'center'})`); await sleep(200); };
     await p.phone(412, 836); await p.go(HOME); await make('桌上的檯燈'); const before = await p.run(now);
@@ -1084,11 +1085,11 @@ const flows = {
     await p.run(`takeNext('把檯燈打開',{id:data.jobs.at(-1).id,of:'result',name:'第 1 張'})`); await p.until(`!studio.home()&&prompt.value==='把檯燈打開'`); await p.type('#prompt', '把檯燈打開，桌上多一本書'); await p.click('#undoArchive'); await p.until(`studio.home()&&/在改圖的輸入框按「重做」就會回來/.test(${told})`);
     await p.run(`studio.show(data.jobs.at(-1))`); await p.click('#canvasEdit'); await p.until(again); await p.click('#promptBack'); await p.until(`prompt.value==='把檯燈打開，桌上多一本書'`);
     // The words that are to be left out change as a whole, or go away.
-    await p.run(`asPrevious(data.jobs.at(-1));wantedAvoid='貓';renderNegative()`); await ask('底圖：第 1 張\n不要出現：杯子\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`wantedAvoid==='杯子'`);
-    await ask('底圖：第 1 張\n設定：補寫 開\n不要出現：無\n把檯燈關掉'); assert.deepEqual(await p.run(chips), ['補寫 開', '不要出現：清空']); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈關掉'`); assert.deepEqual(await p.run(`[wantedAvoid,writesDetails()]`), ['', true]);
+    await p.run(`asPrevious(data.jobs.at(-1));wantedAvoid='貓';renderNegative()`); await ask('底圖：第 1 張\n不要出現：杯子\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`avoidNow()==='杯子'`); assert.equal(await p.run('wantedAvoid'), '貓', 'his own word rests as long as this sentence is there'); assert.match(await p.run(text('#toastText')), /設定改了：不要出現：杯子。「不要出現」只用這次。$/); await p.click('#promptClear'); assert.equal(await p.run('avoidNow()'), '貓', 'and then it is there again');
+    await ask('底圖：第 1 張\n設定：補寫 開\n不要出現：無\n把檯燈關掉'); assert.deepEqual(await p.run(chips), ['補寫 開', '不要出現：清空']); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈關掉'`); assert.deepEqual(await p.run(`[avoidNow(),wantedAvoid,writesDetails()]`), ['', '貓', true]);
     // A new picture: its shape too, and the usual words to leave out stay in front.
     await ask('底圖：無\n設定：步數 加速，形狀 1:1，畫質 較快\n不要出現：招牌\n一條老街'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='一條老街'`);
-    assert.deepEqual(await p.run(`[wantedAspect,pickedSteps(),wantedNegative.startsWith(negativePrompt.trim()),wantedNegative.endsWith('招牌')]`), ['1:1', 'turbo', true, true]);
+    assert.deepEqual(await p.run(`[wantedAspect,pickedSteps(),negativeNow().startsWith(negativePrompt.trim()),negativeNow().endsWith('招牌'),wantedNegative]`), ['1:1', 'turbo', true, true, null]);
     for (const [w, h] of [[360, 640], [320, 568], [844, 390]]) { await p.phone(w, h); await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、補寫 關\n不要出現：杯子、文字、招牌、電線桿、路邊停著的腳踏車\n把檯燈打開'); await calm(`the card at ${w}x${h}`); await look(`card-${w}`); }
   },
   async choosing() {

@@ -239,12 +239,6 @@ function promptParts(text){
  const rest=bare(kept.map((line,at)=>(at?glue.get(at)??'\n':'')+line).join('').replace(/\n{3,}/g,'\n\n').replace(/^(?:\s*(?:[-*_]\s?){3,}\n)+|(?:\n\s*(?:[-*_]\s?){3,})+\s*$/g,'').trim()).replace(/^[\s*_【]*(?:正面|正向|positive)[\s*_】]*[:：][\s*_]*/i,''),seen=new Set(); // Nor the line that stood between both.
  return {text:isLabel(rest)?'':rest,avoid:out.filter(w=>!seen.has(w.toLowerCase())&&seen.add(w.toLowerCase()))};
 }
-// The field of a new picture. now: what stands there, null for the usual words. The usual ones that are still there stay, and nothing is there twice. add: his own stay too, else the new ones take their place.
-function leftOut(now,usual,words,add=false){
- const parts=text=>text.split(/[,，、;；\n]/).map(w=>w.trim()).filter(Boolean),low=w=>w.toLowerCase(),mine=now??usual,known=new Set(parts(usual).map(low)),there=new Set(parts(mine).map(low));
- const base=add?mine.trim():[...known].every(w=>there.has(w))?usual:parts(mine).filter(w=>known.has(low(w))).join('，'),had=new Set(parts(base).map(low));
- const all=[base,...words.filter(w=>!had.has(low(w)))].filter(Boolean).join('，');return all===usual?null:all;
-}
 // Of a diagnosis: a block with nothing else in it is the prompt itself.
 const avoidOf=text=>{const parts=promptParts(text);return parts.text?parts:{text};};
 // A block that has only exclusions, by its own words, its name, or the line right above it. Gives them, or null.

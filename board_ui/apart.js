@@ -7,7 +7,7 @@ const noctqApart=(()=>{
  const keyOf=d=>ownPhoto(d.slots[0])?d.slots[0]:d.previous?.id??d.wants?.id??null;
  const worth=d=>!!(d.text.trim()||d.region||d.regionWaits||d.size||d.backdrop||ownPhoto(d.slots[0])&&!noctqChain.keep(d.slots[0])?.size);
  try{for(const d of JSON.parse(localStorage.getItem(KEY))??[])if(typeof d?.wants==='string'&&typeof d.text==='string')kept.set(d.wants,{...d,wants:{id:d.wants,since:0},slots:[null,null],previous:null,pin:null,region:null,says:'',reach:true,intent:'edit',adoptedStyle:'',back:null,revision:0});}catch{}
- function save(){try{localStorage.setItem(KEY,JSON.stringify([...kept].filter(([key,d])=>typeof key==='string'&&d.text.trim()).map(([wants,d])=>({wants,text:d.text,written:d.written,size:d.size,backdrop:d.backdrop,row:d.row}))));}catch{}}
+ function save(){try{localStorage.setItem(KEY,JSON.stringify([...kept].filter(([key,d])=>typeof key==='string'&&d.text.trim()).map(([wants,d])=>({wants,text:d.text,written:d.written,guests:d.guests,size:d.size,backdrop:d.backdrop,row:d.row}))));}catch{}}
  // Puts one away. Null: there is nothing in it that could get lost. more: something of it is somewhere else, such as a circle that was not taken over yet.
  function put(d,more=false){const key=keyOf(d);if(!key||!more&&!worth(d))return null;const one={...d,back:null};kept.delete(key);kept.set(key,one);save();return one;}
  // On the workbench it is this row, see shared.js. When the row is over there, or somebody else has gone on with it, this one is over too, for the list of the open sentences has it.

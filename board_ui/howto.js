@@ -3,6 +3,21 @@
    The controls themselves are the ones of board.js. This file arranges them, and names them. Read before board.js, used by it later. */
 // What was added to the words that are left out anyhow, or all of it when they were changed. It stands here because board.js draws the signs beside the box while it starts, before diagnose.js is read.
 const addedOut=(now,usual)=>now===null?'':(usual&&now.trim().startsWith(usual)?now.trim().slice(usual.length).replace(/^[\s,，、;；]+/,'').replaceAll('，','、'):now.trim());
+// Words to avoid that came with a prompt of the conversation belong to that one sentence, and go when it goes. His own list never has them: the two are only read together.
+// came: these words. as: the whole list as he left it in the field while they were there, so it stays as he typed it, and a word that he took out stays out.
+// less: words of his own that rest as long as this sentence is there, because a diagnosis has given the whole list for it.
+const NO_GUESTS=Object.freeze({came:Object.freeze([]),as:'',less:Object.freeze([])});
+const guestsFrom=x=>{const words=list=>Array.isArray(list)?list.filter(w=>typeof w==='string'&&w.trim()):[],came=words(x?.came),less=words(x?.less);return came.length||less.length?{came,as:typeof x.as==='string'?x.as:'',less}:NO_GUESTS;};
+// A word counts where it stands between two signs, or at an end of the list. 文字 is not in 文字雲, and 文字（招牌、海報） is one thing.
+const onList=(list,word)=>new RegExp('(^|[,，、;；\\n])[^\\S\\n]*'+word.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'[^\\S\\n]*(?=$|[,，、;；\\n])','i').exec(list);
+// The list without these words, each of them once and with the sign in front of it. Everything else stays as it was typed.
+const offList=(list,words)=>words.reduce((rest,w)=>{const m=onList(rest,w);if(!m)return rest;const out=rest.slice(0,m.index)+rest.slice(m.index+m[0].length);return m[1]?out:out.replace(/^\s*[,，、;；]?\s*/,'');},list);
+// Which of them are there only because of the sentence. own: his own list.
+const guestsIn=(own,{came,as})=>came.filter(w=>!onList(own,w)&&(!as||onList(as,w)));
+function withGuests(own,guests,sign){
+ const rest=offList(own,guests.less);if(guests.as&&offList(guests.as,guests.came.filter(w=>!onList(own,w)))===rest)return guests.as;
+ const more=guestsIn(own,guests);return more.length?[rest.trim().replace(/[\s,，、;；]+$/,''),...more].filter(Boolean).join(sign):rest;
+}
 const noctqHow=(()=>{
  const by=id=>document.getElementById(id),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
  const kept=(key,usual)=>{try{return localStorage.getItem(key)??usual;}catch{return usual;}},keep=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
@@ -100,7 +115,7 @@ const noctqHow=(()=>{
  const left=base=>base?{}:LASTS.backdropLasts==='0'?{backdrop:''}:{};
  function usual(){
   const before=snapshotDraft();touchComposer();for(const what of ['shape','count','style','backdrop'])noctqPlan.tap(what);
-  wantedNegative=null;wantedAvoid='';wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=quantity.defaultValue;varyWords.checked=true;art={...NO_ART};artPicked=true;
+  wantedNegative=null;wantedAvoid='';guests=NO_GUESTS;wantedPreset='quality';if(usesText())wantedAspect='16:9';else size.value='';backdrop='';allSteps=true;fineSteps=false;editSteps='turbo';noctqWays.put();testSeed.value='';quantity.value=quantity.defaultValue;varyWords.checked=true;art={...NO_ART};artPicked=true;
   writes={new:true,look:true,edit:false};wroteAs=null;lengths={new:'400-600',look:'usual',edit:'usual'};
   more=false;renderChoices();renderNegative();controls(true);count();save();planAhead();toast('都照平常了。',()=>{const {text}=before;putDraft({...before,text:prompt.value||text});toast('已放回剛才的設定。');},'放回去');
  }
