@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
-const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
+const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach, foundWords})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ
@@ -59,6 +59,24 @@ test('the frame holds the whole place and stays in the picture', () => {
     assert.ok(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1.0001 && q.y + q.h <= 1.0001);
     assert.ok(q.x <= p.x + .001 && q.y <= p.y + .001 && q.x + q.w >= p.x + p.w - .001 && q.y + q.h >= p.y + p.h - .001, JSON.stringify([p, q]));
   }
+});
+test('a reader who sees no frame is told how much is another one now, and where', () => {
+  const at = (...list) => ui.foundWords({kind: 'places', places: list.map(([x, y, w, h]) => ({x, y, w, h})), tone: false});
+  // Measured in real pictures: a cup that was asked to be larger, a plant, a book, a duck of a square one, and two places at one side of an upright one.
+  assert.equal(at([.2326, .36, .4186, .64], [0, .4, .03, .3]), '畫面中間約 27%、左邊約 1% 的範圍變了');
+  assert.equal(at([0, .36, .2326, .64]), '畫面左邊約 15% 的範圍變了');
+  assert.equal(at([.6512, .44, .186, .32]), '畫面右邊約 6% 的範圍變了');
+  assert.equal(at([.3488, .4, .2791, .6]), '畫面中間約 17% 的範圍變了');
+  assert.equal(at([.1395, .4884, .186, .2093]), '畫面左邊約 4% 的範圍變了');
+  assert.equal(at([.6875, .5349, .1563, .1395], [.6875, .4419, .1563, .0698]), '畫面右邊約 3% 的範圍變了', 'one side is named once');
+  assert.deepEqual([[0, 0], [.45, 0], [.9, 0], [0, .9], [.45, .9], [.9, .9]].map(([x, y]) => at([x, y, .1, .1])), ['左上', '上方', '右上', '左下', '下方', '右下'].map(side => '畫面' + side + '約 1% 的範圍變了'));
+  assert.equal(at([.4, .4, .05, .05], [0, 0, .04, .04], [.9, .9, .04, .04], [.9, 0, .03, .03]), '畫面中間不到 1%、左上不到 1%、右下不到 1% 的範圍變了，另外 1 處也不同');
+  assert.equal(at([.1, .1, .7, .8]), '畫面約 56% 的範圍變了', 'so much is no side');
+  assert.deepEqual(['none', 'tone', 'whole', 'many'].map(kind => ui.foundWords({kind, places: []})), ['看不出改變', '只有色調或明暗變了', '整張都變了', '很多小地方不同']);
+  // As it comes out of two pictures: a thing that is new, and all of it lighter.
+  assert.match(ui.foundWords(is(scene(), scene(box(150, 60, 200, 120, [220, 30, 30]), 0, 12))), /^畫面中間約 \d+% 的範圍變了，整張的色調或明暗也變了$/);
+  // Nothing is claimed that was not measured.
+  for (const none of [null, undefined, {kind: 'apart', places: []}]) assert.equal(ui.foundWords(none), '');
 });
 test('far places are left out of the pair and counted', () => assert.equal(ui.together([{x: 0, y: 0, w: .2, h: .2}, {x: .8, y: .8, w: .1, h: .1}]).rest, 1));
 test('a cut fills its frame, and what was asked for lies in it', () => {

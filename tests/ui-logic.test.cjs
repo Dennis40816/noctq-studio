@@ -711,6 +711,13 @@ test('the model is told what was asked, how, and what came of it', () => {
   assert.equal(facts('3', {liked: true}), '第 3 張｜改圖並換畫風，底圖是第 2 張｜高品質，加速 8 步，1920 × 1088，種子 103｜畫風「水彩」，LoRA water，強度 0.8｜我比較喜歡這張\n我寫的：把左邊的風箏放大\n工作台核對：風箏放大，沒有，看到的是風箏和之前一樣大；天空是藍色，有；看不出有改動：成品和原圖幾乎相同，畫面約有 1% 不同');
   assert.equal(facts('4', {shown: false}), '第 4 張｜改圖，底圖是第 3 張｜高品質，加速 8 步，1920 × 1088，種子 104\n我寫的：風箏再大\n補寫後送出的：長長的補寫\n（這張只附文字，沒有附圖）');
   assert.equal(facts('5'), '第 5 張｜改圖，底圖是第 4 張｜高品質\n我寫的：第 5 句\n沒有成品：沒畫成，記憶體不夠 請再試');
+  // What the page measured is a fact of its own: with every version that has a base and a picture, also one that only has another seed or goes along without its picture. Nothing stands there as long as it is not known.
+  const known = {[hex(3)]: '畫面中間約 27% 的範圍變了', [hex(4)]: '看不出改變', [hex(6)]: '畫面左邊約 2% 的範圍變了'}, measured = {changed: job => known[job.id] ?? ''};
+  assert.ok(facts('3', measured).includes('\n我寫的：把左邊的風箏放大\n和底圖相比：畫面中間約 27% 的範圍變了\n工作台核對：風箏放大，沒有'), 'it stands before what a model saw');
+  assert.match(facts('4', {...measured, shown: false}), /\n補寫後送出的：長長的補寫\n和底圖相比：看不出改變\n（這張只附文字，沒有附圖）$/);
+  assert.equal(facts('6', measured), '第 6 張｜文字和設定同第 4 張，只換種子 106\n和底圖相比：畫面左邊約 2% 的範圍變了');
+  for (const tag of ['1', '5']) assert.equal(facts(tag, {changed: () => '看不出改變'}), facts(tag), 'no base, or no picture');
+  for (const tag of ['2', '7']) assert.equal(facts(tag, measured), facts(tag), 'not known yet');
   assert.equal(facts('6'), '第 6 張｜文字和設定同第 4 張，只換種子 106');
   assert.match(facts('7'), /^第 7 張｜延伸到 16:9，底圖是第 6 張｜.*\n我寫的：沒有寫字$/);
   assert.match(ui.factsOf(cast.find(i => i.tag === '4'), cast, {...tell, short: 2}), /補寫後送出的：長長（後面省略）/);
@@ -743,6 +750,8 @@ test('the text for the model has every part, and only settings that the page has
   for (const words of ['0 是起始圖，是我自己加進來的', '由舊到新共 4 張，附上 5 張圖。', '【我最想改善的】\n風箏一直太小\n', '【我比較喜歡的】\n第 3 張\n', '【我正在看的】\n第 4 張\n', '｜我比較喜歡這張', '```\n底圖：第 3 張\n', '畫風「我的」的內容：xxx']) assert.ok(text.includes(words), words);
   assert.doesNotMatch(text, /undefined|null|NaN|\{|\}/);
   assert.match(ask({}), /我沒有另外寫。[\s\S]*我沒有標。/);
+  // A measured change is one more line of its version. All else, and with it every instruction, stays the same to the letter.
+  const plainer = ask({}), fuller = ask({tell: {changed: job => job.id === hex(2) ? '看不出改變' : ''}}); assert.equal(fuller.replace('\n和底圖相比：看不出改變', ''), plainer); assert.notEqual(fuller, plainer);
   assert.match(ask({whole: false}), /長{200}（後面省略）/); assert.doesNotMatch(ask({whole: false, liked: ['2']}), /長（後面省略）/, 'the one that is liked keeps its words');
   assert.doesNotMatch(ask({known: ['我的']}), /的內容：/);
   assert.match(ask({cast: cast.filter(i => i.tag === '2'), shown: ['2'], total: 4}), /編號 2 就是第 2 張。\n這組有 4 張，這裡是其中 1 張，由舊到新，附上 1 張圖。/);

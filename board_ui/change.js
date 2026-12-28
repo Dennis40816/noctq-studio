@@ -180,6 +180,14 @@ function ownEach(jobs){
  }));
 }
 const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出改變',many:'很多小地方不同'};
+// The same for a reader who sees no frame, such as the model that judges a group: how much of the picture is another one now, and where. '' when nobody measured it, or when nothing can be claimed.
+const sideOf=p=>{const at=middle=>middle<.3?0:middle>.7?2:1;return [['左上','上方','右上'],['左邊','中間','右邊'],['左下','下方','右下']][at(p.y+p.h/2)][at(p.x+p.w/2)];};
+function foundWords(found){
+ if(!found?.places?.length)return found?.kind==='tone'?'只有'+SAYS.tone:SAYS[found?.kind]??'';
+ const sides=new Map();for(const p of found.places){const side=sideOf(p);sides.set(side,(sides.get(side)??0)+p.w*p.h);}
+ const all=[...sides].sort((a,b)=>b[1]-a[1]),much=area=>{const n=Math.min(100,Math.round(area*100));return n?'約 '+n+'%':'不到 1%';};
+ return '畫面'+all.slice(0,3).map(([side,area])=>(side==='中間'&&area>.45?'':side)+much(area)).join('、')+' 的範圍變了'+(all.length>3?'，另外 '+(all.length-3)+' 處也不同':'')+(found.tone?'，整張的色調或明暗也變了':'');
+}
 // END PURE
 
  // ---- one picture
@@ -214,14 +222,17 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
  }
  // One pair at a time, in a quiet moment, and only while somebody still wants it. Then it is {kind, places}, else null.
  // apart: both stand whole, and nothing is claimed. So it is for what the program made larger, wider or cut out, and when a file is missing.
+ const apart=j=>alone(j)||!!j.options?.extend||!!j.result?.alpha;
  function seen(j,a,b,wanted=()=>true){
   if(answers.has(j.id))return Promise.resolve(answers.get(j.id));
-  if(alone(j)||j.options?.extend||j.result?.alpha)return Promise.resolve({kind:'apart',places:[]});
+  if(apart(j))return Promise.resolve({kind:'apart',places:[]});
   return line=line.then(async()=>{
    if(!answers.has(j.id)){if(!wanted())return null;await calm();if(!wanted())return null;let found;try{found=measure(a,b);}catch{found={kind:'apart',places:[]};}answers.set(j.id,found);}
    return answers.get(j.id);
   });
  }
+ // For whoever only wants to know it and shows no picture. null: it cannot be told.
+ const compared=async(j,wanted)=>apart(j)?null:Promise.all([load(beforeOf(j)),load(afterOf(j))]).then(([a,b])=>seen(j,a,b,wanted)).catch(()=>null);
  // ---- a part of a picture in a small frame
  function cut(sheet,img,q,W,H){
   const dense=devicePixelRatio||1,w=Math.round(W*dense),h=Math.round(H*dense),p=partFor(q,W,H,img.naturalWidth/img.naturalHeight);
@@ -311,6 +322,6 @@ const SAYS={whole:'整張都變了',tone:'色調或明暗變了',none:'看不出
   const up=()=>{if(held){held=false;before(false);}};imagePreview.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='v')up();});addEventListener('blur',up);
  }
  document.addEventListener('DOMContentLoaded',wire,{once:true});
- return Object.freeze({of,fromOf,seen,pair,show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
-  differenceOf,around,together,partFor,factsOf,factWords,tight,sharedOf,factShort,stepsIn,fromWords,numberOf,ownEach,refined:j=>!!j.options?.refine,SAYS});
+ return Object.freeze({of,fromOf,seen,compared,pair,show,light,load,cut,sharpCut,beforeOf,afterOf,pinned:()=>pinned,known:id=>answers.get(id)??null,
+  differenceOf,around,together,partFor,factsOf,factWords,tight,sharedOf,factShort,stepsIn,fromWords,numberOf,ownEach,refined:j=>!!j.options?.refine,SAYS,foundWords});
 })();

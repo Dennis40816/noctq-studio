@@ -302,7 +302,8 @@ const diagnosis = async (tap, menu = async () => {}) => {
   await p.until(`(e=>{const r=e.getBoundingClientRect(),at=[r.x,r.y].join(),still=e.was===at;e.was=at;return still&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})(document.querySelector('#previewDots'))`, 'the menu of the picture lies still and free');
   await tap('#previewDots'); await p.until(offered('previewDiagnose'), 'the diagnosis is in the menu of the picture'); await sleep(250); await menu();
   if (!await p.run(offered('previewDiagnose'))) { await tap('#previewDots'); await sleep(250); }
-  await tap(await deedRow('previewDiagnose')); await p.until('diagnoseDialog.open', 'the window of the diagnosis');
+  const deed = await deedRow('previewDiagnose'); await p.until(`(async e=>{const at=()=>(r=>[r.x,r.y].join())(e.getBoundingClientRect()),was=at();await new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)));return was===at();})(document.querySelector('${deed}'))`, 'the menu lies still after another size');
+  await tap(deed); await p.until('diagnoseDialog.open', 'the window of the diagnosis');
   assert.deepEqual(await p.run(`[${menuOpen},imagePreview.open]`), [false, false], 'the menu and viewer make way');
 };
 // What the menu of the picture offers.
@@ -4760,7 +4761,10 @@ const flows = {
     // Only the way to this picture, one that stays out, and all that will be sent.
     await p.click('#diagnoseWay button:nth-child(2)'); assert.deepEqual(await p.run(names), ['第 1 張', '第 2 張', '第 3 張 · 目前']); await p.click('#diagnoseWay button:nth-child(1)');
     await p.click(tile(3, 'drop')); assert.equal(await p.run(`document.querySelector('#diagnosePictures .exhibit:nth-child(3)').hasAttribute('data-out')`), true); await p.click('#diagnoseShow'); assert.match(await p.run(text('#diagnoseText')), /這組有 4 張，這裡是其中 3 張/); await p.click('#diagnoseShow'); await p.click(tile(3, 'drop'));
-    await p.type('#diagnoseNote', '風箏一直沒有變大'); await p.click('#diagnoseShow'); await tidy('what will be sent'); await look('text-desktop'); const words = await p.run(text('#diagnoseText')); await p.click('#diagnoseShow');
+    await p.type('#diagnoseNote', '風箏一直沒有變大'); await p.click('#diagnoseShow'); await tidy('what will be sent'); await look('text-desktop');
+    // Where a version differs from its base is measured while the window is open, and goes along as a fact.
+    await p.until(`(${text('#diagnoseText')}.match(/^和底圖相比：/gm)??[]).length===2`, 'both changes are measured'); const words = await p.run(text('#diagnoseText')); await p.click('#diagnoseShow');
+    assert.match(words, /\n第 2 張｜.*\n我寫的：風箏大一點\n和底圖相比：看不出改變\n/); assert.match(words, /\n第 3 張｜.*\n我寫的：改成晚上\n和底圖相比：畫面中間約 \d+% 的範圍變了\n/);
     for (const part of ['【我最想改善的】\n風箏一直沒有變大', '【我比較喜歡的】\n第 1 張', '【我正在看的】\n第 3 張', '我寫的：風箏大一點', '沒有成品：沒畫成']) assert.ok(words.includes(part), part + ' in ' + words);
     // It goes out in a new conversation: three pictures with their numbers, and exactly these words.
     await model({answer: said + block('第 1 張'), pace: 0, delay: .3}); await p.click('#diagnoseGo'); await p.until(`${ready}&&!!${turn('.next-step')}`, 'the new words'); const sent = (await model({})).asked;
@@ -4871,6 +4875,9 @@ const flows = {
     await p.until(ready); assert.equal((await model({})).chats, chats + 1, 'it went out once'); await p.click('#talkNew'); await p.until(`document.querySelectorAll('.talk-past').length>2`); await p.run(`[...document.querySelectorAll('.talk-past')].find(x=>x.innerText.includes('雪地裡的風箏')).click()`); await p.until(`${ready}&&!!${turn('.next-step')}`, 'and it is answered');
     // The model cannot see. The words can go alone.
     await model({vision: false}); await on(v3); await go(); assert.match(await p.run(`${turn('.talk-note')}.textContent`), /這個模型不能看圖/); await tidy('a model that cannot see'); await look('blind'); await press('只送文字'); await p.until(`${ready}&&!!${turn('.next-step')}`, 'the words went alone'); sent = await asked(); assert.equal(sent.images, undefined); assert.match(sent.content, /這次沒有附圖，請看文字和工作台的核對。\n由舊到新共 5 張，附上 0 張圖。/); await model({vision: true});
+    // The small copies of the pictures never come, so nobody can measure a change. The question goes out at once all the same and claims nothing. The next window begins anew.
+    const changes = async () => ((await asked()).content.match(/^和底圖相比：/gm) ?? []).length; await p.go(HOME); await p.until('data.jobs.length===5'); await p.run(`window.realImage=Image;window.Image=function(){const i=new realImage(),src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(i,'src',{get(){return src.get.call(i);},set(v){if(/[?&]w=320$/.test(v))window.wanted=(window.wanted??0)+1;else src.set.call(i,v);}});return i;}`); await on(v3); await p.until('window.wanted>1');
+    await go(); assert.equal(await changes(), 0, 'nothing is claimed'); await p.run('window.Image=realImage'); await on(v3); await p.click('#diagnoseShow'); await p.until(`(${text('#diagnoseText')}.match(/^和底圖相比：/gm)??[]).length===3`, 'all three changes are measured'); await go(); assert.equal(await changes(), 3);
     // Whoever closed the conversation hears in words that it is done, and gets there with one press.
     await model({delay: 1}); await on(v3); await p.click('#diagnoseGo'); await p.until(`!${open}`); await p.click('#talkClose'); await p.until(`${text('#toastText')}==='診斷好了。'&&${shown('#undoArchive')}`, 'it is told'); assert.equal(await p.run(text('#undoLabel')), '看結果'); await tidy('a diagnosis is done'); await look('done'); await p.click('#undoArchive'); await p.until(`!document.querySelector('#talk').hidden&&!!${turn('.next-step')}`); await model({delay: 0});
     p.problems.splice(0, p.problems.length, ...p.problems.filter(x => !/api\/(talk|families)/.test(x))); // The reload and the stops cut their connections.

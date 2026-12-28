@@ -37,18 +37,19 @@ function addedTo(job,twin){
 }
 const cutAt=(text,most)=>most&&text.length>most?text.slice(0,most)+'（後面省略）':text;
 // What the model is told of one version. A job without any words of the person only has a title, which is nobody's request. cast: what goes along. short: so many letters of the words that were written further.
-function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>file,turbo=true,short=0}={}){
+// changed: where the page found it different from its base, in words, or '' while that is not known. By eye the model called a cup unchanged that had become a quarter wider.
+function factsOf(item,cast,{liked=false,shown=true,quality=()=>'',lora=file=>file,turbo=true,changed=()=>'',short=0}={}){
  const {job,tag,base,none}=item,o=job.options??{},r=job.result,seed=r?.seed??o.seed,style=o.style,typed=o.refine||o.extend_only||o.cutout_only||o.style_only?'':asked(job).trim(),long=o.style_only?o.style_details?.trim()??'':o.expanded?job.prompt.trim():'',name=castName(tag),like=liked?'我比較喜歡這張':'';
  const twin=item.ask&&cast.find(x=>x.ask===item.ask&&Number(x.tag)<Number(tag)&&!x.job.options?.missed?.length),added=addedTo(job,twin?.job),other=twin&&Number.isInteger(seed)&&seed!==(twin.job.result?.seed??twin.job.options?.seed);
  const kind=kindName(job),steps=r?.steps?(turbo?r.turbo?'加速 ':'完整 ':'')+r.steps+' 步':'',head=twin?[(added?'我寫的字和設定同':'文字和設定同')+castName(twin.tag)+(other?(added?'，換了種子 ':'，只換種子 ')+seed:''),like]:[
   (kind==='生圖'?'新圖':kind)+(base?'，底圖是'+castName(base):'')+(job.reference2_url?'，參考圖是 R'+tag:''),
   [quality(o.preset),steps,o.sampler||o.schedule?'畫法 '+[o.sampler,o.schedule].filter(Boolean).join(' · '):'',r?.size?.join(' × '),Number.isInteger(seed)&&r?'種子 '+seed:''].filter(Boolean).join('，'),
   style?.name?'畫風「'+style.name+'」'+(style.lora?'，LoRA '+lora(style.lora)+'，強度 '+(style.strength??1):''):'',like];
- const checks=r?.checks?.level==='warn'?checkView(r.checks):null,saw=[ // The first sentence of a warning says what was seen. The others advise the person, and so does one that begins with 請.
+ const differs=base&&!none?changed(job):'',checks=r?.checks?.level==='warn'?checkView(r.checks):null,saw=[ // The first sentence of a warning says what was seen. The others advise the person, and so does one that begins with 請.
   ...followPoints(r?.followed).map(p=>p.want+'，'+VERDICTS[p.verdict][1]+(p.verdict!=='yes'&&p.seen?'，看到的是'+p.seen.replace(/[。.]$/,''):'')),
   ...checks?.items.length?[checks.items.map(x=>[x.title,x.detail.split('。')[0]].filter(t=>t&&!t.startsWith('請')).join('：')).join('；')+(checks.share?'，'+checks.share:'')]:[]].join('；');
  return [[name,...head].filter(Boolean).join('｜'),
-  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),long&&long!==typed?'補寫後送出的：'+cutAt(long,short):'',o.negative?'排除詞：'+o.negative:''],added,
+  ...twin?[]:['我寫的：'+(typed||'沒有寫字'),long&&long!==typed?'補寫後送出的：'+cutAt(long,short):'',o.negative?'排除詞：'+o.negative:''],added,differs?'和底圖相比：'+differs:'',
   saw?'工作台核對：'+saw:'',none?'沒有成品：'+none+(job.error&&none!=='已停止'?'，'+job.error.replace(/\s+/g,' ').trim():''):shown?'':'（這張只附文字，沒有附圖）'].filter(Boolean).join('\n');
 }
 // The names and values that this page really has.
@@ -364,11 +365,20 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const ids=cast.filter(isVersion).map(i=>i.id),key=JSON.stringify(ids);if(loading||!ids.length||story.key===key)return;
   story={key,found:null,lost:false};const mine=story;void noctqRecord.fetched(ids,true).then(found=>{if(story!==mine)return;mine.found=found;mine.lost=!found;draw();});
  }
+ // Where each version differs from its base. The question tells it as a fact, and never waits for it: what is not known when it goes out is left out.
+ // It is found out while the window is open, one version after the other: the one that is looked at, then the liked ones, then the newest.
+ let comparing=null;const tried=new Set(); // comparing: the run that is at work. A window that is opened again begins its own. tried: what this window had its turn with.
+ async function compare(){
+  if(comparing)return;const run=comparing={},wanted=()=>dialog.open&&comparing===run,place=i=>i.now?0:likes(i)?1:2;let news=false;
+  const next=()=>wanted()&&cast.filter(i=>i.base&&!i.none&&chosen(i)&&!tried.has(i.id)&&!noctqChange.known(i.id)).reverse().sort((a,b)=>place(a)-place(b))[0];
+  for(let item;(item=next());){tried.add(item.id);const found=await noctqChange.compared(item.job,wanted);news||=!!found;if(found&&reading)draw();}
+  if(comparing===run){comparing=null;if(news)draw();}
+ }
  // Counts what would be sent. The model reads the words first, and the pictures get the room that is left.
  function plan(){
   const model=el('talkModel').value,level=talkLevels.sent(model),sent=cast.filter(chosen),pictures=sent.filter(i=>!i.none),liked=sent.filter(likes).map(i=>i.tag),at=cast.find(i=>i.now);
   const known=[...looks.map(x=>x.name),GAME_LOOK.name],settings=settingsText({quality:Object.values(presets).map(p=>p.label),turbo:!!PAGE.turboLora,styles:[...known,...ownLooks.map(x=>x.name)],ratios:Object.keys(ASPECT_NAMES),pose:!!PAGE.pose});
-  const about={cast:sent,liked,now:at&&chosen(at)?at.tag:'',total:groupSize(),note:note.value,settings,known,tell:{quality:key=>presets[key]?.label??'',lora:file=>loraName(file),turbo:!!PAGE.turboLora}};
+  const about={cast:sent,liked,now:at&&chosen(at)?at.tag:'',total:groupSize(),note:note.value,settings,known,tell:{quality:key=>presets[key]?.label??'',lora:file=>loraName(file),turbo:!!PAGE.turboLora,changed:j=>noctqChange.foundWords(noctqChange.known(j.id))}};
   const versions=sent.filter(isVersion).map(i=>({id:i.id,tag:i.tag})),{found}=story,plain=found?originText(found,versions,false):'',ruled=found?originText(found,versions,true):'',told=versions.length>0&&(!found||!!plain);
   const text=(shown,whole,origin='')=>askText({...about,shown,whole,origin}),all=pictures.map(i=>i.tag);let room=talkRoom.free(model,level)-4100-wordTokens(plain); // 4000 for the questions that follow.
   const long=wordTokens(text(all,true)),less=wordTokens(text(all,false)),cuts=long>room/3&&less<long,whole=!cuts||mine.whole,left=room-(whole?long:less);
@@ -434,7 +444,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const all=jobs(),line=lined(),total=groupSize(),away=older();
   for(const id of mine.ours)if(!mine.busy.has(id)&&all.length&&!all.find(j=>j.id===id)?.starred){mine.ours.delete(id);mine.marks.delete(id);} // Its star was taken away somewhere else.
   if(mine.every===null&&!loading){const done=all.filter(j=>j.result&&!j.missing);mine.every=done.length>1&&done.every(j=>j.starred&&!mine.ours.has(j.id));} // A star on every one says nothing about them, unless one was only given here.
-  cast=castNow();bringStory();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
+  cast=castNow();bringStory();void compare();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
   put(el('diagnoseTitle'),total<2?'診斷這張圖':!count||count===total||loading&&!mine.only&&count===all.length?'診斷這組圖':count>1?'診斷這 '+count+' 張':'診斷其中 1 張');
   const part=mine.picked?.size??line.length,some=mine.picked?!!mine.only:mine.line;way.hidden=!part||part>=total;
   [...way.children].forEach((b,i)=>{put(b,!i?'整組 '+total+' 張':mine.picked?'勾選的 '+(mine.only?count:part)+' 張':'這張的來歷 '+part+' 張');b.setAttribute('aria-pressed',String(some===!!i));});
@@ -449,7 +459,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // job: the picture that is looked at. ids: only these, the others are shown as taken out.
  function open(job,trigger=null,ids=null){
   if(dialog.open||!job)return;
-  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;story={key:'',found:null,lost:false};nodes=new Map();grid.replaceChildren();
+  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;story={key:'',found:null,lost:false};nodes=new Map();grid.replaceChildren();comparing=null;tried.clear();
   note.value=mine.note;dialog.showModal();draw();watch();
   const near=()=>{if(!mine.picked)cast.find(i=>i.now)?.node?.scrollIntoView({block:'nearest'});},mark=family;near();
   void wholeFamily(family).then(()=>false,()=>true).then(missing=>{
