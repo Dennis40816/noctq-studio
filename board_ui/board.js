@@ -3931,8 +3931,7 @@ for(const [id,label,d] of [
  ['picDrop','移除這張圖','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'],
  ['backupStop','停止備份',stopPath],['trainStop','停止訓練',stopPath],
  ['copyStyleZh','複製中文',copyPath],['copyStyle','複製英文',copyPath],
- ['reload','重新整理','M20 10a8 8 0 1 0-1.5 7M20 4v6h-6'],
- ['keys','快捷鍵 (?)','M2 5h20v14H2zM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8']
+ ['reload','重新整理','M20 10a8 8 0 1 0-1.5 7M20 4v6h-6']
 ]){
  const action=el(id);action.replaceChildren();action.classList.add('inline-icon');setIcon(action,label,d);
 }

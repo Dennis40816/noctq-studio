@@ -44,3 +44,10 @@ test('no name on the page is made from the text that was sent', () => {
 test('the page of the videos calls them the same', () => {
   const called = vm.runInNewContext(read('board_ui', 'video.js').match(/^ const called=.*$/m)[0] + '\ncalled'); JOBS = steps(); assert.deepEqual(JOBS.map(called), JOBS.map(page.saysOf));
 });
+
+test('an entry of the round menu keeps its sign and the word below it', () => {
+  const html = read('board_ui', 'index.html'), ways = [...html.slice(html.indexOf('id="moreBox"')).matchAll(/<(a|button)\b([^>]*\bclass="way"[^>]*)>([\s\S]*?)<\/\1>/g)].map(([, , tag, inside]) => ({id: tag.match(/\bid="([^"]+)"/)?.[1], inside}));
+  assert.ok(ways.length > 10); for (const {id, inside} of ways) assert.match(inside, /^<svg [\s\S]*<\/svg><span>[^<]/, id);
+  const emptied = board.match(/for\(const \[id,label,d\] of \[([\s\S]*?)\n\]\)\{\n const action=el\(id\);action\.replaceChildren\(\)/)[1];
+  assert.deepEqual(ways.map(w => w.id).filter(id => emptied.includes(`['${id}'`)), [], 'that list leaves nothing but a sign, for buttons beside their content');
+});
