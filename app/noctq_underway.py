@@ -38,7 +38,7 @@ def read(c):
 
 def left_over(c):
     """The ids of finished pictures whose batch was to go on just when everything ended. Not when anything was drawn since then, perhaps by an older release."""
-    return [jid for jid, in c.execute("""SELECT u.id FROM underway u JOIN jobs j ON j.id=u.id WHERE j.status='done' AND u.batch IS NOT NULL
+    return [jid for jid, in c.execute("""SELECT u.id FROM underway u CROSS JOIN jobs j WHERE j.id=u.id AND j.status='done' AND u.batch IS NOT NULL
                                       AND NOT EXISTS (SELECT 1 FROM jobs n WHERE n.created>j.created AND n.status<>'waiting')""")]
 
 

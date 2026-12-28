@@ -17,7 +17,7 @@ window.noctqLarge=(()=>{
   previewSimilar:['再畫一張很像的',repeat],
   previewCut:['去背','M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M12 7.500a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400M8 17.500c0-2.200 1.800-3.500 4-3.500s4 1.300 4 3.500'],
   previewRoot:['從原圖改','M4 5v5h5M4.600 10a8 8 0 1 1-.6 4M12 8v4l3 2'],
-  previewSame:['同樣設定','M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4'],
+  previewSame:['帶回設定','M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4'],
   previewStyle:['借畫風','M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.500-1.500.400-2.800 2-2.800h2c1.700 0 2.900-1.300 2.900-3C20.500 7.300 16.700 3.500 12 3.500zM7.800 12.500v.01M9.500 8.300v.01M14.300 7.800v.01'],
   previewGroup:['看整組','M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z'],
   previewKeep:['只留這張','M4 12l5 5L20 6'],
@@ -48,7 +48,7 @@ window.noctqLarge=(()=>{
   by('previewRedo').hidden=by('previewStyle').hidden=!ready;
   // Failed jobs already have their retry in the row. The others can reuse their settings, even while waiting.
   by('previewSame').hidden=!here||j.status==='failed'||!!repeatRefine;
-  if(!by('previewSame').hidden)sign('previewSame',redoLabel(j,'同樣設定'));
+  if(!by('previewSame').hidden)sign('previewSame',redoLabel(j,'帶回設定'));
   by('previewSimilar').hidden=!ready||!noctqRepair.weighs(j);
   by('previewRoot').hidden=!ready||!noctqChain.hasRoot(j);
   by('previewUse').hidden=!ready||!canUse(j);

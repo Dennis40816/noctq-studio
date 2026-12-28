@@ -223,6 +223,11 @@ class Settings(Case):
         said, now = drop('qwen3.6', vision_model=old, basalt_models={'models/Fast-35B.basalt': '快'})
         self.assertEqual(now, {'vision_model': '', 'basalt_models': {'models/Fast-35B.basalt': '快'}})
         self.assertIn('改用：Fast-35B', said)
+        # With one of Basalt, no other one of Ollama becomes the main one: old pictures would name a model that they never used.
+        said, now = drop('qwen3.6', vision_model=old, vision_models={old: '', new: ''}, basalt_models={'models/Fast-35B.basalt': '快'})
+        self.assertEqual(now, {'vision_model': '', 'vision_models': {new: ''}, 'basalt_models': {'models/Fast-35B.basalt': '快'}})
+        self.assertIn('改用：Fast-35B', said)
+        self.assertEqual(drop('5b', vision_model=old, vision_models={new: ''}, basalt_models={'models/Fast-35B.basalt': '快'})[1], {'vision_model': new, 'vision_models': {new: ''}, 'basalt_models': {}}, 'the one of Basalt goes too')
         self.assertIn('改用內建模型', drop('qwen3.6', vision_model=old)[0])
         # One of Basalt goes by its file or by the name that is shown, and training forgets it.
         packs = {'models/Fast-35B.basalt': {'name': '快', 'options': {'spec': 0}}, 'models/Slow-30B.basalt': '慢'}

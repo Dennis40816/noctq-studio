@@ -645,7 +645,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .job :is(.prompt-preview,.failure){cursor:pointer}
 .job .prompt-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ::highlight(found){color:var(--hue)}
-.job-meta{display:flex;gap:var(--s2);font-size:13px;color:var(--dim)}
+.job-meta{display:flex;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim)} /* What does not fit goes to the next line, so no word stands one letter below the other. */
 .job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
 .job-meta .state[data-state=failed]{color:var(--error)}
