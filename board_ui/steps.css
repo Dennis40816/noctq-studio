@@ -129,14 +129,14 @@ button.way-line:focus-visible{outline-offset:-2px}
 .way-uses .open .way-line{padding:var(--s2) 0}
 .way-uses .open .way-do{justify-self:start}
 .way-uses :is(.cols,.far){display:none}
-@container(min-width:520px){
- .way-uses :is(summary,.cols){display:grid;grid-template-columns:20px minmax(0,1.1fr) minmax(0,1.3fr) 92px 84px 12px;gap:var(--s2);align-items:center}
+@container(min-width:460px){ /* Also in the settings of a computer, where the card takes 16 at each side. */
+ .way-uses :is(summary,.cols){display:grid;grid-template-columns:20px minmax(0,1fr) minmax(0,1.4fr) 60px 60px 12px;gap:var(--s2);align-items:center}
  .way-uses summary{min-height:44px;padding:0}
  .way-uses .cols{padding:var(--s2) 0 var(--s2);font-size:13px;line-height:20px;color:var(--faint)}
  .way-uses .cols>:nth-child(5){text-align:right}
  .way-uses :is(summary>:is(.way-i,.n,.u),summary::after){grid-row:1}
  .way-uses summary>.n{font-weight:450}
- .way-uses summary>.u{grid-column:3;font-size:14px;line-height:20px;padding:var(--s1) 0}
+ .way-uses summary>.u{grid-column:3;line-height:20px;padding:var(--s1) 0}
  .way-uses .c{display:contents}
  .way-uses .c>*{grid-row:1}
  .way-uses .c>.way-i,.way-uses .c.swap::before,.way-uses .near{display:none}
