@@ -982,13 +982,13 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 :is(.lora-row,.pack-row) input{flex:none}
 .pack-row small{margin-left:auto;text-align:right}
 #packNote{margin:0 auto 0 0;align-self:center;font-size:14px}
-/* Bringing a style in. The window keeps its size while somebody looks through the folders, and only the list scrolls. */
-#importDialog:not([data-busy]){height:min(720px,calc(100dvh - 2*var(--s2)))}
-#importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(180px,1fr) auto/minmax(0,1fr);height:100%}
-#importDialog[data-busy] :is(.import-ask,.import-look),#importDialog:not([data-busy]) .import-now,#importNote:empty{display:none}
+/* Bringing a style in: first from where, then the folders of the computer. There the window keeps its size, and only the list scrolls. */
+#importDialog[data-look]:not([data-busy]){height:min(720px,calc(100dvh - 2*var(--s2)))}
+#importDialog[data-look]:not([data-busy]) #importForm{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);height:100%}
+#importDialog:is([data-busy],[data-look]) .import-ask,#importDialog:is([data-busy],:not([data-look])) :is(.import-look,#importBack),#importDialog:not([data-busy]) .import-now,#importNote:empty{display:none}
 .import-ask{display:grid;gap:var(--s2);align-content:start;min-width:0}
-.import-ask label{font-weight:600}
-.import-look{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:var(--s2);min-width:0;min-height:0}
+.import-look label{font-weight:600}
+.import-look{display:grid;grid-template:auto auto auto auto minmax(0,1fr)/minmax(0,1fr);gap:var(--s2);min-width:0;min-height:0}
 #importAt{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
 #importNote{font-size:14px}
 #importList{overflow:auto;scrollbar-width:thin;min-height:0}
@@ -1690,9 +1690,9 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
  .history>:is(.side-head,.filters){grid-area:1/1;position:sticky;top:0;z-index:3;background:var(--raised);padding:var(--side) 0 0 var(--side)}
  .history>.side-head{grid-area:1/2;padding-inline:0 var(--side)}
  #styleDialog[open]{width:calc(100vw - 2*var(--s2));height:calc(100dvh - 2*var(--s2))}
- #importDialog:not([data-busy]){width:calc(100vw - 2*var(--s2));height:calc(100dvh - 2*var(--s2))}
- #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:var(--s4) var(--s5)}
- .import-look{grid-area:1/2/-1/3}
+ #importDialog[data-look]:not([data-busy]){width:calc(100vw - 2*var(--s2));height:calc(100dvh - 2*var(--s2))}
+ .import-look{grid-template:auto auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:var(--s2) var(--s5)}
+ #importList{grid-area:1/2/-1/3}
  .ref>button:first-child{width:46px;height:46px}
 
  #drawDialog[open]{gap:var(--s2);grid-template:"view head head head" auto "view modes modes modes" auto "view say say say" minmax(0,1fr) "view extra extra extra" auto "view undo redo more" auto "view apply apply apply" auto/minmax(0,1fr) 84px 84px 84px}

@@ -5395,7 +5395,7 @@ const importStyle=(()=>{
   try{out=await work(going.signal);}
   catch(e){
    const off=e.name==='AbortError',said=[off?'已取消，沒有匯入。':reason(e,hint),!off];
-   if(!dialog.open)toastError(said[0]);else if(list.childElementCount)say(...said);else void look(kept(),true,said);
+   if(dialog.open)say(...said);else toastError(said[0]);
   }finally{going=null;dialog.toggleAttribute('data-busy',false);bar.hidden=stop.hidden=true;part.textContent='';}
   if(!out)return;
   dialog.close();
@@ -5411,6 +5411,9 @@ const importStyle=(()=>{
  },'請再試一次。從手機上傳時，螢幕要一直亮著。');
  const kept=()=>{try{return localStorage.getItem(KEPT)??''}catch{return ''}};
  stop.onclick=()=>going?.abort();
+ // First from where: this device, or the computer of the workbench. Its folders are only read when somebody wants them.
+ const folders=on=>{turn++;say('');dialog.toggleAttribute('data-look',on);if(on)void look(kept(),true);};
+ el('importPc').onclick=()=>folders(true);el('importBack').onclick=()=>{folders(false);el('importPc').focus({preventScroll:true});};
  el('importPick').onclick=()=>el('importFile').click();
  el('importFile').onchange=()=>{const [file]=el('importFile').files;el('importFile').value='';if(file)void send(file);};
  el('importUp').onclick=()=>void look(above);el('importTop').onclick=()=>void look(null);
@@ -5422,8 +5425,7 @@ const importStyle=(()=>{
  // done: what to do with the style. file: one that is here already.
  return (done,file)=>{
   dialog.showModal();if(going)return;
-  take=done;say('');place.value='';if(file)return void send(file);
-  void look(kept(),true);
+  take=done;place.value='';folders(false);if(file)void send(file);
  };
 })();
 // From the list of styles the new one is chosen at once.
