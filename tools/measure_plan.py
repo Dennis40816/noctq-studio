@@ -77,12 +77,13 @@ def put_json(path, value):
     put(path, json.dumps(value, ensure_ascii=False, indent=1))
 
 
-def get_json(path, default=None):
-    """What is broken counts as not there."""
+def get_json(path, default=None, kind=dict):
+    """What is broken, or is something else than it should be, counts as not there."""
     try:
-        return json.loads(Path(path).read_text('utf-8-sig'))
+        value = json.loads(Path(path).read_text('utf-8-sig'))
     except (OSError, ValueError):
         return default
+    return value if isinstance(value, kind) else default
 
 
 def merged(*tables):
@@ -265,7 +266,7 @@ class Job:
     def record(self, item):
         """What was stored of a finished item, or None. A picture that is gone or cut off is made again, unless its job was cleared."""
         got = get_json(self.file(item))
-        if not isinstance(got, dict):
+        if got is None:
             return None
         if got.get('bytes') and not self.cleared():
             path = self.picture(item)
@@ -311,11 +312,11 @@ class Job:
 
     def turns(self, item):
         """How often it went wrong until now."""
-        return len(get_json(self.tries(item), []))
+        return len(get_json(self.tries(item), [], list))
 
     def failed(self, item, why):
         """One more try that did not work. After the last one the item is noted as failed, and the rest goes on. True when there is another try."""
-        before = get_json(self.tries(item), []) + [str(why)[-1500:]]
+        before = get_json(self.tries(item), [], list) + [str(why)[-1500:]]
         if len(before) < (1 if self.small else self.plan['tries']):
             put_json(self.tries(item), before)
             return True

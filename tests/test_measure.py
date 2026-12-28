@@ -306,6 +306,19 @@ class Quiet(unittest.TestCase):
         for name in ('one', '..', '../jobs'):
             self.assertIn('沒有叫', self.tool(queue, 'drop', name, code=1))
 
+    def test_a_note_that_is_something_else_counts_as_not_there(self):
+        queue = self.queue('one')
+        for name in ('running.json', 'line.json', 'jobs/one/waits.json', 'jobs/one/now.json', 'jobs/one/about.json'):
+            for wrong in ('[1, 2]', 'null', '7', '{"half": '):
+                (queue.folder / name).write_text(wrong, 'utf-8')
+                with self.subTest(name, wrong=wrong):
+                    self.assertIn('排隊中 0／10', self.tool(queue, 'list'))
+        with mock.patch.object(measure, 'state', side_effect=TypeError('whatever it is')):
+            line = measure.Line(queue, say=lambda *_: None)
+            line.since = 0
+            line.fill()
+        self.assertIn('TypeError: whatever it is', line.said['one'], 'only this job waits')
+
     def test_a_job_is_repeated_from_its_own_folder(self):
         source = self.folder / 'plan'
         (source / 'pictures').mkdir(parents=True)

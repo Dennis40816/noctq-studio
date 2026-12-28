@@ -108,7 +108,7 @@ class Queue:
         if begin and not file.exists():
             put_json(file, {**DEFAULTS, **blank})
         said = get_json(file)
-        if not isinstance(said, dict):
+        if said is None:
             raise Trouble(f'{file} 讀不懂，請檢查格式。')
         for key, usual in {**DEFAULTS, **blank}.items():
             form = (int, float) if isinstance(usual, (int, float)) else type(usual)
@@ -119,8 +119,7 @@ class Queue:
     def names(self):
         """The line, first job first. A job that is there and in no line, because the computer went off in that moment, comes last."""
         there = {p.parent.name for p in self.jobs.glob('*/plan.toml')}
-        line = get_json(self.folder / 'line.json')
-        line = [n for n in line if n in there] if isinstance(line, list) else []
+        line = [n for n in get_json(self.folder / 'line.json', [], list) if n in there]
         return line + sorted(there - set(line))
 
     def change(self, how):
@@ -143,7 +142,7 @@ class Queue:
     def running(self):
         """What the process of go wrote about itself, while it lives."""
         note = get_json(self.folder / 'running.json')
-        return note if note and process_key(note['pid']) == note['key'] else None
+        return note if note and process_key(note.get('pid', 0)) == note.get('key', 0) else None
 
 
 def state(job, running):
@@ -156,7 +155,7 @@ def state(job, running):
     if done == all_:
         return 'done', ''
     if wait := get_json(job.folder / 'waits.json'):
-        return 'waits', wait['why']
+        return 'waits', wait.get('why', '')
     return 'line', ''
 
 
@@ -428,7 +427,7 @@ class Line:
     def results(self, names):
         """The results that are missing, because a job was ended between its last item and its result. Not while a job has the card: a large sheet takes seconds, and whoever comes would wait for it."""
         for name in names if not self.places['card'] else ():
-            with contextlib.suppress(PlanError, Trouble, OSError):
+            with contextlib.suppress(Exception):  # What is wrong with a job, fill() says.
                 job = self.queue.job(name)
                 if state(job, None)[0] == 'done' and job.due() and self.built.get(name) != changed(job.folder / 'items') and self.again.get(name, 0) <= time.monotonic():
                     self.result(job)
@@ -647,7 +646,7 @@ def listing(queue):
         out.append(f'{exc}' + ('go 先用原來的設定。' if running else ''))
     out.append(f'佇列在 {queue.folder}。' + (f'go 正在執行（PID {running["pid"]}，{time.strftime("%m-%d %H:%M", time.localtime(running["since"]))} 開始）。' if running else 'go 沒有在執行，用 go --away 開始。'))
     if running and running.get('gives_way'):
-        out.append(f'有人在用顯示卡，或剛用完。顯示卡的工作先讓開，安靜 {settings["quiet_seconds"] / 60:g} 分鐘後接著做。')
+        out.append(f'有人在用顯示卡，或剛用完。顯示卡的工作先讓開，安靜 {settings["quiet_seconds"] / 60:.3g} 分鐘後接著做。')
     names = queue.names()
     for n, name in enumerate(names, 1):
         try:
