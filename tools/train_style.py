@@ -2144,35 +2144,41 @@ def measure(folder, files=()):
     chosen = settings(folder)
     if not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
         return
-    left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
-    wanted = lambda some: [p for p in some if p.name in files or files == (ALL,) or not files and not words_of(p)]
-    if not wanted(left):
-        return
-    training.note(text='正在找以前量過的手腳', file=None)
-    known, left = len(left), training.recall_bones(left, CONFIG.pose_model)
-    if known > len(left):
-        say(f'{known - len(left)} 張的手腳以前量過，直接用。')
-    if not (now := wanted(left)):
-        return
+
+    def one(path, model):
+        if training.bones(path) is None:  # After it had to wait for the card, some of them are done.
+            try:
+                of, seen = training.stands(path), shown(path)
+            except FileNotFoundError:  # The person took it out meanwhile.
+                return
+            training.keep_bones(path, of, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
 
     def work():
         comfy_there()
         if not (model := noctq_pose.reader()):
             return
         with image_slot(comfy_service.api, uses=noctq_names.bones()):
-            until = None
-            for n, path in enumerate([*now, *(p for p in left if p not in now)], 1):
-                until = until or n > len(now) and time.monotonic() + ALONG
-                if until and time.monotonic() > until:
+            for n, path in enumerate(now, 1):
+                listen()
+                training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
+                one(path, model)
+            until = time.monotonic() + ALONG
+            for path in training.recall_bones(others, CONFIG.pose_model, until):
+                if time.monotonic() >= until:
                     break
                 listen()
-                if n <= len(now):
-                    training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
-                if path.is_file() and training.bones(path) is None:
-                    seen = shown(path)
-                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
+                one(path, model)
     try:
-        patient(work)
+        left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
+        if not (now := [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]):
+            return
+        others = [p for p in left if p not in now]
+        training.note(text='正在找以前量過的手腳', file=None)
+        known, now = len(now), training.recall_bones(now, CONFIG.pose_model)
+        if known > len(now):
+            say(f'{known - len(now)} 張的手腳以前量過，直接用。')
+        if now:
+            patient(work)
     except (Stopped, GpuAdmissionError, LeaseBusy):
         raise
     except Exception as exc:

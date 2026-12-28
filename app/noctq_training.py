@@ -315,22 +315,38 @@ def drop_drafts(path):
         pass
 
 
-def _as_it_is(path):
+def stands(path):
+    """How the file is right now. Another picture under the same name has another size or another time."""
     known = path.stat()
     return [known.st_size, known.st_mtime_ns]
 
 
+def _sound(one):
+    """Whether this is what keep_bones() notes. What somebody changed by hand, or a disk kept only a part of, counts as not measured."""
+    if not isinstance(one, dict) or 'joints' not in one or not isinstance(one.get('size'), list) or [type(n) for n in one['size']] != [int, int]:
+        return False
+    joints = one['joints']
+    return joints is None or isinstance(joints, dict) and all(isinstance(joints.get(part), kind) for part, kind in (('body', list), ('hands', dict), ('feet', dict))) and len(joints['body']) == 18
+
+
+def _bones_in(folder):
+    there = noted(folder / BONES)
+    return there if isinstance(there, dict) else {}
+
+
 def bones(path):
     """{'size': [width, height], 'joints': what noctq_body reads, or None when nobody is there}, or None when this picture was not measured yet."""
-    known = noted(path.parent / BONES).get(path.name) or {}
-    return known if known.get('of') == _as_it_is(path) else None
+    one = _bones_in(path.parent).get(path.name)
+    try:
+        return one if _sound(one) and one.get('of') == stands(path) else None
+    except OSError:  # The person took it out meanwhile.
+        return None
 
 
 @guarded
 def _add_bones(folder, new):
-    """new: {path: the model that measured it, the size and the joints}"""
-    there = {file: one for file, one in noted(folder / BONES).items() if (folder / file).is_file()}
-    put(folder / BONES, json.dumps({**there, **{path.name: {'of': _as_it_is(path), **one} for path, one in new.items()}}, ensure_ascii=False))
+    """new: {file: how it stood before anybody read it, the model that measured it, the size and the joints}. So what is noted of a picture that was replaced meanwhile never counts for the new one."""
+    put(folder / BONES, json.dumps({file: one for file, one in {**_bones_in(folder), **new}.items() if (folder / file).is_file()}, ensure_ascii=False))
 
 
 def _content(path):
@@ -347,36 +363,46 @@ def _share_bones(content, one):
         pass
 
 
-def keep_bones(path, size, joints, by=''):
-    """by: the model that measured it. Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
+def keep_bones(path, of, size, joints, by=''):
+    """of: how the file stood before anybody read it, see stands(). by: the model that measured it.
+
+    Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
     one = {'by': by, 'size': size, 'joints': joints}
-    _add_bones(path.parent, {path: one})
-    _share_bones(_content(path), one)
+    _add_bones(path.parent, {path.name: {'of': of, **one}})
+    try:
+        content = _content(path)
+        if stands(path) == of:  # Otherwise somebody put another picture there, and these are the limbs of the one before.
+            _share_bones(content, one)
+    except OSError:  # The person took it out meanwhile.
+        pass
 
 
-def recall_bones(paths, by=''):
+def recall_bones(paths, by='', until=None):
     """Take over what was measured of these very pictures before, whatever they are called and whenever their files were written. Those that nobody measured come back.
 
-    by: the model of today, or '' for any. A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
+    by: the model of today, or '' for any. until: when to stop looking, by time.monotonic(), because every file is read as a whole.
+    A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
     known, elsewhere = {}, None
-    fits = lambda one: 'joints' in one and (not by or one.get('by') in (None, '', by))
+    fits = lambda one: _sound(one) and (not by or one.get('by') in (None, '', by))
     for path in paths:
+        if until is not None and time.monotonic() >= until:
+            break
         try:
-            content = _content(path)
+            of, content = stands(path), _content(path)
             one = noted(MEASURED / f'{content}.json')
             if not fits(one):
                 if elsewhere is None:
-                    elsewhere = _bones_elsewhere(paths[0].parent)
-                one = next((it for other, it in elsewhere.get(path.stat().st_size, ()) if fits(it) and other.is_file() and it['of'] == _as_it_is(other) and _content(other) == content), None)
+                    elsewhere = _bones_elsewhere(path.parent)
+                one = next((it for other, it in elsewhere.get(of[0], ()) if fits(it) and it['of'] == stands(other) and _content(other) == content), None)
                 if not one:
                     continue
                 _share_bones(content, {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']})
-            known[path] = {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
-        except (OSError, KeyError, TypeError):  # It was removed meanwhile, or somebody changed a file by hand. Measuring puts it right.
+            known[path.name] = {'of': of, 'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
+        except OSError:  # The person took it out meanwhile, or another program holds the file. Measuring puts it right.
             continue
     if known:
         _add_bones(paths[0].parent, known)
-    return [path for path in paths if path not in known]
+    return [path for path in paths if path.name not in known]
 
 
 def _bones_elsewhere(but):
@@ -384,8 +410,9 @@ def _bones_elsewhere(but):
     found = {}
     for folder in HOME.iterdir():
         if folder != but and (folder / BONES).is_file():
-            for file, one in noted(folder / BONES).items():
-                found.setdefault(one['of'][0], []).append((folder / file, one))
+            for file, one in _bones_in(folder).items():
+                if _sound(one) and isinstance(one.get('of'), list) and one['of'] and type(one['of'][0]) is int and (folder / file).is_file():
+                    found.setdefault(one['of'][0], []).append((folder / file, one))
     return found
 
 
@@ -1021,9 +1048,9 @@ def steer(what):
     going on is what the person gets by pressing once more after a stop: what is done stays, and nothing else begins."""
     now, going = state(), running() is not None
     if what == 'stop':
-        if not going:
+        if not going and (now.get('ended') or not now.get('name')):
             return 'still'
-        halt()
+        halt()  # Also when its process is gone, or the next look would take it up.
         return ''
     if going:
         return 'going'
@@ -1034,7 +1061,11 @@ def steer(what):
     step, files, phase, why = onward(now)
     if why:
         return 'changed'
-    anew()
+    if now.get('ended'):  # What was asked for meanwhile, and what did not work, was of that run. A press of the person begins without both of them too.
+        anew()
+        note(joined=0, gave_up=[])
+    else:  # It broke off, so what was asked for meanwhile still waits. See take_up().
+        (HOME / 'stop').unlink(missing_ok=True)
     start(now['name'], step, *files, again=[progress(HOME / now['name'], now), 0], phase=phase)
     return ''
 
