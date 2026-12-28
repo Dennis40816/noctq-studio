@@ -1620,7 +1620,7 @@ const flows = {
     await p.click('#canvasLarge'); await p.until('imagePreview.open'); const count = text('#imagePreviewSize'), number = (await p.run(count)).match(/\d+ \/ \d+/)[0]; assert.match(number, /^1 \/ /);
     // The page of the words counts in the same way, and so does the large view that is opened from there.
     await p.click('#previewWords'); await p.until('readDialog.open'); assert.equal(await p.run(text('#readTitle')), number); await p.click('#readPrev'); assert.match(await p.run(text('#readTitle')), /^2 \/ /, 'the older one'); const second = await p.run(text('#readText'));
-    await p.click('#readMore'); await p.click('#readShow'); await p.until('imagePreview.open'); assert.match(await p.run(count), /(^|· )2 \/ /, 'the same number'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readNext'); await p.click('#readBack'); await p.until('imagePreview.open&&!readDialog.open');
+    await fromMenu('#readMore', '看圖'); await p.until('imagePreview.open'); assert.match(await p.run(count), /(^|· )2 \/ /, 'the same number'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readNext'); await p.click('#readBack'); await p.until('imagePreview.open&&!readDialog.open');
     await p.key('ArrowLeft', 37); await p.until(`previewJob.id!=='${first}'`); const last = await p.run('previewJob.id'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&studio.current()==='${last}'`, 'the page shows the last one'); assert.ok(second); assert.equal(await p.run(box), words, 'the words stay');
     await p.click('#canvasEdit'); await p.until(`previous?.id==='${last}'`, 'and it is the one that is changed'); await p.click('#backToLook');
     // From the wall the place stays, and so does everything while a picture is made.
@@ -1689,7 +1689,8 @@ const flows = {
         assert.match(await p.run(`document.querySelector('#readPicture').getAttribute('src')`), /^\/api\/thumb\//, 'with its picture');
         await p.click('#readNext'); await p.click('#readNext'); assert.equal(await p.run(text('#readTitle')), '3 / 4'); await p.until(`document.querySelector('#readPicture').getAttribute('src').startsWith('/api/preview/')&&document.querySelector('#readPicture').naturalWidth>0&&${text('#readNow figcaption')}==='正在畫'`, 'what is there so far'); await tidy('the words of one that is drawn'); await look('read-now');
         // One that still waits has its words too. A press on a picture makes it large, two fingers more so, and the way back leads to the words.
-        await p.click('#readNext'); assert.deepEqual(await p.run(`[${text('#readText')},/^等待中/.test(${text('#readKind')}),${shown('#readPictures')},document.querySelector('#readAll').disabled]`), ['4 wide kites', true, false, false], 'one that waits'); await tidy('the words of one that waits'); await look('read-waits');
+        await p.click('#readNext'); assert.deepEqual(await p.run(`[${text('#readText')},/^等待中/.test(${text('#readKind')}),${shown('#readPictures')}]`), ['4 wide kites', true, false], 'one that waits'); await tidy('the words of one that waits'); await look('read-waits');
+        await p.click('#readMore'); assert.deepEqual(await p.run(`[...document.querySelectorAll('.context-menu .menu-row')].map(b=>[b.textContent,b.disabled])`), [['看圖', true], ['複製全部', false]], 'there is no picture yet, but there are words'); await p.key('Escape', 27); assert.equal(await p.run('readDialog.open'), true);
         await p.key('Escape', 27); await p.until('!readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]'); await closePicture();
         await p.until(shown('#isleSheet'), 'the island stays'); await p.click('#islePic .cell:nth-child(4)');
         await p.until('imagePreview.open||readDialog.open', 'a waiting place opens'); if (await p.run('imagePreview.open')) await p.click('#previewWords');
@@ -1697,7 +1698,7 @@ const flows = {
         for (let n = 0; n < 3; n++) await p.click('#readPrev'); await p.click('#readNow button'); await p.until(`imagePreview.open&&!imagePreviewPhoto.hidden&&imagePreviewPhoto.naturalWidth>0`, 'large'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open', 'back to the words');
         const pinch = async () => { const [x, y] = await p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('#readPicture').getBoundingClientRect())`), touch = (type, ...at) => p.send('Input.dispatchTouchEvent', {type, touchPoints: at.map(([x, y], id) => ({x, y, id}))}); await touch('touchStart', [x - 15, y], [x + 15, y]); for (let i = 1; i <= 8; i++) await touch('touchMove', [x - 15 - i * 10, y], [x + 15 + i * 10, y]); await touch('touchEnd'); };
         await pinch(); await p.until(`imagePreview.open&&new DOMMatrix(getComputedStyle(imagePreviewPhoto).transform).a>1.5`, 'two fingers enlarge it'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open');
-        await p.click('#readMore'); await p.click('#readShow'); await p.until('readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]', 'from the island to the first one'); await closePicture();
+        await fromMenu('#readMore', '看圖'); await p.until('readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]', 'from the island to the first one'); await closePicture();
         await p.click('#readBack'); await p.until('!readDialog.open'); await sleep(80); if (await p.run('imagePreview.open')) await closePicture();
         await p.until(shown('#isleSheet')); await isle.shut(); await p.until(shown('#canvasSet'));
         await sleep(400); await p.run('window.before=1;location.reload()').catch(() => { }); await p.until(`window.before===undefined&&typeof studio!=='undefined'&&${shown('#canvasSet')}`, 'after a reload'); await kinds('#canvasSet', ['1 ready', '2 ready', '3 drawing', '4 waits'], '', 'after a reload');
@@ -2020,7 +2021,7 @@ const flows = {
     // One that waits is taken out, and one that is there already is shown.
     await at([390, 844]); await isle.open(); await isle.press('cancel', await p.run(`data.line[0].id`)); await p.until(`data.line.length===1&&data.line[0].text==='山上的小屋'&&document.querySelectorAll('#isleRows [data-act=cancel]').length===1`, 'it leaves the line'); assert.equal(await p.run(sheet), true);
     await p.click('#islePic .cell.ready'); await p.until('imagePreview.open&&previewJob.id===data.batch.ids[0]'); await p.click('#previewWords'); await p.until('readDialog.open', 'its words');
-    await p.click('#readMore'); await p.click('#readShow'); await p.until('readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]', 'the first one of the series');
+    await fromMenu('#readMore', '看圖'); await p.until('readDialog.open&&imagePreview.open&&previewJob.id===data.batch.ids[0]', 'the first one of the series');
     await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readBack'); await p.until('!readDialog.open&&imagePreview.open');
     await p.key('Escape', 27); await p.until(`!imagePreview.open&&${sheet}`); await isle.shut(); await p.type('#prompt', '');
     await isle.open(); await p.click('#isleRows [data-key=train] .i-hit'); await p.until(`document.querySelector('#trainDialog').open&&${closed}`, 'the window of the training'); await shut();
@@ -4583,8 +4584,14 @@ const flows = {
     await p.key('ArrowRight', 39); await p.until(`${place}==='2 / 2'`);
     await p.until('readBase.querySelector("img").naturalWidth>0'); await p.click('#readBase button');
     await p.until('imagePreview.open&&!imagePreviewPhoto.hidden'); await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open');
-    await p.click('#readMore'); await p.click('#readShow'); await p.until('imagePreview.open&&readDialog.open&&previewJob.id===data.jobs[0].id', 'show the picture being read');
-    await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open'); await p.click('#readMore');
+    await fromMenu('#readMore', '看圖'); await p.until('imagePreview.open&&readDialog.open&&previewJob.id===data.jobs[0].id', 'show the picture being read');
+    await p.key('Escape', 27); await p.until('!imagePreview.open&&readDialog.open');
+    // The dots open the menu that they open everywhere. What closes it leaves the page as it is: Escape, the way back of the phone, a second press and a press beside it.
+    await p.run(`{const Real=CloseWatcher;window.CloseWatcher=class extends Real{constructor(...a){super(...a);window.watcher=this;}};}`); const menu = `!!document.querySelector('.context-menu')`;
+    for (const [how, does] of [['Escape', () => p.key('Escape', 27)], ['the way back', () => p.run('watcher.requestClose()')], ['a second press', async () => hand.press(await hand.box('#readMore'))], ['a press beside it', () => hand.press([120, 480])]]) {
+      await p.run('window.watcher=null'); await p.click('#readMore'); await p.until(`${menu}&&!!window.watcher`, 'the menu of the page'); assert.deepEqual(await p.run(offers), ['看圖', '複製全部']); assert.equal(await p.run(besideMenu('#readMore')), true, 'beside its button'); await tidy('the menu of the words');
+      await does(); await p.until(`!${menu}`, how + ' closes the menu'); await sleep(120); assert.equal(await p.run('readDialog.open'), true, how + ' leaves the page open');
+    }
     await hand.push([125, 150], [125, 350]); await p.until('!readDialog.open', 'a pull from the top closes the reader');
     await viewCurrent(); await touched();
     await p.click('#previewMore'); await p.until('readDialog.open&&readPicture.naturalWidth>0');
@@ -4621,7 +4628,7 @@ const flows = {
     const see = async () => { await latest(); await previewAction('previewInfo'); await p.until('detailsSheet.open&&imagePreview.open'); await p.click('#infoHow'); await p.until(`${opened}&&/畫好了/.test(${text('#readWay')})`); };
     await see(); await tidy('words'); if (process.env.NOCTQ_PAGE_SHOTS) await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'words-desktop.png'));
     for (const [row, what] of [['#readAskedRow', `${last}.options.typed`], ['#readTextRow', `${last}.prompt`]]) { await p.click(copies(row)); await p.until(`window.copied===${what}`, 'copy ' + row); }
-    await p.click('#readMore'); await p.click('#readAll'); await p.until(`window.copied.includes('你寫的：\\n'+${last}.options.typed)&&window.copied.includes('補寫後的：\\n'+${last}.prompt)`, 'all of it'); await p.click('#readMore');
+    await fromMenu('#readMore', '複製全部'); await p.until(`window.copied.includes('你寫的：\\n'+${last}.options.typed)&&window.copied.includes('補寫後的：\\n'+${last}.prompt)`, 'all of it');
     assert.equal(await p.run(opened), true, 'copying keeps the reader open'); assert.equal(await p.run(box), '');
     // The written words are drawn as they are. One's own words are written further, as they were the first time.
     await p.click(put('#readTextRow')); assert.deepEqual(await p.run(`[${opened},!!document.querySelector('${menu}'),${box}===${last}.prompt,wantsDetails()]`), [false, false, true, false], 'an empty box asks nothing');

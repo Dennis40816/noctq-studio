@@ -208,9 +208,6 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 #readDialog .ghost{min-width:var(--control);min-height:var(--control);padding:0}
 #readDialog .ghost svg{width:var(--icon-size);height:var(--icon-size)}
 #readMore path{stroke-width:4} /* Round ends give the three dots their size. */
-#readExtras{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;border-top:1px solid var(--hair);padding:var(--s2) var(--side) var(--s4)}
-#readExtras{display:flex;flex-wrap:wrap;gap:var(--s4);justify-content:space-evenly}
-#readExtras .named{gap:var(--s2);padding-inline:var(--in)}
 #wordsSteps{clear:both;padding-top:var(--s4)}
 #wordsSteps>summary{line-height:var(--control)}
 #wordsBefore{display:grid;gap:var(--s2);grid-template-columns:minmax(0,1fr)}
