@@ -185,6 +185,8 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
+            if name == 'shelf':
+                more = {'ollama': True, 'helper_clip': ''}
             if name in ('gaps', 'came', 'came2', 'titles', 'titles2', 'proposed', 'proposed2', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared', 'styleform'):
                 more = {'ollama': True, 'helper_clip': ''}
             if name in ('film', 'films', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
@@ -242,8 +244,12 @@ class PageTest(unittest.TestCase):
                     fill(env.folder, 1, 13, family=f'{9:032x}', prompt='窗邊的兩艘紙船')
                 if name == 'beside':
                     moving_pictures(env.folder)
-                if name in ('history', 'history2'):
+                if name in ('history', 'history2', 'order', 'shelf'):
                     histories(env.folder, Path(folder) / 'groups.json')
+                if name == 'shelf':
+                    env.fill_trash(2)
+                    for n in range(3):
+                        fill(env.folder, 1, 301 + n, prompt=f'窗台上的第 {n + 1} 盆薄荷', created=f'2026-01-10T0{n}:00:00+00:00')
                 if name == 'lying':
                     backup_files(Path(folder) / 'copies')
                 picture((1280, 960)).save(Path(folder) / 'base.png')
@@ -282,6 +288,9 @@ setattr(PageTest, 'test_filmlines', lambda self: self.flow('filmlines'))
 setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
+setattr(PageTest, 'test_order', lambda self: self.flow('order'))
+setattr(PageTest, 'test_nostyle', lambda self: self.flow('nostyle'))
+setattr(PageTest, 'test_shelf', lambda self: self.flow('shelf'))
 
 if __name__ == '__main__':
     unittest.main()

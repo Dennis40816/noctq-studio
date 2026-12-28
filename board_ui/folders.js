@@ -56,7 +56,7 @@ const noctqFolders=(()=>{
   if(pool.size)out.jobs=[...out.jobs,...pool.values()].sort((a,b)=>a.created<b.created||a.created===b.created&&a.id<b.id?1:-1);
   if(placed&&placed!==turn){if(turn===null)turn=placed;else void verify(placed);}
   if(!known){known=true;if((out.folders??[]).some(f=>f.rows))void recall();}
-  if(selected.size){const at=jobs=>new Map(jobs.map(j=>[j.id,placeOf(j)])),was=at(data.jobs),now=at(out.jobs);for(const id of selected)if(was.has(id)&&now.has(id)&&was.get(id)!==now.get(id))selected.delete(id);} // Whoever chose it meant it at its old place.
+  if(selected.size){const at=jobs=>new Map(jobs.map(j=>[j.id,placeOf(j)])),was=at(data.jobs),now=at(out.jobs);unchoose([...selected].filter(id=>was.has(id)&&now.has(id)&&was.get(id)!==now.get(id)));} // Whoever chose it meant it at its old place.
   if(open&&!own.has(open)){open='';if(!busy)queueMicrotask(()=>toast('這個資料夾刪掉了，圖都回到「成品」。'));}
   return out;
  }
@@ -99,7 +99,7 @@ const noctqFolders=(()=>{
  function loaded(placed){if(placed&&turn!==null&&placed!==turn){turn='';if(data.placed)void verify(data.placed);}}
  // The newest page is a run without gaps, and what is older goes on from its last row. So it counts only a row that lies within it.
  function settle(j,to){
-  const row={...j},page=firstPage('jobs'),last=page.at(-1);if(to)row.folder=to;else delete row.folder;if(placeOf(row)!==placeOf(j))selected.delete(j.id);
+  const row={...j},page=firstPage('jobs'),last=page.at(-1);if(to)row.folder=to;else delete row.folder;if(placeOf(row)!==placeOf(j))unchoose([j.id]);
   forget([j.id]);pool.delete(j.id);
   if(to){pool.set(j.id,row);if(!j.folder&&page.some(x=>x.id===j.id))data.recent--;}
   else{past.jobs.rows.push(row);if(j.folder&&(data.has_more!==true||!last||j.created>last.created||j.created===last.created&&j.id>last.id))data.recent++;}
@@ -226,7 +226,7 @@ const noctqFolders=(()=>{
   const large=imagePreview.open&&went.has(previewJob?.id)?beside.large:null,at=large?.findIndex(j=>j.id===previewJob.id),next=large&&(large.slice(at+1).find(j=>!goes(j))??large.slice(0,at).reverse().find(j=>!goes(j)));
   // The words in the box were written for the picture that they stand under. It is still there, so it stays the one that is changed.
   if(!undone&&went.has(studio.current()))studio.makeWay(goes,beside.canvas,!!prompt.value.trim()||ownPhoto(slots[0]));
-  for(const [id,to] of Object.entries(places)){const j=data.jobs.find(x=>x.id===id)??(data.trash??[]).find(x=>x.id===id);if(j&&!j.archived_at)settle(j,to);selected.delete(id);}
+  for(const [id,to] of Object.entries(places)){const j=data.jobs.find(x=>x.id===id)??(data.trash??[]).find(x=>x.id===id);if(j&&!j.archived_at)settle(j,to);unchoose([id]);}
   again();
   if(large&&imagePreview.open){
    if(previewList().some(j=>j.id===previewJob.id)){previewJob=data.jobs.find(j=>j.id===previewJob.id);previewPlace();}

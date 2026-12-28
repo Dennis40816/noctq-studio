@@ -599,7 +599,8 @@ function createIsland(){
   if(!to&&by>0&&known.more){await older();if(chosen!==id||!open)return;to=tasks()[at()+by];}
   if(!to)return;const i=tasks().indexOf(to);if(i>=old.many)old.many=i+1;goTo(to.id,by);
  }
- for(const [id,by,name] of [['isleLater',-1,'較新的任務（←）'],['isleEarlier',1,'較早的任務（→）']]){const b=el(id);b.innerHTML=icon(by>0?'right':'left');b.title=name;mark(b,'aria-label',name);b.onclick=()=>void step(by);}
+ // The later one is at the right, as in the large view.
+ for(const [id,by,name] of [['isleEarlier',1,'較早的任務（←）'],['isleLater',-1,'較新的任務（→）']]){const b=el(id);b.innerHTML=icon(by>0?'left':'right');b.title=name;mark(b,'aria-label',name);b.onclick=()=>void step(by);}
  el('isleBack').innerHTML=icon('left');el('islePast').innerHTML=icon('past');
  wireWipe(sheet,e=>!!chosen&&!moves.length&&!e.target.closest('.i-strip'),(x,y)=>{if(Math.abs(x)>Math.abs(y))void step(wayOf(x));});
 
@@ -649,7 +650,7 @@ function createIsland(){
  addEventListener('keydown',e=>{
   if(!open||e.isComposing||document.querySelector('dialog[open]'))return; // A window that was opened from here lies over it and closes first.
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();chosen?leave():hide();}
-  else if(chosen&&/^Arrow(Left|Right)$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!writes()){e.preventDefault();void step(e.key==='ArrowRight'?1:-1);}
+  else if(chosen&&/^Arrow(Left|Right)$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!writes()){e.preventDefault();void step(e.key==='ArrowRight'?-1:1);}
   else if(e.key==='Tab'){const all=[...sheet.querySelectorAll('button:not([disabled]),a[href]')].filter(x=>x.checkVisibility()),edge=e.shiftKey?all[0]:all.at(-1),at=document.activeElement;if(at===edge||!sheet.contains(at)||at===sheet&&e.shiftKey){e.preventDefault();(e.shiftKey?all.at(-1):all[0]).focus();}}
  },true);
  // A push upwards takes the page along: from the head or the foot always, from the middle only when there is nothing left to scroll.
