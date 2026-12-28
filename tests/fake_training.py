@@ -56,6 +56,7 @@ def learn(name, folder, chosen, onward=False, card=None):
             raise RuntimeError('CUDA error: the device was lost')
         while step == BREAKS and act == 'hang':
             time.sleep(.05)
+            tool.listen()
         if step == COPY:
             training.put(folder / training.REST, 'x')
             training.put(folder / training.RESTING, json.dumps({'step': step, 'steps': STEPS, 'mark': mark}))
