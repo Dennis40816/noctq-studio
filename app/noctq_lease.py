@@ -23,6 +23,7 @@ import json
 import logging
 import msvcrt
 import os
+import re
 import threading
 import time
 import uuid
@@ -40,6 +41,9 @@ POLL = .3
 log = logging.getLogger('noctq-board')
 # The board installs a function here, so a waiting job can explain itself in the UI.
 notify = contextvars.ContextVar('noctq_lease_notify', default=lambda message: None)
+its_turn = contextvars.ContextVar('noctq_lease_its_turn', default=lambda: None)  # The other end of it. Whoever has the card and begins to work calls it.
+SECONDS = re.compile('，已 [^）]*(?=）)')  # How long the holder has had the card. That would be news every second, for every page and for whoever has it read out.
+queued = {}  # {key: who has the card, or ''} for the questions that have no place in /api/jobs, see queued_as().
 
 _kernel = ctypes.WinDLL('kernel32', use_last_error=True)
 _kernel.OpenProcess.restype = wintypes.HANDLE
@@ -93,6 +97,33 @@ def _write(path, value):
         except PermissionError:
             time.sleep(.01 * (attempt + 1))
     _remove(temporary)
+
+
+@contextmanager
+def telling(say):
+    """A question inside stands in the line for the card. say() hears who has it, and '' as soon as it is its turn."""
+    waits, begins = notify.set(lambda who: say(SECONDS.sub('', who))), its_turn.set(lambda: say(''))
+    try:
+        yield
+    finally:
+        its_turn.reset(begins)
+        notify.reset(waits)
+
+
+@contextmanager
+def queued_as(key):
+    """The same for a question whose page asks how it stands, with a key that the page has made up."""
+    key = str(key)
+    queued[key] = ''
+
+    def say(who):
+        if key in queued:  # A thread that is told to give up looks once more.
+            queued[key] = who
+    try:
+        with telling(say):
+            yield
+    finally:
+        queued.pop(key, None)
 
 
 def _words(value):

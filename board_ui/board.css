@@ -466,7 +466,7 @@ img,button,summary,.preview,.tile{-webkit-touch-callout:none}
 /* Who answers, in one quiet line above the button that asks. */
 #diagnoseBy{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;font-size:14px}
 #diagnoseBy>p{flex:1 1 200px;margin:0;font-size:14px;line-height:1.5}
-#diagnoseBy .effort>small{display:none} /* A choice that a model does not have needs no words here. */
+#diagnoseBy .effort:not(.asks)>small{display:none} /* A choice that a model does not have needs no words here. */
 #diagnoseBy>select{max-width:100%;margin-left:calc(-1*var(--in))}
 .diagnose-foot>.row{flex-wrap:wrap;gap:var(--s4)}
 .diagnose-foot>.row>.text-action{min-height:var(--control)}
@@ -804,7 +804,8 @@ dialog label:has(>select) select{width:auto}
 .choice>.effort>.text-action{min-height:var(--control)}
 .choice:not(:has(>.effort>:not([hidden])))>select{grid-column:2/4}
 .maskRow .tip,.with-tip:has(>select)>.tip{height:var(--control)}
-.effort{display:flex;align-items:center;min-height:var(--control);min-width:0}
+.effort{display:flex;align-items:center;gap:var(--s2);min-height:var(--control);min-width:0}
+@media(min-width:961px),(min-width:821px) and (min-height:501px){.choice>.effort.asks{grid-area:2/2/3/-1}} /* Who has the card needs more room than the choice. */
 .effort small{font-size:14px;line-height:1.35;color:var(--dim)}
 #modelTraining{display:grid;gap:var(--s4)}
 #modelFresh{padding-left:calc(var(--purpose) + var(--s2))}

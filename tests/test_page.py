@@ -15,8 +15,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
+import alone  # noqa: E402, F401
 from lab import OURS, Environment, Service, free_port, picture
+from noctq_lease import Lease
 from programs import Together, own_folder, place
 from test_folders import fill
 
@@ -158,6 +160,29 @@ def restarts(env, folder):
         watch.join(40)
 
 
+@contextlib.contextmanager
+def another_program(env, folder):
+    """This process has the card as long as a flow leaves a file 'taken' there. In it stand the name of its environment and what it does."""
+    over, note = threading.Event(), Path(folder) / 'taken'
+
+    def look():
+        held = None
+        while not over.wait(.05) or held:
+            wanted = note.read_text('utf-8').split() if note.exists() and not over.is_set() else []
+            if len(wanted) == 2 and not held:
+                lease = Lease(env.settings['gpu_lease_dir'], wanted[0])
+                held = lease.acquire(wanted[1], wait=20)
+            elif held and not wanted:
+                held = lease.release(held)
+    watch = threading.Thread(target=look, daemon=True)
+    watch.start()
+    try:
+        yield
+    finally:
+        over.set()
+        watch.join(40)
+
+
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
@@ -190,6 +215,8 @@ class PageTest(unittest.TestCase):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
                 if name in ('filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy'):
                     more['video_dir'] = 'video-models'
+            if name == 'inturn':
+                more = {'ollama': True, 'basalt': True, 'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors', 'video_models': {'unet': 'h3', 'clip': 'reader', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast'}, 'video_dir': 'video-models'}
             if name.startswith('paper'):
                 more = {'basalt': True}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
@@ -205,7 +232,7 @@ class PageTest(unittest.TestCase):
                                   'basalt_models': {'models/Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB.basalt': ''}} if name in ('training', 'several') else more),
                               **({'tailscale': {}} if away and 'tailscale' not in more else {}))
             try:
-                if name in ('filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy'):
+                if name in ('filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'inturn'):
                     patches = env.folder / 'video-models/model_patches'
                     patches.mkdir(parents=True)
                     (patches / 'minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors').touch()
@@ -260,7 +287,7 @@ class PageTest(unittest.TestCase):
                 picture((1500, 520)).save(whole / 'more' / 'tall.png')
                 (whole / 'tall.txt').write_text('直的圖，旁邊有描述\n', encoding='utf-8')
                 (whole / 'notes.pdf').write_bytes(b'x')
-                with restarts(env, folder):
+                with restarts(env, folder), another_program(env, folder):
                     done = family.run(['node', str(FLOWS), name, str(env.board_port), str(env.comfy.port), folder, *[str(service.port) for service in (env.ollama, guest) if service]],
                                       timeout=240, among=OURS, stay=True, env={**os.environ, 'NOCTQ_PAGE_AWAY': '1' if away else '', 'NOCTQ_BASALT': env.settings.get('basalt_url', '').rpartition(':')[2]})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -281,6 +308,7 @@ setattr(PageTest, 'test_filmlines', lambda self: self.flow('filmlines'))
 setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
+setattr(PageTest, 'test_inturn', lambda self: self.flow('inturn'))
 
 if __name__ == '__main__':
     unittest.main()

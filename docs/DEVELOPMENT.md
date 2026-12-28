@@ -245,7 +245,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。先捲動、再關閉：標題那一條隨時能拉，會捲動的內容要停在最上面一下，再慢慢長拉才算。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 接著改 | `board_ui/chain.js`、`board.js` 的 `followBase()` | `noctqChain.grew(j)` 判斷一張圖是不是從輸入框裡的底圖長出來的，自己的檔案也算。只有這種圖會在寫到一半時接手當底圖，也只有它會放掉用過的選區。上次的選區、「從原圖改」和借來的種子也在這裡。頁面流程是 `chain` |
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
-| 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
+| 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 排隊中的圖，和問 ComfyUI 裡小模型的題目會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
 | 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `live: true` 就改成一行一個 JSON，邊寫邊送。畫面由 `paper.js` 負責。頁面流程是 `says` |
@@ -276,6 +276,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 游標與手機鍵盤 | `board_ui/board.js` 的 `caret()` | 網頁要把游標放進文字欄位時都用它，不直接呼叫 `focus()`。手機上它不會叫出鍵盤，除非有人正在打字。頁面流程 `keyboard` 檢查每個入口 |
 | 從手機連線 | `noctq_phone.py`、`board_ui/phone.js` | 工作台只聽 `127.0.0.1`，由 `tailscale serve` 把一個 HTTPS 網址轉過來。`phone.origin(req)` 是唯一決定哪個 Host 和 Origin 算數的地方，`guard()`、遮罩和回放封裝都問它。`settle()` 讓 Tailscale 符合開關的狀態，每次都重看一次，所以在別的地方登入或同意之後會自己接著做。只用沒人占用的埠，關掉時只拿掉自己加的那條。測試用 `tests/fake_tailscale.py`，不會執行真的程式。它的輸出照著 Tailscale 1.106 的原始碼寫，新版改了格式就要跟著改 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定。`Together` 讓同一個程序對同一個模型的幾題共用一次租約：有人在排隊、有一題出錯，或要換模型時，就不再讓新的一題加入，等手上的都答完才放手 |
+| 小工作的排隊 | `noctq_lease.py` 的 `telling()`、`queued_as()`，`noctq_board.py` 的 `assist()`、`while_there()` | 有人按了在等的題目和圖一樣排隊（`IMAGE_WAIT`）。誰在用顯卡寫在 `/api/jobs` 的 `vision.waits`，拿到顯示卡的一方呼叫 `its_turn` 清掉它。不在 `/api/jobs` 裡的題目帶一個網頁取的 `key`，網頁用 `GET /api/turn/{key}` 問。排隊的時間不算進題目的時限，網頁那邊由 `lateAfter()` 算。網頁不等了，就離開隊伍。沒有人在等的工作不走這條：預先補寫、自動核對、接手保留模型。頁面流程是 `inturn` |
 | 自訂畫風 | `noctq_looks.py`、`noctq_backup.py` | 每個畫風是 `styles` 裡的一個資料夾，內容和匯出檔相同。存檔時最後才換 `畫風.json`，換好才算數。每次讀取都附一個版本，拿舊版來存會被拒絕。舊的瀏覽器資料由 `board.js` 的 `moveLooks` 搬進來 |
 | 顯示卡上的模型名稱 | `noctq_names.py` | 持有租約的一方用 `uses=` 把簡短名稱寫進 `holder.json` 的 `model` 與 `use`。工作途中換模型時用 `LEASE.using()`。舊版沒有這兩欄，網頁會寫「那邊沒有寫是哪個模型，不影響畫圖」 |
 

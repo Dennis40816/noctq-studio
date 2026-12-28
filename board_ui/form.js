@@ -62,7 +62,7 @@ const noctqForm=(()=>{
    const text=source.value;if(!text.trim())return;
    if(busy()&&!ending())return tell('請等目前任務結束後再編排。');
    const mine=running={stop:new AbortController(),begun:performance.now(),whose:whose(),used:used()},lease=hardware?.lease,there=lease?.mine&&lease.state==='warm'&&lease.kept==='vision';
-   tell(slowHelper()&&!there?'正在載入模型，接著重新編排…':'正在重新編排…');
+   const told=telling(text=>{if(running===mine)tell(text);},slowHelper()&&!there?'正在載入模型，接著重新編排…':'正在重新編排…');
    try{
     let reply;
     for(;;){ // What was stopped a moment ago still gives the card back.
@@ -86,7 +86,7 @@ const noctqForm=(()=>{
     pairs.set(whose(),{on:'',given:got.text,texts,apart:joined('apart'),open:got.open,missing:joined('missing'),added:joined('added'),lost:joined('lost'),fresh:joined('fresh')});
     said=DONE;failed=false;turn('new');
    }catch(e){if(running===mine){running=null;tell('沒有編排好，原文沒有變。'+reason(e,'請再試一次。'),true);}}
-   finally{draw();void poll();}
+   finally{told();draw();void poll();}
   }
   function back(key){
    const words=absent(both(),key).map(bare).join('，')+'。';write(source.value.trimEnd()+'\n'+words);

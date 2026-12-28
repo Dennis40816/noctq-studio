@@ -206,6 +206,7 @@ test('the order of what goes first', () => {
   for (const gone of [null, 'job', 'reading', 'talk', 'news', 'training', 'backup']) { if (gone === 'news') more.news = []; else if (gone) more[gone] = null; const v = view(gone === null ? drawn(more) : world(more)); kinds.push(v.kind); }
   assert.deepEqual(kinds, ['draw', 'read', 'talk', 'draw', 'train', 'backup', 'card']);
   const read = view(world({reading})); assert.deepEqual([read.say, read.big, states(read)], ['讀圖，剩 15 秒', '剩 15 秒', ['prepare:done', 'gpu:done', 'loading:done', 'analyze:now', 'release:next']]);
+  const who = '顯卡由「main」環境使用中（生圖）', stands = view(world({reading: {...reading, stage: 'gpu', waits: who}})); assert.deepEqual([stands.say, stands.big, stands.sub], ['排隊中', '排隊中', ['讀圖', who]], 'nobody knows how long that takes');
   // Everything that is not first is a row.
   assert.deepEqual(view(drawn({talk, backup: {do: 'restore', done: 3, total: 9}, training: {run, far}})).after.map(r => r.open), ['train', 'talk', 'backup']);
 });

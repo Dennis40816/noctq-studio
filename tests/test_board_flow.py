@@ -2340,6 +2340,96 @@ class Line(unittest.TestCase):
             self.assertTrue(made[-1]['result']['recovered'])
 
 
+class InLine(unittest.TestCase):
+    """Another program has the card. What somebody asked for on the page waits its turn, and the page can say for whom."""
+    NAME, WHO = 'Fast-35B-Uncensored', '顯卡由「other」環境使用中（生圖）'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.main = Environment(cls.temporary.name, ollama=True, basalt=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.main.stop()
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        self.main.call('/api/gpu-release', {})
+        self.main.control(writer='', steps_delay=.01)
+        self.main.control('ollama_url', answer=json.dumps({'text': '水彩畫。', 'apart': [], 'open': []}, ensure_ascii=False), delay=0, asked=None)
+        self.lease = Lease(self.main.settings['gpu_lease_dir'], 'other')
+        self.held = self.lease.acquire('image', wait=5)
+        self.addCleanup(self.give_back)
+
+    def give_back(self):
+        self.lease.release(self.held)
+
+    def until(self, look, seconds=12):
+        end = time.monotonic() + seconds
+        while not (found := look()):
+            self.assertLess(time.monotonic(), end, 'condition not reached')
+            time.sleep(.05)
+        return found
+
+    def ask(self, path, body):
+        """The answer arrives in the list."""
+        got = []
+        thread = threading.Thread(target=lambda: got.append(self.main.call(path, body, timeout=60)))
+        thread.start()
+        self.addCleanup(thread.join, 30)
+        return got
+
+    @staticmethod
+    def line(lease):
+        return [w['task'] for w in lease.describe()['waiting']]
+
+    def test_a_question_waits_longer_than_it_once_did(self):
+        """After 20 seconds it ended with the words that nothing was sent."""
+        key = uuid.uuid4().hex
+        form, levels = self.ask('/api/style-form', {'text': '水彩', 'helper': 'ollama'}), self.ask('/api/models', {'ask': self.NAME, 'key': key})
+        vision = lambda: self.main.call('/api/jobs')[1]['vision']
+        self.assertEqual(self.until(lambda: vision() if (vision() or {}).get('waits') else None)['task'], 'form')
+        self.assertEqual(self.until(lambda: self.main.call('/api/turn/' + key)[1]['waits']), self.WHO)
+        end = time.monotonic() + 21
+        while time.monotonic() < end:
+            self.assertEqual((vision()['waits'], self.main.call('/api/turn/' + key)[1], form, levels), (self.WHO, {'waits': self.WHO}, [], []))
+            time.sleep(.5)
+        self.give_back()
+        self.until(lambda: form and levels, 25)
+        self.assertEqual((form[0][0], form[0][1]['text']), (200, '水彩畫。'), form)
+        self.assertEqual((levels[0][0], next(m['levels'] for m in levels[0][1]['models'] if m['name'] == self.NAME)), (200, ['off', 'low', 'high', 'xhigh']))
+        self.assertEqual((self.main.call('/api/turn/' + key)[1], vision()), ({'waits': ''}, None))
+
+    def test_a_page_that_is_gone_or_stops_leaves_the_line(self):
+        port = self.main.board_port
+        for path, body in (('/api/style-form', {'text': '水彩', 'helper': 'ollama'}), ('/api/describe', {'upload': png(picture()), 'helper': 'ollama'}), ('/api/describe', {'upload': png(picture())}), ('/api/models', {'ask': self.NAME})):
+            with self.subTest(path=path, helper=body.get('helper')):
+                self.until(lambda: not self.main.call('/api/jobs')[1]['analyzing'] and not self.line(self.lease))
+                raw = json.dumps(body).encode()
+                with socket.create_connection(('127.0.0.1', port)) as s:
+                    s.sendall(f'POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-NoctQ-Board: 1\r\nContent-Type: application/json\r\nContent-Length: {len(raw)}\r\n\r\n'.encode() + raw)
+                    self.until(lambda: self.line(self.lease))
+                self.until(lambda: not self.line(self.lease), 5)
+                self.until(lambda: not self.main.call('/api/jobs')[1]['analyzing'], 5)
+        got = self.ask('/api/style-form', {'text': '水彩', 'helper': 'ollama'})
+        self.until(lambda: self.line(self.lease))
+        self.assertEqual(self.main.call('/api/stop', {'key': self.main.call('/api/jobs')[1]['stop']['key']})[0], 202)
+        self.until(lambda: got and not self.line(self.lease), 5)
+        self.assertEqual(got, [(409, {'error': '已停止本次本機分析請求，原稿已保留。'})])
+        self.assertIsNone(self.main.control('ollama_url')['asked'], 'the model has heard of none of them')
+
+    def test_the_gaps_of_a_style_wait_for_the_card(self):
+        self.main.control(writer='{"slot_0": "冬天"}', steps_delay=.15)
+        jid = self.main.submit(prompt='一隻貓', style={'name': '卡片', 'text': '一張[季節]主題的卡片。', 'soft': True}, style_gaps=True)
+        self.main.wait(jid, ('running',), where=lambda j: j['stage'].startswith('等待顯卡：顯卡由「other」環境使用中'))
+        self.give_back()
+        self.main.wait(jid, ('running',), where=lambda j: j['stage'] == '補上畫風的空格')
+        self.main.control(steps_delay=.01)
+        job = self.main.wait(jid)
+        self.assertEqual((job['status'], job['options']['style']['text']), ('done', '一張冬天主題的卡片。'), job)
+
+
 class TwoEnvironments(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -3805,32 +3895,35 @@ class Talking(unittest.TestCase):
         talk.join(20)
         checked(second)
 
-    def test_a_helper_is_not_late_because_of_an_answer(self):
+    def test_a_helper_is_not_late_because_of_the_line(self):
         code = """
-import asyncio, time
+import asyncio, json, time
 import noctq_board as board
-ended = []
-async def work():
+from noctq_lease import its_turn
+board.looker.start = lambda: None
+ended, heard = [], []
+async def work(seconds):
     try:
-        await asyncio.sleep(2.6)
-        return 'answered'
+        begun = time.monotonic()
+        async with board.LEASE.hold_async('vision', wait=60):
+            heard.append(board.vision_state['waits'])
+            its_turn.get()()
+            stood = time.monotonic() - begun
+            await asyncio.sleep(seconds)
+            return {'stood': stood > 1.5, 'then': board.vision_state['waits']}
     finally:
         ended.append(1)
 async def main():
-    for _ in range(2):
-        try:
-            print(await board.wait_assistant(work(), 1.2), end=' ')
-        except asyncio.TimeoutError:
-            print('late', end=' ')
-        print(len(ended), board.assistant_task, end=' ')
-        board.answering = lambda: False
+    for seconds in (.3, 9):
+        answer = await board.assist(work(seconds), 1.2, {'stage': 'prompt'}, 'late')
+        print(answer.status, *json.loads(answer.text).values(), len(ended), board.assistant_task, board.vision_state)
+    print(heard[0].startswith('顯卡由'))
 asyncio.run(main())"""
-        self.ollama(answer='字' * 400, pace=.05)
+        self.ollama(answer='字' * 100, pace=.05)
         with self.open() as reply:
             self.until(lambda: self.lease().get('task') == 'talk')
-            self.assertEqual(self.main.run(code), 'answered 1 None late 2 None')
+            self.assertEqual(self.main.run(code).splitlines(), ['200 True  1 None None', '503 late 2 None None', 'True'])
             reply.close()
-        self.until(lambda: self.lease()['state'] == 'warm')
 
     def test_no_word_of_a_conversation_is_left_anywhere(self):
         word = 'Zwetschgenkuchen'

@@ -128,6 +128,25 @@ class LeaseTest(unittest.TestCase):
         self.assertTrue(any('main' in t for t in told))
         self.assertEqual(test.describe()['state'], 'free')
 
+    def test_a_question_says_who_has_the_card_until_it_is_its_turn(self):
+        child, told = self.other('main', task='talk'), []
+        timer = threading.Timer(1.3, self.finish, (child,))
+        timer.start()
+        with noctq_lease.telling(told.append), Lease(self.folder, 'test').hold('vision', wait=10):
+            noctq_lease.its_turn.get()()
+        timer.join()
+        told = list(dict.fromkeys(told))
+        self.assertEqual((told[0], told[-1]), ('顯卡由「main」環境使用中（對話）', ''))
+        self.assertNotIn('秒', ''.join(told), 'or it would be news every second')
+        with noctq_lease.queued_as('mine'):
+            say = noctq_lease.notify.get()
+            say('顯卡由「main」環境使用中（訓練畫風，已 7200 秒），要等那邊訓練完')
+            self.assertEqual(noctq_lease.queued, {'mine': '顯卡由「main」環境使用中（訓練畫風），要等那邊訓練完'})
+            noctq_lease.its_turn.get()()
+            self.assertEqual(noctq_lease.queued, {'mine': ''})
+        say('late')
+        self.assertEqual(noctq_lease.queued, {}, 'a thread that gives up looks once more')
+
     def test_a_crash_releases_the_card(self):
         child = self.other('main')
         child.kill()

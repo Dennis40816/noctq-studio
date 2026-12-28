@@ -182,13 +182,13 @@ class Environment:
         with _open(request, timeout=5) as reply:
             return json.load(reply)
 
-    def call(self, path, data=None, *, raw=False, headers=None):
+    def call(self, path, data=None, *, raw=False, headers=None, timeout=20):
         origin = f'http://127.0.0.1:{self.board_port}'
         request = urllib.request.Request(origin + path, data=None if data is None else json.dumps(data).encode(),
                                          headers={'Origin': origin, 'X-NoctQ-Board': '1', 'Content-Type': 'application/json',
                                                   **(headers or {})})
         try:
-            with _open(request, timeout=20) as reply:
+            with _open(request, timeout=timeout) as reply:
                 body, code = reply.read(), reply.status
         except urllib.error.HTTPError as exc:
             body, code = exc.read(), exc.code

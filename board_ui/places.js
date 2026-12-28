@@ -73,8 +73,8 @@ const noctqPlaces=(()=>{
  async function find(){
   if(finding){finding.abort();return;}
   const text=prompt.value.trim(),status=el('placesState');if(!text){status.textContent='先寫想畫什麼。';return;}
-  const mine=finding=new AbortController(),began=performance.now(),button=el('placesFind');button.textContent='停止';
-  const tick=()=>{status.textContent='正在從句子找… '+Math.round((performance.now()-began)/1000)+' 秒';};tick();say();const clock=setInterval(tick,1000);
+  const mine=finding=new AbortController(),button=el('placesFind');let began=performance.now();button.textContent='停止'; // began: when its turn came.
+  const tick=()=>{const who=data.vision?.waits;if(who)began=performance.now();const words=inLine(who,'正在從句子找… '+Math.round((performance.now()-began)/1000)+' 秒');if(status.textContent!==words)status.textContent=words;};tick();say();const clock=setInterval(tick,1000);
   try{
    const r=await fetch('/api/places',{method:'POST',signal:AbortSignal.any([mine.signal,patience(slowHelper()||!quickest?100000:360000)]),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(slowHelper()||!quickest?withHelper({text}):{text,helper:quickest})});
    const got=await r.json();if(!r.ok)throw Error(got.error??'沒有找完。');

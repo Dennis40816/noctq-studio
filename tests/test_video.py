@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -32,6 +33,7 @@ import noctq_dummy as dummy
 import noctq_reel as reel
 import noctq_story as story
 from lab import Environment
+from noctq_lease import Lease
 
 MODELS = {'unet': 'h3.safetensors', 'clip': 'reader.safetensors', 'clip_free': 'free.safetensors', 'vae': 'pictures.safetensors', 'sound': 'sound.safetensors', 'lora': 'fast.safetensors', 'grow': 'grow.safetensors'}
 TOLD = ('integrated_multimodal_description: [Shot 1] Watercolor style, a teapot on a table. Steam rises.\n\n'
@@ -962,6 +964,19 @@ class Page(unittest.TestCase):
         self.assertEqual((pose()[0], pose()[1]['error'][:6]), (400, '動作沒有擺出'))
         for wrong in ({'words': ' '}, {'ratio': 0}, {'ratio': 'a'}, {'seconds': 7}, {'picture': 'x'}, {'poses': [{'time': 1}]}):
             self.assertEqual(pose(**wrong)[0], 400, wrong)
+
+    def test_who_poses_the_dummy_waits_its_turn_and_hears_for_whom(self):
+        self.engine(dummy=json.dumps(SAID))
+        got, key, other = [], 'a' * 32, Lease(self.lab.settings['gpu_lease_dir'], 'other')
+        with other.hold('image', wait=10):
+            asking = threading.Thread(target=lambda: got.append(self.lab.call('/api/dummy', {'words': '揮手', 'seconds': 5, 'ratio': .577, 'key': key})))
+            asking.start()
+            end = time.monotonic() + 10
+            while not (waits := self.lab.call('/api/turn/' + key)[1]['waits']) and time.monotonic() < end:
+                time.sleep(.05)
+            self.assertEqual((waits, got), ('顯卡由「other」環境使用中（生圖）', []))
+        asking.join(20)
+        self.assertEqual((got[0][0], self.lab.call('/api/turn/' + key)), (200, (200, {'waits': ''})), got)
 
     def test_control_without_a_picture_uses_the_own_sentence(self):
         jid = self.ask(way='lively', picture=None, poses=poses())

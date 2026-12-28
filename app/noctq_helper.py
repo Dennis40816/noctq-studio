@@ -24,9 +24,9 @@ import noctq_steps
 import noctq_stop
 from noctq_comfy import ComfyError, api, beside, clear_staged, finished, upload
 from noctq_config import CONFIG
-from noctq_gpu import HELPER_WAIT, IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
+from noctq_gpu import IMAGE_WAIT, LEASE, admit_gpu, image_slot, release_memory
 from noctq_graph import node
-from noctq_lease import Together
+from noctq_lease import Together, its_turn
 from noctq_live import hears, settled  # noqa: F401  The writer takes settled() from here.
 
 BUILT_IN, OTHER_CLIP, OLLAMA, BASALT = 'builtin', 'clip', 'ollama', 'basalt'
@@ -180,6 +180,7 @@ def shown_text(helper, wait=IMAGE_WAIT):
     with LEASE.hold('vision', wait=wait, check=noctq_stop.check, uses=noctq_names.helper(helper)) as held:
         if not held.warm:
             admit_gpu(api)
+        its_turn.get()()
         there = [held.model] if held.model else []
         token = _there.set(there)
         try:
@@ -267,9 +268,9 @@ def _ask_comfy(system, text, png, tokens, look, helper, seed, temperature):
 
 
 async def ask(system, text, *, helper, png=None, schema=None, tokens=600, look=.8, context=8192, timeout=140, stage=lambda name: None, seed=SEED, temperature=.2, keep=0, odds=None, first=None, think=None, seat=None):
-    """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card.
+    """Return (answer, finished). With a schema the answer is strict JSON. Cancelling the call frees the card, or gives up the place in the line.
 
-    keep: seconds that a large model stays for the next question, for a run of many. Such a run also waits longer for the card. Without it one that is asked alone stays for NEXT_ROUND.
+    keep: seconds that a large model stays for the next question, for a run of many. Without it one that is asked alone stays for NEXT_ROUND.
     LEASE.cool() ends it early, and so does everybody else who asks for the card. The models in ComfyUI stay by themselves.
     odds, first: see noctq_ollama.chat(). The models in ComfyUI answer with the words, and always read the picture again.
     think: how much a large model thinks first, or what thinking() says. The models in ComfyUI cannot.
@@ -290,7 +291,8 @@ async def _ask(q, system, text, helper, png, schema, tokens, look, context, time
         together = seat is not None and model in noctq_basalt.MODELS
         stays = keep or (0 if together else NEXT_ROUND)
         card = partial(TOGETHER.hold_async, keep=keep, free=partial(noctq_ollama.unload, model)) if together else LEASE.hold_async
-        async with card('vision', wait=IMAGE_WAIT if keep else HELPER_WAIT, uses=noctq_names.helper(helper, bool(png)), model=model) as held:
+        async with card('vision', wait=IMAGE_WAIT, uses=noctq_names.helper(helper, bool(png)), model=model) as held:
+            its_turn.get()()
             if not held.warm:
                 try:
                     there = await asyncio.to_thread(noctq_ollama.there, model)  # Then the last run of the training page left it for this one.

@@ -392,21 +392,24 @@ const helperLevels=levelsKept('noctq.helperThink'),talkLevels=levelsKept('noctq.
 // The select for it, beside the one of the model. What a model cannot do is said in its place, so nobody chooses what changes nothing.
 // model(): the id of the model. chosen(id): what was chosen for it. say(text): where a failure is told.
 function effortChoice(select,{model,chosen,choose,say=toastError}){
- const box=select.parentElement,none=document.createElement('small'),ask=btn('查思考強度',async()=>{
-  const id=model();ask.disabled=true;ask.textContent='正在查…';say('');
+ const NONE='這個模型沒有思考強度',ASK='查思考強度',box=select.parentElement,none=document.createElement('small'),ask=btn(ASK,async()=>{
+  if(asking){asking.abort();return;}
+  const id=model(),key=crypto.randomUUID(),mine=asking=new AbortController();let who='';say('');
+  const told=telling(text=>{none.textContent=text;},'正在查…',()=>who),look=setInterval(async()=>{try{who=(await (await fetch('/api/turn/'+key,{cache:'no-store',signal:AbortSignal.timeout(4000)})).json()).waits??'';}catch{/* The next look may do better. */}},1000);
+  ask.textContent='停止';box.classList.add('asks');draw();
   try{
-   const r=await fetch('/api/models',{method:'POST',signal:AbortSignal.timeout(180000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ask:tagOf(id)})}),out=await r.json();
+   const r=await fetch('/api/models',{method:'POST',signal:AbortSignal.any([mine.signal,lateAfter(180000,()=>who)]),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ask:tagOf(id),key})}),out=await r.json();
    if(!r.ok)throw Error(out.error);
-   learnLevels(out.models);if(levelsOf(id)===null)throw Error('請再試一次。');
+   asking=null;learnLevels(out.models);if(levelsOf(id)===null)throw Error('請再試一次。');
    if(model()===id&&!select.hidden)select.focus({preventScroll:true});
-  }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
-  ask.disabled=false;ask.textContent='查思考強度';
+  }catch(e){if(!mine.signal.aborted)say('查不到思考強度。'+reason(e,'請再試一次。'));}
+  clearInterval(look);told();asking=null;ask.textContent=ASK;none.textContent=NONE;box.classList.remove('asks');draw();
  },'text-action');
- none.textContent='這個模型沒有思考強度';box.append(none,ask);
- let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
+ none.textContent=NONE;none.setAttribute('role','status');box.append(none,ask);
+ let saving=false,asking=null; // saving: what was just chosen stays on the select until it is known whether it was kept.
  const draw=()=>{
   const id=model(),levels=levelsOf(id);box.hidden=!LARGE.length;
-  select.hidden=!levels?.length;none.hidden=!levels||!!levels.length;ask.hidden=!!levels;if(select.hidden)return;
+  select.hidden=!levels?.length||!!asking;none.hidden=!asking&&(!levels||!!levels.length);ask.hidden=!asking&&!!levels;if(select.hidden)return;
   if([...select.options].map(o=>o.value).join()!==levels.join())select.replaceChildren(...levels.map(level=>new Option(levelName(level),level)));
   const now=levelNow(levels,chosen(id));if(select.value!==now&&!saving)select.value=now;
  };
@@ -422,15 +425,20 @@ const helper=el('helper'),otherHelper=()=>helper.value!=='builtin',slowHelper=()
 const lookHelper=()=>helper.value==='clip'?'clip':'builtin',withFollow=body=>followCheck.checked?{...body,follow:lookHelper(),...(redrawCheck.checked?{redraw:noctqRepair.wish()}:{})}:body;
 const writer=el('writer'); // the same choice, where the length is chosen
 const explainHelper=()=>{writer.value=helper.value;setTip('helperNote',slowHelper()?'補寫和分析圖片用它。看圖核對仍用 '+HELPERS.builtin+'，才不用每張都重新載入。':'補寫、分析圖片和看圖核對都用它。',HELPER_NOTES[engineOf(helper.value)]);};
-// The time in which an answer of the conversation has the card does not count, here as on the server.
-const patience=ms=>{
- const late=new AbortController();let left=ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),at=Date.now();
+// The time in the line for the card does not count, here as on the server.
+const lateAfter=(ms,waits)=>{
+ const late=new AbortController();let left=ms,at=Date.now();
  const clock=setInterval(()=>{
-  const now=Date.now(),lease=hardware?.lease;if(!(lease?.mine&&lease.state==='busy'&&lease.task==='talk'))left-=now-at;at=now;
+  const now=Date.now();if(!waits())left-=now-at;at=now;
   if(left<=0){clearInterval(clock);late.abort(new DOMException('','TimeoutError'));}
  },1000);
  return late.signal;
 };
+const patience=ms=>lateAfter(ms+(slowHelper()?260000:0)+(helperThinks()?900000:0),()=>{const lease=hardware?.lease;return data.vision?.waits||lease?.mine&&lease.state==='busy'&&lease.task==='talk';});
+// What a question says of itself: who has the card while it stands in the line, in the words of the conversation, and then what it does.
+const inLine=(who,text)=>who?'排隊中 · '+who:text;
+// Keeps that up to date while a question is on its way. Returns what ends it.
+const telling=(say,text,who=()=>data.vision?.waits)=>{let said;const tick=()=>{const now=inLine(who(),text);if(now!==said)say(said=now);},clock=setInterval(tick,400);tick();return ()=>clearInterval(clock);};
 if(Object.keys(HELPERS).length>1){
  for(const menu of [helper,writer])menu.replaceChildren(...Object.entries(HELPERS).map(([value,text])=>nameOption(text,value,34)));
  writer.onchange=()=>{helper.value=writer.value;helper.dispatchEvent(new Event('change'));};
@@ -2676,7 +2684,7 @@ function showRuntime(wallDone=false){
  showStep(stale?null:current,centered);
  if(!wallDone)renderReel();
  const step=!meter.hidden?current.step+' / '+current.total:'';
- const stage=translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='form'?'編排畫風':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||'等待讀圖服務回報';
+ const stage=data.vision?.waits?'排隊中':translatingStyle?'整理中文對照':vision==='prompt'?(data.vision?.task==='style'?'風格補寫':data.vision?.task==='form'?'編排畫風':data.vision?.task==='write'?'補寫畫面細節':'整理提示詞'):visionStages[vision]||'等待讀圖服務回報';
  const time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
  const sampleTime=Date.parse(hardware?.sampled_at);
  const sample=!stale&&Number.isFinite(sampleTime)&&Math.abs(Date.now()-sampleTime)<25000?hardware:null;
@@ -3504,8 +3512,8 @@ function updateVisionProgress(){
  const s=data.vision;
  const started=reading?visionStart:Date.parse(s?.started??'');
  const elapsed=Number.isFinite(started)?Math.max(0,Math.floor((Date.now()-started)/1000)):null;
- const title=(reading?['底圖','參考圖'][readingSlot-1]+' · ':'')+(translatingStyle?'整理中文對照':visionStages[s?.stage]??(reading?'等待分析回應…':'另一個分頁正在讀圖'));
- if(el('visionStatus').textContent!==title)el('visionStatus').textContent=title;
+ const title=(reading?['底圖','參考圖'][readingSlot-1]+' · ':'')+inLine(s?.waits,translatingStyle?'整理中文對照':visionStages[s?.stage]??(reading?'等待分析回應…':'另一個分頁正在讀圖'));
+ if(el('visionStatus').textContent!==title){el('visionStatus').textContent=title;noctqTake.draw();}
  const elapsedText=elapsed===null?'':'已用 '+elapsed+' 秒';
  if(el('visionElapsed').textContent!==elapsedText)el('visionElapsed').textContent=elapsedText;
  const typical=reading?visionTypical:null;
@@ -3527,7 +3535,7 @@ function finishVisionRequest(){
 async function describe(i,original=false){
  if(reading||occupied()||data.analyzing||!slots[i])return;const s=slots[i], prior=i===0?previous?.id:null;
  visionKind=original?'original':'style';visionTypical=medianDuration(recentVision(visionKind));
- reading=true;readingSlot=i+1;visionStart=Date.now();el('styleAnswer').hidden=true;setButton();visionControls();err();visionTimer=setInterval(()=>{updateVisionProgress();showRuntime()},1000);poll();try{
+ reading=true;readingSlot=i+1;visionStart=Date.now();el('styleAnswer').hidden=true;setButton();visionControls();err();visionTimer=setInterval(()=>{if(data.vision?.waits)visionStart=Date.now();updateVisionProgress();showRuntime()},1000);poll();try{ // How long it reads is kept for the next time. The line is not part of that.
   const requestedFocus=el('visionFocus').value.trim();
   const styleFocus='Describe only transferable look (palette, light, texture, rendering); exclude original subject, outfit, objects, setting, pose and layout.';
   const focus=!original&&intent==='style'?[styleFocus,requestedFocus].filter(Boolean).join(' ').slice(0,300):requestedFocus;const body=prior?{previous:prior,focus,bilingual:true}:{upload:await bytes(s.file),focus,bilingual:true};
@@ -3724,10 +3732,10 @@ el('poseFile').onchange=async()=>{
  if(!valid(photo)){err('請選 '+limits.upload_mib+' MiB 以下的 PNG、JPG 或 WebP 照片。');return;}
  if(isBusy()){err('請等目前的工作完成，再選姿勢照片。');return;}
  const source=prompt.value,revision=composerRevision,note=el('regionStatus').textContent,png=(text,name)=>new File([Uint8Array.from(atob(text),c=>c.charCodeAt(0))],name,{type:'image/png'});
- assisting=true;setButton();err();el('regionStatus').textContent='正在讀取姿勢，還不會開始畫…';void poll();let done=false;
+ assisting=true;setButton();err();const told=telling(text=>{el('regionStatus').textContent=text;},'正在讀取姿勢，還不會開始畫…');void poll();let done=false;
  try{
   const body={photo:await bytes(photo),told:!!(poseWords?source.replace(poseWords,''):source).trim(),...(previous?{previous:previous.id}:{upload:await bytes(base.file)}),...(picked?{region_mask:await bytes(picked)}:{})};
-  const r=await fetch('/api/pose',{method:'POST',signal:AbortSignal.timeout(190000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
+  const r=await fetch('/api/pose',{method:'POST',signal:patience(190000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(body)});
   const j=await r.json();if(!r.ok)throw Error(j.error??'沒有讀到姿勢。');
   if(prompt.value!==source||revision!==composerRevision||slots[0]!==base){toast('草稿已變更，沒有套用姿勢。');return;}
   const text=poseWords&&source.includes(poseWords)?source.replace(poseWords,()=>j.words):source.trim()?source.trim()+'\n'+j.words:j.words;
@@ -3737,7 +3745,7 @@ el('poseFile').onchange=async()=>{
   replacePrompt(text,'姿勢準備好了，還沒開始畫。',{text,look:false});
   el('regionPanel').open=false; // The part and the bones show on the picture.
  }catch(e){err(e.name==='TimeoutError'?'讀取姿勢逾時，草稿沒有變更。':reason(e,'沒有讀到姿勢，草稿沒有變更。'));}
- finally{assisting=false;if(!done)el('regionStatus').textContent=note;controls(true);visionControls();void poll();}
+ finally{told();assisting=false;if(!done)el('regionStatus').textContent=note;controls(true);visionControls();void poll();}
 };
 function renderPromptHelp(busy=false){
  const canUndo=originalPrompt&&prompt.value===originalPrompt.applied;
@@ -3886,7 +3894,7 @@ el('promptToggle').onchange=()=>{
 };
 el('promptTranslate').onclick=async()=>{
  if(!promptEnabled||el('promptTranslate').disabled)return;
- const source=prompt.value;assisting=true;setButton();el('promptPair').hidden=true;el('promptHelpStatus').textContent='本機助手整理中…';poll();
+ const source=prompt.value;assisting=true;setButton();el('promptPair').hidden=true;const told=telling(text=>{el('promptHelpStatus').textContent=text;},'本機助手整理中…');poll();
  try{
   const r=await fetch('/api/prompt-preview',{method:'POST',signal:patience(110000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify(withHelper({text:source}))});
   const result=await r.json();if(!r.ok)throw Error(result.error??'無法產生對照。');
@@ -3896,7 +3904,7 @@ el('promptTranslate').onclick=async()=>{
   el('promptPair').hidden=false;el('promptZh').scrollTop=el('promptEn').scrollTop=0;el('promptHelpStatus').textContent='對照已就緒，原文未變更。';
  }catch(e){el('promptHelpStatus').textContent=e.name==='TimeoutError'?'整理逾時，原文未變更。':(e.message??'整理失敗，原文未變更。');}
  finally{
-  assisting=false;
+  told();assisting=false;
   if(data.vision?.stage==='prompt'){data={...data,analyzing:false,vision:null};listingTag=null;listingBody=null;}
   setButton();visionControls();void poll();
  }
@@ -6411,12 +6419,12 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  fill.onclick=async()=>{
   if(!styleFillAvailable||pending||!brief.value.trim()||!blanks().length)return;
   if(occupied()||data.analyzing||sending||reading||assisting||candidates){report('請等目前任務結束後再補寫。');return}
-  const version=revision,target=blanks(),request=Symbol();
-  pending=request;updateFill();report('正在補空欄，已填的內容會保留。');
+  const version=revision,target=blanks(),request=new AbortController();
+  pending=request;updateFill();const told=telling(text=>{if(request===pending)report(text);},'正在補空欄，已填的內容會保留。');
   const payload=withHelper({brief:brief.value.trim(),template:source.value,values:values()});
   try{
    const response=await fetch('/api/style-preview',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},
-    body:JSON.stringify(payload),signal:patience(110000)});
+    body:JSON.stringify(payload),signal:AbortSignal.any([request.signal,patience(110000)])});
    if(!dialog.open||request!==pending)return;
    if(response.status===404)throw Error('這個工作台尚未啟用風格補寫。');
    const out=await response.json();
@@ -6436,7 +6444,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   }catch(e){
    if(dialog.open&&request===pending)report(e.name==='TimeoutError'?'補寫逾時，已保留原欄位。':e.message);
   }finally{
-   if(request===pending){pending=null;updateFill()}
+   told();if(request===pending){pending=null;updateFill()}
    void poll();
   }
  };
@@ -6574,7 +6582,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  dialog.onclose=()=>{
   if(!done&&!outdated&&changed())unsaved={key:memoryKey(),version:chosen()?.version,item:look(),filled:values(),files:shots.map(x=>x.file),newFiles:shotsChanged,face:cover,newFace:coverChanged,form:form.keep()};
   el('artDraft').hidden=!unsaved;form.end();
-  done=outdated=false;memory.set(memoryKey(),values());pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
+  done=outdated=false;memory.set(memoryKey(),values());pending?.abort();pending=fetching=null;revision++;brief.value='';fields.replaceChildren();cover=null;coverChanged=false;setShots([],false);name.value='';open(null);preview.textContent='';before='';};
  apply.onclick=()=>{
   const result=refresh();if(result===null)return;
   if(mode.value==='field'){

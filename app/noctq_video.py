@@ -42,7 +42,7 @@ import noctq_story
 from noctq_comfy import node
 from noctq_config import CONFIG, ROOT
 from noctq_gpu import IMAGE_WAIT, LEASE, OUTSIDE, RELEASE_WAIT, Away, Busy, GpuAdmissionError, image_slot, keep_warm, release_memory, require_idle, standing_by
-from noctq_lease import LANGUAGE
+from noctq_lease import LANGUAGE, queued_as
 from noctq_reference import flatten
 
 log = logging.getLogger('noctq-board')
@@ -839,7 +839,7 @@ def keep_picture(raw, place):
 
 
 async def posed(data):
-    """The helper poses the dummy from a sentence. data: words, seconds, ratio (width by height), and if there are any picture, helper and the poses until now."""
+    """The helper poses the dummy from a sentence. data: words, seconds, ratio (width by height), and if there are any picture, helper, the poses until now and key, see queued_as()."""
     words, seconds, ratio = data.get('words'), data.get('seconds', 5), data.get('ratio')
     if not isinstance(words, str) or not words.strip():
         raise ValueError('請先說要做什麼動作。')
@@ -859,7 +859,8 @@ async def posed(data):
             return out.getvalue()
         png = await asyncio.to_thread(seen)
     system_words, wish = noctq_act.request(words.strip(), seconds, picture=bool(png), rows=rows)
-    said, _ = await noctq_helper.ask(system_words, wish, helper=reader(data.get('helper')), png=png, tokens=2500)
+    with queued_as(data.get('key')):
+        said, _ = await noctq_helper.ask(system_words, wish, helper=reader(data.get('helper')), png=png, tokens=2500)
     return noctq_act.keys(said, seconds, ratio, rows)
 
 

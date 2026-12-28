@@ -73,7 +73,7 @@ import noctq_talk
 from noctq_helper import BUILT_IN, WRITER, at_work, chosen, is_large, one_text, shown_text, still_there, stoppable, thinking
 from noctq_history import TrashChanged, purge_trash, read_trash_snapshot
 from noctq_large_region import pick_feather, region_plan
-from noctq_lease import LeaseBusy, notify
+from noctq_lease import LeaseBusy, its_turn, notify, queued, telling
 from noctq_live import Live, hears
 from noctq_phone import mount_phone, phone
 from noctq_start_with import mount_start_with
@@ -1032,12 +1032,13 @@ async def process(jid, opts, reference, prompt):
             await comfy_back(jid)
         if opts.pop('gaps', None):
             progress(jid, stage='補上畫風的空格')
-            noted = at_work.set(lambda sent: keep_note(jid, sent))
+            noted, begins = at_work.set(lambda sent: keep_note(jid, sent)), its_turn.set(lambda: progress(jid, stage='補上畫風的空格'))
             try:
                 with noctq_record.writing(opts['style']['text'], 'gaps') as written:
                     opts['style'] = await stoppable(noctq_gaps.fill(opts['style'], prompt, opts.get('helper')))
                     written.became(opts['style']['text'])
             finally:
+                its_turn.reset(begins)
                 at_work.reset(noted)
             await settle(jid, options=json.dumps(opts, ensure_ascii=False))
             await asyncio.to_thread(keep_note, jid, False)
@@ -2287,14 +2288,13 @@ async def stop_work(req):
     return reply({'requested': True}, 202)
 
 
-def answering():
-    """A question of the conversation has the card. A helper that waits behind it is not late."""
-    now = LEASE.describe()
-    return now['state'] == 'busy' and now['task'] == 'talk' and now['mine']
+def page_gone(req):
+    """Nobody waits for this answer any more: the page stopped it, or it was closed."""
+    return req is not None and (req.transport is None or req.transport.is_closing())
 
 
-async def wait_assistant(work, seconds):
-    """seconds: without the time that an answer of the conversation takes in front of it."""
+async def wait_assistant(work, seconds, left=lambda: False):
+    """seconds: without the time in the line, however long it is. left: whether the page that asked is gone. Then the card is free again, and the place in the line too."""
     global assistant_task
     task = assistant_task = asyncio.create_task(work)
     try:
@@ -2302,9 +2302,13 @@ async def wait_assistant(work, seconds):
             if seconds <= 0:
                 raise asyncio.TimeoutError
             begun = time.monotonic()
-            await asyncio.wait({task}, timeout=min(1, seconds))
-            if not task.done() and not await asyncio.to_thread(answering):
+            await asyncio.wait({task}, timeout=min(.4, seconds))
+            if not (vision_state or {}).get('waits'):
                 seconds -= time.monotonic() - begun
+            if not task.done() and left() and vision_state and not vision_state.get('stopping'):
+                vision_state['stopping'] = True
+                bump()
+                task.cancel()
         return await task
     except asyncio.CancelledError:
         if not vision_state or not vision_state.get('stopping'):
@@ -2315,6 +2319,18 @@ async def wait_assistant(work, seconds):
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+async def while_there(req, work):
+    """What this work comes to. It ends as soon as the page that asked is gone."""
+    task = asyncio.ensure_future(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=.4))[0]:
+            if page_gone(req):
+                task.cancel()
+        return task.result()
+    finally:
+        task.cancel()
 
 
 def output_changed():
@@ -2762,21 +2778,33 @@ async def release_gpu(req):
     return reply({'lease': now})
 
 
+async def whose_turn(req):
+    """Who has the card while a question stands in the line that has no place in /api/jobs, or '' when it does not wait. The page made the key up, see queued_as()."""
+    return reply({'waits': queued.get(req.match_info['key'], '')})
+
+
 def thinks(b, helper):
     """How much the large model shall think first, or None. A name that it does not know counts for nothing, see noctq_effort."""
     level = b.get('think')
     return level if isinstance(level, str) and level and is_large(helper) else None
 
 
-async def assist(work, seconds, first_stage, late, helper=None, think=None):
-    """Run one local helper model request, and always clear the busy state. A large model gets time to load, and to think."""
+async def assist(work, seconds, first_stage, late, helper=None, think=None, req=None):
+    """Run one local helper model request, and always clear the busy state. A large model gets time to load, and to think.
+
+    It stands in the line for the card like a picture, and the page says who has it. req: the page that asked."""
     global vision_active, vision_state
     vision_active = True
-    vision_state = {**first_stage, 'started': stamp()}
+    vision_state = state = {**first_stage, 'waits': '', 'started': stamp()}
     bump()
+
+    def waits(who):
+        if state['waits'] != who:
+            state['waits'] = who
+            bump()
     try:
-        with thinking(think):
-            return reply(await wait_assistant(work, seconds + (240 if is_large(helper) else 0) + (noctq_effort.TIME if think else 0)))
+        with thinking(think), telling(waits):
+            return reply(await wait_assistant(work, seconds + (240 if is_large(helper) else 0) + (noctq_effort.TIME if think else 0), lambda: page_gone(req)))
     except noctq_stop.Stopped as exc:
         return error(409, str(exc))
     except UnidentifiedImageError:
@@ -2833,7 +2861,7 @@ async def describe(req):
             vision_state['stage'] = name
             bump()
     return await assist(analyze_style(raw, stage, focus.strip(), bilingual=original or b.get('bilingual') is True, original=original, helper=helper),
-                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。', helper, thinks(b, helper))
+                        520 if original else 180, {'stage': 'prepare'}, '讀圖逾時，你的提示詞沒有變更。', helper, thinks(b, helper), req)
 
 
 async def prompt_preview(req):
@@ -2850,7 +2878,7 @@ async def prompt_preview(req):
     if not await clear_way():
         return error(409, BUSY)
     return await assist(suggest_style(payload, helper) if style else suggest_prompt(text, helper), 105,
-                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think)
+                        {'stage': 'prompt', 'task': 'style' if style else 'translate'}, '本機助手逾時，原文沒有變更。', helper, think, req)
 
 
 async def find_places(req):
@@ -2870,7 +2898,7 @@ async def find_places(req):
             found = await noctq_front.find(b.get('text'), helper)
             asked.placed(found['places'])
             return found
-    return await assist(find(), 105, {'stage': 'prompt', 'task': 'places'}, '沒有找完，請再試一次。', helper, think)
+    return await assist(find(), 105, {'stage': 'prompt', 'task': 'places'}, '沒有找完，請再試一次。', helper, think, req)
 
 
 async def read_helpers(b):
@@ -2961,7 +2989,7 @@ async def write_preview(req):
     if not await clear_way(key=key):
         return error(409, BUSY)
     take_seed(key, opts, fixed)
-    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'), opts.get('think'))
+    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'), opts.get('think'), req)
 
 
 def key_for(prompt, opts):
@@ -3564,7 +3592,7 @@ async def pose_from_photo(req):
 
     async def work():
         return await posing.from_photo(*await asyncio.to_thread(prepare), told=b.get('told') is True)
-    return await assist(work(), 180, {'stage': 'analyze'}, '讀取姿勢逾時，你的提示詞沒有變更。')
+    return await assist(work(), 180, {'stage': 'analyze'}, '讀取姿勢逾時，你的提示詞沒有變更。', req=req)
 
 
 async def show_region_mask(req):
@@ -3629,7 +3657,7 @@ def create_app():
         web.get('/', page), web.get('/static/{name}', page), web.get('/health', health), web.get('/api/options', options), web.get('/api/samplers', samplers), web.get('/api/picture-room', picture_room), web.get('/api/trained-styles', trained_styles),
         web.get('/api/jobs', listing), web.post('/api/jobs', add), web.get('/api/families/{id}', relatives), web.post('/api/stop', stop_work), web.post('/api/compare', compare),
         web.post('/api/redraw', draw_again), web.post('/api/again', draw_again), web.post('/api/unqueue', leave_line),
-        web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu),
+        web.get('/api/gpu-status', gpu_status), web.post('/api/gpu-release', release_gpu), web.get('/api/turn/{key}', whose_turn),
         web.post('/api/describe-original', describe), web.post('/api/describe', describe), web.post('/api/pose', pose_from_photo),
         web.post('/api/places', find_places), web.post('/api/prompt-preview', prompt_preview), web.post('/api/style-preview', prompt_preview), web.post('/api/write-preview', write_preview), web.post('/api/write-ahead', write_ahead), web.post('/api/steps', plan_steps),
         web.post('/api/archive', archive), web.post('/api/star', star), web.post('/api/jobs/{jid}/pick', pick), web.post('/api/jobs/{jid}/skip', skip_failed), web.post('/api/trash/purge', purge),

@@ -8,7 +8,6 @@ Nothing is saved here. The model writes, and the program compares: every gap, ev
 must not come back as "輪廓線", nor 3 as 13. What is missing is asked for once more, and what is missing then is named to the person, together with
 the words that are gone and the words that are new.
 """
-import asyncio
 import difflib
 import json
 import logging
@@ -331,19 +330,7 @@ def mount_style_form(app, board):
             return board.error(400, str(exc) or '無法讀取畫風的內容。')
         if not await board.clear_way():
             return board.error(409, board.BUSY)
-        work = asyncio.ensure_future(board.assist(
+        return await board.assist(  # The page stops it by not waiting any more.
             rewrite(b.get('text'), helper, lora=b.get('lora') is True, trained=b.get('trained'), pictures=b.get('pictures') is True),
-            180, {'stage': 'prompt', 'task': 'form'}, '等太久了，請再試一次。', helper, board.thinks(b, helper)))
-        told = False
-        try:
-            while not (await asyncio.wait({work}, timeout=.4))[0]:  # The page stops it by not waiting any more, and the card is free again.
-                if not told and (req.transport is None or req.transport.is_closing()) and board.assistant_task and board.vision_state:
-                    told = board.vision_state['stopping'] = True
-                    board.assistant_task.cancel()
-                    board.bump()
-            return work.result()
-        finally:
-            if not work.done():
-                work.cancel()
-                await asyncio.gather(work, return_exceptions=True)
+            180, {'stage': 'prompt', 'task': 'form'}, '等太久了，請再試一次。', helper, board.thinks(b, helper), req)
     app.add_routes([web.post('/api/style-form', form)])

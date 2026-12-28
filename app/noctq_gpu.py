@@ -12,13 +12,12 @@ import noctq_ollama
 import noctq_steps
 import noctq_stop
 from noctq_config import CONFIG
-from noctq_lease import Lease, notify
+from noctq_lease import Lease, its_turn, notify
 
 OUTSIDE = 'ComfyUI 的頁面正在跑別的工作，做完才能開始'
 standing_by = set()  # The stop handles of the pictures and videos that only wait for ComfyUI. A restart cuts nothing off then: the next start puts them back into the line.
 LIMIT_MIB = CONFIG.gpu_admission_mib
-IMAGE_WAIT = 1800
-HELPER_WAIT = 20
+IMAGE_WAIT = 1800  # seconds in the line, for everything that somebody asked for
 RELEASE_WAIT = 6  # seconds. Unloading the models normally takes about one.
 RELEASE_SLACK_MIB = 800  # the desktop and CUDA itself move this much
 LEASE = Lease(CONFIG.gpu_lease_dir, CONFIG.environment)
@@ -214,6 +213,7 @@ def image_slot(api, task='image', uses=None, wait=IMAGE_WAIT):
                     raise
                 full = None
             wait_for_room(full) if full else wait_for_queue(api)
+        its_turn.get()()
         yield slot
 
 

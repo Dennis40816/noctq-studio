@@ -44,12 +44,13 @@ window.videoDummy=(()=>{
   if(asking){asking.abort();return;}
   const field=by('dummyWish'),button=by('dummyPut'),wish=field.value.trim();wrong('');
   if(!wish){wrong('先寫想要的動作。');return;}
-  const mine=asking=new AbortController(),since=performance.now(),face=button.innerHTML,asked=draft.seconds;
-  const tell=()=>{by('dummyState').textContent='Qwen4 在擺動作（'+Math.floor((performance.now()-since)/1000)+' 秒）。第一次要載入，約 30 秒。';};
-  document.activeElement.blur();stop();tell();by('dummyState').hidden=false;const clock=setInterval(tell,1000);
+  const mine=asking=new AbortController(),key=crypto.randomUUID(),face=button.innerHTML,asked=draft.seconds;let since=performance.now(),who=''; // who: has the card while this one stands in the line. since: when its turn came.
+  const tell=()=>{const words=who?'排隊中 · '+who:'Qwen4 在擺動作（'+Math.floor((performance.now()-since)/1000)+' 秒）。第一次要載入，約 30 秒。';if(by('dummyState').textContent!==words)by('dummyState').textContent=words;};
+  const look=async()=>{try{who=(await page.call('/api/turn/'+key)).waits;}catch{return;/* The next look may do better. */}if(who)since=performance.now();};
+  document.activeElement.blur();stop();tell();by('dummyState').hidden=false;const clock=setInterval(()=>{tell();void look();},1000);
   button.title=button.ariaLabel='停止';button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>';
   try{
-   const got=await page.call('/api/dummy',{words:wish,seconds:draft.seconds,ratio:draft.ratio,picture:page.picture(),helper:localStorage.getItem('noctq.helper')||null,poses:draft.poses.some(p=>p.said)?draft.poses:[]},mine.signal);
+   const got=await page.call('/api/dummy',{words:wish,seconds:draft.seconds,ratio:draft.ratio,picture:page.picture(),helper:localStorage.getItem('noctq.helper')||null,poses:draft.poses.some(p=>p.said)?draft.poses:[],key},mine.signal);
    if(mine.signal.aborted)return;
    snapshot();draft.poses=got.poses.map(q=>({...q,time:Math.min(draft.seconds,q.time*draft.seconds/asked)}));at=0; // Another length may have been chosen meanwhile.
    time=0;pointers.clear();gesture=null;grab=-1;

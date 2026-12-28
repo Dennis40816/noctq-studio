@@ -25,7 +25,7 @@ const noctqTake=(()=>{
    document.querySelector('.v154-roles').classList.toggle('aside',now!=='more');
   }
   by('takeWords').disabled=by('describeFull').disabled;
-  if(style&&wants)by('intentHint').textContent=reading?'正在讀這張的畫風。先寫你想畫什麼。':'顯卡有空就讀這張的畫風。先寫你想畫什麼。';
+  if(style&&wants)by('intentHint').textContent=reading&&!data.vision?.waits?'正在讀這張的畫風。先寫你想畫什麼。':'顯卡有空就讀這張的畫風。先寫你想畫什麼。';
   if(wants&&!by('describe1').disabled&&!reading)queueMicrotask(()=>{if(wants&&!reading){asked=wants;void describe(0);}});
  }
  // The look was asked for with one press, so it is taken over when it is read. True: this answer needs no window.

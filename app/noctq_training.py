@@ -30,9 +30,9 @@ import noctq_needs
 import noctq_ollama
 import noctq_restart
 from noctq_config import CONFIG
-from noctq_gpu import LEASE
-from noctq_helper import BUILT_IN, HELPER_WAIT, OLLAMA, OTHER_CLIP, current, still
-from noctq_lease import LeaseBusy, process_key
+from noctq_gpu import IMAGE_WAIT, LEASE
+from noctq_helper import BUILT_IN, OLLAMA, OTHER_CLIP, current, still
+from noctq_lease import LeaseBusy, its_turn, process_key, queued_as
 from noctq_reference import flatten
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1079,15 +1079,17 @@ def chosen_models():
     return {'models': noctq_needs.every(), 'trainings': trainings, 'fresh': choice(fresh())}
 
 
-async def ask_levels(model):
-    """Ask an engine which levels of thinking one of its models has. The engine starts for it when it is closed. No model is loaded."""
+async def ask_levels(model, key=None):
+    """Ask an engine which levels of thinking one of its models has. The engine starts for it when it is closed. No model is loaded. key: see queued_as()."""
     async with ClientSession() as session:
         if model not in CONFIG.basalt_models:
             return await noctq_ollama.learn(session, model)
-        async with LEASE.hold_async('vision', wait=HELPER_WAIT, uses=noctq_names.asked(model)) as held:  # Else two could start it at once, or this one could end it while somebody uses it.
-            if held.model:  # The question before left it for a while. It still leaves then, and nobody else looks after it.
-                held.keep(max(1, held.left), lambda: noctq_ollama.unload(held.model), held.model)
-            await noctq_ollama.learn(session, model)
+        with queued_as(key):
+            async with LEASE.hold_async('vision', wait=IMAGE_WAIT, uses=noctq_names.asked(model)) as held:  # Else two could start it at once, or this one could end it while somebody uses it.
+                its_turn.get()()
+                if held.model:  # The question before left it for a while. It still leaves then, and nobody else looks after it.
+                    held.keep(max(1, held.left), lambda: noctq_ollama.unload(held.model), held.model)
+                await noctq_ollama.learn(session, model)
 
 
 def add(folder, file, data):
@@ -1324,7 +1326,7 @@ def mount_training(app, board):
             if 'ask' in b:
                 if b['ask'] not in CONFIG.large.values():
                     raise ValueError('設定裡沒有這個模型。')
-                await ask_levels(b['ask'])
+                await board.while_there(req, ask_levels(b['ask'], b.get('key')))
             else:
                 await asyncio.to_thread(change_fresh, b)
         except (ValueError, TypeError) as exc:
