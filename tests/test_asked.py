@@ -250,7 +250,7 @@ class Asked(unittest.TestCase):
             asked.picture(file)
             self.ask(file, 'yes')
             time.sleep(.01)
-        self.assertEqual([p['file'] for p in asked.listed(self.home, 'style', None)['pictures']], ['b.png', 'a.png'])
+        self.assertEqual([(p['file'], p['old']) for p in asked.listed(self.home, 'style', None)['pictures']], [('b.png', False), ('a.png', True)])
         self.assertEqual(self.rows('a.png')['rows'][0]['asked'], 'a.png')
 
     def test_a_picture_that_waits_for_the_list_of_the_folder(self):

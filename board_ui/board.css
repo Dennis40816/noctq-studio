@@ -1280,7 +1280,10 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainNeeds[data-verdict=yes] summary,:is(#trainNeeds,#modelList) [data-verdict=yes] .mark,#modelState[data-verdict=yes]{color:var(--good)}
 :is(#trainNeeds[data-verdict=no] summary,#modelState[data-verdict=no]){color:var(--warn)}
 .spin{flex:none;width:20px;height:20px;border:3px solid var(--press);border-top-color:var(--hue);border-radius:50%}
-.train-doing{position:absolute;top:var(--s2);left:var(--s2);display:flex;align-items:center;gap:var(--s1);padding:var(--s1) var(--s2);border-radius:99px;background:var(--raised);font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
+/* A press on it shows what the models are asked about this picture, see asked.js. Without any question it leaves the press to the picture. */
+.train-doing{position:absolute;top:var(--s2);left:var(--s2);display:flex;align-items:center;gap:var(--s1);min-height:var(--control);padding:var(--s1) var(--s2);border:0;border-radius:99px;background:var(--raised);color:var(--text);font-size:14px;font-variant-numeric:tabular-nums;text-align:left}
+.train-doing:hover{background:var(--raised2)}
+.train-doing:disabled{pointer-events:none}
 .train-doing.waits .spin{display:none}
 .train-card.doing .train-shot{box-shadow:0 0 0 2px var(--hue)}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){

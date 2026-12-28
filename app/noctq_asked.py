@@ -372,7 +372,7 @@ def files(home, name):
 
 
 def listed(home, name, key=None):
-    """Every picture with what was asked about it last: those in work first, then the newest. key: of the run that goes on, or None."""
+    """Every picture with what was asked about it last: those in work first, then the newest. old: that was in a run before the newest one. key: of the run that goes on, or None."""
     found, runs = {}, _of(home, name)
     for folder, about in runs:
         going = key is not None and about.get('key') == key
@@ -382,7 +382,7 @@ def listed(home, name, key=None):
             if now:
                 sums = {**sums, 'stage': now['stage'], 'at': now['at'] + now['seconds'], 'count': sums['count'] + 1, 'seconds': round(sums['seconds'] + now['seconds'], 1), 'slow': sums['slow'] + (now['seconds'] - now['waited'] > LONG),
                         'again': sums['again'] + (now['try'] > 1), 'loop': sums['loop'] + bool(now['loop'])}
-            found[file] = {'file': file, **sums, 'now': {k: now[k] for k in ('state', 'seconds', 'waited')} if now and going else None, 'halt': bool(now) and not going or not now and sums['end'] == 'stopped'}
+            found[file] = {'file': file, **sums, 'now': {k: now[k] for k in ('state', 'seconds', 'waited')} if now and going else None, 'halt': bool(now) and not going or not now and sums['end'] == 'stopped', 'old': folder != runs[0][0]}
     with _adding:
         for path in [p for p in _sums if p.parent.parent == home and not p.parent.is_dir()]:
             del _sums[path]
