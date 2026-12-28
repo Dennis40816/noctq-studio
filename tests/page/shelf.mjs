@@ -60,4 +60,11 @@ export async function shelf({p, HOME, shown, text, choose, tidy}) {
   // Deleted for good is asked about as before, and ends the choosing too. One that is chosen in the trash has its menu there.
   await p.click('#trash'); await p.until(`showTrash&&data.trash.length===3`); await hold('#jobs .job:first-child .preview'); assert.deepEqual(await p.run(buttons), ['bulkEnd', 'selectVisible', 'bulkMore', 'bulkAction']); await p.click('#bulkMore'); await p.until(open); assert.ok((await p.run(rows)).includes('還原')); await p.key('Escape', 27); await p.until(`!${open}`);
   await p.click('#purgeAll'); await p.until(`document.querySelector('#purgeDialog').open`); await p.click('#purgeConfirm'); await p.until('data.trash.length===2&&!archiving'); await over('deleted for good');
+
+  // A message in the large view is as high as its words, also while the bin or the bar of the library lies behind it.
+  const said = `(r=>[Math.round(r.top),r.height<70,r.left>=0&&r.right<=innerWidth])(document.querySelector('#toast').getBoundingClientRect())`;
+  for (const size of [[412, 836], [360, 740, '130%'], [844, 390]]) {
+    const where = 'at ' + size.join(' '); await library(size); await hold(card(303) + ' .preview'); await p.click('#bulkMore'); await choose('打開大圖'); await p.until(`imagePreview.open&&previewJob.id==='${id(303)}'`); await p.run(`toast('一則訊息',()=>{})`); await sleep(100); assert.deepEqual(await p.run(said), [62, true, true], 'while one is chosen ' + where); await look('said-' + size[0]);
+    await p.key('Escape', 27); await p.until('!imagePreview.open'); await p.click('#bulkEnd'); await p.click('#trash'); await p.until('showTrash'); await p.click('#jobs .job:first-child .preview'); await p.until('imagePreview.open'); await p.run(`toast('一則訊息',()=>{})`); await sleep(100); assert.deepEqual(await p.run(said), [62, true, true], 'over the trash ' + where); await p.key('Escape', 27); await p.until('!imagePreview.open'); await p.run('hideToast()');
+  }
 }
