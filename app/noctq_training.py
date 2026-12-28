@@ -23,6 +23,7 @@ from pathlib import Path
 from aiohttp import ClientError, ClientSession, web
 from PIL import Image, ImageOps, PngImagePlugin, UnidentifiedImageError
 
+import noctq_asked
 import noctq_effort
 import noctq_harness
 import noctq_names
@@ -107,6 +108,11 @@ DEFAULTS = {
 
 
 changing = threading.RLock()  # Several pictures can be in work at once, see tools/train_style.py.
+
+
+def questions():
+    """Where the questions of the runs are, see noctq_asked. They are beside the trainings and not in them, because they are no part of a style."""
+    return HOME.parent / 'training-asked'
 
 
 def guarded(change):
@@ -309,22 +315,38 @@ def drop_drafts(path):
         pass
 
 
-def _as_it_is(path):
+def stands(path):
+    """How the file is right now. Another picture under the same name has another size or another time."""
     known = path.stat()
     return [known.st_size, known.st_mtime_ns]
 
 
+def _sound(one):
+    """Whether this is what keep_bones() notes. What somebody changed by hand, or a disk kept only a part of, counts as not measured."""
+    if not isinstance(one, dict) or 'joints' not in one or not isinstance(one.get('size'), list) or [type(n) for n in one['size']] != [int, int]:
+        return False
+    joints = one['joints']
+    return joints is None or isinstance(joints, dict) and all(isinstance(joints.get(part), kind) for part, kind in (('body', list), ('hands', dict), ('feet', dict))) and len(joints['body']) == 18
+
+
+def _bones_in(folder):
+    there = noted(folder / BONES)
+    return there if isinstance(there, dict) else {}
+
+
 def bones(path):
     """{'size': [width, height], 'joints': what noctq_body reads, or None when nobody is there}, or None when this picture was not measured yet."""
-    known = noted(path.parent / BONES).get(path.name) or {}
-    return known if known.get('of') == _as_it_is(path) else None
+    one = _bones_in(path.parent).get(path.name)
+    try:
+        return one if _sound(one) and one.get('of') == stands(path) else None
+    except OSError:  # The person took it out meanwhile.
+        return None
 
 
 @guarded
 def _add_bones(folder, new):
-    """new: {path: the model that measured it, the size and the joints}"""
-    there = {file: one for file, one in noted(folder / BONES).items() if (folder / file).is_file()}
-    put(folder / BONES, json.dumps({**there, **{path.name: {'of': _as_it_is(path), **one} for path, one in new.items()}}, ensure_ascii=False))
+    """new: {file: how it stood before anybody read it, the model that measured it, the size and the joints}. So what is noted of a picture that was replaced meanwhile never counts for the new one."""
+    put(folder / BONES, json.dumps({file: one for file, one in {**_bones_in(folder), **new}.items() if (folder / file).is_file()}, ensure_ascii=False))
 
 
 def _content(path):
@@ -341,36 +363,46 @@ def _share_bones(content, one):
         pass
 
 
-def keep_bones(path, size, joints, by=''):
-    """by: the model that measured it. Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
+def keep_bones(path, of, size, joints, by=''):
+    """of: how the file stood before anybody read it, see stands(). by: the model that measured it.
+
+    Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
     one = {'by': by, 'size': size, 'joints': joints}
-    _add_bones(path.parent, {path: one})
-    _share_bones(_content(path), one)
+    _add_bones(path.parent, {path.name: {'of': of, **one}})
+    try:
+        content = _content(path)
+        if stands(path) == of:  # Otherwise somebody put another picture there, and these are the limbs of the one before.
+            _share_bones(content, one)
+    except OSError:  # The person took it out meanwhile.
+        pass
 
 
-def recall_bones(paths, by=''):
+def recall_bones(paths, by='', until=None):
     """Take over what was measured of these very pictures before, whatever they are called and whenever their files were written. Those that nobody measured come back.
 
-    by: the model of today, or '' for any. A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
+    by: the model of today, or '' for any. until: when to stop looking, by time.monotonic(), because every file is read as a whole.
+    A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
     known, elsewhere = {}, None
-    fits = lambda one: 'joints' in one and (not by or one.get('by') in (None, '', by))
+    fits = lambda one: _sound(one) and (not by or one.get('by') in (None, '', by))
     for path in paths:
+        if until is not None and time.monotonic() >= until:
+            break
         try:
-            content = _content(path)
+            of, content = stands(path), _content(path)
             one = noted(MEASURED / f'{content}.json')
             if not fits(one):
                 if elsewhere is None:
-                    elsewhere = _bones_elsewhere(paths[0].parent)
-                one = next((it for other, it in elsewhere.get(path.stat().st_size, ()) if fits(it) and other.is_file() and it['of'] == _as_it_is(other) and _content(other) == content), None)
+                    elsewhere = _bones_elsewhere(path.parent)
+                one = next((it for other, it in elsewhere.get(of[0], ()) if fits(it) and it['of'] == stands(other) and _content(other) == content), None)
                 if not one:
                     continue
                 _share_bones(content, {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']})
-            known[path] = {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
-        except (OSError, KeyError, TypeError):  # It was removed meanwhile, or somebody changed a file by hand. Measuring puts it right.
+            known[path.name] = {'of': of, 'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
+        except OSError:  # The person took it out meanwhile, or another program holds the file. Measuring puts it right.
             continue
     if known:
         _add_bones(paths[0].parent, known)
-    return [path for path in paths if path not in known]
+    return [path for path in paths if path.name not in known]
 
 
 def _bones_elsewhere(but):
@@ -378,8 +410,9 @@ def _bones_elsewhere(but):
     found = {}
     for folder in HOME.iterdir():
         if folder != but and (folder / BONES).is_file():
-            for file, one in noted(folder / BONES).items():
-                found.setdefault(one['of'][0], []).append((folder / file, one))
+            for file, one in _bones_in(folder).items():
+                if _sound(one) and isinstance(one.get('of'), list) and one['of'] and type(one['of'][0]) is int and (folder / file).is_file():
+                    found.setdefault(one['of'][0], []).append((folder / file, one))
     return found
 
 
@@ -1015,9 +1048,9 @@ def steer(what):
     going on is what the person gets by pressing once more after a stop: what is done stays, and nothing else begins."""
     now, going = state(), running() is not None
     if what == 'stop':
-        if not going:
+        if not going and (now.get('ended') or not now.get('name')):
             return 'still'
-        halt()
+        halt()  # Also when its process is gone, or the next look would take it up.
         return ''
     if going:
         return 'going'
@@ -1028,7 +1061,11 @@ def steer(what):
     step, files, phase, why = onward(now)
     if why:
         return 'changed'
-    anew()
+    if now.get('ended'):  # What was asked for meanwhile, and what did not work, was of that run. A press of the person begins without both of them too.
+        anew()
+        note(joined=0, gave_up=[])
+    else:  # It broke off, so what was asked for meanwhile still waits. See take_up().
+        (HOME / 'stop').unlink(missing_ok=True)
     start(now['name'], step, *files, again=[progress(HOME / now['name'], now), 0], phase=phase)
     return ''
 
@@ -1176,7 +1213,7 @@ def detail(name):
         kept['minutes'] = minutes(folder, chosen, min(kept['step'], chosen['steps']))
     return {'name': name, 'rest': kept, 'points': points(folder, chosen), 'harness': noctq_harness.shown(chosen), 'sent': noctq_harness.sent(chosen), 'measured': measured(chosen['檢查模型']), 'pictures': rows, 'settings': {k: chosen[k] for k in DEFAULTS}, 'uncut': [p.name for p in uncut(folder, chosen)], 'steps': chosen['steps'], 'look': chosen['look'],
             'scenes': [{'words': words, 'text': asked.get(mark(words, chosen['look'])), 'file': path and path.name} for words, path in scenes(folder, chosen)], 'minutes': minutes(folder, chosen), 'next': next_step(name), 'run': run, 'results': columns if files else [], 'curve': curve_of(name, max(versions(name))) if files else [],
-            'elsewhere': other['name'] if other and other['name'] != name else None}
+            'elsewhere': other['name'] if other and other['name'] != name else None, 'asked': noctq_asked.files(questions(), name)}
 
 
 def needed(name):
@@ -1382,6 +1419,7 @@ def forget(folder):
     except OSError:
         os.replace(aside, folder)
         raise
+    noctq_asked.forget(questions(), folder.name)
 
 
 def drawn(picture, mask, edge):
@@ -1482,6 +1520,29 @@ def mount_training(app, board):
             return web.Response(body=await asyncio.to_thread(path.read_bytes), content_type='image/jpeg')
         body, kind = await asyncio.to_thread(view, path, req.query.get('of') == 'cutout', None if 'whole' in req.query else 2048 if 'large' in req.query else 480)
         return web.Response(body=body, content_type=kind)
+
+    def going(name):
+        """The key of the run of this training, or None."""
+        now = running()
+        return now['key'] if now and now['name'] == name else None
+
+    def in_work(name, file):
+        now = running()
+        return bool(now and now['name'] == name and file in (now.get('file'), *(row['file'] for row in now.get('doing') or ())))
+
+    async def asked_about(req):
+        """What the models were asked about every picture, see noctq_asked."""
+        name = known(req)
+        if not name:
+            return board.error(404, '找不到這個訓練。')
+        return board.reply(await asyncio.to_thread(lambda: noctq_asked.listed(questions(), name, going(name))))
+
+    async def asked_of(req):
+        """All the questions about one picture, or with ALL in its place those about the whole folder. from: so many are known already, and run is where they came from."""
+        name, file, since = known(req), req.match_info['file'], req.query.get('from', '')
+        if not name or file != ALL and not fair(file):
+            return board.error(404, '找不到這張圖。')
+        return board.reply(await asyncio.to_thread(lambda: noctq_asked.course(questions(), name, noctq_asked.FOLDER if file == ALL else file, int(since) if since.isdecimal() else 0, req.query.get('run'), going(name), in_work(name, file))))
 
     def picked(folder, file, gone=False):
         """The file name of a picture in this training."""
@@ -1588,4 +1649,5 @@ def mount_training(app, board):
 
     app.cleanup_ctx.append(watch)
     app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.post('/api/training-progress', steer_it), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+                    web.get('/api/training/{name}/asked', asked_about), web.get('/api/training/{name}/asked/{file}', asked_of),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])
