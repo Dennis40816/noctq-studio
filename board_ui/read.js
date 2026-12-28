@@ -1,7 +1,7 @@
 'use strict';
-// One reader for captions, the island and picture information. The ids run from oldest to newest.
+// 怎麼畫的: one place for all the words of a picture and for how it came about. Captions, the island and the menus lead here. The ids run from oldest to newest.
 window.noctqRead=(()=>{
- const dialog=el('readDialog'),body=el('readBody'),back=el('readBack'),choices=el('readChoices'),extras=el('readExtras');
+ const dialog=el('readDialog'),body=el('readBody'),back=el('readBack'),extras=el('readExtras');
  const jobOf=id=>id?data.jobs.find(j=>j.id===id)??data.trash?.find(j=>j.id===id):null;
  let ids=[],at=0,timer=0,batch='',returnTo=null,requestKey='',start=null;
  const current=()=>jobOf(ids[at]);
@@ -11,11 +11,38 @@ window.noctqRead=(()=>{
   if(src&&img.getAttribute('src')!==src)img.src=src;
   put(box.querySelector('figcaption'),says);img.alt=says;
  }
- function panel(which){
-  choices.hidden=which!==choices;extras.hidden=which!==extras;
-  el('readUse').setAttribute('aria-expanded',String(!choices.hidden));
-  el('readMore').setAttribute('aria-expanded',String(!extras.hidden));
-  if(which)which.scrollTop=0;
+ function panel(open){extras.hidden=!open;el('readMore').setAttribute('aria-expanded',String(open));}
+ // Beside each heading stand the signs for its words. They are made anew only when the words or their writing state change.
+ function signs(row,part){
+  const head=el(row).querySelector('.words-head'),look=JSON.stringify(part??null);if(head.dataset.look===look)return;head.dataset.look=look;
+  head.querySelectorAll('button').forEach(b=>b.remove());if(part)head.append(...noctqWords.deeds(part));
+ }
+ const fold=(id,name,text)=>{const box=el(id);box.hidden=!text;if(name)put(box.querySelector('summary'),name);put(box.querySelector('p'),text||'');};
+ const looked=()=>[...document.querySelectorAll('#readWay [data-looked]')].at(-1);
+ // What the job knows by itself stands at once, also for a picture from the time before there was a record. The record only adds to it.
+ function drawWay(j,said,main,later){
+  const o=j?.options??{},r=j?.result,{steps,state}=noctqRecord.of(j,()=>{if(dialog.open)draw();}),sent=lastOf(steps,'sent'),kept=state==='here';
+  const avoid=typeof o.negative==='string'?o.negative.trim():'',fate=recordChoice(steps,'avoid');
+  el('readAvoidRow').hidden=!avoid;put(el('readAvoid'),avoid);put(el('readFate'),fate?[fate.is,fate.why].filter(Boolean).join('，')+'。':'');el('readFate').hidden=!fate;
+  const style=o.style;el('readStyleRow').hidden=!style?.name;
+  if(style?.name){put(el('readStyleName'),style.name+(style.lora&&Number.isFinite(style.strength)?'，強度 '+style.strength:'')+(o.kept?'，只沿用':''));put(el('readStyle'),style.text||'這個畫風沒有文字，只用 LoRA。');}
+  const written=saysWritten(steps);put(el('readWritten'),written);el('readWritten').hidden=!written;
+  const text=sent?.text??(r||o.sent?sentText(j):''),beside=text?sentBeside(text,said,main):[],same=text.trim()===main.trim();
+  el('readSentRow').hidden=!text;
+  put(el('readBeside'),!text?'':same?'和上面的字一樣。':beside.length?'工作台多加了：'+beside.join('，'):'和上面的字有一點不同。');
+  put(el('readDrawn'),saysDrawn(sent??(r?{steps:r.steps,sampler:o.sampler,schedule:o.schedule,size:r.size,seed:r.seed??o.seed,loras:style?.lora?[{file:style.lora,strength:style.strength??1}]:[]}:null),!!(r?.turbo??o.turbo),r?.size,!j?.reference_url));
+  el('readSentAll').hidden=!text||same;put(el('readSent'),text);
+  fold('readLead',sent?.lead?'前 '+sent.lead.steps+' 步只看這段字':'',sent?.lead?.text);
+  fold('readNegative','',(sent?sent.negative??'':typeof r?.negative==='string'?r.negative:'').trim());
+  // The decisions say most of this already when there is a record.
+  const notes=[...(o.notes??[]),...kept?[]:[o.missed?.length?'這張是補畫的。第一張沒有照做：'+o.missed.join('、')+'。':o.round===0?(o.broken==='unchanged'?'第一張看不出有改動':'第一張是壞的')+'，所以換種子重畫了這張。':'',o.unwritten,o.write_note,o.same_note,seedNote(o)],r?.extended?.kept?'只補了外圍，中間是原圖的像素。':''].filter(Boolean).join('\n');
+  put(el('readNotes'),notes);el('readNotes').hidden=!notes;
+  noctqRecord.draw(el('readWay'),j?.id??'',wayRows(steps,later?'':main));
+  el('readWayRow').hidden=!j||j.status==='waiting'&&!steps.length&&!notes;
+  put(el('readWayNone'),state==='failed'?'過程沒有讀到。':state==='none'&&(r||j.status==='failed')?'這張沒有留下過程紀錄。':'');el('readWayNone').hidden=!el('readWayNone').textContent;
+  el('readWayAgain').hidden=state!=='failed';
+  // What the check did not see stands at the top, right below what was asked for. A press leads to what the check says about it.
+  const gone=missedPoints(j),line=el('readMissed');line.hidden=!gone.length;put(line,'沒畫出來：'+gone.join('、'));line.disabled=!looked();
  }
  function draw(){
   // A slot can acquire its own job while the reader stays open.
@@ -39,7 +66,7 @@ window.noctqRead=(()=>{
   el('readPictures').hidden=el('readBase').hidden&&el('readNow').hidden;
   const status=lost?wasStopped(j)?'已停止，沒有畫完。':'沒畫成：'+(j.error||'沒有回報原因。'):
    over?'這張沒有畫。這是你寫的字。':own||waiting&&!later?'等待中。':waiting?'等待中。這是你寫的字，輪到時'+(more?'會先補寫再畫。':'照它畫。'):later?'正在補寫，這是你寫的字。':'';
-  const kind=automatic?kindName(j??any):!sent?'':sent===said?'照你寫的字畫':'補寫後送出的字，共 '+sent.length.toLocaleString()+' 字';
+  const kind=automatic?kindName(j??any):!sent?'':sent===said?'照你寫的字畫':'補寫後的，共 '+sent.length.toLocaleString()+' 字';
   el('readAskedRow').hidden=!both;
   const key=JSON.stringify([said,sent,both,main,missedPoints(j)]);
   if(key!==requestKey){
@@ -52,13 +79,16 @@ window.noctqRead=(()=>{
   put(heading,status&&both?status+' '+kind:status||kind);heading.hidden=!heading.textContent;heading.classList.toggle('error',!!lost&&!wasStopped(j));
   el('readPrev').hidden=el('readNext').hidden=!many;el('readPrev').disabled=!at;el('readNext').disabled=at>=ids.length-1;
   el('readShow').disabled=!j;el('readEdit').disabled=!j?.result||!!j.archived_at||!!j.missing;
-  el('readReuse').disabled=!any;el('readCopy').disabled=!main;el('readUse').disabled=!any;
+  el('readDiagnose').hidden=!window.noctqDiagnose;el('readDiagnose').disabled=!j||!!j.archived_at;el('readAll').disabled=!main;
+  el('readAgain').hidden=!!any?.options?.refine;el('readAgain').disabled=!any;
   // A future slot shares the request, never another picture's expansion.
   noctqWords.show(!j&&any?own?{...any,prompt:own,options:{...any.options,expanded:true,expand:false,typed:said}}:{...any,prompt:said,options:{...any.options,expanded:false,expand:more}}:j);
+  const parts=noctqWords.parts;signs('readAskedRow',both?parts[0]:null);signs('readTextRow',both?parts.at(-1):parts[0]??(main?{name:'送出的',text:main,mark:{text:main}}:null));
+  drawWay(j,said,main,later);
  }
  function select(index){
   if(index<0||index>=ids.length)return;
-  at=index;panel(null);noctqWords.reset();requestKey='';draw();body.scrollTop=0;
+  at=index;panel(false);noctqWords.reset();requestKey='';draw();body.scrollTop=0;
   if(document.activeElement?.disabled)back.focus({preventScroll:true});
  }
  function open(list,id,place=-1){
@@ -71,7 +101,7 @@ window.noctqRead=(()=>{
   }
   clearInterval(timer);timer=setInterval(draw,1000);
  }
- function from(job,actions=false){
+ function from(job){
   if(!job)return;
   // Free the large viewer for a tap or a pinch here. Back returns to the view that opened us.
   if(imagePreview.open){
@@ -106,7 +136,7 @@ window.noctqRead=(()=>{
     }
    }
   }
-  panel(actions?choices:null);
+  panel(false);
  }
  // Actions that leave the picture also leave the views below the reader.
  function leave(){
@@ -116,30 +146,35 @@ window.noctqRead=(()=>{
  }
  dialog.addEventListener('close',()=>{
   if(dialog.open)return;
-  clearInterval(timer);start=null;ids=[];noctqWords.reset();
+  clearInterval(timer);start=null;ids=[];noctqWords.reset();noctqRecord.reset();
   const restore=returnTo;returnTo=null;restore?.();
  });
  for(const [id,name,path] of [
   ['readBack','返回','M20 12H4m7-7-7 7 7 7'],['readPrev','上一張','M15 5l-7 7 7 7'],['readNext','下一張','M9 5l7 7-7 7'],
-  ['readCopy','複製','M9 9h11v11H9zM5 15H4V4h11v1'],['readUse','用這些字','M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6m-6 4h4'],
+  ['readDiagnose','診斷','M3 12h4l2.500-6 5 12 2.500-6h4'],
   ['readEdit','改這張','M4 20h4L19 9l-4-4L4 16zM13 7l4 4'],['readMore','更多','M5 12h.1M12 12h.1M19 12h.1']
  ])setIcon(el(id),name,path);
  named(el('readShow'),'看圖','M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 9v.01','看圖');
- named(el('readReuse'),'拿來改寫','M4 11a8 8 0 1 1 2 7M4 5v6h6','拿來改寫');
+ named(el('readAll'),'複製全部','M9 9h11v11H9zM5 15H4V4h11v1','複製全部');
  back.onclick=()=>dialog.close();
  el('readPrev').onclick=()=>select(at-1);el('readNext').onclick=()=>select(at+1);
  dialog.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();select(at+(e.key==='ArrowLeft'?-1:1));}
  });
- el('readMore').onclick=()=>panel(extras.hidden?extras:null);
- el('readUse').onclick=()=>panel(choices.hidden?choices:null);
+ el('readMore').onclick=()=>panel(extras.hidden);
  el('readEdit').onclick=()=>{const j=current();leave();studio.change(j);};
- el('readReuse').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();studio.reuse(j);};
+ // The words, what must not appear, the style, the steps and the seed go back into the box. Nothing is sent.
+ el('readAgain').onclick=()=>{const j=current()||ids.map(jobOf).find(Boolean);leave();redo(j);};
+ el('readDiagnose').onclick=e=>noctqDiagnose.open(current(),e.currentTarget,null);
+ el('readWayAgain').onclick=()=>{noctqRecord.reset();draw();};
+ el('readMissed').onclick=()=>{const row=looked();if(!row)return;
+  const go=()=>{row.scrollIntoView({block:'start'});row.querySelector('summary')?.focus({preventScroll:true});}; // A row gets its text only when it opens, and there is no room to scroll before that.
+  if(row.open)go();else{row.addEventListener('toggle',go,{once:true});row.open=true;}
+ };
  el('readShow').onclick=e=>openImagePreview(current(),e.currentTarget,()=>ids.map(jobOf).filter(Boolean));
- el('readCopy').onclick=()=>{
-  const all=noctqWords.parts;
-  if(all.length>1)panel(choices.hidden?choices:null);
-  else void copy(all[0]?.text??el('readText').textContent,'已複製這張的字。');
+ el('readAll').onclick=()=>{
+  const all=[...noctqWords.parts.map(p=>[p.name,p.text]),['不要出現',el('readAvoidRow').hidden?'':el('readAvoid').textContent],['實際送出',el('readSentAll').hidden?'':el('readSent').textContent]].filter(p=>p[1]);
+  void copy(all.length>1?all.map(([name,text])=>name+'：\n'+text).join('\n\n'):all[0]?.[1]??el('readText').textContent,'已複製這張全部的字。');
  };
  const pictures=()=>ids.map(jobOf).filter(j=>j?.result).reverse();
  el('readNow').querySelector('button').onclick=e=>{

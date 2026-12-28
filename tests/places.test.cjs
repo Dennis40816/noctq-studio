@@ -1,4 +1,5 @@
 'use strict';
+// The sentences about what stands in front of what. See board_ui/places.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/places.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const {lines, withLines, joined, nearer, mark} = new Function(source + 'return {lines,withLines,joined,nearer,mark};')();

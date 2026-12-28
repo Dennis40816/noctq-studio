@@ -88,7 +88,7 @@ class Marks(Workbench):
         self.assertEqual(one['family'], one['id'])
 
     def test_words_of_their_own_and_the_line_change_nothing_about_that(self):
-        self.lab.control(steps_delay=.05, writer='第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        self.lab.control(steps_delay=.05, writer='第<number>種畫面：<scene>主要顏色是褐色和米色。')
         self.lab.submit(prompt='先畫的')
         first = self.lab.submit(prompt='一碗蕎麥麵', expand=True, vary=True, count=3)
         self.assertEqual([self.lab.job(first).get(k) for k in ('status', 'batch', 'nth')], ['waiting', first, 0], 'also while it waits')
@@ -431,7 +431,7 @@ class GoesOn(Workbench):
 
     def test_each_one_keeps_its_own_words(self):
         """The words belong to a place in the row. One that fails takes its words with it."""
-        self.lab.control(trip=2, writer='第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。')
+        self.lab.control(trip=2, writer='第<number>種畫面：<scene>主要顏色是褐色和米色。')
         first = self.lab.submit(prompt='一碗蕎麥麵', expand=True, vary=True, count=3)
         now, last = self.ended()
         self.assertEqual([(j['nth'], j['status'], j['prompt'].split('\n')[-1][:3]) for j in self.group(first)], [(2, 'done', '第3種'), (1, 'failed', '第2種'), (0, 'done', '第1種')])

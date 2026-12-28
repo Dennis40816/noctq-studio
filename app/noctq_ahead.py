@@ -20,6 +20,7 @@ from noctq_gpu import LEASE, image_slot, keep_warm
 from noctq_graph import to_avoid
 from noctq_helper import shown_text
 from noctq_lease import SAME_MODELS
+from noctq_live import Live, hears
 
 STAYS = 120  # Seconds that the models stay at least, for the picture that will probably follow.
 MOVED_ON = 20  # Seconds that a large model stays unused. Who types words for a picture after that is done with the descriptions for a training. The page asks again for a little longer.
@@ -42,12 +43,13 @@ class Ahead:
     def __init__(self, api):
         self._api = api
         self._key = self._seed = self._task = self._handle = None
-        self._texts = {}  # {seed: words}. The pictures of a batch have seeds that follow one another.
+        self._texts = {}  # {seed: (words, how often they were written again, whether they still are nearly those of another picture)}. The pictures of a batch have seeds that follow one another.
         self._given = False  # The seed belongs to a picture already.
         self._asked = 0
         self.wanted = 0  # Requests that are here at this moment, the ones that wait for another text included.
         self._newer = False  # Other words wait for the large model.
         self.helper = None  # The large model that writes at this moment.
+        self.live = Live()  # The words on their way, see noctq_live.py.
 
     @property
     def running(self):
@@ -59,7 +61,15 @@ class Ahead:
 
     def words(self, key):
         """What is written for this key and not used yet."""
-        return self._texts.get(self._seed) if self.seed(key) is not None else None
+        return self._texts.get(self._seed, [None])[0] if self.seed(key) is not None else None
+
+    def there(self):
+        """The words that are written and not used yet."""
+        return [words for words, *_ in self._texts.values()]
+
+    def several(self, count):
+        """The words of the first pictures of a batch, None for one that has none."""
+        return [self._texts.get((self._seed + n) % 2**32, [None])[0] for n in range(count)]
 
     def has(self, key, seeds):
         """Whether all these words are there, also when the seed belongs to a picture already."""
@@ -77,12 +87,16 @@ class Ahead:
         self._given = self._given or seed is not None
         return seed
 
+    def writes(self, key):
+        """Whether the words of this key are on their way."""
+        return bool(key) and key == self._key and self._task is not None
+
     def suits(self, key, seed=None):
         """Whether a picture can use the words that are on their way. seed: the one that it must have."""
         return self.seed(key) is not None and seed in (None, self._seed)
 
     def take(self, key, seed):
-        """The words, once. The next picture of the same request gets words of its own."""
+        """The words with what was found out about them, once. The next picture of the same request gets words of its own."""
         return self._texts.pop(seed, None) if key and key == self._key else None
 
     async def write(self, *args, **more):
@@ -114,6 +128,7 @@ class Ahead:
             if not free():
                 return False
             self._handle, self.helper, self._newer = noctq_stop.Generation(uuid.uuid4().hex), helper, False
+            self.live = Live()
             self._task = asyncio.create_task(self._run(lambda: self._each(work, missing), max(STAYS, keep or 0)))
         if self._task:
             await asyncio.wait({self._task})
@@ -123,11 +138,14 @@ class Ahead:
         for seed, number in missing:
             if self._newer:
                 break
-            self._texts[seed] = work(seed, number)  # Before the card is free again, so whoever waits for it finds the words.
+            self.live.at = number
+            self._texts[seed] = found = work(seed, number)  # Before the card is free again, so whoever waits for it finds the words.
+            self.live.settled(found[0])
 
     async def _run(self, work, stays):
         noctq_stop.current.set(self._handle)
         keep_warm.set(lambda: stays)
+        hears.set(self.live)
         try:
             await asyncio.to_thread(self._hold, work)
         except Exception as exc:  # Nobody waits for it. The picture writes its own words then.

@@ -24,7 +24,7 @@ from noctq_lease import Lease  # noqa: E402
 
 BIG, FAST = 'big:35b', 'fast.basalt'
 PICTURE = frozenset((CONFIG.unet, CONFIG.clip, CONFIG.vae))
-LONG = '第<number>種畫面：碗放在木桌上，熱氣往上飄，旁邊有一雙筷子和一杯茶，光線從側面照來，背景是安靜的小店，主要顏色是褐色和米色。'
+LONG = '第<number>種畫面：<scene>主要顏色是褐色和米色。'
 PAIR = json.dumps({'en': 'Soft morning light over a wide calm scene with low contrast.', 'zh': '柔和的晨光照著開闊安靜的場景，對比很低。'}, ensure_ascii=False)
 
 

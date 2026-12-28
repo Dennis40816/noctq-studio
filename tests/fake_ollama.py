@@ -1,7 +1,7 @@
 """A tiny Ollama stand-in. Run: python fake_ollama.py PORT MODEL [MODEL ...]
 
 POST /control accepts {"answer", "delay", "vision", "loaded"} and returns what the workbench asked for last.
-<number> in an answer becomes the picture of a batch that the words are for.
+<number> in an answer becomes the picture of a batch that the words are for, and <scene> what is seen in it. See scenes.py.
 For an answer that comes letter by letter in /api/chat there are also "pace" (seconds between two letters), "error_line" (the text
 of an error behind the answer), "refuse" (the text of an error with status 400), "falls" (how often the model ends while it is loaded) and "num_ctx" (of the model file). "vram" is the
 memory on the card in bytes that a loaded model reports. "levels" is {model: what /api/show says of its thinking, or true for an
@@ -15,9 +15,13 @@ import json
 import re
 import sys
 import time
+from pathlib import Path
 
 from aiohttp import web
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scenes  # noqa: E402
 
 port, known = int(sys.argv[1]), sys.argv[2:]
 state = {'answer': '', 'delay': 0, 'leaving': 0, 'vision': True, 'loaded': False, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0,
@@ -66,7 +70,7 @@ async def chat(request):
     new = began(body)
     await asyncio.sleep(state['delay'])
     asked = str(body['messages'])
-    answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else state['answer'].replace('<number>', (re.search(r'This is number ([0-9]+)', asked) or [0, '1'])[1])
+    answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else scenes.told(state['answer'], asked)
     if body.get('stream'):
         return await letters(request, body, new, answer)
     return web.json_response({'message': {'content': answer, **({'thinking': state['thought']} if body.get('think') else {})}, 'done_reason': 'stop' if answer else 'length'})
