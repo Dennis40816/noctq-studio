@@ -52,11 +52,11 @@ const noctqHow=(()=>{
   if(over())page.dataset.tight=''; // On a computer the box is high, so it gives way before a setting goes out of sight.
   for(let n=1;n<=(by('paper').hidden?home?4:2:5)&&over();n++)page.dataset.low=n;
  }
- // The line says what fits into it, see paper.css. The number of pictures stays to the end, and nothing of it is cut in the middle of a word.
+ // The line says what fits into it, see paper.css. The number of pictures and the one of the other settings stay to the end, and nothing is cut in the middle of a word.
  let paced=['',false];
  function fitLine(){
   const line=by('setOpen'),words=by('setWords'),time=by('setTime'),end=e=>e.getBoundingClientRect().right,kept=words.querySelector('[data-part=count]')??words.firstElementChild;if(!kept||!line.checkVisibility())return;
-  for(let n=0;n<5;n++){if(n)line.dataset.short=n;else delete line.dataset.short;if(end(kept)<=end(words)+.5)break;}
+  for(let n=0;n<(by('oddCount').checkVisibility()?5:4);n++){if(n)line.dataset.short=n;else delete line.dataset.short;if(end(kept)<=end(words)+.5)break;}
   const whole=()=>{const r=document.createRange();r.selectNodeContents(time);return r.getBoundingClientRect().width<=time.getBoundingClientRect().width+.5;};
   for(let n=0;n<4;n++){const now=timeWords(...paced,n);if(time.textContent!==now)time.textContent=now;if(whole())break;}
  }

@@ -123,10 +123,11 @@
 :is([data-view=home],.making):not(.wide) #form:has(#writeFirst:not([hidden])) .tools>#submit:not(.says){grid-column:5}
 :is([data-view=home],.making):not(.wide) #form:has(#submit.says) #writeFirst{display:none!important}
 #writeFirst.idle{color:var(--dim)}
-/* What the line gives up when its room is short, see fitLine() in howto.js: 1 the style, whose picture stands beside it, 2 the name of the shape, for which its sign comes, 3 that sign, 4 the number of the other settings. The number of pictures stays. */
-#setOpen[data-short]>#setWords>:is([data-part=style],[data-dot=style]),#setOpen:is([data-short="2"],[data-short="3"],[data-short="4"])>#setWords>:is([data-part=shape],[data-dot=count]),#setOpen[data-short="4"]>#oddCount{display:none}
+/* What the line gives up when its room is short, see fitLine() in howto.js: 1 the style, whose picture stands beside it, 2 the name of the shape, for which its sign comes, 3 that sign, 4 the time, whose place the number of the other settings takes. The number of pictures stays. */
+#setOpen[data-short]>#setWords>:is([data-part=style],[data-dot=style]),#setOpen:is([data-short="2"],[data-short="3"],[data-short="4"])>#setWords>:is([data-part=shape],[data-dot=count]),#setOpen[data-short="4"]>#setTime{display:none}
 #setRow>#setOpen:is([data-short="2"],[data-short="3"],[data-short="4"]){grid-template-columns:auto auto;justify-content:center;padding-inline:var(--s1)}
 #setOpen:is([data-short="2"],[data-short="3"],[data-short="4"])>#setTime{grid-area:2/1/3/3;justify-self:center}
+#setOpen[data-short="4"]>#oddCount{grid-area:2/1/3/3;justify-self:center;font-size:12px}
 #setOpen[data-short="2"]>#ratioMark{display:block!important;grid-area:1/1;justify-self:end}
 #setOpen:is([data-short="3"],[data-short="4"])>#setWords,#setOpen[data-short="2"]:not(:has([data-part=count]))>#ratioMark{grid-column:1/3;justify-self:center}
 /* A narrow phone has no room for one more. The pen has the place of the styles there while it has something to do, and they are in the settings as well. */
