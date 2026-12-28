@@ -197,6 +197,8 @@ class PageTest(unittest.TestCase):
                 more = {'basalt': True}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places'):
                 more = {'ollama': True, 'basalt': True}
+            if name in ('called', 'once'):
+                more = {'ollama': True, 'helper_clip': '', **({'basalt': True} if name == 'called' else {})}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name in ('steps', 'advised', 'paperstays') else '',
@@ -242,6 +244,9 @@ class PageTest(unittest.TestCase):
                         fill(env.folder, 1, n, prompt=f'黃昏的車站，第{n}月台上有一盞燈。')
                     fill(env.folder, 4, 9, family=f'{9:032x}', prompt='窗邊的一艘紙船')
                     fill(env.folder, 1, 13, family=f'{9:032x}', prompt='窗邊的兩艘紙船')
+                if name == 'called':  # The wall begins with six of them.
+                    for n in range(1, 7):
+                        fill(env.folder, 1, n, prompt=f'黃昏的車站，第{n}月台上有一盞燈。')
                 if name == 'beside':
                     moving_pictures(env.folder)
                 if name in ('history', 'history2', 'order', 'shelf'):
@@ -277,10 +282,12 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listmenu', 'brought', 'firstword', 'history', 'history2', 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listmenu', 'brought', 'firstword', 'history', 'history2', 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'papertold', 'paperfits', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_groupsize', lambda self: self.flow('groupsize'))
+setattr(PageTest, 'test_called', lambda self: self.flow('called'))
+setattr(PageTest, 'test_once', lambda self: self.flow('once'))
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
 setattr(PageTest, 'test_filmback', lambda self: self.flow('filmback'))
 setattr(PageTest, 'test_filmlate', lambda self: self.flow('filmlate'))

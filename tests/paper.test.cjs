@@ -7,8 +7,27 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/paper.js'), 'utf8').replaceAll('\r\n', '\n');
 const pure = source.slice(source.indexOf('// BEGIN PURE'), source.indexOf('// END PURE'));
-const paper = new Function(pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his, byHand, toldOf, news};')();
+const words = [...fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replaceAll('\r\n', '\n').matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).find(text => text.includes('const penName=')); // The words for what goes on, which the whole page shares.
+const page = new Function(words + '\nreturn {penName, writerDoes, doingOf};')();
+const paper = new Function(words + pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his, byHand, toldOf, news};')();
 const plan = new Function(fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1] + 'return {request, wishes};')();
+
+test('the card and everything that shows a picture have the same words for the same state', () => {
+  const {penName, writerDoes, doingOf} = page, plain = d => [d.says, d.short, d.of, d.pen, d.why];
+  for (const [at, many, stage] of [[0, 1, '補寫畫面細節'], [0, 4, '補寫第 1 份，共 4 份'], [2, 4, '補寫第 3 份，共 4 份']]) {
+    const name = penName(at, many);
+    assert.deepEqual([doingOf(stage, {nth: at}), writerDoes({state: 'write', n: at}, many)].map(d => [d.says, d.pen]), [[name, at], [name, at]], stage);
+    assert.equal(paper.stateOf({state: 'write', at, many}, 67), name + ' · 67 字', 'the card');
+  }
+  assert.deepEqual(plain(doingOf('補寫第 1 份，共 4 份')), ['補寫第 1 份，共 4 份', '補寫第 1 份', '共 4 份', 0, ''], 'its beginning is enough where there is little room');
+  // Its letters know of the next text before the workbench is asked again. A stage that is ahead of them counts as well.
+  assert.deepEqual([doingOf('補寫第 1 份，共 4 份', {heard: {n: 1}}).says, doingOf('補寫第 3 份，共 4 份', {heard: {n: 1}}).says], ['補寫第 2 份，共 4 份', '補寫第 3 份，共 4 份']);
+  // The picture was sent while the card wrote: it says what the card says, and why it waits as long as that one waits.
+  const sent = heard => plain(doingOf('等補寫寫完', {heard, many: 3}));
+  assert.deepEqual([sent({state: 'write', n: 1}), sent({state: 'load', model: 'Qwen4', n: 0}).slice(0, 1), sent({state: 'wait', why: '顯示卡正在畫圖'}), sent(null)], [['補寫第 2 份，共 3 份', '補寫第 2 份', '共 3 份', 1, ''], ['載入 Qwen4'], ['等補寫寫完', '等補寫寫完', '', -1, '顯示卡正在畫圖'], ['等補寫寫完', '等補寫寫完', '', -1, '']]);
+  // Nothing else is called writing, and a wait has its reason beside it.
+  assert.deepEqual(['等待顯卡：另一個環境正在訓練', '取樣中', '檢查顯卡與工作佇列', '載入 Qwen4 · Basalt', '解碼中'].map(stage => plain(doingOf(stage)).filter(x => x !== '')), [['等待顯卡', '等待顯卡', -1, '另一個環境正在訓練'], ['繪製中', '繪製中', -1], ['準備中', '準備中', -1], ['載入 Qwen4 · Basalt', '載入 Qwen4', -1], ['解碼中', '解碼中', -1]]);
+});
 
 test('the head says what goes on, in few words', () => {
   const says = (state, n = 0, quiet = 0) => paper.stateOf(state, n, quiet);
@@ -16,11 +35,12 @@ test('the head says what goes on, in few words', () => {
   assert.equal(says({state: 'wait'}), '排隊中');
   assert.equal(says({state: 'load', model: 'Qwen4', seconds: 15}), '載入 Qwen4 · 約 15 秒');
   assert.equal(says({state: 'load'}), '載入模型', 'no seconds that nobody measured');
-  assert.equal(says({state: 'look'}), '正在看底圖');
-  assert.equal(says({state: 'think'}), '正在想');
-  assert.equal(says({state: 'write'}, 1280), '正在寫 · 1,280 字');
-  assert.equal(says({state: 'write'}, 1280, 1000), '整理一下');
-  assert.deepEqual([says({state: 'think', at: 1, many: 3}), says({state: 'write', at: 1, many: 3}, 67)], ['第 2 / 3 份 · 正在想', '第 2 / 3 份 · 67 字']);
+  assert.equal(says({state: 'look'}), '補寫中 · 正在看底圖');
+  assert.equal(says({state: 'think'}), '補寫中 · 正在想');
+  assert.equal(says({state: 'write'}, 1280), '補寫中 · 1,280 字');
+  assert.equal(says({state: 'write'}, 1280, 1000), '補寫中 · 整理一下');
+  assert.deepEqual([says({state: 'think', at: 1, many: 3}), says({state: 'write', at: 1, many: 3}, 67)], ['補寫第 2 份，共 3 份 · 正在想', '補寫第 2 份，共 3 份 · 67 字']);
+  assert.equal(says({state: 'load', at: 1, many: 3, model: 'Qwen4 · Basalt'}), '載入 Qwen4 · Basalt');
   assert.deepEqual([{}, {round: 2, why: 'more'}, {round: 3, why: 'again'}, {round: 2, why: 'again', like: true}].map(paper.roundOf), ['', '接著寫第 2 段', '第 3 次，前一次不能用', '第 2 次，前一次和另一張太像']);
 });
 test('a version says how it came about', () => {

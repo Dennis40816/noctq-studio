@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
-const ui = vm.runInNewContext(pure + '\n;({differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach})', {Uint8ClampedArray, Uint8Array, Uint16Array, Uint32Array, negativePrompt: 'Text, watermark, blurry subject'});
+// As a plain function. In a context of its own every use of Math went the long way, and this file took two minutes.
+const ui = new Function('negativePrompt', pure + '\nreturn {differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach};')('Text, watermark, blurry subject');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ

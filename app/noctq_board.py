@@ -723,7 +723,7 @@ def note_words(jid, opts, prompt, texts, run=None):
         return
     typed = opts.get('typed')
     body = {'sentence': '' if opts.get('style_only') else prompt, 'how': 'auto', **({'typed': typed} if typed and typed != prompt else {}), **{k: opts[k] for k in ('helper', 'think', 'seed', 'places') if opts.get(k) is not None},
-            **({'base': opts['previous']} if opts.get('previous') else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
+            **({'base': base} if (base := opts.get('previous') or opts.get('copy_of')) else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
             **({'style': opts['style']['name']} if opts.get('style') else {}), **({'look': True} if opts.get('style_only') else {})}
     try:
         opts['version'] = noctq_writing.filled(sys.modules[__name__], opts['sheet'], opts.get('version'), jid, texts, body)
@@ -3113,6 +3113,11 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
     (placed if instead else bump)()
 
 
+def came_along(words, negative):
+    """The words to avoid that belong to this one sentence. They stand in the list that goes out, and whoever takes the settings back takes them out of his own list again. See withGuests() in howto.js."""
+    return [word.strip() for word in words if isinstance(word, str) and word.strip() and word.strip() in negative] if isinstance(words, list) and negative else []
+
+
 def check_request(b):
     """Everything that can be refused without touching a file. Returns the clean options."""
     prompt = b.get('prompt', '')
@@ -3211,10 +3216,12 @@ def check_request(b):
     first = read and read[0] or first
     given = b.get('given') if first and isinstance(b.get('given'), str) else None  # The words in the box that the first picture is drawn from. Its settings bring them back.
     first = first or (prompt if writes and not style_only and long_enough(prompt, detail) and not is_short(prompt, bool(helpers)) else None)  # See _details_for(): the others get a few more words of their own.
+    negative = negative if not has_first else (negative or '').strip() or None if writes and not style_only else None
+    came = came_along(b.get('negative_guests'), negative)
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
-        'previous': b.get('previous') if has_first else None, 'negative': negative if not has_first else (negative or '').strip() or None if writes and not style_only else None, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
+        'previous': b.get('previous') if has_first else None, 'negative': negative, **({'negative_guests': came} if came else {}), **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
@@ -3223,7 +3230,7 @@ def check_request(b):
         # Every picture of an edit shows the same change, each from another wording of it. With a style alone each one gets another description of how things look in it.
         **({'vary': True, **({'given': given} if given else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if each else {}),
         **({'first': first} if first and (each or read and read[0]) else {}), **({'texts': read[1:]} if any(read[1:]) else {}),
-        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
+        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version', 'copy_of') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({} if refining else sizes.picked(b)), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
@@ -3353,7 +3360,7 @@ async def store_pictures(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under', *(() if helpers else ('reference2', 'helpers')))
+        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'copy_of', 'under', *(() if helpers else ('reference2', 'helpers')))
         opts.update({k: old.get(k) for k in kept if old.get(k)})
         opts['base_seeds'] = sorted({*(old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))), *seeds_of(helpers)})
         opts['base_key'] = row['family'] or row['id']

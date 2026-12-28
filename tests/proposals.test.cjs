@@ -7,8 +7,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = ['diagnose.js', 'talk.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
-const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n') + '\n' + fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').match(/^const addedOut=.*$/m)[0];
-const ui = vm.runInNewContext(pure + '\n;({promptParts, leftOut, addedOut, blocksOf, partsOfList, markPrompts, markNext, promptIn, treeOf})', {});
+const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n') + '\n' + fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').replace(/\r\n/g, '\n').match(/^const addedOut=[\s\S]*?(?=^const noctqHow=)/m)[0];
+const ui = vm.runInNewContext(pure + '\n;({promptParts, addedOut, NO_GUESTS, guestsFrom, onList, offList, guestsIn, withGuests, blocksOf, partsOfList, markPrompts, markNext, promptIn, treeOf})', {});
 const plain = value => JSON.parse(JSON.stringify(value));
 const parts = text => { const {text: main, avoid} = plain(ui.promptParts(text)); return avoid ? [main, avoid] : [main]; };
 // Every block of code in an answer: [the words, what is left out, where else some of it stands].
@@ -137,12 +137,45 @@ test('a diagnosis reads the exclusions in the same way', () => {
   assert.deepEqual(next('```\n底圖：版本 1\n不要出現：狗\n```').text, '不要出現：狗', 'the only line is the prompt');
 });
 
-test('the usual words stay in the field and are never there twice', () => {
-  const usual = '文字，模糊';
-  assert.equal(ui.leftOut(null, usual, ['招牌', '文字']), '文字，模糊，招牌'); assert.equal(ui.leftOut(null, usual, ['文字']), null, 'they are the usual ones');
-  assert.equal(ui.leftOut('文字，模糊，貓', usual, ['招牌']), '文字，模糊，招牌', 'the ones of before make room'); assert.equal(ui.leftOut('文字，模糊，貓', usual, ['招牌', '貓'], true), '文字，模糊，貓，招牌', 'or stay');
-  assert.equal(ui.leftOut('模糊、貓', usual, ['招牌']), '模糊，招牌', 'one that he took out stays out'); assert.equal(ui.leftOut('', usual, ['招牌']), '招牌');
-  assert.deepEqual([[null], ['文字，模糊，招牌，狗'], ['貓'], ['']].map(([now]) => ui.addedOut(now, usual)), ['', '招牌、狗', '貓', '']);
+test('what a list says beside the usual words is what the page names', () => {
+  const usual = '文字，模糊'; assert.deepEqual([[null], ['文字，模糊，招牌，狗'], ['貓'], ['']].map(([now]) => ui.addedOut(now, usual)), ['', '招牌、狗', '貓', '']);
+});
+
+// Words to avoid that came with a prompt of the conversation. own: his list. They are read together, and his list never has them.
+const usual = 'blurry, extra fingers, text', together = (own, came, as = '', less = []) => ui.withGuests(own, ui.guestsFrom({came, as, less}), '，');
+test('the words that came with a sentence stand behind his own, and nothing is there twice', () => {
+  assert.equal(together(usual, ['招牌', '狗']), usual + '，招牌，狗'); assert.equal(together('', ['招牌', '狗']), '招牌，狗'); assert.equal(together('貓，', ['招牌']), '貓，招牌');
+  assert.equal(together(usual, []), usual, 'untouched, also its commas'); assert.equal(together(usual, ['Text', '招牌']), usual + '，招牌', 'a usual word needs no second one'); assert.equal(together('文字雲', ['文字']), '文字雲，文字', 'another word');
+  assert.equal(together('文字（招牌、海報）', ['文字（招牌、海報）', '浮水印']), '文字（招牌、海報），浮水印', 'one thing with an explanation');
+});
+
+test('the field stays as he left it, and his own words are what is left without the others', () => {
+  const came = ['招牌', '狗'], typed = {[usual + '，招牌，狗，貓']: usual + '，貓', [usual + '，貓，招牌，狗']: usual + '，貓', ['招牌、貓\n狗']: '貓', ['貓，招牌，狗']: '貓', ['招牌，狗']: '', [' 招牌 ，貓 , 狗 ; 鳥']: '貓 ; 鳥', ['招牌（紅色的），狗']: '招牌（紅色的）'};
+  for (const [field, own] of Object.entries(typed)) {
+    const left = ui.offList(field, came); assert.equal(left.replace(/[，、]$/, ''), own.replace(/[，、]$/, ''), field);
+    assert.equal(ui.withGuests(left, ui.guestsFrom({came, as: field}), '，'), field, 'as he typed it');
+  }
+  // One that he took out stays out, and the others go on.
+  assert.deepEqual(plain(ui.guestsIn(usual, {came, as: usual + '，狗'})), ['狗']); assert.equal(together(usual, came, usual + '，狗'), usual + '，狗');
+  // The words went on to another kind, or he changed his list elsewhere: they stand behind that one.
+  assert.equal(together('杯子', came, usual + '，招牌，狗'), '杯子，招牌，狗'); assert.equal(together(usual + '，貓', came, usual + '，招牌，狗'), usual + '，貓，招牌，狗');
+  // A word that he has in his own list as well is his, and stays when the sentence goes.
+  assert.deepEqual(plain(ui.guestsIn('狗', {came, as: '狗，招牌'})), ['招牌']); assert.equal(ui.offList('狗，招牌', ['招牌']), '狗');
+  assert.equal(ui.offList('狗，貓，狗', ['狗']), '貓，狗', 'each of them once');
+});
+
+test('a diagnosis gives the whole list for one sentence, and what he wrote himself rests meanwhile', () => {
+  assert.equal(together(usual + '，貓，書', ['招牌'], '', ['貓', '書']), usual + '，招牌'); assert.equal(together(usual + '，貓，書', ['招牌'], usual + '，招牌', ['貓', '書']), usual + '，招牌', 'and as it stands in the field');
+  assert.equal(together('貓、書', [], '', ['貓', '書']), '', 'nothing is left out'); assert.equal(together('貓，書', ['書'], '', ['貓']), '書', 'one of his own that it names stays');
+  assert.equal(together(usual + '，貓', ['招牌'], usual + '，樹，招牌', ['貓']), usual + '，招牌', 'his list was changed elsewhere, so what stood in the field is not used');
+  assert.deepEqual(plain(ui.guestsFrom({less: ['貓', 7]})), {came: [], as: '', less: ['貓']});
+});
+
+test('nothing strange comes out of a stored draft or an old job', () => {
+  for (const x of [undefined, null, 7, 'x', {}, {came: null}, {came: '文字'}, {came: []}, {came: ['', ' ', 7, null]}]) assert.equal(ui.guestsFrom(x), ui.NO_GUESTS, JSON.stringify(x));
+  assert.deepEqual(plain(ui.guestsFrom({came: ['文字', 7, ''], as: 5, less: '貓'})), {came: ['文字'], as: '', less: []}); assert.equal(ui.withGuests('貓', ui.NO_GUESTS, '，'), '貓');
+  for (const word of ['a+b', '(x', '[1]', '$&', '\\d', 'a.b', '?']) { assert.equal(together('貓', [word]), '貓，' + word, word); assert.equal(ui.offList('貓，' + word, [word]), '貓', word); }
+  assert.equal(ui.offList('貓，axb', ['a.b']), '貓，axb', 'a sign in a word is only a sign');
 });
 
 test('a wish behind the list stays a wish, and a thing in the list stays a thing', () => {

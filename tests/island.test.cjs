@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = ['board.js', 'island.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
-const {isleView: ui, encodedSize, extendSize, refineSize} = vm.runInNewContext(blocks.join('\n') + '\n;({isleView,encodedSize,extendSize,refineSize})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
+const {isleView: ui, encodedSize, extendSize, refineSize, saysOf, kindName} = vm.runInNewContext(blocks.join('\n') + '\n' + source.match(/^const saysOf=.*$/m)[0] + '\n;({isleView,encodedSize,extendSize,refineSize,saysOf,kindName})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('every deed of the island is there once', () => {
@@ -25,7 +25,7 @@ const limits = {refine: 2752 * 1536}, own = {least: 256, most: 4096, shape: 3};
 const job = (more = {}, options = {}) => ({id: 'a', status: 'running', stage: '取樣中', step: 10, total: 25, preview: 3, created: new Date(NOW - 22000).toISOString(), prompt: '一隻貓', reference_url: null, ...more, options: {preset: 'quality', aspect: '3:4', seed: 7, ...options}});
 const FREE = {share: .1, busy: false, kept: false, known: true, soon: false, warned: false};
 // Everything that the page knows. Without a change nothing goes on.
-const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
+const world = (more = {}, data = {}) => ({now: NOW, data: {jobs: [], active: null, line: [], batch: null, last_batch: null, looking: null, stop: null, ...data}, lost: '', presets, limits, own, unet: 'NoctQ_V4.safetensors', kind: j => j.reference_url ? '改圖' : '生圖', says: saysOf, asked: j => j.prompt, sent: j => j.sent ?? j.prompt, redo: (j, word) => word,
   slow: () => false, base: () => null, preview: j => '/api/preview/' + j.id, log: () => ({}), left: null, batchLeft: null, pressed: false, onCanvas: false, between: false, news: [], training: null, trained: null, reading: null, talk: null, backup: null, bring: null, card: FREE, trains: false, phone: false, close: false, ...more});
 const drawn = (more = {}, data = {}, one = job()) => world({left: 40, ...more}, {jobs: [one], active: one.id, stop: {key: one.id}, ...data});
 const view = w => plain(ui.viewOf(w)), deeds = v => v.foot.map(b => b.do), states = v => v.way.map(r => r.key + ':' + r.state);
@@ -140,6 +140,18 @@ test('a series: which one of how many, all of them small, and the time of all', 
   assert.deepEqual([all.sub.length, view(world({news: [{...whole, batch: {...whole.batch, ended: new Date(NOW + 78000).toISOString()}}]}, {jobs: [whole.job, first]})).sub[0]], [1, '整組用了 1 分 40 秒'], 'the time of all of them, or none');
 });
 
+test('while words are written the island says which text, as the page behind it does, and the time stands beside it', () => {
+  const set = {id: 'b', current: 'a', ids: ['a'], total: 4, left: 3, done: 0, failed: 0, vary: true}, at = (stage, more = {}, batch = set) => view(drawn({left: 40, ...more}, {batch}, job({stage, step: 0, total: 0, preview: 0}, {expand: true}))), said = v => [v.say, v.of, v.step, v.big, v.whole];
+  const v = at('補寫第 1 份，共 4 份'); assert.deepEqual(said(v), ['補寫第 1 份', '共 4 份', '剩 40 秒', '補寫第 1 份，共 4 份', '補寫第 1 份，共 4 份']); assert.deepEqual([v.sub, v.series.title, v.series.frames.map(f => f.state)], [['剩 40 秒', '已用 22 秒'], '共 4 張', ['now', 'next', 'next', 'next']]);
+  // One picture writes the texts of the others too. The place that is marked is the one whose words come, with how much of them is there.
+  const second = at('補寫第 1 份，共 4 份', {doing: () => ({says: '補寫第 2 份，共 4 份', short: '補寫第 2 份', of: '共 4 份', pen: 1, far: '67 字', words: () => '一艘小木船'})}); assert.deepEqual([said(second)[0], second.sub[0], second.series.frames.map(f => f.state), second.series.frames[1].says], ['補寫第 2 份', '67 字', ['next', 'now', 'next', 'next'], '補寫第 2 份，共 4 份']); assert.equal(second.shape.words, '一艘小木船');
+  // A single picture has no number. A model that is loaded for the words is named, and what waits for the card says that.
+  assert.deepEqual(['補寫畫面細節', '載入 Qwen4 · Basalt', '等補寫寫完'].map(stage => said(at(stage, {}, null)).filter(x => x !== undefined)), [['補寫中', '剩 40 秒', '補寫中', '補寫中'], ['載入 Qwen4', '剩 40 秒', '載入 Qwen4 · Basalt', '載入 Qwen4 · Basalt'], ['等補寫寫完', '剩 40 秒', '等補寫寫完', '等補寫寫完']]);
+  assert.deepEqual(said(at('取樣中', {}, {...set, left: 3})).slice(0, 2), ['剩 40 秒', '1/4'], 'while it is drawn the time stands first, and which picture it is');
+  // Words that the card writes, without a picture.
+  const card = more => view(world({write: {says: '補寫第 2 份，共 3 份', short: '補寫第 2 份', of: '共 3 份', far: '67 字', ...more}})); assert.deepEqual(said(card()), ['補寫第 2 份', '共 3 份', '67 字', '補寫第 2 份，共 3 份', '補寫第 2 份，共 3 份']); assert.deepEqual([card({seen: true}).step, card({stopping: true}).say], ['', '正在停'], 'the card in sight counts its letters itself');
+});
+
 test('a stop is one press, and it is told until it is sure', () => {
   const pressed = view(drawn({pressed: true})); assert.deepEqual([pressed.say, pressed.stop, pressed.stopping, pressed.foot[0]], ['停止中', false, true, {do: 'stop', icon: 'stop', word: '停止中', off: true}]);
   const stuck = view(drawn({}, {stop: {key: 'a', problem: 'ComfyUI 沒有回答。'}})); assert.deepEqual([stuck.say, stuck.told, stuck.tone, stuck.stop, deeds(stuck)], ['還沒停下來', 'ComfyUI 沒有回答。', 'need', true, ['stop']]);
@@ -248,6 +260,17 @@ test('a line of the list', () => {
   assert.deepEqual(line(only(broken('a', 60, '已停止', {reference_url: '/image/z', reference_thumb_url: '/thumb/z'})))[1], ['/thumb/z'], 'what it was made from, when there is no result');
   assert.deepEqual(line(only(old('a', 60, {missing: true})))[2], [['原檔不在', true]]);
   assert.equal(line(only(old('a', 60, {prompt: ' '})))[0], '生圖', 'without words the kind is the title');
+});
+
+test('a step without words is called by its name everywhere, and never by what the program sent', () => {
+  const SENT = '清晰細緻的畫面，保留原圖的所有內容。', w = about({kind: kindName}), fine = old('a', 60, {prompt: SENT, reference_url: '/image/z'}, {refine: true}), said = v => JSON.stringify(plain(v));
+  assert.deepEqual([plain(ui.lineOf(only(fine), w)).title, plain(ui.lineOf(only(fine), w)).sub], ['放大精修', ['13:59', '20 秒']], 'the list says it once');
+  assert.equal(plain(ui.lineOf(only(old('b', 60)), w)).sub[0], '生圖', 'and tells the kind of all others');
+  const past = plain(ui.pastOf(only(fine), w)); assert.deepEqual([past.what.asked, past.what.sent], ['放大精修', '']);
+  const now = {...fine, status: 'running', result: null, stage: '取樣中'}, waits = {...fine, id: 'w', status: 'waiting', result: null}, v = view(world({kind: kindName, left: 20}, {jobs: [now, waits], active: 'a', line: [{id: 'w', text: SENT, count: 1}]}));
+  assert.deepEqual([v.what.asked, v.after.map(r => r.title), plain(ui.nowOf(v))[0].title], ['放大精修', ['放大精修'], '放大精修'], 'while it is drawn, in the line, and above an old one');
+  const over = kind => view(world({kind: kindName, news: [{id: 'x', job: {...fine, id: 'x', status: kind === 'done' ? 'done' : 'failed'}, kind, age: 1}, {id: 'a', job: fine, kind: 'done', age: 9}]}, {jobs: [fine]}));
+  for (const v of [past, over('done'), over('bad'), ui.lineOf(only(fine), w)]) assert.ok(!said(v).includes('清晰細緻'), said(v).slice(0, 400));
 });
 
 test('a change names the settings that differ from its base, as the list of steps does, and says each once', () => {

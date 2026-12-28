@@ -154,10 +154,12 @@ const backups=(()=>{
  }
  // A folder with other things in it gets one more for the backup, called as in the list of the drives. One that holds a backup already goes on.
  const NAME='NoctQ 備份',holds=here=>here.trail.at(-1).name===NAME||here.folders.some(f=>f.name==='備份清單'),free=here=>!here.folders.length&&!here.pictures.length&&!here.others&&!here.words;
+ // The folder of its own is only made with the first backup. So the window begins in the one around it.
+ const around=path=>!path?null:path.endsWith(NAME)&&/[\\/]/.test(path.at(-NAME.length-1))?path.slice(0,-NAME.length).replace(/(?<!:)[\\/]$/,''):path;
  const within=here=>holds(here)||free(here)?here.path:here.path+(/[\\/]$/.test(here.path)?'':here.path.includes('\\')?'\\':'/')+NAME;
  place.onchange=()=>{
   typing=false;if(place.value!==OWN)return void change({folder:place.value});
-  noctqPick(path=>void change({folder:path}),{title:'選放備份的資料夾',start:now.folder||null,at:within,left:showAll,
+  noctqPick(path=>void change({folder:path}),{title:'選放備份的資料夾',start:around(now.folder),at:within,left:showAll,
    about:here=>!here.path?'這些是工作台那台電腦上的資料夾。最好選另一顆硬碟，或雲端硬碟。':holds(here)?'這裡已經有備份，會接著放。':free(here)?'備份會直接放在這裡。':'這裡有別的東西，所以會放進裡面的「'+NAME+'」。',
    own:()=>{typing=true;showAll();caret(folder);}});
  };

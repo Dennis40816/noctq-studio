@@ -162,7 +162,9 @@
  by('pickOff').onclick=()=>{by('pick').close();run(null,()=>take(pickFor,null));};
  // Every finished picture, newest first, those in the folders too. The next ones come before the end is reached.
  let lists=[],picking=0;
- const onePick=j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+String(j.prompt||'').slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by(pickFor),()=>fromBoard(pickFor,j.id));};return b;};
+ // His own words, or the plain name of a step that has none. The same as saysOf() in board.js, which this page does not load.
+ const called=j=>{const o=j.options??{};return o.refine?'放大精修':o.extend_only?'延伸到 '+o.extend:o.cutout_only?'去背':o.typed||j.prompt||'';};
+ const onePick=j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+called(j).slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by(pickFor),()=>fromBoard(pickFor,j.id));};return b;};
  async function pickOn(){
   const mine=picking,more=by('pickMore'),got=[];if(more.disabled)return;
   more.disabled=true;more.textContent='載入中…';more.hidden=false;

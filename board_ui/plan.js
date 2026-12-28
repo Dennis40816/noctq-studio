@@ -59,8 +59,8 @@ const noctqPlan=(()=>{
  // What stands in 「」 is written into the picture.
  const letters=text=>[...text.matchAll(/「([^「」\n]{1,40})」/g)].map(m=>m[1]);
  // Words that were written, and changed by hand after that. put: what the person wrote there, in his own clauses. gone: something is not there any more, or stands there in other words.
- // A point ends a clause, but not before a number: No. 7.
- const clausesOf=text=>text.split(/[，。,；;！!？?\n]+|\.(?!\s*\d)(?=\s|$)/).map(x=>x.trim()).filter(Boolean);
+ // A point ends a clause, but not before a number in the same line: No. 7.
+ const clausesOf=text=>text.split(/[，。,；;！!？?\n]+|\.(?![^\S\n]*\d)(?=\s|$)/).map(x=>x.trim()).filter(Boolean);
  // His clauses in one line again. Where he had a point between two of them it stays one, for it may belong to a name: Mr. Li.
  const joined=(all,text,by)=>all.map((x,i)=>(i?text.includes(all[i-1]+'. '+x)?'. ':by:'')+x).join('');
  function changes(was,now){

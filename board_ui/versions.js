@@ -112,7 +112,7 @@ window.noctqVersions=(()=>{
    if(!several)node.setAttribute('aria-label','第 '+step.pics[0].n+' 張：'+step.words+[from,...step.facts.map(noctqChange.factWords),j.result?'':noPicture(j),j.starred?'已收藏':''].filter(Boolean).map(x=>'，'+x).join(''));
    return node;
   }
-  const stateOf=j=>j.status==='running'?'正在畫':plainStage(j.stage)||'排隊中';
+  const stateOf=j=>j.status==='running'?doing(j).says||'正在畫':plainStage(j.stage)||'排隊中';
   // The photo that everything began with.
   function photo(j){
    const node=btn('',()=>open(ownPhotoOf(j),node),'vstep'),line=make('span','vpics'),is=frame(high*Math.min(1.6,shape),high),head=make('span','vsaid');line.style.height=high+'px';line.append(is);head.append(make('b','','你的照片'));node.append(head,line);node.dataset.own='1';
