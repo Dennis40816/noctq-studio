@@ -145,6 +145,14 @@ class PlaceTest(unittest.TestCase):
             for n in range(2):
                 programs._lock(Path(folder) / str(n)).close()
 
+    def test_who_is_stopped_does_not_wait_for_a_place(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='1', NOCTQ_TEST_PLACED=''):
+            with programs.place(1, Path(folder)):
+                with self.assertRaises(InterruptedError), programs.place(1, Path(folder), stopped=lambda: True):
+                    self.fail('there was no place')
+            with programs.place(1, Path(folder), stopped=lambda: True) as waited:
+                self.assertLess(waited, 5)
+
     def test_the_number_of_places_changes_for_everyone(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, NOCTQ_TEST_BROWSERS='', NOCTQ_TEST_PLACED=''):
             place, room = Path(folder), Path(folder) / 'room'

@@ -120,7 +120,7 @@ test('a series: which one of how many, all of them small, and the time of all', 
   assert.deepEqual(v.foot.map(b => [b.do, b.word]), [['stop', '停止整組'], ['rest', '畫完這張就停'], ['group', '看這一組']]);
   // It ended early: what is there, and the way to the rest of it.
   const cut = {...batch, left: undefined, reason: '已停止'}, stopped = {id: 'a', kind: 'halt', age: 1, at: 0, batch: cut, job: job({status: 'failed', stage: '已停止', error: 'x'})}, over = view(world({news: [stopped]}, {jobs: [stopped.job, first]}));
-  assert.deepEqual([over.big, over.sub, over.foot.map(b => b.word), over.series.frames.map(f => f.state)], ['停了', ['畫好 1 張，共 4 張'], ['帶回設定，準備剩下 3 張', '看這一組'], ['done', 'halt', 'none', 'none']]);
+  assert.deepEqual([over.big, over.sub, over.foot.map(b => b.word), over.series.frames.map(f => f.state)], ['已停止', ['畫好 1 張，共 4 張'], ['帶回設定，準備剩下 3 張', '看這一組'], ['done', 'halt', 'none', 'none']]);
   assert.equal(!!over.rest, false, 'it is news, and not the card at rest, which would hide the reason');
   // One of them failed and the others are there. While they are drawn it is a row beside them, afterwards it is the end of the series.
   const lost = {id: 'c', kind: 'bad', age: 1, at: 0, goesOn: true, job: job({id: 'c', status: 'failed', stage: '未完成', error: '顯存不足'})}, meanwhile = view(drawn({news: [lost]}, {jobs: [job(), lost.job, first], batch}));
@@ -150,7 +150,7 @@ test('a new result after a stopped group survives the last poll that still calls
 test('what is over stays until it was seen, and never takes the place of work', () => {
   const ended = (more, own = {}) => ({id: 'z', kind: 'done', age: 1, job: job({id: 'z', prompt: '一隻狗', status: 'done', stage: '完成', result: {size: [1440, 1440], thumb_url: '/thumb/z', timing: {total: 40}}, ...own}), ...more}), bad = {status: 'failed', stage: '失敗', result: null, error: '顯存不足'};
   const good = view(world({news: [ended()]})); assert.deepEqual([good.say, good.sub, deeds(good), good.dot, !!good.small], ['畫好了', ['用了 40 秒'], ['show'], 'new', false]);
-  const halted = {id: 'y', kind: 'halt', job: job({id: 'y', status: 'failed', stage: '已停止'})}; assert.deepEqual([1, 9].map(age => view(world({news: [ended(), {...halted, age}]})).say), ['停了', '畫好了'], 'a stop is told first, and then what was drawn since');
+  const halted = {id: 'y', kind: 'halt', job: job({id: 'y', status: 'failed', stage: '已停止'})}; assert.deepEqual([1, 9].map(age => view(world({news: [ended(), {...halted, age}]})).say), ['已停止', '畫好了'], 'a stop is told first, and then what was drawn since');
   assert.equal(view(world({news: [ended({age: 20})]})).small, true, 'after a moment only the picture stays');
   const failed = view(world({news: [ended({kind: 'bad', age: 9000}, bad)]})); assert.deepEqual([failed.say, failed.sub, deeds(failed), failed.tone, failed.dot, !!failed.small], ['沒畫成', ['顯存不足'], ['redo', 'seen'], 'need', 'ask', false]);
   // The page that somebody has open keeps it, although a training goes on. Closed, the training comes back.
@@ -158,7 +158,7 @@ test('what is over stays until it was seen, and never takes the place of work', 
   // Beside work it is a sign and a row.
   const beside = view(drawn({news: [ended({kind: 'bad'}, bad), ended({id: 'y'}, {id: 'y', prompt: '一隻魚'})]}));
   assert.deepEqual([beside.say, beside.dot, beside.signs.map(s => s.icon), beside.needs.map(r => r.title), beside.heard], ['剩 40 秒', 'ask', ['need', 'done'], ['沒畫成：一隻狗', '畫好了：一隻魚'], '沒畫成：一隻狗']);
-  assert.equal(view(drawn({news: [ended({kind: 'halt'}, {status: 'failed', stage: '已停止', result: null})]})).heard, '停了，接著畫下一件');
+  assert.equal(view(drawn({news: [ended({kind: 'halt'}, {status: 'failed', stage: '已停止', result: null})]})).heard, '已停止，接著畫下一件');
   // Drawn again by itself.
   const again = view(world({news: [ended({again: true, first: true, missed: ['風箏']})]})); assert.deepEqual([again.sub[1], deeds(again)], ['上一張沒有照做「風箏」，所以補畫了這張', ['show', 'first']]);
 });

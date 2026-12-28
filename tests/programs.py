@@ -194,7 +194,7 @@ def _lock(path):
 
 
 @contextlib.contextmanager
-def place(browsers=1, folder=PLACES):
+def place(browsers=1, folder=PLACES, stopped=lambda: False):
     """Waits until so many more browsers may run, and keeps their places. Gives the seconds that it waited."""
     if os.environ.get('NOCTQ_TEST_PLACED'):  # Whoever started this test keeps its place already.
         yield 0
@@ -209,6 +209,8 @@ def place(browsers=1, folder=PLACES):
                 if n not in held and len(held) < browsers and (file := _lock(folder / str(n))):
                     held[n] = file
             if len(held) < min(browsers, count):
+                if stopped():  # Whoever wanted the browser does not want it any more.
+                    raise InterruptedError('no browser is wanted any more')
                 time.sleep(.1)
         if turn:
             turn.close()

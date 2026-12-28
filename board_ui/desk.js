@@ -78,7 +78,7 @@ window.noctqDesk=(()=>{
    larger&&['放大精修',sign('previewRefine'),send({refine:true,prompt:j.reference_url?'':j.prompt}),!busy],
    plain&&['去背',sign('previewCut'),send({backdrop:'none'}),!busy],
    ready&&['借畫風',sign('previewStyle'),away(()=>{studio.change(j);by('intentStyle').click();})],
-   [redoLabel(j,'同樣設定'),sign('previewSame'),away(()=>redo(j))],
+   [redoLabel(j,'帶回設定'),sign('previewSame'),away(()=>redo(j))],
   ],[
    ready&&[j.starred?'取消收藏':'收藏',PATHS.star,()=>void setStars([j.id],!j.starred)],
    ready&&['移到資料夾',PATHS.folder,()=>noctqFolders.several([j.id])],

@@ -151,7 +151,8 @@ _HEADING = re.compile(r'^\s*(?:here is |this is )?(?:the )?(?:whole |new |change
 _NOTHING = re.compile(r'(?:none|nothing|n/?a|unknown|(?:it is |is |are )?(?:not|cannot be|can\'t be|can’t be) (?:visible|seen|shown|clear|in (?:the )?(?:picture|frame|view|sight)).*'
                       r'|no (?!parking|smoking|entry|exit)[\w -]+|.*\b(?:not visible|not seen|out of (?:frame|view|sight)|cannot be seen|can\'t be seen))', re.IGNORECASE)
 _YES = re.compile(r'(?:yes|ok|okay|done|followed|fulfilled|n/?a|not applicable)\b(?!.*\b(?:but|missing|remove|must|should|needs?|still|however)\b).*', re.IGNORECASE)
-_SPLIT = re.compile(r'\s*(?:[,，;；]|\.(?=\s|$)|。)\s*')
+# A point ends a phrase, but not before a number and not behind a title: No. 7, Mr. Li, Mt. Fuji.
+_SPLIT = re.compile(r'\s*(?:[,，;；]|(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bMt)\.(?!\s*\d)(?=\s|$)|。)\s*')
 
 
 def _marked(text):

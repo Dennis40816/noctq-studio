@@ -39,12 +39,12 @@ $logs=Join-Path $PSScriptRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $board=Join-Path $PSScriptRoot 'app\noctq_board.py'
 
-function Get-Listener([int]$Port){
-  $c=Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+function Get-Service2([int]$Port){
+  $c=Get-Listener $Port
   if($c){Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)"}
 }
 function Start-Service2([string]$Name,[int]$Port,[string]$Script,[string[]]$Extra,[string]$Folder){
-  $running=Get-Listener $Port
+  $running=Get-Service2 $Port
   if($running){
     if($running.CommandLine -notlike "*$Script*"){throw "Port $Port belongs to another program (PID $($running.ProcessId)). Nothing was started."}
     if($Name -eq 'comfy' -and $running.CommandLine -notlike '*--offline*'){Write-Warning 'ComfyUI is already running without --offline. Restart it when it is idle.'}
