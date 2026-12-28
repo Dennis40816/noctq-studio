@@ -50,6 +50,7 @@ HALF = '沒寫完.json'  # {file: its description}, when that one reached the mo
 DRAFTS = '初稿'  # One file for every picture whose description is made of several, until that one is there. Only the run writes it.
 MERGED = '合成.json'  # {file: its description, how many it was made of, and whether they really became one}.
 BONES = '骨架.json'  # {file: where the limbs are, as SDPose measured them}. Only the run writes it, and it can measure them again.
+MEASURED = CONFIG.data_dir / 'measured'  # The same for all trainings, one small file for every picture, named after what is in the picture. A training that is made anew from the same pictures begins with it.
 HINTS = '提示.json'  # What a person wants changed in the words of one picture, until the model has done it.
 SAID = '每張的提示.json'  # {file: what the person says about that picture}. It holds for every description of it, until the person changes it. Only the workbench writes it.
 FRESH = '新的訓練.json'  # What a new training begins with, when the person chose something else than the settings file.
@@ -320,9 +321,66 @@ def bones(path):
 
 
 @guarded
-def keep_bones(path, size, joints):
-    there = {file: one for file, one in noted(path.parent / BONES).items() if (path.parent / file).is_file()}
-    put(path.parent / BONES, json.dumps({**there, path.name: {'of': _as_it_is(path), 'size': size, 'joints': joints}}, ensure_ascii=False))
+def _add_bones(folder, new):
+    """new: {path: the model that measured it, the size and the joints}"""
+    there = {file: one for file, one in noted(folder / BONES).items() if (folder / file).is_file()}
+    put(folder / BONES, json.dumps({**there, **{path.name: {'of': _as_it_is(path), **one} for path, one in new.items()}}, ensure_ascii=False))
+
+
+def _content(path):
+    with path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()[:40]
+
+
+def _share_bones(content, one):
+    """A full disk costs only this copy. The training has its own."""
+    try:
+        MEASURED.mkdir(parents=True, exist_ok=True)
+        put(MEASURED / f'{content}.json', json.dumps(one, ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def keep_bones(path, size, joints, by=''):
+    """by: the model that measured it. Every picture is kept as soon as it is measured, so a run that stops or breaks off loses none of them."""
+    one = {'by': by, 'size': size, 'joints': joints}
+    _add_bones(path.parent, {path: one})
+    _share_bones(_content(path), one)
+
+
+def recall_bones(paths, by=''):
+    """Take over what was measured of these very pictures before, whatever they are called and whenever their files were written. Those that nobody measured come back.
+
+    by: the model of today, or '' for any. A release before this one kept them in the folder of each training alone, and did not say by which model. So those are looked through too, by the size of the file first."""
+    known, elsewhere = {}, None
+    fits = lambda one: 'joints' in one and (not by or one.get('by') in (None, '', by))
+    for path in paths:
+        try:
+            content = _content(path)
+            one = noted(MEASURED / f'{content}.json')
+            if not fits(one):
+                if elsewhere is None:
+                    elsewhere = _bones_elsewhere(paths[0].parent)
+                one = next((it for other, it in elsewhere.get(path.stat().st_size, ()) if fits(it) and other.is_file() and it['of'] == _as_it_is(other) and _content(other) == content), None)
+                if not one:
+                    continue
+                _share_bones(content, {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']})
+            known[path] = {'by': one.get('by', ''), 'size': one['size'], 'joints': one['joints']}
+        except (OSError, KeyError, TypeError):  # It was removed meanwhile, or somebody changed a file by hand. Measuring puts it right.
+            continue
+    if known:
+        _add_bones(paths[0].parent, known)
+    return [path for path in paths if path not in known]
+
+
+def _bones_elsewhere(but):
+    """{size of the file: [(picture, what is known of it)]} in all other trainings."""
+    found = {}
+    for folder in HOME.iterdir():
+        if folder != but and (folder / BONES).is_file():
+            for file, one in noted(folder / BONES).items():
+                found.setdefault(one['of'][0], []).append((folder / file, one))
+    return found
 
 
 @guarded
@@ -786,8 +844,7 @@ def begin(name, step, pid, again=None, phase=None, files=()):
     if now and now['pid'] == pid:
         return  # The page wrote it already, and it may hold a wish to stop.
     if not again:
-        for left in ('stop', 'asked', 'dropped'):
-            (HOME / left).unlink(missing_ok=True)
+        anew()
     if all((was := state()).get(k) for k in ('curve', 'name', 'version')):
         keep_curve(was['name'], was['version'], was['curve'])
     old = pictures(HOME / name) if files == (ALL,) and not again else []
@@ -796,6 +853,12 @@ def begin(name, step, pid, again=None, phase=None, files=()):
          whole=files in ((), (ALL,), (ONWARD,)), onward=onward,
          **({} if again else {'joined': 0, 'mark': None, 'doing': [], 'old': [p.name for p in old], 'were': {p.name: mark(words_of(p)) for p in (*old, *named)}, 'alone': step == 'describe'}),
          **({} if onward or again else {'odd': [], 'missed': {}}), **({} if (onward or again) and state().get('name') == name else {'gave_up': []}))  # What it had to do without is still true when it goes on.
+
+
+def anew():
+    """What was said to the run before this one does not hold any more."""
+    for left in ('stop', 'asked', 'dropped'):
+        (HOME / left).unlink(missing_ok=True)
 
 
 def running():
@@ -900,10 +963,31 @@ def made_at(name):
         return None
 
 
+def neutral(folder):
+    """The settings of a training that tell nothing of what is trained, for how_far(). Each value is a number, yes or no, or a word out of a list of the program or of the settings file.
+
+    Left out on purpose, and not even told to be there: the code, the look, the wishes, the items, the pictures that are kept back or stay whole, and the scenes."""
+    if not (folder / SETTINGS).is_file():
+        return None
+    try:
+        chosen = settings(folder)
+    except ValueError:
+        return None
+    said = {key: chosen[key] for key in CHOICES if chosen.get(key) in CHOICES[key]}
+    said |= {key: chosen[key] for key in ('寫幾份', '補寫句數', '步數', '每幾步存一份', '圖片邊長', '學習速度', '容量') if type(chosen.get(key)) in (int, float)}
+    said |= {key: chosen[key] for key in ('自動修正', '純提示', '去背', '寫完就訓練') if type(chosen.get(key)) is bool}
+    for model, thought in zip(MODELS, THOUGHTS):
+        kept = chosen.get(thought)
+        level = kept.get(CONFIG.large.get(said.get(model))) if isinstance(kept, dict) else None
+        said[thought] = level if level in noctq_effort.ORDER else 'off'
+    off = chosen.get('略過的指示')
+    return {**said, '略過的指示': [key for key in noctq_harness.OPTIONAL if key in off] if isinstance(off, list) else []}
+
+
 def how_far():
     """How far the run is, for somebody who looks after the workbench and must not see what is trained.
 
-    Only numbers, and step and phase out of a fixed list. No name, no file, no words and no message: what is not picked here never leaves."""
+    Only numbers, step and phase out of a fixed list, and the settings that neutral() picks. No name, no file, no words and no message: what is not picked here never leaves."""
     now, going = state(), running() is not None
     if not now.get('name'):
         return {'going': False}
@@ -915,7 +999,38 @@ def how_far():
         'step': now.get('step') if now.get('step') in (*ONE_BY_ONE, 'train', 'try') else None, 'phase': now.get('phase') if now.get('phase') in ('ready', 'train', 'try') else None,
         **{key: number(now.get(key)) for key in ('done', 'total', 'left', 'after')}, 'began': began,
         'elapsed': (number(now.get('gone')) or time.time()) - began - (number(now.get('away')) or 0) if going and began else None,
-        'loss': curve[-1] if curve else None, 'curve': curve}
+        'loss': curve[-1] if curve else None, 'curve': curve, 'stopping': going and (HOME / 'stop').exists(), 'settings': neutral(HOME / now['name']) if fair(now['name']) else None}
+
+
+def halt():
+    """Stop the run. Its process may be gone already: then the next look must not take it up."""
+    (HOME / 'stop').touch()
+    if LEASE.kept() == 'vision':  # The run has not come to the card yet. What an earlier one left goes too. The model of a conversation stays.
+        LEASE.cool()
+
+
+def steer(what):
+    """Stop the run, or go on with the last one, for the same reader as how_far(). '' when that was done, or a word out of a fixed list that says why not.
+
+    going on is what the person gets by pressing once more after a stop: what is done stays, and nothing else begins."""
+    now, going = state(), running() is not None
+    if what == 'stop':
+        if not going:
+            return 'still'
+        halt()
+        return ''
+    if going:
+        return 'going'
+    if not now.get('pid') or not now.get('whole') or 'again' not in now or not fair(now.get('name')) or not (HOME / now['name']).is_dir():
+        return 'nothing'
+    if now.get('ended') and not now.get('failed') and not str(now.get('text')).startswith('已停止'):
+        return 'done'
+    step, files, phase, why = onward(now)
+    if why:
+        return 'changed'
+    anew()
+    start(now['name'], step, *files, again=[progress(HOME / now['name'], now), 0], phase=phase)
+    return ''
 
 
 def start(name, step, *files, **more):
@@ -934,20 +1049,10 @@ def progress(folder, now):
     return sum(bool(words_of(p)) + bool((known.get(p.name) or {}).get('words')) + len(drafts(p).get('words') or ()) / 1000 for p in pictures(folder)) + len(made) - len(now.get('old') or ()) + noted(folder / RESTING).get('step', 0)
 
 
-def take_up(here=False):
-    """Go on with a run that broke off, in a new process: after a crash, a power cut or a restart of Windows. True when one began.
-
-    The workbench looks for a run whose process is gone. One that fails during its training calls this itself, because its process may have lost the card. That is here.
-    What was done is kept, so it goes on from there. Three times without anything new are enough. After a stop or a change it is left to the person."""
-    now = state()
-    if not now.get('pid') or now.get('ended') or not now.get('whole') or 'again' not in now or (HOME / 'stop').exists() or not (HOME / now['name']).is_dir():
-        return False
-    if not here and (running() or time.time() - (HOME / 'run.json').stat().st_mtime > LATELY):
-        return False
+def onward(now):
+    """(the step, its files, its phase, why not) for whoever goes on with this run from where it was."""
     folder, step, phase, why = HOME / now['name'], now['step'], None, ''
-    files, done = [ALL] if now.get('old') and step in ONE_BY_ONE else [], progress(folder, now)
-    at, tries = now['again'] or (None, 0)
-    tries = tries + 1 if done == at else 1
+    files = [ALL] if now.get('old') and step in ONE_BY_ONE else []
     if trained(now):
         step = 'try'
     elif step == 'train' and now.get('alone') and not now.get('phase'):
@@ -958,6 +1063,23 @@ def take_up(here=False):
         files = [ONWARD] if kept and kept['same'] else []
         if now.get('mark') != mark_of(folder, chosen) if phase else not files:  # Without a phase it broke off before it noted any.
             why = '訓練中斷了。圖片、描述或設定改過了，所以沒有自己接著練，請重新訓練。'
+    return step, files, phase, why
+
+
+def take_up(here=False):
+    """Go on with a run that broke off, in a new process: after a crash, a power cut or a restart of Windows. True when one began.
+
+    The workbench looks for a run whose process is gone. One that fails during its training calls this itself, because its process may have lost the card. That is here.
+    What was done is kept, so it goes on from there. Three times without anything new are enough. After a stop or a change it is left to the person."""
+    now = state()
+    if not now.get('pid') or now.get('ended') or not now.get('whole') or 'again' not in now or (HOME / 'stop').exists() or not (HOME / now['name']).is_dir():
+        return False
+    if not here and (running() or time.time() - (HOME / 'run.json').stat().st_mtime > LATELY):
+        return False
+    step, files, phase, why = onward(now)
+    done = progress(HOME / now['name'], now)
+    at, tries = now['again'] or (None, 0)
+    tries = tries + 1 if done == at else 1
     if tries > 3:
         why = f'同一個地方中斷了 3 次，所以停下來。原因在這個訓練的「{LOG}」。做好的部分都留著。'
     if why:
@@ -1296,6 +1418,20 @@ def mount_training(app, board):
     async def show_how_far(_req):
         return board.reply(await asyncio.to_thread(how_far))
 
+    async def steer_it(req):
+        try:
+            what = (await board.body(req)).get('do')
+        except (ValueError, TypeError, AttributeError):
+            what = None
+        if what not in ('stop', 'go'):
+            return board.error(400, '只能停止，或接著做。')
+        try:
+            why = await asyncio.to_thread(steer, what)
+        except (OSError, ValueError) as exc:  # Its message may name a file.
+            board.log.warning('Could not %s the training: %s', what, type(exc).__name__)
+            why = 'failed'
+        return board.reply({**await asyncio.to_thread(how_far), 'did': not why, 'why': why or None})
+
     async def show(req):
         name = known(req)
         if not name:
@@ -1393,9 +1529,7 @@ def mount_training(app, board):
             elif what == 'stop':
                 now = state()
                 if now.get('name') == name and not now.get('ended'):  # Also when its process is gone, or the next look would take it up.
-                    (HOME / 'stop').touch()
-                    if LEASE.kept() == 'vision':  # The run has not come to the card yet. What an earlier one left goes too. The model of a conversation stays.
-                        await asyncio.to_thread(LEASE.cool)
+                    await asyncio.to_thread(halt)
             elif what == 'keep':  # Only a run asks for this, when it ends.
                 return board.reply({'kept': await asyncio.to_thread(adopt, b.get('model'))})
             elif what == 'unqueue':
@@ -1453,5 +1587,5 @@ def mount_training(app, board):
         task.cancel()
 
     app.cleanup_ctx.append(watch)
-    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
+    app.add_routes([web.get('/api/models', models), web.post('/api/models', choose), web.get('/api/training', show_list), web.get('/api/training-progress', show_how_far), web.post('/api/training-progress', steer_it), web.get('/api/training/{name}', show), web.get('/api/training/{name}/needs', needs),
                     web.get('/api/training/{name}/picture/{file}', picture), web.post('/api/training/{name}/{what}', write)])
