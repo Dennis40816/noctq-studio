@@ -153,7 +153,7 @@ async function tidy(where) {
         const b=e.getBoundingClientRect(),free=e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));list.scrollTop=was;
         if(free)continue;
       }
-      const panel=hit?.closest('.side,.history,.sheet,.drawer,#pictureMenu,#styleAnswer,#isleSheet,#isleShade,#setShade'); // The closed island is none of them. It covers nothing.
+      const panel=hit?.closest('.side,.history,.sheet,.drawer,.context-menu,#styleAnswer,#isleSheet,#isleShade,#setShade'); // The closed island is none of them. It covers nothing.
       if(hit&&!e.contains(hit)&&!hit.contains(e)&&!(panel&&!panel.contains(e))){
         let q=e.parentElement,clipped=false;while(q){const b=q.getBoundingClientRect();if(getComputedStyle(q).overflowY!=='visible'&&(y<b.top||y>b.bottom||x<b.left||x>b.right))clipped=true;q=q.parentElement;}
         if(!clipped)out.push(name+' is under '+hit.tagName+'#'+hit.id+'.'+hit.className);
@@ -413,6 +413,7 @@ const flows = {
   async proposed2() { const {proposedStays} = await import('./proposed.mjs'); await proposedStays({p, control, ollama, make, HOME}); },
   async recent() { const {recent} = await import('./recent.mjs'); await recent({p, control, shown, text, isle, send, tidy, phones, fingersOf}); },
   async order() { const {order} = await import('./order.mjs'); await order({p, HOME, folder, shown, fingersOf}); },
+  async nostyle() { const {noStyle} = await import('./handy.mjs'); await noStyle({p, HOME, shown, choose, tidy}); },
   async leftTalk() { const {leftTalk} = await import('./leftTalk.mjs'); await leftTalk({p, control, ollama, tidy}); },
   async leftStyle() { const {leftStyle} = await import('./leftStyle.mjs'); await leftStyle({p, training, shown, text, shut}); },
   async leftPage() { const {leftPage} = await import('./leftPage.mjs'); await leftPage({p, control, shown, text, circle, send}); },

@@ -282,6 +282,7 @@ setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
 setattr(PageTest, 'test_order', lambda self: self.flow('order'))
+setattr(PageTest, 'test_nostyle', lambda self: self.flow('nostyle'))
 
 if __name__ == '__main__':
     unittest.main()

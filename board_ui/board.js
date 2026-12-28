@@ -1288,7 +1288,7 @@ function lookItem(key,name,picture){
 }
 let editLook=()=>{}; // see the window of styles
 // ---- what can be done with a look, on its tile and at the dots of the one that is chosen. See menu.js.
-const LOOK_SIGNS={use:'M5 12.500l4.500 4.500L19 7.500',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',name:'M4 7V5h16v2M12 5v14M9 19h6',copy:'M9 9h11v11H9zM15 9V4H4v11h5',out:'M12 15V3m-5 5 5-5 5 5M5 16v4h14v-4',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',own:'M12 5v14M5 12h14'};
+const LOOK_SIGNS={use:'M5 12.500l4.500 4.500L19 7.500',none:'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17M6 6l12 12',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',name:'M4 7V5h16v2M12 5v14M9 19h6',copy:'M9 9h11v11H9zM15 9V4H4v11h5',out:'M12 15V3m-5 5 5-5 5 5M5 16v4h14v-4',drop:'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',own:'M12 5v14M5 12h14'};
 function wearNow(key){
  if(key===art.key){if(!usesText())setArt({...art,anew:true});}else setArt({key,values:art.values});
  const atHome=studio.home();if(!artKeys().length){artMenu.open=false;if(!atHome)caret();}
@@ -1320,6 +1320,13 @@ function lookMenu(key){
  ],[['移除',LOOK_SIGNS.drop,()=>void dropLook(look)]]]:[[use,['用它做一個自己的',LOOK_SIGNS.own,fromArts(()=>editLook(key))]]]};
 }
 noctqMenu.dots(el('artMore'),()=>lookMenu(artUse().key));
+// The style in use, where the box and its settings show it: first the way to use none, and then what its tile offers. While none is in use there is no menu, and a press opens the list.
+function wornMenu(){
+ const worn=artNow();if(!worn)return null;
+ const {label,groups:[[use,...more],...rest]}=lookMenu(artUse().key)??{label:'畫風「'+worn.name+'」',groups:[[]]};
+ return {label,groups:[[['不套用畫風',LOOK_SIGNS.none,()=>setArt({...NO_ART})],wearsArt()&&use,...more],...rest]};
+}
+for(const sign of [el('homeArt'),artMenu.querySelector('summary')])noctqMenu.of(sign,wornMenu);
 let artListed='',artShownFields='',artShownLoras='',artDrawn='';
 function renderArt(){
  artDrawn=artUse().key;
@@ -1329,7 +1336,7 @@ function renderArt(){
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
-  el('artOwn').replaceChildren(lookItem('','不指定'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
+  el('artOwn').replaceChildren(lookItem('','不套用'),...(art.once?[lookItem('once',art.once.name,lookCover('once'))]:[]),...byUse(own,x=>'m:'+x.name).map(x=>lookItem('m:'+x.name,x.name,lookCover('m:'+x.name))));
   el('artNames').replaceChildren(...looks.map(x=>new Option(x.name,x.name)));
  }
  el('artBroken').hidden=!brokenLooks.length;
@@ -3615,7 +3622,7 @@ function takeSettings(set){
  const TAKE={
   steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
   quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},
-  style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
+  style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不指定|不套用|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
   strength:v=>{if(!artNow()?.lora)return false;const now=artUse();noctqPlan.tap('style');art={...now,strength:Number(v)};artPicked=true;},
   seed:v=>{testSeed.value=v;noctqChain.borrow(false);renderSeed();},
   count:v=>{noctqPlan.tap('count');quantity.value=v;setButton();},
