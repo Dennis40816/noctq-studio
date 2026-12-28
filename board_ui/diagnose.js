@@ -92,16 +92,16 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 這兩行的下一行才開始寫提示詞。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
 // All that the model reads beside the pictures. cast: what goes along. shown: the tags of those whose picture does. liked: tags. total: the versions of the whole group.
-// tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
-function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={},whole=true,known=[]}){
+// origin: how the versions came about, or the mark that stands for it, see record.js. tell: how factsOf() names things. whole: the full words of the older versions too. known: the styles that need no words, because they come with the workbench.
+function askText({cast,shown,note='',liked=[],now='',total=0,settings='',tell={},whole=true,known=[],origin=''}){
  const versions=cast.filter(isVersion),pictures=cast.filter(i=>shown.includes(i.tag)),brought=pictures.filter(i=>!isVersion(i)),styles=new Map(versions.map(i=>i.job.options?.style).filter(s=>s?.name&&s.text&&!known.includes(s.name)).map(s=>[s.name,s.text]));
  const full=new Set([...liked,now,...versions.slice(-2).map(i=>i.tag)]);
  const own=i=>i.tag==='0'?'0 是起始圖，是我自己加進來的，不是這裡畫的。':i.tag[0]==='B'?i.tag+' 是'+castName(i.tag)+'，它已經不在這組。':i.tag+' 是'+castName(i.tag)+'。';
  const parts=[['圖',[...pictures.length?['每張圖上方黑條裡的編號是工作台加的，不屬於圖的內容。'+(pictures.some(isVersion)?'編號 '+pictures.find(isVersion).tag+' 就是'+castName(pictures.find(isVersion).tag)+'。':''),...brought.map(own)]:['這次沒有附圖，請看文字和工作台的核對。'],
    (total>versions.length?'這組有 '+total+' 個版本，這裡是其中 '+versions.length+' 個，由舊到新':'由舊到新共 '+versions.length+' 個版本')+'，附上 '+pictures.length+' 張圖。'].join('\n')+'\n\n'
    +[...versions.map(i=>factsOf(i,versions,{...tell,liked:liked.includes(i.tag),shown:shown.includes(i.tag),short:whole||full.has(i.tag)?0:200})),...[...styles].map(([name,text])=>'畫風「'+name+'」的內容：'+cutAt(text.trim(),whole?0:200))].join('\n\n')],
-  ['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
- return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(([name,text])=>'【'+name+'】\n'+text).join('\n\n');
+  origin,['我最想改善的',note.trim()||'我沒有另外寫。請從比較新的要求看出我想要什麼。'],['我比較喜歡的',liked.map(castName).join('、')||'我沒有標。'],now&&['我正在看的',castName(now)],['這個繪圖模型怎麼改圖',EDITS],['可以調整的設定',settings],['請這樣回答',REPLY]];
+ return (Math.max(total,versions.length)>1?'我用繪圖模型畫了一組圖，有些地方一直改不好。請把附上的圖和我寫過的要求一起看過，找出原因，再寫一句可以直接拿去用的新提示詞。':'我用繪圖模型畫了一張圖，想讓它更好。請把附上的圖和我寫過的要求一起看過，找出可以改善的地方，再寫一句可以直接拿去用的新提示詞。')+'\n\n'+parts.filter(Boolean).map(p=>typeof p==='string'?p:'【'+p[0]+'】\n'+p[1]).join('\n\n');
 }
 // How large the pictures may be, and which of them go along. sizes: the tokens that each would take. order: which matter most. forced: those that the person put back.
 // First all get smaller, down to a size where one still sees what is on them. Then the last in the order stay out. Whatever the person puts back goes along, and all get smaller for it.
@@ -130,15 +130,147 @@ function baseOf(line){
 }
 const SAME_LINE=/(?:底[圖图]|base)[\s*_]*[:：=＝].*?(?:[\d〇零一二兩两三四五六七八九十]|[圖图]|[無无])[\s*_」』】)）]*(?:[，,。；;｜|]|\s(?!的底))[\s*_]*(.+)$/i; // Some models write all of it in one line.
 // A line that only says what comes next, and the same words in front of the prompt itself.
-const LABEL=/^[\s>*_`#•-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:新的?|new\s+)?(?:提示[詞词]|prompt)(?:如下)?[\s*_]*[:：]?[\s*_]*/i,isLabel=line=>LABEL.test(line)&&!line.replace(LABEL,'').trim();
-const bare=text=>{const at=text.indexOf('\n'),said=LABEL.exec(text)?.[0]??'';return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
-// The line that names what is to be left out. It stands first or last among the words of the block.
-const AVOID_LINE=/^[\s>*_`#•-]*(?:不要出[現现]|排除[詞词]|negative(?: prompt)?|exclude)[\s*_]*[:：][\s*_]*(.*)$/i;
-function avoidOf(text){
- const lines=text.split('\n'),at=[0,lines.length-1].find(n=>AVOID_LINE.test(lines[n])),rest=lines.filter((_,n)=>n!==at).join('\n').trim();
- if(at===undefined||!rest)return {text};
- const said=AVOID_LINE.exec(lines[at])[1].replace(/[。.*_`\s]+$/,'');
- return {text:rest,avoid:/^(?:無|无|没有|沒有|不用|不需要|none|-)?$/i.test(said)?[]:said.split(/[、,，;；]/).map(w=>w.trim()).filter(Boolean)};
+const LABEL=/^[\s>*_`#•【-]*(?:\d{1,3}[.)、]\s*)?[\s*_]*(?:(?:新的?|new|正面|正向|主要?|完整|最終|最终|生圖|生图|繪圖|绘图|畫圖|画图|中文|英文|positive|main|final)\s*)*(?:提示[詞词](?:主[體体])?|prompt)(?:\s?[（(][^（()）\n]{0,30}[)）])?(?:如下)?[\s*_】]*[:：]?[\s*_]*/i;
+const labelOf=text=>LABEL.exec(text.slice(0,120))?.[0]??'',isLabel=line=>{const said=labelOf(line);return !!said&&!line.slice(said.length).trim();};
+const bare=text=>{const at=text.indexOf('\n'),said=labelOf(text);return (at>0&&isLabel(text.slice(0,at))?text.slice(at):/[:：】][\s*_]*$/.test(said)?text.slice(said.length):text).trim()||text;};
+// Reads what a model proposes: the words of the picture, and apart from them what must not be seen in it. The chat and the diagnosis use this one reader.
+// A label counts at the start of a line, with a colon, alone on its line, or in brackets. So a sentence that only has such words in it stays whole.
+const OUT_NOUN='(?:(?:負面|负面|反向|負向|负向|反面|拒絕|拒绝|排除)(?:的)?(?:提示)?(?:關鍵|关键)?[詞词字]|(?:負面|负面|反向|負向|负向)(?:提示|描述)|(?:提示[詞词]|prompt)\\s?[（(](?:負面|负面|反向|negative)[)）]|negative[ _-]?(?:prompts?|words|terms))';
+const OUT_NOT='(?:(?:請|请)?(?:[畫画]面(?:中|裡|里|上)?|[圖图](?:中|裡|里|上))?(?:請|请)?(?:(?:不要|避免|禁止|不希望|不想看到|不[應应]該?|不应该|不該|不该)出[現现](?:的)?(?:東西|东西|內容|内容|元素|部分|[詞词])?|不要(?:有|[畫画]出?)|不包含|不出[現现])|(?:please )?(?:do not|don[\'’]t) (?:include|show|draw)|things to avoid|exclusions|undesired(?: content)?)';
+const OUT_VERB='(?:避免|排除(?:項目|项目|內容|内容)?|負面|负面|反向|negatives?|excludes?|avoid)';
+// The same label for all versions: 兩個版本都不要出現.
+const EVERY='(?:(?:(?:(?:以上|上面|上述|[這这]些?)的?)?(?:[兩两二三四五六七八九十\\d]{1,2}|所有|每一?|全部)?的?\\s?[個个張张份種种]?(?:(?:版本|提示[詞词]|[圖图]片?|[畫画]面)(?:裡|里|中)?(?:都|皆|均)?|都|皆|均)|(?:共用|通用|共同)的?|都|(?:shared|common)\\s)(?:請|请)?)?';
+const SHARED=/以上|上述|共用|通用|共同|都|皆|均|所有|全部|每一?[個个張张]|[兩两二三四五\d]\s?[個个張张份種种]|\b(?:both|all|every|each|shared|common)\b/i;
+const OUT_NAME=OUT_NOUN+'|'+OUT_NOT+'|'+OUT_VERB,ASIDE='(?:\\s?[（(【][^（()）【】\\n]{0,30}[)）】])?',COLON='[:：﹕]',BEFORE=/^[\s>*_`#•\-【[]*(?:\d{1,3}[.)、]\s*)?/;
+const OUT_HEAD=new RegExp(BEFORE.source+'([\\s*_`#【\\[]*)(?:(?:以下|下面)是?)?'+EVERY+'(?:('+OUT_NOUN+')|('+OUT_NOT+')|'+OUT_VERB+')'+ASIDE+'(?:如下)?([\\s*_`】\\]]*)('+COLON+'?)[\\s*_`]*','i');
+const OUT_INSIDE=new RegExp('(?:[。.！!？?；;，,][\\s*_【]{0,6}'+EVERY+'(?:'+OUT_NAME+')|[、\\s][*_【]{0,4}'+OUT_NOUN+')'+ASIDE+'[\\s*_】]{0,6}'+COLON,'gi');
+// The label at the start of this line, or null. noun: no picture has such a word by itself. rest: what follows it. all: it is for more than one version.
+function outHead(line){
+ const text=line.trim(),m=OUT_HEAD.exec(text.slice(0,100));if(!m)return null;
+ const other=!m[5]&&(m[2]||m[3])?/^(?:[｜|=＝]|[—–]+|-(?=\s))[\s*_`]*/.exec(text.slice(m[0].length))?.[0]??'':''; // 不要出現｜文字
+ const rest=text.slice(m[0].length+other.length).trim(),noun=!!m[2],closed=!!m[5]||!!other||m[4].includes('】')||m[4].includes(']')||noun&&/\*\*|__/.test(m[1]+text.slice(0,4))&&/\*\*|__/.test(m[4]);
+ return closed||!rest?{noun,rest,colon:closed,all:SHARED.test(m[0])}:null;
+}
+const signsIn=(text,sign)=>text.split(sign).length-1;
+// Words in quotation marks that did not end yet: they stand in the picture.
+const QUOTE_ENDS=/\S['’](?![\p{L}\d])/u; // An apostrophe has a letter behind it.
+function inQuotes(before,after){
+ if([['「','」'],['『','』'],['“','”'],['《','》'],['〈','〉'],['【','】']].some(([a,b])=>signsIn(before,a)>signsIn(before,b)&&after.includes(b)))return true;
+ if(signsIn(before.replace(/\d"/g,''),'"')%2===1&&after.includes('"'))return true; // 24" is a size.
+ let at=-1;for(const m of before.matchAll(/(?:^|[\s(（:：，,。])['‘](?=\S)/g))at=m.index+m[0].length;
+ return at>=0&&!QUOTE_ENDS.test(before.slice(at))&&QUOTE_ENDS.test(after);
+}
+const WRITTEN=/(?:寫|写|字|標語|标语|牌|說|说|says?|reads?|sign|words|text)[^。.]{0,30}[:：]\s*$|(?:寫|写|印|刻)[了著着有上][^。.]{0,12}[一二兩两三四五六七八九十\d]\s?(?:點|点|行|條|条|項|项|句)[^。.]{0,6}$/i; // What follows such a line is written in the picture.
+const SAYS_NEXT=/(?:(?:寫|写|印|刻)[著着了有]|(?:標題|标题|內容|内容|標語|标语)(?:是|為|为)?|文字(?:是|為|为)|\b(?:is|says?|reads?|titled))[\s*_]*$/i; // So is what follows a sentence that has no end yet.
+const OTHER_LABEL=/^[\s*#>_\-]*(?:[^\s:：,，、。()（）[\]*]{1,8}|[a-z][a-z ]{0,20})[\s*_]{0,4}[:：]/i,isBullet=line=>/^\s*(?:[-*+•]|\d{1,2}[.)])\s/.test(line),goesOn=line=>/[、,，;；]\s*$/.test(line);
+// The pieces of a list, as [from, to, whether a sentence ends there]. A bracket behind a word belongs to it: 文字（招牌、海報） is one thing. One in front of several, such as (text, logo:1.3), is a weight of other programs.
+const PAIRS={'（':'）','(':')','[':']','［':']','「':'」','『':'』','《':'》','〈':'〉','“':'”','【':'】'};
+function* piecesOf(text){
+ const never=new Set();let from=0;
+ for(let i=0;i<text.length;i++){
+  const c=text[i],close=PAIRS[c];
+  if(close&&!never.has(c)&&(!'([（［'.includes(c)||/[^\s([（［*_-]/.test(text.slice(from,i)))){const to=text.indexOf(close,i+1);if(to<0)never.add(c);else{i=to;continue;}}
+  const ends=/[。！？!?]/.test(c)||c==='.'&&/^\s+[^\s\d]/.test(text.slice(i+1,i+9))&&/[^\s.]{3}$/.test(text.slice(from,i));
+  if(ends||/[、,，;；\n]/.test(c)){yield [from,i,ends];from=i+1;}
+ }
+ yield [from,text.length,false];
+}
+const partsOfList=text=>[...piecesOf(text)].map(([from,to])=>text.slice(from,to).trim()).filter(Boolean);
+function itemsOf(text){
+ const clean=text.trim().replace(/^[\s*_`]+|[\s*_`。.]+$/g,'');if(/^(?:無|无|没有|沒有|不用|不需要|none|n\/a|-)?$/i.test(clean))return [];
+ const seen=new Set();
+ return [...piecesOf(clean)].map(([from,to])=>{
+  let word=clean.slice(from,to).trim().replace(/^[-*+•>_`\s]+|^\d{1,2}[.)]\s+|[*_`\s]+$/g,'').replace(/^(?:以及|或是|或者|and |or )/i,'').replace(/[.\s]+$/,'');
+  if(/^[「『“"].*[」』”"]$/.test(word))word=word.slice(1,-1);
+  if(signsIn(word,'(')!==signsIn(word,')')||/^\(.*\)$/.test(word))word=word.replace(/^\(+|(?::\d*\.?\d+)?\)+$/g,''); // Weights such as (text, logo:1.3) are of other programs.
+  return word.trim();
+ }).filter(word=>word&&!/^\d+$/.test(word)&&!seen.has(word.toLowerCase())&&seen.add(word.toLowerCase()));
+}
+// What ends a list although only a comma stands before it: words about the list, and words that say how the picture is to look. A wish must never become its opposite.
+const TALK=/^(?:這樣|这样|如此|就能|就可以|以免|以便|避免|所以|因為|因为|因此|如果|也就是|because|so that|if you|this (?:keeps|makes|way|helps|will))|留空|不填|不用填|不必填|省略|可以不[寫写用加]|工作台(?:已|會|会)|[這这此]一?[欄栏]|[欄栏]位|leave .{0,12}(?:blank|empty)/i;
+const WISH=/^(?:(?:並且?|并且?|但是?|而且|同時|同时|請|请)\s?)?(?:要(?!素)|保持|維持|维持|保留|(?:讓|让)(?!人)|改成|(?:keep|maintain|preserve|make|use)\s|(?:整[體体張张幅]|背景|風格|风格|色調|色调|[畫画]面|光[線线]|主[體体])[^、]{0,8}?(?:是|為|为|要(?!素)|呈|保持|維持|维持))|^[^、\s]{1,6}(?:保持|維持|维持|呈現|呈现)|^[^、]{0,6}[^主重次不需必、]要(?![素點点])|^[^\s:：]{1,12}[:：]\s*[^\s\d.]/i;
+// {items, rest} of one line. A full stop ends the list too, and what follows it is the picture again. later: it is not the first line, so all of it can be a wish.
+function listIn(text,later=false){
+ let ended=false;
+ for(const [from,to,ends] of piecesOf(text)){
+  const said=text.slice(from,to).replace(/^[\s*_`>•+-]+/,'');
+  if(TALK.test(said)||(from||later)&&WISH.test(said)||ended&&/[^\s*_`。.!！?？)）」』”"]/.test(text.slice(from)))return {items:from?itemsOf(text.slice(0,from)):[],rest:!from&&!later?'':text.slice(from).trim()}; // 可以留空 says that there is no list.
+  ended=ends;
+ }
+ return {items:itemsOf(text),rest:''};
+}
+// {text, avoid}. avoid is missing when nothing is said about it, and [] when it says that there is nothing. text is empty when these are nothing but exclusions.
+function promptParts(text){
+ const lines=text.split('\n'),kept=[],out=[],glue=new Map();let found=false; // glue: what stands in front of a line that was cut in two, in place of a new line.
+ // Takes the list out of these lines. What is no part of it comes back, and is read again as words of the picture.
+ const take=words=>{found=true;return words.map((line,n)=>{const {items,rest}=listIn(line,n>0);out.push(...items);return rest;}).filter(Boolean);};
+ while(lines.length>kept.length){
+  const at=kept.length,line=lines[at],head=outHead(line),said=!!head&&kept.some(l=>l.trim());let end=at+1;
+  const next=()=>{let k=end;while(k<lines.length&&!lines[k].trim())k++;return k;},onward=words=>{while(goesOn(words.at(-1))&&end<lines.length&&lines[end].trim()&&!outHead(lines[end]))words.push(lines[end++]);return words;};
+  if(head&&!(said&&inQuotes(kept.join('\n'),lines.slice(at).join('\n')))){
+   let words=[head.rest];
+   if(!head.rest){
+    const from=next();
+    if(from<lines.length&&!outHead(lines[from])&&!isLabel(lines[from])){
+     const list=isBullet(lines[from]);end=from+1;words=[lines[from]];
+     // With a list, or behind the words of the picture, all lines up to the next gap belong to it. In front of them one line does, unless it goes on.
+     const more=(last,line)=>goesOn(last)||said&&!OTHER_LABEL.test(line)&&!/[、,，].*[。.]\s*$/.test(last)&&listIn(line,true).items.length>0;
+     for(let k=list?next():end;k<lines.length&&lines[k].trim()&&!outHead(lines[k])&&(list?isBullet(lines[k]):more(words.at(-1),lines[k]));k=list?next():end){words.push(lines[k]);end=k+1;}
+    }
+   }else onward(words);
+   if(!head.rest&&words.length===1&&!words[0]&&!head.colon)words=null;
+   // "不要出現：狗" can also be written on a sign.
+   if(words&&!head.noun){let k=at-1;while(k>=0&&kept[k].trim()&&!WRITTEN.test(kept[k]))k--;if(k>=0&&kept[k].trim()||SAYS_NEXT.test(kept[at-1]??''))words=null;}
+   if(words){lines.splice(at,end-at,...take(words));continue;}
+   end=at+1;
+  }
+  // All of it in one line, as some models write it: a sentence, and then the label.
+  let cut=-1;for(const m of line.matchAll(OUT_INSIDE)){
+   const from=m.index+1,before=line.slice(0,from);if(head&&from<=BEFORE.exec(line)[0].length)continue; // The label of the line itself, see above.
+   if(inQuotes(kept.join('\n')+before,line.slice(from))||/(?:寫|写|標|标|牌|說|说|says?|reads?)[^。.「『“"]{0,20}[:：][^」』”"]*$/i.test(before)||/第[一二三四五六七八九十\d]+[點点行條条項项句][^。.]{0,4}$/.test(before))continue;
+   cut=from;break;
+  }
+  if(cut<0){kept.push(line);continue;}
+  const words=line.slice(cut),before=line.slice(0,cut).replace(/[\s*_，,、]+$/,'').trim(),more=take(onward([words.slice(words.search(/[:：﹕]/)+1)]));
+  if(more.length)glue.set(at+1,/[。！？]$/.test(before)||!before?'':/[.!?]$/.test(before)?' ':/[\u2e80-\uffef]$/.test(before)?'。':'. ');
+  lines.splice(at,end-at,before,...more);kept.push(before);
+ }
+ if(!found)return {text:bare(text.trim())};
+ const rest=bare(kept.map((line,at)=>(at?glue.get(at)??'\n':'')+line).join('').replace(/\n{3,}/g,'\n\n').replace(/^(?:\s*(?:[-*_]\s?){3,}\n)+|(?:\n\s*(?:[-*_]\s?){3,})+\s*$/g,'').trim()).replace(/^[\s*_【]*(?:正面|正向|positive)[\s*_】]*[:：][\s*_]*/i,''),seen=new Set(); // Nor the line that stood between both.
+ return {text:isLabel(rest)?'':rest,avoid:out.filter(w=>!seen.has(w.toLowerCase())&&seen.add(w.toLowerCase()))};
+}
+// The field of a new picture. now: what stands there, null for the usual words. The usual ones that are still there stay, and nothing is there twice. add: his own stay too, else the new ones take their place.
+function leftOut(now,usual,words,add=false){
+ const parts=text=>text.split(/[,，、;；\n]/).map(w=>w.trim()).filter(Boolean),low=w=>w.toLowerCase(),mine=now??usual,known=new Set(parts(usual).map(low)),there=new Set(parts(mine).map(low));
+ const base=add?mine.trim():[...known].every(w=>there.has(w))?usual:parts(mine).filter(w=>known.has(low(w))).join('，'),had=new Set(parts(base).map(low));
+ const all=[base,...words.filter(w=>!had.has(low(w)))].filter(Boolean).join('，');return all===usual?null:all;
+}
+// Of a diagnosis: a block with nothing else in it is the prompt itself.
+const avoidOf=text=>{const parts=promptParts(text);return parts.text?parts:{text};};
+// A block that has only exclusions, by its own words, its name, or the line right above it. Gives them, or null.
+const plainEnd=block=>{const text=['words','heading'].includes(block?.kind)?block.text:block?.kind==='list'&&!block.items.at(-1).list?block.items.at(-1).text:'';return text.split('\n').at(-1).trim();};
+const callsOut=line=>{const head=outHead(line);return !!head&&!head.rest||/[:：][\s*_]*$/.test(line)&&new RegExp(OUT_NOUN,'i').test(line)&&!new RegExp('(?:沒有|没有|不用|不需要|without|no)\\s?(?:'+OUT_NOUN+')','i').test(line)&&!/提示[詞词]|prompt/i.test(line.replace(new RegExp(OUT_NOUN,'gi'),''));}; // A line that names both says what the next words are of neither.
+const EXPLAINS=/因為|因为|用來|用来|是指|就是|例如|比如|支援|支持|使用了|以下|\b(?:because|such as|you can|models?|tells?|used (?:to|for))\b/i,explains=text=>TALK.test(text)||EXPLAINS.test(text); // Not a list, but a sentence about it. Only asked where no label stands in front of the words.
+// 並在「不要出現」填入： or a heading such as 建議加入的負面提示詞. That is less than a label, so the block has to look like a list as well.
+const namesField=(line,heading)=>/[:：][\s*_]*$/.test(line)&&/[「『"“]不要出[現现][」』"”].{0,12}(?:填|放|加|貼|贴|寫|写|輸入|输入)|不要出[現现](?:的?部分|[欄栏]位?)/.test(line)||heading&&new RegExp('(?:'+OUT_NOUN+')'+ASIDE+'$','i').test(line);
+function onlyOut(blocks,at){
+ const block=blocks[at],before=blocks[at-1],above=callsOut(plainEnd(before)),some=words=>words.length?words:null;
+ if(block.kind==='code'){
+  const named=!!block.lang&&outHead(block.lang)?.rest==='';if(!named&&!PLAIN_CODE.test(block.lang))return null; // Some other file.
+  const parts=promptParts(block.text);if(parts.avoid)return parts.text?null:parts.avoid;
+  const short=()=>namesField(plainEnd(before),before?.kind==='heading')&&!/[。！？!?.]\s*\S/.test(block.text)&&itemsOf(block.text).every(w=>w.length<=30);
+  return parts.text===block.text.trim()&&(above||named||short())?itemsOf(block.text):null;
+ }
+ if(block.kind==='quote'&&block.blocks.length===1)return onlyOut([blocks[at-1],block.blocks[0]],1);
+ if(block.kind==='words'){
+  // Outside of a block, what stands behind the list is talk: 這樣畫面會比較乾淨。
+  const parts=promptParts(block.text),head=outHead(block.text.split('\n')[0]);
+  if(parts.avoid&&(!parts.text||head))return parts.avoid.length||!callsOut(plainEnd(block))?parts.avoid:null;
+  return above&&!parts.avoid&&!explains(block.text)&&(/[、,，\n]/.test(block.text)||block.text.length<=40)?some(listIn(block.text).items):null;
+ }
+ if(block.kind!=='list')return null;
+ const texts=block.items.map(i=>i.text);if(above)return some(itemsOf(texts.filter(t=>!explains(t)).join('\n')));
+ return texts.some(labelOf)?null:some(texts.filter(t=>outHead(t)&&!explains(t)).flatMap(t=>promptParts(t).avoid??[]));
 }
 // The line with the settings to change. They come as [key, value], and what cannot be read comes back as it was written.
 const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
@@ -173,7 +305,7 @@ function advice(text){
 // Finds the new prompt in an answer: the last block that begins with the line about the base, or has that line above it, or else the last block.
 // cast: {tag: {id, of}} of the pictures one can go on from. now: the one that was looked at. ended: no more words come, so a block without its end counts too.
 function nextOf(blocks,{cast={},now='',ended=true}={}){
- const codes=blocks.map((b,at)=>({b,at})).filter(({b})=>b.kind==='code'&&(b.closed||ended)&&b.text.trim()).reverse();
+ const codes=blocks.map((b,at)=>({b,at})).filter(({b,at})=>b.kind==='code'&&(b.closed||ended)&&b.text.trim()&&!onlyOut(blocks,at)).reverse();
  const found=(at,said,text)=>{
   if(said==='0'&&!cast[0]&&cast[1])said='1'; // The first picture was made here.
   if(said?.[0]==='B'&&!cast[said])said=cast[said.slice(1)]?.from||said; // The base of version 5 can be a version itself.
@@ -209,13 +341,13 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
 
 ;(()=>{
  if(!LARGE.length)return; // Nobody could answer.
- const dialog=el('diagnoseDialog'),grid=el('diagnosePictures'),hint=el('diagnoseHint'),note=el('diagnoseNote'),way=el('diagnoseWay'),size=el('diagnoseSize'),words=el('diagnoseWords'),go=el('diagnoseGo');
+ const dialog=el('diagnoseDialog'),grid=el('diagnosePictures'),hint=el('diagnoseHint'),note=el('diagnoseNote'),way=el('diagnoseWay'),size=el('diagnoseSize'),words=el('diagnoseWords'),go=el('diagnoseGo'),rulesRow=el('diagnoseRulesRow'),rulesBox=el('diagnoseRules');
  const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  // What was chosen for a group stays until the page is loaded again, so a window that was closed by mistake loses nothing.
  // out: taken out. put: pictures that go along although there is little room. marks: liked here. ours: those whose star was set here. off: a star that does not count this time.
  // busy: how many stars are on their way, by picture. picked: the ones that were ticked in the window of the group. only: those of them that go along, or null for the whole group.
- const kept=new Map(),fresh=()=>({note:'',out:new Set(),put:new Set(),marks:new Set(),ours:new Set(),off:new Set(),busy:new Map(),every:null,whole:false,line:false,picked:null,only:null});
- let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve();
+ const kept=new Map(),fresh=()=>({note:'',out:new Set(),put:new Set(),marks:new Set(),ours:new Set(),off:new Set(),busy:new Map(),every:null,whole:false,line:false,picked:null,only:null,rules:null}); // rules: whether those of the writer go along, or null for as long as there is room.
+ let family='',now='',mine=fresh(),cast=[],nodes=new Map(),loading=false,lost=false,due=false,reading=false,opener=null,stars=Promise.resolve(),story={key:'',found:null,lost:false};
  const jobs=()=>data.jobs.filter(j=>familyOf(j)===family&&!j.archived_at),lined=()=>{const j=jobs().find(j=>j.id===now);return j?stepsTo(j).filter(x=>familyOf(x)===family&&!x.archived_at).map(x=>x.id):[];};
  // The server knows how many there are. So many older ones are not loaded yet.
  const older=()=>{const all=jobs();return loading||lost?Math.max(0,groupAll(family,all.map(placeOf).find(Boolean))-all.length):0;},groupSize=()=>jobs().length+older();
@@ -227,17 +359,25 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  const belongs=(item,to)=>to.has(item.key)||!isVersion(item)&&cast.some(i=>isVersion(i)&&to.has(i.key)&&(i.base===item.tag||'R'+i.tag===item.tag));
  const chosen=item=>mine.only?mine.only.has(item.key)||!mine.out.has(item.key)&&belongs(item,mine.only)&&!isVersion(item):!mine.out.has(item.key);
  const starred=item=>!!item.job?.starred&&!mine.every&&!mine.off.has(item.key)&&!mine.busy.has(item.key),likes=item=>isVersion(item)&&!item.none&&(mine.marks.has(item.key)||starred(item));
+ // How the pictures came about. The window does not wait for it: the question brings it along by itself when it goes out. It is read anew whenever the window opens.
+ function bringStory(){
+  const ids=cast.filter(isVersion).map(i=>i.id),key=JSON.stringify(ids);if(loading||!ids.length||story.key===key)return;
+  story={key,found:null,lost:false};const mine=story;void noctqRecord.fetched(ids,true).then(found=>{if(story!==mine)return;mine.found=found;mine.lost=!found;draw();});
+ }
  // Counts what would be sent. The model reads the words first, and the pictures get the room that is left.
  function plan(){
   const model=el('talkModel').value,level=talkLevels.sent(model),sent=cast.filter(chosen),pictures=sent.filter(i=>!i.none),liked=sent.filter(likes).map(i=>i.tag),at=cast.find(i=>i.now);
   const known=[...looks.map(x=>x.name),GAME_LOOK.name],settings=settingsText({quality:Object.values(presets).map(p=>p.label),turbo:!!PAGE.turboLora,styles:[...known,...ownLooks.map(x=>x.name)],ratios:Object.keys(ASPECT_NAMES),pose:!!PAGE.pose});
   const about={cast:sent,liked,now:at&&chosen(at)?at.tag:'',total:groupSize(),note:note.value,settings,known,tell:{quality:key=>presets[key]?.label??'',lora:file=>loraName(file),turbo:!!PAGE.turboLora}};
-  const room=talkRoom.free(model,level)-4100,text=(shown,whole)=>askText({...about,shown,whole}),all=pictures.map(i=>i.tag); // 4000 for the questions that follow.
+  const versions=sent.filter(isVersion).map(i=>({id:i.id,tag:i.tag})),{found}=story,plain=found?originText(found,versions,false):'',ruled=found?originText(found,versions,true):'',told=versions.length>0&&(!found||!!plain);
+  const text=(shown,whole,origin='')=>askText({...about,shown,whole,origin}),all=pictures.map(i=>i.tag);let room=talkRoom.free(model,level)-4100-wordTokens(plain); // 4000 for the questions that follow.
   const long=wordTokens(text(all,true)),less=wordTokens(text(all,false)),cuts=long>room/3&&less<long,whole=!cuts||mine.whole,left=room-(whole?long:less);
   const line=lined().reverse(),place=i=>likes(i)?0:i.now?1:isVersion(i)&&line.includes(i.id)?2+line.indexOf(i.id)/1e4:i.tag==='0'||i.tag==='1'?3:4,order=pictures.map((_,n)=>n).sort((a,b)=>place(pictures[a])-place(pictures[b])||b-a);
-  const sizes=pictures.map(i=>talkRoom.shotTokens({area:2100,size:i.job?.result.size},model)),{area,shown}=fitCast(sizes,left,order,pictures.flatMap((i,n)=>mine.put.has(i.key)?[n]:[]));
+  const sizes=pictures.map(i=>talkRoom.shotTokens({area:2100,size:i.job?.result.size},model)),forced=pictures.flatMap((i,n)=>mine.put.has(i.key)?[n]:[]);let {area,shown}=fitCast(sizes,left,order,forced);
+  // The rules of the writer go along as long as no picture has to stay out for them, or gets hard to see. The switch decides otherwise.
+  const extra=wordTokens(ruled)-wordTokens(plain),tight=extra>0&&(fit=>fit.shown.length<shown.length||fit.area<Math.min(area,900))(fitCast(sizes,left-extra,order)),rules=mine.rules??!tight;if(rules&&extra>0)({area,shown}=fitCast(sizes,left-extra,order,forced));
   const tags=shown.map(n=>pictures[n].tag),first=pictures.find(i=>i.job?.result.size),[w,h]=first?sizeAt(...first.job.result.size,area,true):[0,0],round=n=>n>=100?Math.round(n/10)*10:n;
-  return {sent,pictures,liked,cuts,whole,area,tags,text:sent.length?text(tags,whole):note.value.trim(),bare:sent.length?text([],true):'',each:w?round(w)+' × '+round(h):'',shots:shown.map(n=>({id:pictures[n].id,of:pictures[n].of,tag:pictures[n].tag,area,...pictures[n].job?{size:pictures[n].job.result.size}:{}}))};
+  return {sent,pictures,liked,cuts,whole,area,tags,rules,ruled:ruled!==plain,record:told?{versions,rules}:null,text:sent.length?text(tags,whole,rules?ruled:plain):note.value.trim(),question:sent.length?text(tags,whole,told?ORIGIN_MARK:''):note.value.trim(),bare:sent.length?text([],true,told?ORIGIN_MARK:''):'',each:w?round(w)+' × '+round(h):'',shots:shown.map(n=>({id:pictures[n].id,of:pictures[n].of,tag:pictures[n].tag,area,...pictures[n].job?{size:pictures[n].job.result.size}:{}}))};
  }
  // ---------- the pictures ----------
  function like(item){
@@ -294,21 +434,22 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const all=jobs(),line=lined(),total=groupSize(),away=older();
   for(const id of mine.ours)if(!mine.busy.has(id)&&all.length&&!all.find(j=>j.id===id)?.starred){mine.ours.delete(id);mine.marks.delete(id);} // Its star was taken away somewhere else.
   if(mine.every===null&&!loading){const done=all.filter(j=>j.result&&!j.missing);mine.every=done.length>1&&done.every(j=>j.starred&&!mine.ours.has(j.id));} // A star on every one says nothing about them, unless one was only given here.
-  cast=castNow();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
+  cast=castNow();bringStory();const p=plan(),count=p.sent.filter(isVersion).length,places=new Set(all.map(placeOf)).size,missing=p.pictures.length-p.tags.length;
   put(el('diagnoseTitle'),total<2?'診斷這張圖':!count||count===total||loading&&!mine.only&&count===all.length?'診斷這組圖':count>1?'診斷這 '+count+' 張':'診斷其中 1 張');
   const part=mine.picked?.size??line.length,some=mine.picked?!!mine.only:mine.line;way.hidden=!part||part>=total;
   [...way.children].forEach((b,i)=>{put(b,!i?'整組 '+total+' 張':mine.picked?'勾選的 '+(mine.only?count:part)+' 張':'這張的來歷 '+part+' 張');b.setAttribute('aria-pressed',String(some===!!i));});
   put(hint,reading?p.shots.length?'另外附上 '+p.shots.length+' 張圖'+(p.each?'，每張約 '+p.each:'')+'。':'沒有附圖。':[loading?due?'較早的圖載入後，就會自己送出。':'正在載入較早的圖…':lost&&away>0?'較早的 '+away+' 張沒有載入。現在送出，就只看這裡的。':'',!cast.some(i=>isVersion(i)&&!i.none)?'這組沒有成品，只會送出文字。':total<2?'看這張圖和你寫過的字，再寫一句新提示詞。':mine.every&&!p.liked.length?'這組全部都收藏過，所以沒有先標。點圖標出比較喜歡的。':'點圖標出比較喜歡的，會存成收藏。不標也可以。',places>1?'這組放在 '+places+' 個地方，這裡的編號是整組一起算的。':''].filter(Boolean).join('\n'));
   const said=!p.sent.length?'沒有選任何一張，只會送出你寫的那一行。':missing?'圖太多，一次看不完。先附 '+p.tags.length+' 張圖，另外 '+missing+' 張只附文字。點 ＋ 就能放回。':p.area<400?'附 '+p.tags.length+' 張，每張縮到約 '+p.each+'，小地方可能看不清楚。':p.area<1200&&p.tags.length?'圖比較多，每張會縮到約 '+p.each+'。':'';
-  put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.hidden=!size.children[0].textContent;
+  put(size.children[0],[said,p.cuts&&!p.whole?'較早的補寫全文只附開頭。':'',story.lost?'過程紀錄沒有讀到。送出時會再讀一次。':''].filter(Boolean).join('\n'));size.children[1].hidden=!missing;size.children[2].hidden=!p.cuts||p.whole;size.children[3].hidden=!story.lost;size.hidden=!size.children[0].textContent;
   const wish=total<2?'想改善哪裡？':'哪裡一直改不好？';if(!note.placeholder.startsWith(wish)){note.placeholder=wish+'可以不寫';note.setAttribute('aria-label',wish);}
   put(go,due?'等圖載入…':'開始診斷');
+  rulesRow.hidden=!p.ruled;rulesBox.checked=p.rules;
   grid.hidden=reading;words.hidden=!reading;put(el('diagnoseShow'),reading?'回到圖片':'會送出的內容');el('diagnoseCopy').hidden=!reading;if(reading)put(el('diagnoseText'),p.text);else drawTiles(p);
  }
  // job: the picture that is looked at. ids: only these, the others are shown as taken out.
  function open(job,trigger=null,ids=null){
   if(dialog.open||!job)return;
-  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;nodes=new Map();grid.replaceChildren();
+  family=familyOf(job);now=job.id;mine=kept.get(family)??fresh();kept.set(family,mine);mine.picked=ids&&new Set(ids);mine.only=ids&&new Set(ids);mine.every=null;opener=trigger;reading=lost=due=false;loading=true;story={key:'',found:null,lost:false};nodes=new Map();grid.replaceChildren();
   note.value=mine.note;dialog.showModal();draw();
   const near=()=>{if(!mine.picked)cast.find(i=>i.now)?.node?.scrollIntoView({block:'nearest'});},mark=family;near();
   void wholeFamily(family).then(()=>false,()=>true).then(missing=>{
@@ -320,9 +461,10 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   const p=plan(),names=p.liked.map(castName).join('、'),wish=note.value.trim(),total=groupSize(),away=older();
   if(!p.text){toast('先點 ＋ 放回一張圖，或寫一句話。');return;}
   dialog.close();document.querySelector('.batch-dialog[open]')?.close();
+  noctqRead.leave(); // They go on in the conversation.
   if(!p.sent.length){talk.diagnose({question:p.text});return;}
   const versions=p.sent.filter(isVersion),count=versions.length,at=cast.find(i=>i.now),topic=wish||saysOf((versions.find(i=>i.now)??versions.at(-1))?.job??{});
-  talk.diagnose({question:p.text,shown:'診斷'+(total<2?'這張圖':count<total?' '+total+' 張中的 '+count+' 張':'這組 '+count+' 張'),topic,bare:p.shots.length?p.bare:'',
+  talk.diagnose({question:p.question,...p.record?{record:p.record}:{},shown:'診斷'+(total<2?'這張圖':count<total?' '+total+' 張中的 '+count+' 張':'這組 '+count+' 張'),topic,bare:p.shots.length?p.bare:'',
    about:[names&&'比較喜歡：'+names,wish&&'想改善：'+wish,away>0&&'較早的 '+away+' 張沒有載入，所以沒有一起看。'].filter(Boolean).join('\n'),shots:p.shots,group:{family,id:now},
    now:at&&!at.none?at.tag:'',cast:Object.fromEntries(cast.filter(i=>!i.none&&i.of!=='reference2').map(({tag,id,of,base})=>[tag,{id,of,...base?{from:base}:{}}]))});
  }
@@ -338,7 +480,8 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  note.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send();}};
  [...way.children].forEach((b,i)=>{b.onclick=()=>{if(mine.picked)mine.only=i?new Set(mine.picked):null;else mine.line=!!i;draw();grid.scrollTop=0;};});
  el('diagnoseShow').onclick=()=>{reading=!reading;draw();words.scrollTop=0;};el('diagnoseCopy').onclick=()=>void copy(plan().text,'已複製。');
- size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};
+ size.children[1].onclick=()=>{for(const i of cast)if(chosen(i))mine.put.add(i.key);draw();};size.children[2].onclick=()=>{mine.whole=true;draw();};size.children[3].onclick=()=>{story={key:'',found:null,lost:false};draw();};
+ rulesBox.onchange=()=>{mine.rules=rulesBox.checked;draw();};
  go.onclick=e=>{if(!(e.detail>1))send();};
  // They go on at the canvas or in the conversation, so this window makes way first.
  for(const id of ['previewEdit','previewTalk'])el(id).addEventListener('click',()=>{if(dialog.open){opener=null;dialog.close();}},true);
@@ -348,7 +491,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // ---------- in the conversation ----------
  // The question of a diagnosis: not the long text, but what was chosen.
  function card(turn){
-  const node=make('div','asked-card'),row=make('div','asked-pictures'),text=make('div','asked-text'),most=8;text.hidden=true;text.append(make('p','',turn.question));
+  const node=make('div','asked-card'),row=make('div','asked-pictures'),text=make('div','asked-text'),most=8,whole=make('p','',turn.question);text.hidden=true;text.append(whole);
   const shotOf=({id,of,tag})=>everyJob().find(j=>of==='result'&&j.id===id&&j.result)??{title:castName(tag),result:{url:'/'+(of==='result'?'image':of)+'/'+id}},shots=()=>turn.shots.map(shotOf);
   const add=list=>{for(const shot of list){const {id,of,tag}=shot;
    const b=make('button'),img=make('img'),name=castName(tag);b.type='button';b.title=name;b.setAttribute('aria-label','放大看：'+name);img.alt=name;
@@ -357,7 +500,7 @@ function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
   }};
   add(turn.shots.slice(0,most));
   if(turn.shots.length>most){const rest=btn('還有 '+(turn.shots.length-most)+' 張',()=>{rest.remove();add(turn.shots.slice(most));row.children[most].focus({preventScroll:true});},'text-action');row.append(rest);}
-  const unfold=()=>{text.hidden=!text.hidden;more.textContent=text.hidden?'看送出的全文':'收起';},more=btn('看送出的全文',unfold,'text-action');
+  const unfold=()=>{text.hidden=!text.hidden;if(!text.hidden)void noctqRecord.wordsOf(turn).then(t=>{whole.textContent=t;});more.textContent=text.hidden?'看送出的全文':'收起';},more=btn('看送出的全文',unfold,'text-action');
   text.append(btn('收起',()=>{unfold();more.focus({preventScroll:true});node.scrollIntoView({block:'nearest'});},'button')); // It stays at the lower edge while the text is read, which is many screens long.
   const again=btn('重新診斷',()=>open(data.jobs.find(j=>j.id===turn.group.id)??{id:turn.group.id,family:turn.group.family},again),'text-action'),deeds=make('div','row');
   const words=make('p');words.append(make('b','',turn.shown),turn.about?'\n'+turn.about:'');deeds.append(more,again);

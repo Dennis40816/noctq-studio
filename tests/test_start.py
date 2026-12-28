@@ -77,8 +77,8 @@ class Start(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content if isinstance(content, bytes) else content.encode())
 
-    def settings(self, folder, **said):
-        self.put(folder / 'noctq.local.json', json.dumps({'ollama_url': f'http://127.0.0.1:{free_port()}', 'basalt_url': f'http://127.0.0.1:{free_port()}', 'other_ollama_url': '', 'ollama_autostart': False, **said}))
+    def settings(self, folder, check=alone.own_ports, **said):
+        self.put(folder / 'noctq.local.json', json.dumps(check({'ollama_url': f'http://127.0.0.1:{free_port()}', 'basalt_url': f'http://127.0.0.1:{free_port()}', 'other_ollama_url': '', 'ollama_autostart': False, **said})))
 
     def main(self, **said):
         """Beside it a folder like the one of every day, with all of its real scripts."""
@@ -196,7 +196,7 @@ class Start(unittest.TestCase):
         self.assertEqual(shown('--port', '18189'), (1, '', '--port is a port of the main copy. The preview needs another one.'))
         for key, said in (('comfy_url', {'comfy_url': 'http://127.0.0.1:18188'}), ('ollama_url', {'ollama_url': 'http://127.0.0.1:18190'}), ('basalt_url', {'basalt_url': 'http://127.0.0.1:18191'})):
             with self.subTest(key):
-                self.settings(self.box, **{'comfy_url': f'http://127.0.0.1:{self.comfy}', **said})
+                self.settings(self.box, check=dict, **{'comfy_url': f'http://127.0.0.1:{self.comfy}', **said})
                 self.assertEqual(shown(), (1, '', f'{key} is a port of the main copy. The preview needs another one.'))
         for missing in ({'comfy_url': f'http://127.0.0.1:{self.comfy}'}, {'ollama_url': f'http://127.0.0.1:{self.comfy}'}):
             self.put(self.box / 'noctq.local.json', json.dumps(missing))

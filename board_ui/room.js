@@ -69,7 +69,7 @@ const talkRoom=(()=>{
  const shotTokens=({area,size},id)=>Math.min(area,size?pictureTokens(size[0],size[1]*17/16,most(id)):area);
  const sum=(all,of)=>all.reduce((n,t)=>n+of(t),0),held=(all,ids)=>all.some(t=>ids?.includes(t.id));
  const measured=(rows,id,was)=>Promise.all(rows.map(async all=>({
-  words:sum(all,t=>wordTokens(t.question)+20),reply:wordTokens(all.at(-1).answer),told:sum(all,t=>t.pictures.length?wordTokens(toldOf(t.pictures.length,t.told)):0),keep:all.some(t=>t.cast),bare:held(all,was?.bare),out:held(all,was?.out),
+  words:(await Promise.all(all.map(noctqRecord.wordsOf))).reduce((n,t)=>n+wordTokens(t)+20,0),reply:wordTokens(all.at(-1).answer),told:sum(all,t=>t.pictures.length?wordTokens(toldOf(t.pictures.length,t.told)):0),keep:all.some(t=>t.cast),bare:held(all,was?.bare),out:held(all,was?.out),
   pictures:(await Promise.all(all.map(t=>t.shots?t.shots.map(s=>shotTokens(s,id)):Promise.all(t.pictures.map(b=>blobTokens(b,id)))))).flat()})));
  // What a question takes along. turns ends with it. tight: the model has said that it was too much.
  async function plan(turns,id,level,{whole=false,tight=false}={}){
@@ -87,7 +87,8 @@ const talkRoom=(()=>{
     const id=named(b),area=share<.97?await blobTokens(b,turn.model)*share:0;
     return id?{id,of:'shared',tag:'',area:area?Math.max(16,Math.round(area*17/16)):1e6}:bytes(area?await smaller(b,area):b);
    }))))).flat();
-   messages.push({role:'user',content:all.flatMap(t=>[t.question,bare&&t.pictures.length?toldOf(t.pictures.length,t.told):'']).filter(Boolean).join('\n\n'),...(images.length?{images}:{})});
+   const words=await Promise.all(all.map(noctqRecord.wordsOf)); // A diagnosis brings how its pictures came about, which is not kept with it.
+   messages.push({role:'user',content:all.flatMap((t,n)=>[words[n],bare&&t.pictures.length?toldOf(t.pictures.length,t.told):'']).filter(Boolean).join('\n\n'),...(images.length?{images}:{})});
    if(end!==turn)messages.push({role:'assistant',content:end.answer});
   }
   return {messages,fit,total};

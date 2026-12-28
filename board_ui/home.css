@@ -76,7 +76,8 @@ body:has(>#toast:not([hidden])) [data-view=home] #form>#prompt.long,[data-view=h
 #setOpen>svg{grid-column:4;justify-self:end}
 #setOpen>#oddCount:not([hidden])~svg{display:none} /* The number says as well that there is more. */
 #desktop:not([data-low],.typing) #setOpen>#oddCount:not([hidden])~svg{display:block}
-@container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}}
+@container(max-width:150px){#setOpen>:is(#ratioMark,svg){display:none!important}#setOpen>#setWords{font-size:14px}
+ #setWords[data-change]:has([data-part=count])>:not([data-part=count],[data-part=same],[data-dot=same]){display:none}} /* The switch above says that it is a change, and the number has the room. */
 :is([data-view=home],.making) .tools>#submit{order:5;grid-column:4;margin-left:var(--s2)}
 :is([data-view=home],.making) .tools>#submit.says{grid-column:1/-1;margin-left:0}
 .making #form>:is(#setBox,#setShade){order:1}
@@ -198,7 +199,8 @@ span.sq{background:#ffffff08}
  #desktop[data-view=home][data-tight]:has(#setBox:not([hidden])) #form>#prompt{min-height:calc(2lh + 16px)} /* What was chosen stays in sight, in the row above the words. */
  [data-view=home] #form:has(#setBox:not([hidden]))~#homeLow{opacity:.2}
  [data-view=home] #form:has(#setBox:not([hidden]))>#setShade{background:none}
- [data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none} /* The settings open below the box and need the height. */
+ [data-view=home] #form:has(#setBox:not([hidden]))>:is(#paper,#negativeBox){display:none} /* The settings open below the box and need the height. */
+ @media(max-width:959px),(max-height:500px){[data-view=home] #form:has(#setBox:not([hidden]))>#addsRow{display:none}} /* On a computer the title stays where it is when they open. */
  [data-view=home] #form:has(#setBox:not([hidden]))>:is(#panelHead,#prompt),[data-view=home] #form:has(#setBox:not([hidden])) :is(#oddRow,#addImage,#homeArt,#setOpen,#submit){position:relative;z-index:41} /* The box is still there to be used. */
  [data-view=home] #setBox:not([hidden]){--under:calc(var(--room) + var(--tool-size) + var(--tile));position:absolute;inset:calc(100% + var(--s2)) 0 auto;max-height:var(--under);padding:var(--side);scroll-padding:var(--s2);border-radius:22px}
  [data-view=home] #setBox>:is(#setTitle,#setEnd){display:none}
@@ -230,13 +232,7 @@ span.sq{background:#ffffff08}
 .typing[data-view=home]:not(.wide) #form>#prompt:not(.long){min-height:clamp(2lh + 16px,100dvh - var(--rest),7lh + 16px)} /* A low screen has the keyboard on it, and what is left of it is for the words. */
 .typing[data-view=home]:not(.wide) #form::before{inset:0}
 .typing[data-view=home]:not(.wide) #panelHead{position:absolute;right:var(--s4);bottom:100%;width:auto}
-.typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow:not(.ready)){display:none}
-/* The line that offers to write first is away meanwhile. Its sign stands beside the button that starts. */
-#desktop:not(.typing[data-view=home]) #writeFirst,.wide #writeFirst{display:none}
-.typing[data-view=home]:not(.wide) #writeFirst:not([hidden]){order:5;grid-column:4;display:grid;place-items:center;width:var(--control);min-width:44px;height:var(--control);margin-top:var(--s2);padding:0;border-radius:14px;background:#ffffff0a}
-.typing[data-view=home]:not(.wide)>.composer>#form:has(#writeFirst:not([hidden])){grid-template-columns:auto auto minmax(0,1fr) auto auto}
-.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) .tools>#submit{grid-column:5}
-@media(max-width:345px){.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) #homeArt{display:none}.typing[data-view=home]:not(.wide) #form:has(#writeFirst:not([hidden])) #setRow>#setOpen{grid-column:2/4}}
+.typing[data-view=home]:not(.wide) :is(#homeTitle,#oddRow,#form>#addsRow:not(.says)){display:none}
 /* An upright phone has no room beside the island, so the signs have the line below it. */
 @media(max-width:699px) and (min-height:501px){
  #desktop[data-view=home]:not(.typing,.wide){--head:calc(var(--isle-room) + var(--tool-size) + var(--s2))}

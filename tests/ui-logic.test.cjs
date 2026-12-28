@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js', 'record.js', 'read.js', 'curve.js', 'words.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
 const names = ['chartTicks', 'chartKept', 'chartZoomed', 'chartOnward', 'fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers', 'partsOf'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
@@ -446,12 +446,11 @@ test('rows beyond the newest page stay in order and leave no gap', () => {
   assert.deepEqual(ids(ui.pastPage([row('a', 1)], [], 'created')), []);
 });
 
-test('the reader keeps the original, expansion and combined text distinct', () => {
+test('the reader keeps the original and its expansion apart', () => {
   const parts = options => plain(ui.partsOf({prompt: 'moon over the sea', options}));
   assert.deepEqual(parts({typed: '  moon  ', expanded: true}), [
     {name: '你寫的', text: 'moon', mark: null},
     {name: '補寫後的', text: 'moon over the sea', mark: {text: 'moon over the sea'}},
-    {name: '兩段一起', text: 'moon\n\nmoon over the sea', mark: {text: 'moon\n\nmoon over the sea'}, note: '你寫的在前面，補寫的接在後面。'},
   ]);
   assert.deepEqual(parts({expand: true}), [{name: '你寫的', text: 'moon over the sea', mark: null}]);
   assert.deepEqual(parts({}), [{name: '你寫的', text: 'moon over the sea', mark: {text: 'moon over the sea'}}]);
@@ -598,7 +597,7 @@ test('an answer that is still written looks like the finished one', () => {
   // Code without its end is code, and it has no buttons before it is whole.
   const buttons = (text, open) => tree(text, open).at(-1)[1][0][1].filter(x => x[0] === 'button').map(x => x[1][0]);
   assert.deepEqual(plain(ui.blocksOf('```\na fox', true)).map(b => [b.kind, b.text, b.closed]), [['code', 'a fox', false]]);
-  assert.deepEqual([buttons('```\na fox', true), buttons('```\na fox\n```', true), buttons('```\na fox', false)], [[], ['複製', '放進提示詞'], ['複製', '放進提示詞']]);
+  assert.deepEqual([buttons('```\na fox', true), buttons('```\na fox\n```', true), buttons('```\na fox', false)], [[], ['複製'], ['複製']]);
   // Letter by letter, what stands above the last part never changes again.
   const text = '# 一\n段落\n接著\n\n- a\n- b\n\n  c\n\n1. x\n2. y\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a\n\n# b\n```\n尾';
   let before = [];

@@ -19,6 +19,7 @@ from PIL import Image
 
 import noctq_beside as beside
 import noctq_names
+import noctq_record
 import noctq_stop
 import noctq_styles as styles
 from noctq_comfy import api, clear_staged, upload
@@ -368,11 +369,14 @@ class Looker:
         try:
             asked = await asyncio.to_thread(self._case, jid)
             if asked:
-                points = await asyncio.to_thread(look, *asked, helper)
-                if points is None and self._handle.stopping():
-                    return  # It stays in line.
-                if not points:
-                    raise ValueError('模型的回覆無法使用。')
+                with noctq_record.looking(jid) as box:
+                    points = await asyncio.to_thread(look, *asked, helper)
+                    if points is None and self._handle.stopping():
+                        box.made_way()
+                        return  # It stays in line.
+                    if not points:
+                        raise ValueError('模型的回覆無法使用。')
+                    box.found(points)
                 found = {'level': level(points), 'points': points, 'seconds': round(time.monotonic() - started, 1)}
                 await asyncio.to_thread(self._store, jid, found)
                 self._told(jid, found)

@@ -114,6 +114,7 @@
   pulls(el('previewDelete'),()=>!el('previewDelete').hidden,()=>previewDelete(false));
   for(const p of pops)pulls(p.querySelector(':scope>.sheet'),()=>p.open,()=>{p.open=false;});
   for(const [panel,button] of [['history','historyClose'],['styleAnswer','dismissStyle'],['talk','talkClose'],['moreBox','moreOpen'],['setBox','setOpen']])pulls(el(panel),()=>!el(panel).hidden,()=>el(button).click());
-  pulls(el('samples'),()=>!el('samples').hidden,()=>noctqHome.samples(false));
+  pulls(el('isleSheet'),()=>island.isOpen(),()=>island.close(true));
+ pulls(el('samples'),()=>!el('samples').hidden,()=>noctqHome.samples(false));
  },{once:true});
 })();

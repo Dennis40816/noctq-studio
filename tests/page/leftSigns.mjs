@@ -1,3 +1,4 @@
+// Every small sign is large enough for a finger and nothing covers it. What copies text copies all of it.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {sleep} from './driver.mjs';

@@ -2,6 +2,8 @@
 
 這個專案採用快速迭代：小步提交，直接推到 `main`，由 CI 在推送後把關。
 
+和 AI 代理一起開發時的共用規則在 [AGENTS.md](../AGENTS.md)：踩過的坑、怎麼避免，和哪個工具會檢查。
+
 ## 資料夾
 
 | 資料夾或檔案 | 內容 |
@@ -9,7 +11,7 @@
 | `app/` | 工作台的 Python 程式。從 `noctq_board.py` 開始執行 |
 | `board_ui/` | 網頁：HTML、CSS、JavaScript 與畫風預覽圖 |
 | `comfy_nodes/` | 讓 ComfyUI 看得到執行中工作的小模組 |
-| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查測試環境、查訓練進度、手機的測試頁 |
+| `tools/` | 個別執行的程式：訓練畫風、比較畫質、掃描個人資料、檢查 repo 有沒有漏登記、擋下代理的危險指令、檢查測試環境、查訓練進度、手機的測試頁 |
 | `tests/` | 自動測試與模擬的 ComfyUI |
 | `docs/` | 說明文件 |
 | `Start-`、`Restart-`、`Update-`、`Setup-NoctQ.ps1` | 啟動、重啟與停止、從 GitHub 更新、安裝檢查 |
@@ -21,7 +23,7 @@
 ## 一次修改的流程
 
 1. 只改一件事。
-2. 執行和修改有關的測試。
+2. 執行和修改有關的測試，和 `python tools/check_repo.py`。
 3. 掃描個人資料。
 4. 提交並推送。
 5. 看 CI 結果。失敗時，下一個提交就修好它，或還原造成失敗的提交。
@@ -90,38 +92,22 @@ python tests/run_all.py
 ```
 
 ```powershell
-node --check board_ui/board.js
-node --check board_ui/chain.js
-node --check board_ui/apart.js
-node --check board_ui/shared.js
-node --check board_ui/draft.js
-node --check board_ui/repair.js
-node --check board_ui/plan.js
-node --check board_ui/take.js
-node --check board_ui/howto.js
-node --check board_ui/room.js
-node --check board_ui/diagnose.js
-node --check board_ui/talk.js
-node --check board_ui/models.js
-node --check board_ui/steps.js
-node --check board_ui/backup.js
-node --check board_ui/phone.js
-node --check board_ui/island.js
-node --check board_ui/four.js
-node --check board_ui/desk.js
-node --check board_ui/choose.js
+python tools/check_repo.py --syntax
 ```
 
 ```powershell
 node --test "tests/*.test.cjs"
 ```
 
+- `check_repo.py` 找忘了一起改的地方：新的網頁檔案沒有登記、設定沒有說明、文件的連結失效、測試可能連到日常環境、流程沒有登記。加上 `--syntax` 會用 Node 檢查 `board_ui/` 的每一個 JavaScript 檔，所以新增檔案時不用再改這份文件。整套測試也會執行這些檢查。
 - 測試不需要模型、GPU 或執行中的服務。
 - 測試只用自己產生的假資料，不使用真實圖片、提示詞或歷史紀錄。
-- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。
+- `run_all.py` 會平行執行全部 Python 測試。後面加上名稱的一部分，就只執行符合的測試，例如 `python tests/run_all.py lease`。第一行會寫出正在測試哪個資料夾、分支和提交。
+- 失敗的測試不超過 6 組時，最後會單獨再跑一次。單獨跑會過的標成 `UNSTEADY`，表示當時電腦太忙，或那個測試沒有等到該等的事。再失敗的才算失敗。重跑超過 2 分鐘就不再重跑下一組，剩下的算失敗。在 GitHub Actions 上，`UNSTEADY` 會顯示成警告。
+- 測試的設定要寫明每一個位址。少寫一個，或寫到日常環境的埠，`tests/alone.py` 的 `own_ports()` 會停下來說是哪一個。測試自己寫設定檔時，也要經過它。
 - 需要服務的測試會啟動真的工作台，搭配模擬的 ComfyUI（`tests/fake_comfy.py`）。埠由系統分配，資料放在暫存資料夾。
 - 請在 Windows 執行。GPU 租約使用 Windows 的檔案鎖。
-- 網頁的流程各開一個無畫面的瀏覽器。整台電腦同時最多開「核心數除以 4」個，至少 4 個，所有工作樹一起算。名額是暫存資料夾裡的鎖檔（`noctq-test-browsers`），滿了就等，等待不算進流程的時限。要改數量就設環境變數 `NOCTQ_TEST_BROWSERS`，或在那個資料夾的 `room` 檔寫一個數字，正在等的測試也會照新的數量。
+- 網頁的流程各開一個無畫面的瀏覽器。整台電腦同時最多開「核心數除以 4」個，至少 4 個，所有工作樹一起算。名額是暫存資料夾裡的鎖檔（`noctq-test-browsers`），滿了就等，等待不算進流程的時限。多人共用的電腦要改數量，就在那個資料夾的 `room` 檔寫一個數字，正在等的測試也會照新的數量。環境變數 `NOCTQ_TEST_BROWSERS` 會蓋過它，只用在自己一個人的電腦，例如 CI。
 - 測試結束、逾時、被中斷或被砍掉時，它開的瀏覽器、node 和服務都會一起結束（`tests/programs.py`）。新的測試要開程式時，請用 `Together().run()` 或 `lab.py` 的 `Service`。流程執行期間，自己開的程式若優先權比測試低，會提到和測試一樣，不然電腦忙時它們會停住很久。
 - 網頁的流程也要能從手機用。先設環境變數 `NOCTQ_PAGE_AWAY=1`，再執行 `python tests/run_all.py test_page`，每個流程就會改走 HTTPS 的 tailnet 網址，中間經過仿照 Tailscale Serve 的代理（`tests/page/serve.mjs`）。發布前做一次，可以找出只在電腦本機有效的地方。
 - 流程偶爾失敗時，設環境變數 `NOCTQ_PAGE_SLOW=4` 再執行，那個分頁的處理器就會慢四倍，不影響電腦上的其他工作。
@@ -141,7 +127,9 @@ python tools/scan_private.py --untracked --commits
 | `--commits` | 也檢查提交的作者、信箱和訊息 |
 | `--require-words` | 沒有個人字詞清單就視為失敗，第一次公開前請使用 |
 
-請在專案根目錄建立 `.private-words.local`，一行寫一個不能公開的字詞，例如姓名、帳號、私人資料夾名稱。Git 會忽略這個檔案。CI 沒有這份清單，所以個人字詞只能在本機攔下。最新提交的 GitHub 帳號名可以出現在檔案裡，例如授權聲明與 repo 網址，因為它本來就是公開的。姓名單獨出現仍會被擋下。
+請在主資料夾的根目錄建立 `.private-words.local`，一行寫一個不能公開的字詞，例如姓名、帳號、私人資料夾名稱。Git 會忽略這個檔案。在其他工作樹掃描時，也會用主資料夾的這一份。CI 沒有這份清單，所以個人字詞只能在本機攔下。最新提交的 GitHub 帳號名可以出現在檔案裡，例如授權聲明與 repo 網址，因為它本來就是公開的。姓名單獨出現仍會被擋下。
+
+用 `--commits` 掃描、沒有命中，而且修改都已經提交時，掃描器會在 Git 的資料夾記下最新的那個提交。AI 代理推送前，hook 會看這個記錄。所以要先提交，再掃描，再推送。
 
 掃描的限制：
 
@@ -259,20 +247,28 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
 | 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
-| 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `other: true` 就重寫。頁面流程是 `says` |
+| 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `live: true` 就改成一行一個 JSON，邊寫邊送。畫面由 `paper.js` 負責。頁面流程是 `says` |
+| 邊寫邊看的補寫 | `noctq_live.py`、`noctq_writing.py`、`noctq_helper.py`、`noctq_basalt.py`、`noctq_ollama.py` | 一次補寫有一個 `Live`，放在 `hears` 這個 `ContextVar` 裡。寫字的執行緒告訴它狀態和每一小段，所以沒有人在聽時，問模型的方式完全一樣。聽的人出錯只記錯誤的種類，不影響補寫。`POST /api/writing` 立刻回答，工作在背後做，同一個 `id` 再送一次還是同一次補寫。`GET /api/writing/{id}` 是一行一個 JSON：`whole` 是到目前為止的全文，`add` 接在後面，`sure` 是已經確定的字數，最後一行是結果。`job:<工作的 id>` 可以聽正在畫的那張，它在等一次補寫時，也會聽到那一次的字。`POST …/stop` 停止，已經寫完的整句會留下來。停止比補寫先到時，工作台會記住那個 `id`，之後到的補寫不會開始。工作帶的 `writing` 還沒到時，最多等 8 秒。`round` 是第幾輪，`why` 是原因，`like` 是前一次和同批的另一張太像，`ran` 是已經過了幾秒。補寫和對話一樣在 `LEASE` 排隊，沒有期限，時限從拿到顯示卡才開始算。ComfyUI 裡的模型一次給全文，所以只有狀態，沒有逐字。測試是 `tests/test_writing.py` |
+| 補寫的每一版 | `noctq_writing.py`、`shared` 表的 `words` | `key` 是一張紙（`sheet`），`place` 是第幾版。已經有的字不修改，也沒有數量上限。某一張在 `texts` 裡是 `null`，輪到時才寫好，就由 `filled` 補進那個空位。空位已經有別的字時，會另外加一版。每張圖的 `version` 一定指向有它那份字的版本。改寫或停止時，沒有寫到的那幾張保留原來的字。工作台先存好，再告訴網頁。`how` 是 `first`、`other`、`hint`、`more`、`hand`、`half` 或 `auto`。`GET /api/words/{sheet}` 讀全部，`POST` 加一版，帶 `id`，所以送兩次還是一版。沒有圖也沒有草稿提到一張紙時，`{"gone": true}` 或垃圾桶的永久刪除會刪掉它的字。送出的工作帶 `texts`（每張一段，`null` 就輪到時才寫），也能帶 `writing: id` 等那一次寫完。那一次沒寫成時，`unwritten` 會寫原因和改用哪一份字。`alike` 記住重寫過仍然很像的是哪幾張，從 0 開始，後面是重寫的次數，畫圖時會變成 `same_note`。網頁的草稿把一次補寫的句子、「不要出現」和要不要換過去存在 `going`，所以重新載入後不會算到別的句子上 |
+| 送出前看「實際送出的字」 | `noctq_writing.py` 的 `/api/sent`、`noctq_reference.py`、`noctq_wide.py` | 組出全文的函式沒有副作用，畫圖和 `/api/sent` 用同一個，所以兩邊一字不差。`nth` 是要看第幾張，從 0 開始。新增會加進提示詞的東西時，請加在那裡 |
+| 每張各有一份字 | `noctq_each.py`、`noctq_board.py` 的 `put_details()`、`plan.js` 的 `request()` 和 `wishes()` | 卡片裡的字從 `paper.js` 的 `his()` 算出哪些是他自己的：原句，加上他手改的那一段。`take().own` 就是這一份，沒有字的那幾張從它寫起。他看過的字放在 `texts`，`null` 的那幾張輪到時才寫。沒有 `sheet` 的舊草稿照舊：`written.from` 是原句，`written.wish` 是算他自己的字。新寫的字會和同一批的其他張比：扣掉原句和畫風之後，相同的詞對達到 0.45 就換種子和方向重寫，最多 2 次。界線是用 85 份真實補寫量的，數字寫在檔頭。測試是 `tests/test_each.py`，替身寫的字要用 `tests/scenes.py` 的 `<scene>`，只差一個數字會被當成同一份 |
+| 句子下面的補寫 | `board_ui/paper.js`（`noctqPaper`）、`paper.css` | 「會送出什麼」只由 `picked()` 和 `take()` 決定，不要另外讀 `written`。`written` 有 `sheet` 時，`at` 是看著的版本，0 是只用原句，`hand` 是正在改、還沒變成一版的字。沒有 `sheet` 的 `written` 是放進輸入框的字，照舊。卡片有 `line`、`some`、`all` 三種大小，寫在 `#desktop` 的 `data-paper`。版本存在 `localStorage` 的 `noctq.words.*`，斷線也能翻。測試是 `tests/paper.test.cjs`，頁面流程是 `paperstates`、`paperbeside`、`paperversions`、`papersets`、`paperplace` 和 `paperaway`，內容在 `tests/page/paper.mjs`。名稱以 `paper` 開頭的流程會多開一個逐字寫的 Basalt 替身，速度由 `pace` 決定 |
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
+| 畫風的公版 | `noctq_style_form.py`、`board_ui/form.js`（`noctqForm`） | `POST /api/style-form` 收 `text`、`lora`、`trained`（LoRA 訓練時的那一句）和 `pictures`，回答 `text`、`apart`（像是畫面內容的字）、`open`（沒提到的項目）、`missing`、`added`、`lost`（不見的字）、`fresh`（多出來的字）和 `same`。它只排字，不存檔。空格、`pic1`、引號裡的字、否定（`denied()`）和數字（`counts()`）由程式比對，少了就再問一次，還是少就寫在 `missing`。`apart` 裡有使用者沒寫過的字時，那一段不送給頁面。網頁不等了，伺服器就停下來並讓出顯示卡。`form.sync()` 掛在 `rebuild()` 裡。每一份文字（共用的，或某個 LoRA 自己的）各有自己的幾個版本。手改過的新版再編排時留成「上一版」。關視窗時由 `form.keep()` 放進草稿，換畫風或存檔後才清掉。測試是 `tests/test_style_form.py`，頁面流程是 `styleform` |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |
-| 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」「兩段一起」的複製與放進輸入框。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
+| 怎麼畫出來的 | `noctq_record.py`、`noctq_why.py`、`board_ui/record.js`、`read.js` | 見下面的[過程紀錄](#過程紀錄) |
+| 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」和之前幾步的複製與放進輸入框。輸入框有字時，用 `noctqDesk.menu()` 問要換掉還是接在後面。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
 | 在 ComfyUI 打開執行中的工作 | `noctq_canvas.py`、`comfy_nodes/` | 送出時附上畫布格式的工作流。ComfyUI 0.49.0 只回傳已完成工作的工作流，所以啟動時多載入一個小模組，補上排隊中與執行中的工作。它不新增節點 |
 | 一起啟動的指令 | `noctq_start_with.py`、`Start-NoctQ.ps1` | `start_with` 的每一句都由 PowerShell 執行。`Start-NoctQ.ps1` 只負責叫起這個程式，不等它。輸出先經過管線才寫進記錄，因為指令啟動的服務會一直握著拿到的檔案。`-With` 和 `-Without` 由 `noctq_setup.with_key()` 只改 JSON 裡的那一段文字 |
 | 重送中斷的工作 | `noctq_comfy.py` | ComfyUI 重啟後找不到原工作時，自動重送一次 |
 | 重啟後接回 | `noctq_board.py` | 工作台重啟時，向 ComfyUI 查詢未完成的工作並接回成品 |
-| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。自動備份只新增檔案，不佔住 `Maintenance` |
-| 查看和刪除備份 | `backup.js`、`noctq_autobackup.py`、`noctq_daily.py` | 展開時才向 `GET /api/backup/files` 要各資料夾的大小和檔數，捲動時分批讀取。`POST /api/backup/delete` 先對照每次備份的清單、加密目錄的位置和本機紀錄。使用者確認後重算一次，相符才刪除。刪日期只移除該次清單和其他日期用不到的檔案。刪檔案不改舊清單，還原會指出並跳過少掉的檔案。刪除與備份、還原共用同一把鎖。 |
-| 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。歷史紀錄、參考圖和畫好的圖不看標記，一律加密，沒有密碼就不放過去。圖片合成約 64 MB 一包，每次只包新的。每次備份另有一份加密的目錄 `index.json`，寫著哪一包有哪些檔名，還原和換電腦時都靠它。`noctq_secret.py` 保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
+| 每日備份 | `noctq_autobackup.py`、`noctq_daily.py` | 前者管設定和時間，後者是另外一個低優先權的程序，做備份和還原。它從標準輸入拿到一件工作，輸入關閉就停下。`noctq_places.py` 找雲端硬碟。備份不佔住 `Maintenance`。做完後照設定的 `old` 清掉舊檔案：`same` 只清重複的，`newest` 只留最新的，`all` 不清。只剩備份裡有的，每一種都留著。接著 `read_again()` 重讀一部分舊檔案，結果記在 `checked.json`。它只提醒，不改也不刪。`damaged()` 列出的檔案 `Broom` 不刪，也不當成完整的一份 |
+| 更新前的歷史紀錄 | `noctq_before.py` | `boot()` 在改資料庫之前呼叫 `keep()`。程式檔的 SHA-256 和上次啟動時不同，就複製一份到資料夾 `backup/before-update`，留 3 份。存不成時照常啟動，原因在 `logs`，也由 `GET /api/backup` 的 `before` 交給網頁 |
+| 查看和刪除備份 | `backup.js`、`noctq_autobackup.py`、`noctq_daily.py` | 展開時才向 `GET /api/backup/files` 要各資料夾的大小和檔數，捲動時分批讀取。`POST /api/backup/delete` 先對照每次備份的清單、加密目錄的位置和本機紀錄。使用者確認後重算一次，相符才刪除。刪日期只移除該次清單和其他日期用不到的檔案。刪檔案不改舊清單，還原會指出並跳過少掉的檔案。送 `all` 是刪掉全部認得的檔案，再加 `again` 就由工作台接著重新備份。刪除與備份、還原共用同一把鎖。 |
+| 私人的備份 | `noctq_private.py`、`noctq_secret.py` | 前者決定哪些畫風、訓練和 LoRA 是私人的，不確定時都算。每個檔案在得到正式名稱之前，都會重讀一次設定。還原時先記下私人的名稱，才把內容放回去。有密碼時，每一種都加密，標記只決定沒有密碼時什麼不放過去。歷史紀錄、參考圖和畫好的圖不看標記，沒有密碼就不放過去。圖片合成約 64 MB 一包，每次只包新的。每次備份另有一份加密的目錄 `index.json`，寫著哪一包有哪些檔名，還原和換電腦時都靠它。`noctq_secret.py` 保存密碼，並用 Windows 的 CNG 寫出 WinZip AES-256 的 `.zip`。格式規定用 SHA-1 和 1000 回合，改了別的程式就打不開 |
 | 游標與手機鍵盤 | `board_ui/board.js` 的 `caret()` | 網頁要把游標放進文字欄位時都用它，不直接呼叫 `focus()`。手機上它不會叫出鍵盤，除非有人正在打字。頁面流程 `keyboard` 檢查每個入口 |
 | 從手機連線 | `noctq_phone.py`、`board_ui/phone.js` | 工作台只聽 `127.0.0.1`，由 `tailscale serve` 把一個 HTTPS 網址轉過來。`phone.origin(req)` 是唯一決定哪個 Host 和 Origin 算數的地方，`guard()`、遮罩和回放封裝都問它。`settle()` 讓 Tailscale 符合開關的狀態，每次都重看一次，所以在別的地方登入或同意之後會自己接著做。只用沒人占用的埠，關掉時只拿掉自己加的那條。測試用 `tests/fake_tailscale.py`，不會執行真的程式。它的輸出照著 Tailscale 1.106 的原始碼寫，新版改了格式就要跟著改 |
 | GPU 租約 | `noctq_lease.py` | 用檔案鎖協調共用顯示卡的環境，先到先用。程序結束時，系統會自動解除鎖定。`Together` 讓同一個程序對同一個模型的幾題共用一次租約：有人在排隊、有一題出錯，或要換模型時，就不再讓新的一題加入，等手上的都答完才放手 |
@@ -317,6 +313,31 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 - `tests/test_steps.py` 在每次送出前先問 `/api/steps`，再比對假的 ComfyUI、Ollama、Basalt 真的載入了什麼。改了保留或卸載的規則，這個測試要一起過。
 - 別的地方要畫同一張清單，呼叫 `taskSteps.show(節點, 工作)`。它自己會更新，並回傳每一列。`taskSteps.present(列)` 給只放得下一步的地方，`taskSteps.remains(列)` 是還要幾秒，不知道時是 `null`。
 - 樣式不能寫在 HTML 裡，所以長度放在 `data-v`，由 `dress()` 套上。用 `listHTML()` 自己組畫面時，要經過 `put()`。
+
+## 過程紀錄
+
+一張圖從打字到畫好的每一步，記在資料夾的 `how-drawn.sqlite3`，由 `noctq_record.py` 寫入，和歷史分開。
+
+| 部分 | 做法 |
+| --- | --- |
+| 在哪裡記 | 三個每段字都會經過的地方：`noctq_helper.ask()` 和 `ask_during_job()`（每次問模型）、`noctq_comfy.execute()`（送給 ComfyUI 的整張圖，用 `noctq_why.told()` 讀出）、`noctq_board.details_for()`（哪幾次問答合成一段字） |
+| 屬於哪張圖 | 兩個 context variable：正在做哪一張、正在寫哪一段。都沒設定時什麼都不記，所以訓練、影片和翻譯不受影響 |
+| 先寫好的字 | 寫好的字先留在記憶體，最多 400 段，用「寫好的字加上原句」的 SHA-256 當鑰匙。工作開始時用送來的字找回那一段，照意見改寫過的也會找回更早那一次。沒送出的不會寫進檔案 |
+| 替排隊的圖先寫的字 | 用 `hold()` 寫進檔案，工作編號前面加 `HELD` 記號，重開之後還在。整批的字用 `hand_over()` 跟著下一張走，工作離開隊伍時用 `let_go()` 放掉 |
+| 問題的內容 | `q.really()` 在最後送出的地方更新指示和思考程度，所以記下的和模型收到的一樣 |
+| 決定和原因 | `noctq_why.choices()` 從這件工作的 `options` 和送出的圖推出來。加新的選項時，在這裡加一句 |
+| 工作台改了什麼 | `compared()` 把模型的回答和最後的字逐句比對，所以知道拿掉和加上哪些字，不知道是哪條規則做的。整份被換掉的回答不算 |
+| 漏掉的有沒有寫 | `stands()` 只看整個詞有沒有出現在同一句裡，不懂意思。頁面寫「有／沒有找到同樣的字」，診斷把它和工作台記下的事實分開，請模型自己讀 |
+| 不拖慢畫圖 | 工作只把一個小物件放進佇列，由一條背景執行緒寫檔。工作佔著工作台時，刪除用不等待的 `forget_soon()`。記不成時只寫一行日誌，不含內容 |
+| 共用 | 相同的字只存一次。同一批的圖指向同一段補寫 |
+| 刪除 | `purge()` 之後呼叫 `forget()`，檔案開著 `secure_delete`，並清空 WAL。清不掉時回覆 `record_left`，下次啟動時 `tidy()` 會再清 |
+| 不進備份 | `noctq_daily.gather()` 只拿它認得的檔案。`tests/test_record.py` 的 `Backup` 會證明記號不在任何一份裡。**不要把這些表搬進 `board-history.sqlite3`，那個檔案會整份備份** |
+| 讀不到 | 檔案被別的程式佔著時丟出 `Unread`，路由回答 503，和「沒有紀錄」分開。頁面會給「再讀一次」 |
+| 路由 | `GET /api/jobs/{id}/record` 是全部步驟。指示只給名稱和長度，內容要另外用 `/record/text/{n}` 拿。`POST /api/records` 是給診斷用的短版。`shared` 是另外幾張圖用同一段字 |
+| 頁面 | `record.js` 的純函式把步驟變成一列一列，測試是 `tests/record.test.cjs`。閱讀頁打開時才去拿，`/api/jobs` 的清單沒有多任何欄位 |
+| 診斷 | 對話會整段存進歷史，歷史會備份，所以題目裡只放記號 `ORIGIN_MARK` 和圖的編號（`turn.record`）。`talkRoom.compose()` 送出前才用 `noctqRecord.wordsOf()` 換成內容。同名的指示只附一份全文，其他的只附不同的那幾行，見 `rulesText()` |
+
+測試紀錄時用自己寫的指示。真的補寫規則只比對長度和雜湊，不要印出來，截圖時也不要展開。
 
 ## 對話能讀多少
 

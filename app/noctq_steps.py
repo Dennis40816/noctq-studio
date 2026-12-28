@@ -327,8 +327,8 @@ def _text(helper, think=None, context=8192):
 
 def early(opts, edit):
     """Whether a large model may write the words of this job before its turn, together with those of another one. An edit whose picture is still to be drawn has nothing to look at yet,
-    and a new picture that is drawn from others waits for its turn. See write_waiting() on the board."""
-    return bool(opts.get('expand')) and (edit or not noctq_beside.of(opts)) and not any(opts.get(k) for k in ('needs', 'after', 'style_ref', 'missed', 'style_only'))
+    and a new picture that is drawn from others waits for its turn. One that was sent while its words were being written gets those. See write_waiting() on the board."""
+    return bool(opts.get('expand')) and (edit or not noctq_beside.of(opts)) and not any(opts.get(k) for k in ('needs', 'after', 'style_ref', 'missed', 'style_only', 'writing'))
 
 
 def task_of(opts, edit, count=1, ready=False, draw=None, texts=1):

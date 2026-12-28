@@ -152,6 +152,22 @@ def shown(a):
         clear_staged(staged)
 
 
+def sent_edit(prompt, a, pictures, details=''):
+    """The words of an edit for the image model. a: the arguments of edit(). Nothing else happens in here, so the page can show them before anything is drawn."""
+    prompt = compose(prompt, a.get('style'), editing=True, details=details, part=bool(a.get('part')), kept=bool(a.get('kept')))
+    if a.get('extend'):
+        prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
+    if a.get('cutout'):
+        prompt = CUTOUT.format('the main subject' if a.get('keep') else prompt)
+    return with_numbers(prompt, pictures)
+
+
+def sent_like(prompt, style, like, alpha, pictures):
+    """The same for a new picture that is drawn from others. like: the numbers of those that only say how it is drawn."""
+    text = compose_like(prompt, style, like) if like else compose(prompt, style, editing=False)
+    return with_numbers(TRANSPARENT.format(text) if alpha else text, pictures)
+
+
 def edit(a, rewrite=None, staged=None):
     """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
 
@@ -191,12 +207,7 @@ def edit(a, rewrite=None, staged=None):
                 prompt = rewrite(prompt, uploads)
             elif rewrite:  # A style and no words: the writer says what the things in the picture become.
                 details = rewrite('', uploads)
-            prompt = compose(prompt, a.get('style'), editing=True, details=details, part=bool(a.get('part')), kept=bool(a.get('kept')))
-            if extend:
-                prompt = extension.ONLY if a.get('keep') else prompt + '\n' + extension.ALSO
-            if cutout:
-                prompt = CUTOUT.format('the main subject' if a.get('keep') else prompt)
-            prompt = with_numbers(prompt, len(pictures))
+            prompt = sent_edit(prompt, a, len(pictures), details)
             graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
             if pose:
                 posed(graph, base=uploads[0], **pose)
@@ -244,8 +255,7 @@ def draw_like(names, prompt, style, preset, aspect, seed, turbo=False, rewrite=N
         with image_slot(api, uses=noctq_names.drawing(style)) as (held, baseline):
             uploads = [upload(packed(picture), staged, slot(n)) for n, picture in enumerate(pictures, 1)]
             prompt = rewrite(prompt) if rewrite and prompt.strip() else prompt
-            text = compose_like(prompt, style, like) if like else compose(prompt, style, editing=False)
-            text = with_numbers(TRANSPARENT.format(text) if alpha else text, len(pictures))
+            text = sent_like(prompt, style, like, alpha, len(pictures))
             # The words alone draw the first steps only when no picture has a thing to show. A person or a dress that joins later would be too late.
             lead = (scene(prompt, style) if style else prompt, sizes.lead_steps(sampling['steps'])) if len(like) == len(pictures) else None
             graph = edit_graph(text, uploads=uploads, encoded=encoded, side=side, seed=seed, prefix='NoctQ_Wide_' + uid, canvas=render,

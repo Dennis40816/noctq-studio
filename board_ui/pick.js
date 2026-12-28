@@ -53,7 +53,7 @@ const noctqPick=(()=>{
  function way(steps){
   up.disabled=!here||!here.path;
   trail.replaceChildren(...[{name:'這台電腦',path:null},...steps].map(({name,path},i,all)=>{
-   const b=button('',()=>void go(path));b.append(nameEnds(make('span'),name));b.title=path??name;if(i===all.length-1)b.setAttribute('aria-current','location');return b;
+   const b=button('',()=>void go(path));b.append(nameEnds(make('span'),name));b.title=name;if(i===all.length-1)b.setAttribute('aria-current','location');return b;
   }));
   end();wide.disconnect();wide.observe(trail);wide.observe(trail.lastElementChild);
  }

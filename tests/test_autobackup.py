@@ -122,6 +122,29 @@ class AutoBackup(unittest.TestCase):
             self.use()
         self.assertEqual((self.names(), auto.view()['waiting']), ([], 1))
 
+    def test_what_to_do_with_old_files(self):
+        self.assertEqual(auto.view()['old'], 'same', 'also for whoever has a backup already')
+        for choice in ('newest', 'all', 'same'):
+            auto.remember(**auto.new_settings({'old': choice}))
+            self.assertEqual((auto.view()['old'], auto.state()['wanted']), (choice, None), 'the next backup does it, and none begins because of that')
+        for wrong in ('', 'none', None, 1, ['all']):
+            with self.assertRaises(ValueError):
+                auto.new_settings({'old': wrong})
+        self.assertNotIn('old', auto.new_settings({'at': '05:00'}))
+
+    def test_with_a_password_the_waiting_copy_is_dropped(self):
+        auto.remember(folder=str(self.there))
+        with mock.patch.multiple(auto.daily, STYLES=self.root / 'styles', HOME=auto.HOME):
+            for how in ({'lock': 'a'}, {'lock': None}):  # A password that Windows cannot read any more, and one from before there were locks.
+                auto.remember(wanted=None, **how)
+                with mock.patch.object(auto.secret, 'revealed', return_value='' if how['lock'] else 'kept'):
+                    self.use()
+                    self.assertEqual((self.names(), auto.waiting(), auto.state()['wanted'], auto.view()['last']), ([], [], ['styles', 'loras'], None))
+            auto.remember(wanted=['pictures'], daily=True, skip=['loras', 'videos'])
+            with mock.patch.object(auto.secret, 'revealed', return_value='kept'):
+                self.use()
+            self.assertEqual(auto.state()['wanted'], ['styles', 'training', 'history', 'pictures', 'settings', 'results'])
+
     def test_without_a_folder_nothing_is_copied(self):
         self.assertEqual((auto.view()['folder'], auto.view()['waiting']), ('', 0))
         auto.deliver()
@@ -170,6 +193,45 @@ class AutoBackup(unittest.TestCase):
         self.assertEqual(auto.due({**auto.state(), 'wanted': ['videos']}, time.time()), ['videos'])
         with mock.patch.object(auto.secret, 'revealed', return_value='kept'):
             self.assertFalse(auto.view()['bareVideos'])
+
+    def test_a_backup_that_nobody_makes_is_told(self):
+        day, now = 86400, time.time()
+
+        def word(**more):
+            return auto.switched_off({'folder': str(self.there), 'daily': False, 'since': now - 10 * day, 'done': None, **more}, now)
+        self.assertIn('也還沒有備份過', word()['text'])
+        self.assertIn('也還沒有備份過', word(since=0)['text'], 'the folder came from the settings file')
+        self.assertIsNone(word(since=now - day), 'the choice is new')
+        self.assertIsNone(word(done={'moment': now - day, 'time': 'a'}), 'made by hand yesterday')
+        self.assertIsNone(word(folder=''))
+        self.assertIsNone(word(daily=True), 'the page tells that already')
+        late = word(done={'moment': now - 5 * day, 'time': 'a'})
+        self.assertIn('每天自動備份沒有打開，已經 5 天沒有備份。', late['text'])
+        self.assertNotEqual(late['id'], word(done={'moment': now - 4 * day, 'time': 'b'})['id'], 'it is told once for every backup that was the last')
+
+    def test_damaged_files_are_told(self):
+        self.assertIn('有 2 個檔案壞了', auto.damage({'done': {'damaged': 2}})['text'])
+        for done in (None, {}, {'damaged': 0}):
+            self.assertIsNone(auto.damage({'done': done}))
+
+    def test_which_word_comes_first(self):
+        now, day = time.time(), 86400
+        done = {'moment': now, 'time': 'a', 'damaged': 2, 'hurt': 'x'}
+
+        def word(**more):
+            said = auto.warning({**auto.DEFAULTS, 'folder': str(self.there), 'daily': True, 'since': now - 10 * day, 'done': done, **more}, now)
+            return said and said['id'].partition(' ')[0]
+        self.assertEqual(word(), 'damaged', 'before the advice to set a password')
+        self.assertEqual(word(failed={'count': 3, 'text': ''}), 'failed')
+        self.assertEqual(word(done={**done, 'moment': now - 5 * day}), 'failed')
+        self.assertEqual(word(done={**done, 'exposed': 1}), 'exposed')
+        self.assertEqual((word(daily=False), word(daily=False, done={**done, 'moment': now - 5 * day})), ('damaged', 'off'))
+        self.assertIsNone(word(daily=False, done={**done, 'damaged': 0}))
+
+    def test_a_history_that_was_not_copied_is_told_beside_the_backups(self):
+        self.assertIsNone(auto.view()['before'])
+        with mock.patch.multiple(auto.before, problem='磁碟空間不夠', which='abc'):
+            self.assertIn('磁碟空間不夠', auto.view()['before']['text'])
 
 
 if __name__ == '__main__':
