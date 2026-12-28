@@ -152,6 +152,7 @@ button.cell{cursor:pointer}
 #canvasRedraw{flex:none;min-height:40px}
 
 /* ---- the wall: the newest picture is large, and the others fill the rows beside and below it. wall.js says where. */
+.wall#desktop{--top:calc(var(--isle-top) + var(--tool-size) + var(--s2))} /* On a computer the way home is higher than the island, and the pictures begin below it. */
 .wall#desktop{--caption:68px;--actions:calc(2*(var(--tool-size) + var(--s2)));--big-w:60%;--big-h:480px;grid-template-columns:var(--gutter) var(--big-w) minmax(0,1fr) var(--gutter);grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
 .wall #canvasSurface{grid-area:1/2}
 .wall>#about{grid-area:2/2;padding:var(--s2) calc(var(--actions) + var(--s2)) 0 0;height:var(--caption);overflow:hidden}
