@@ -1312,8 +1312,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
  #trainShots{display:flex;flex-wrap:wrap} /* A small page needs its height for the pictures: what stands above them scrolls away, and only the slider stays. */
  #trainShots>#trainGrid,#trainCutRow>#trainSlide{flex:0 0 100%}
  /* How many there are and the switch share one line, so the first picture is seen whole on the smallest phone too. */
- #trainCutRow>.train-tally{flex:1 1 0;flex-wrap:nowrap;min-width:120px}
- #trainCutRow>.train-cut{flex:0 1 auto}
+ #trainCutRow>.train-tally{flex:99 1 0;flex-wrap:nowrap;min-width:120px}
+ #trainCutRow>.train-cut{flex:1 1 auto} /* On a line of its own it is as wide as the line. */
  #trainPick>span{position:absolute;clip-path:inset(50%)}
  #trainPick{min-width:var(--control);justify-content:center}
  .train-tools .button{padding-inline:var(--s2)}
@@ -1609,7 +1609,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
 }
 @media(max-width:560px),(max-width:960px) and (max-height:500px){#trainCutRow>.train-cut label>span{position:absolute;clip-path:inset(50%)}}
 /* A turned phone: all of it is one line. */
-@media(max-width:960px) and (max-height:500px){#trainPc>span{position:absolute;clip-path:inset(50%)}#trainPc{min-width:var(--control);justify-content:center}}
+@media(max-width:960px) and (max-height:500px){#trainCutRow>.train-tally{min-width:88px}#trainPc>span{position:absolute;clip-path:inset(50%)}#trainPc{min-width:var(--control);justify-content:center}}
 @media(max-width:340px){#drawDialog #drawApply{padding-inline:var(--s1)}#stage{grid-template-rows:minmax(88px,1fr)}.attach-tools{gap:var(--s2)}.attach-tools :is(.pop>summary,.switch>button,.switch>label){padding-inline:var(--s1);font-size:13px}}
 /* Leave enough of the conversation for a finger to scroll the last reply. */
 @media(max-width:960px) and (max-height:420px){
