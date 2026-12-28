@@ -59,7 +59,10 @@ const noctqPlan=(()=>{
  // What stands in 「」 is written into the picture.
  const letters=text=>[...text.matchAll(/「([^「」\n]{1,40})」/g)].map(m=>m[1]);
  // Words that were written, and changed by hand after that. put: what the person wrote there, in his own clauses. gone: something is not there any more, or stands there in other words.
- const clausesOf=text=>text.split(/[，。,；;！!？?\n]+|\.(?=\s|$)/).map(x=>x.trim()).filter(Boolean);
+ // A point ends a clause, but not before a number: No. 7.
+ const clausesOf=text=>text.split(/[，。,；;！!？?\n]+|\.(?!\s*\d)(?=\s|$)/).map(x=>x.trim()).filter(Boolean);
+ // His clauses in one line again. Where he had a point between two of them it stays one, for it may belong to a name: Mr. Li.
+ const joined=(all,text,by)=>all.map((x,i)=>(i?text.includes(all[i-1]+'. '+x)?'. ':by:'')+x).join('');
  function changes(was,now){
   const a=clausesOf(was),b=clausesOf(now),same=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0)),put=[];let gone=false;
   for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)same[i][j]=a[i]===b[j]?1+same[i+1][j+1]:Math.max(same[i+1][j],same[i][j+1]);
@@ -73,11 +76,11 @@ const noctqPlan=(()=>{
  // So nobody can tell whether a clause that he changed or took out is said in the sentence too, and then the two would contradict each other: 白天的海邊, and 深夜只有月光.
  function request(from,was,now){
   const {put,gone}=changes(was,now);if(!from||gone)return now;if(!put.length)return from;
-  const chinese=/[\u3400-\u9fff]/.test(from+put[0]);return from.replace(/[\s。．.，,；;]+$/,'')+(chinese?'。':'. ')+put.join(chinese?'，':', ')+(chinese?'。':'.');
+  const chinese=/[\u3400-\u9fff]/.test(from+put[0]);return from.replace(/[\s。．.，,；;]+$/,'')+(chinese?'。':'. ')+joined(put,now,chinese?'，':', ')+(chinese?'。':'.');
  }
  // The same for the words of a look. There is no sentence, so only his own clauses go along. before: those from before the last writing. They count as long as they stand there.
  function wishes(before,was,now){
-  const {put}=changes(was,now),here=clausesOf(now);return [...clausesOf(before??'').filter(x=>here.includes(x)&&!put.includes(x)),...put].join('，');
+  const {put}=changes(was,now),here=clausesOf(now);return joined([...clausesOf(before??'').filter(x=>here.includes(x)&&!put.includes(x)),...put],now,'，');
  }
  // END PURE
 
