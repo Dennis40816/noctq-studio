@@ -4,7 +4,8 @@ import path from 'node:path';
 import {sleep} from './driver.mjs';
 
 // The last tasks in the island: the list, one of them, and the way between them, on a phone and on a computer.
-export async function recent({p, control, shown, text, isle, send, tidy, phones, fingersOf}) {
+export async function recent({p, control, shown, text, isle: page, send, tidy, phones, fingersOf}) {
+  const isle = {...page, open: async () => { await page.open(); await page.list(); }};
   const hand = fingersOf(p), sheet = shown('#isleSheet'), rows = `[...document.querySelectorAll('#isleTasks .i-task')]`, past = `document.querySelector('#isle').hasAttribute('data-past')`;
   const at = async ([w, h, letters = '']) => { await p.run(`document.documentElement.style.setProperty('text-size-adjust','${letters}')`); if (w > 900) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h); await sleep(150); };
   const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await p.run('hideToast()'); await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `recent-${name}.png`)); } };
@@ -34,6 +35,11 @@ export async function recent({p, control, shown, text, isle, send, tidy, phones,
   // ---- nothing runs
   await at([390, 844]); assert.equal(await p.run(isle.rest), true); await sleep(1200);
   assert.deepEqual(await p.run(`[wanted.filter(u=>/videos|folder=all/.test(u)),document.querySelectorAll('#isleTasks *').length]`), [[], 0], 'closed it asks for nothing and draws nothing');
+  // It opens folded. A press on its line unfolds it, and one more folds it again.
+  await page.open(); await sleep(400);
+  assert.deepEqual(await p.run(`[isleUnfold.ariaExpanded,isleList.checkVisibility(),document.querySelectorAll('#isleTasks *').length,wanted.filter(u=>/videos|folder=all/.test(u))]`), ['false', false, 0, []], 'folded it draws nothing and asks for nothing');
+  await everywhere('folded'); await isle.list(); await p.until(`${rows}.length>20`); assert.equal(await p.run('isleUnfold.ariaExpanded'), 'true');
+  await p.run('isleUnfold.scrollIntoView()'); await p.click('#isleUnfold'); await p.until(`!isleList.checkVisibility()&&isleUnfold.ariaExpanded==='false'&&${sheet}`, 'folded again'); await isle.shut();
   await isle.open(); await p.until(`${rows}.length>20`); await p.until(`!!${row('紙船慢慢漂走')}`, 'the videos');
   const first = await p.run(`${rows}.slice(0,8).map(b=>[b.querySelector('.i-title').textContent,b.querySelectorAll('img').length,b.querySelector('small').textContent])`);
   assert.deepEqual(first.map(r => r.slice(0, 2)), [['六艘紙船', 4], ['紙船慢慢漂走', 0], ['會停下來的一張', 0], ['「厚塗」', 0], ['山上的小屋', 0], ['「水墨」', 0], ['一條很長的老街，雨剛停，石板路上映著兩旁的燈籠和招牌', 1], ['一條很長的老街，雨剛停，石板路上映著兩旁的燈籠和招牌', 1]], 'a set is one task, the newest first');
@@ -49,10 +55,12 @@ export async function recent({p, control, shown, text, isle, send, tidy, phones,
   for (let n = 0; n < 40 && !await p.run(`document.querySelector('#isleEnd').hidden`); n++) { await p.run(`document.querySelector('#isleScroll').scrollTop=1e6`); await sleep(200); }
   assert.deepEqual(await p.run(`[${rows}.length,!!${row('很久以前')},document.querySelector('#isleEnd').hidden]`), [1 + 1 + 1 + 130 + 2 + 2, true, true], 'all of them, to the very first'); assert.equal(await p.run('data.jobs.length'), loaded, 'the rest of the page knows nothing of it');
   // ---- one of the old ones, and back to the same place
-  await p.run(`document.querySelector('#isleScroll').scrollTop=4200`); await sleep(100); const [top, id] = await p.run(`(s=>[s.scrollTop,document.elementFromPoint(195,500).closest('.i-task').dataset.id])(document.querySelector('#isleScroll'))`);
-  await hand.press([195, 500]); await p.until(`${past}&&data.jobs.some(j=>j.id==='${id}')`, 'an old one is shown'); assert.equal(await p.run(text('#isleBig')), '畫好了'); await p.until(`document.querySelector('.i-now')?.naturalWidth>0`, 'with its picture');
+  await p.run(`document.querySelector('#isleScroll').scrollTop=4200`); await sleep(100);
+  // The press goes to the middle of the first task under this line. A day's name may stand on the line itself.
+  const [top, id, y] = await p.run(`(s=>{const b=[...document.querySelectorAll('#isleTasks .i-task')].find(e=>e.getBoundingClientRect().top>440),r=b.getBoundingClientRect();return [s.scrollTop,b.dataset.id,Math.round(r.top+r.height/2)];})(document.querySelector('#isleScroll'))`);
+  await hand.press([195, y]); await p.until(`${past}&&data.jobs.some(j=>j.id==='${id}')`, 'an old one is shown'); assert.equal(await p.run(text('#isleBig')), '畫好了'); await p.until(`document.querySelector('.i-now')?.naturalWidth>0`, 'with its picture');
   await p.click('#isleFoot [data-act=show]'); await p.until(`imagePreview.open&&previewJob.id==='${id}'`, 'the large picture');
-  const beside = await p.run(`[previewBeside(-1)?.id,previewBeside(1)?.id]`), next = n => (parseInt(id, 16) + n).toString(16).padStart(32, '0'); assert.deepEqual(beside, [next(1), next(-1)], 'beside it are the task after it and the one before'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&${past}`, 'and back to the task');
+  const beside = await p.run(`[previewBeside(-1)?.id,previewBeside(1)?.id]`), next = n => (parseInt(id, 16) + n).toString(16).padStart(32, '0'); assert.deepEqual(beside, [next(-1), next(1)], 'at its left the task before it, and at its right the one after it'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&${past}`, 'and back to the task');
   await back(); assert.ok(Math.abs(await p.run(`document.querySelector('#isleScroll').scrollTop`) - top) < 2, 'at the place where he was');
   await isle.shut(); assert.equal(await p.run(`document.querySelectorAll('#isleTasks *').length`), 0, 'nothing of it stays');
   // ---- a set
@@ -68,10 +76,11 @@ export async function recent({p, control, shown, text, isle, send, tidy, phones,
   await hand.push([120, 500], [300, 505]); await p.until(`${now}==='紙船慢慢漂走'`, 'to the right: the one before in time'); await hand.push([120, 500], [300, 505]); await p.until(`${now}==='會停下來的一張'`); await look('stopped'); await fine('stopped');
   await hand.push([300, 500], [120, 505]); await p.until(`${now}==='紙船慢慢漂走'`, 'to the left: the later one'); await everywhere('film');
   // On a computer the caret is in the box from the start. The keys turn the tasks all the same, and the caret comes back.
-  await at([1440, 900]); await p.key('Escape', 27); await isle.shut(); await p.run('prompt.focus()'); await isle.open(); assert.equal(await p.run('document.activeElement===prompt'), true); await pick('紙船慢慢漂走'); await p.key('ArrowRight', 39); await p.until(`${now}==='會停下來的一張'`, 'the right key');
+  await at([1440, 900]); await p.key('Escape', 27); await isle.shut(); await p.run('prompt.focus()'); await isle.open(); assert.equal(await p.run('document.activeElement===prompt'), true); await pick('紙船慢慢漂走'); await p.key('ArrowLeft', 37); await p.until(`${now}==='會停下來的一張'`, 'the left key brings the earlier one');
   for (const width of [600, 820, 900, 1000, 1440]) { await p.touch(false); await p.size(width, 900); await sleep(250); assert.deepEqual(await p.run(`[...document.querySelectorAll('.i-side')].map(b=>b.getBoundingClientRect()).filter(r=>r.width<48||r.left<0||r.right>innerWidth||(s=>r.right>s.left&&r.left<s.right)(document.querySelector('#isleSheet').getBoundingClientRect())).length`), 0, 'the arrows at ' + width); }
+  assert.deepEqual(await p.run(`(s=>[isleEarlier,isleLater].map(b=>b.getBoundingClientRect().left<s.left?'left':'right'))(document.querySelector('#isleSheet').getBoundingClientRect())`), ['left', 'right'], 'the earlier one is at the left, as in the large view');
   await p.click('#isleEarlier'); await p.until(`${now}==='訓練「厚塗」'`, 'the arrow at the side'); await look('training');
-  assert.match(await p.run(text('#isleSub')), /同一個地方中斷了 3 次，所以停下來。$/, 'why the training did not end well'); await p.click('#isleFoot [data-act=training]'); await p.until(`document.querySelector('#trainDialog').open`); await p.key('Escape', 27); await p.until(`!document.querySelector('#trainDialog').open`); assert.equal(await p.run(`${sheet}&&${now}`), '訓練「厚塗」', 'its window leads back to the task'); p.problems.splice(0, p.problems.length, ...p.problems.filter(t => !/api\/training\//.test(t))); await p.key('ArrowRight', 39); await p.until(`${now}==='山上的小屋'`); await p.key('ArrowLeft', 37); await p.until(`${now}==='訓練「厚塗」'`); await p.key('ArrowRight', 39); await p.until(`${now}==='山上的小屋'`);
+  assert.match(await p.run(text('#isleSub')), /同一個地方中斷了 3 次，所以停下來。$/, 'why the training did not end well'); await p.click('#isleFoot [data-act=training]'); await p.until(`document.querySelector('#trainDialog').open`); await p.key('Escape', 27); await p.until(`!document.querySelector('#trainDialog').open`); assert.equal(await p.run(`${sheet}&&${now}`), '訓練「厚塗」', 'its window leads back to the task'); p.problems.splice(0, p.problems.length, ...p.problems.filter(t => !/api\/training\//.test(t))); await p.key('ArrowLeft', 37); await p.until(`${now}==='山上的小屋'`); await p.key('ArrowRight', 39); await p.until(`${now}==='訓練「厚塗」'`); await p.key('ArrowLeft', 37); await p.until(`${now}==='山上的小屋'`);
   // ---- one that failed says why, in plain words, and can be tried again
   assert.match(await p.run(text('#isleSub')), /顯存不足，請先關閉其他程式。$/); assert.doesNotMatch(await p.run(text('#isleSub')), /KSampler/); assert.deepEqual(await p.run(`[...document.querySelectorAll('#isleFoot button')].map(b=>b.textContent||b.title)`), ['再試一次', '帶回設定']);
   await p.click('#isleWhat [data-act=info]'); await p.until(`document.querySelector('#info').open`); assert.equal(await p.run(text('#infoFailure')), '顯存不足，請先關閉其他程式。'); await p.key('Escape', 27); await p.until(`!document.querySelector('dialog[open]')&&${past}`, 'one step leads back from all of the settings');
@@ -101,4 +110,6 @@ export async function recent({p, control, shown, text, isle, send, tidy, phones,
   await sleep(200); const head = await hand.box('#isleBig'); await hand.push([head[0], head[1]], [head[0], head[1] + 260]); await p.until(`!(${sheet})`, 'a pull closes it'); await p.until(`document.querySelector('#isle').dataset.form==='pill'`);
   assert.equal(await p.run(`document.querySelector('#isleSheet').style.translate`), ''); await p.send('Page.reload'); await p.until(`document.readyState==='complete'&&typeof data!=='undefined'&&data.jobs.length>5`); await sleep(300); await isle.open(); await p.until(`${rows}.length>5&&!!${row('六艘紙船')}`, 'after a reload');
   await isle.shut();
+  // The training window asks for a training that this fake workbench does not have. Its answer can come after the window is shut.
+  p.problems.splice(0, p.problems.length, ...p.problems.filter(t => !/api\/training\//.test(t)));
 }

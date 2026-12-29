@@ -41,6 +41,69 @@ def moving_pictures(folder):
         c.execute('UPDATE jobs SET options=? WHERE id=?', (json.dumps({'redraw_of': first}), second))
 
 
+def a_group(folder, number, rows):
+    """One group as somebody made it, the oldest first. Each row: words, the picture, and as base the row that it was made from, or a picture. Returns the ids."""
+    out, bases = folder / 'comfy/output', folder / 'data/references'
+    out.mkdir(parents=True, exist_ok=True)
+    bases.mkdir(parents=True, exist_ok=True)
+    ids, made = [f'{number * 4096 + n:032x}' for n in range(1, len(rows) + 1)], []
+    for n, row in enumerate(rows):
+        jid, options, base, result = ids[n], {'typed': row['words'], **row.get('options', {})}, row.get('base'), None
+        if base is not None:
+            if isinstance(base, int):
+                options['previous'], base = ids[base], rows[base]['image']
+            base.save(bases / f'board-{jid}.png')
+        if row.get('image'):
+            file = out / f'NoctQ_Wide_{jid}_00001_.png'
+            row['image'].save(file)
+            steps = row.get('steps', 8)
+            result = json.dumps({'image_path': str(file), 'size': row['image'].size, 'seed': n, 'steps': steps, 'turbo': steps == 8})
+        made.append({'id': jid, 'created': f"2026-01-{row.get('day', 2):02}T{number:02}:{n // 60:02}:{n % 60:02}+00:00", 'prompt': row['words'], 'reference': f'board-{jid}.png' if base is not None else None,
+                     'options': json.dumps(options, ensure_ascii=False), 'status': 'done' if result else 'failed', 'stage': '', 'result': result, 'error': row.get('error'), 'family': ids[0],
+                     'starred': int(bool(row.get('star'))), 'batch': row.get('batch'), 'nth': row.get('nth'), 'archived_at': '2026-01-03T00:00:00+00:00' if row.get('gone') else None})
+    with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
+        c.executemany(f"INSERT INTO jobs({','.join(made[0])}) VALUES ({','.join('?' * len(made[0]))})", [tuple(row.values()) for row in made])
+    return ids
+
+
+def histories(folder, note):
+    """A chain with a branch, pictures of one sentence, sixty with three favourites, a hundred and fifty, upright ones, and one that began with a photo."""
+    def scene(*boxes, size=(640, 480)):
+        image = picture(size)
+        pen = ImageDraw.Draw(image)
+        for *box, colour in boxes:
+            pen.rectangle(box, fill=colour)
+        return image
+    red, green, moon = (96, 96, 192, 192, (220, 30, 30)), (96, 96, 192, 192, (30, 200, 60)), (480, 48, 560, 128, (250, 250, 250))
+    chain = a_group(folder, 1, [
+        {'words': '湖邊的一艘紙船', 'image': scene(), 'steps': 25},
+        {'words': '左邊放一個紅色方塊', 'image': scene(red), 'base': 0, 'steps': 25},
+        {'words': '方塊換成綠色', 'image': scene(green), 'base': 1, 'options': {'negative': '人物'}},
+        {'words': '船身再乾淨一點', 'image': scene(green), 'base': 2, 'options': {'negative': '人物'}},
+        {'words': '丟掉的那一張', 'image': scene(red, (300, 300, 380, 380, (20, 20, 20))), 'base': 1, 'steps': 25, 'gone': True},
+        {'words': '天上放一個白色的月亮', 'image': scene(red, moon), 'base': 1, 'steps': 25},
+        {'words': '換成夜晚', 'base': 5, 'error': '顯示卡記憶體不夠，請把尺寸調小一點再試。'},
+        {'words': '黑色方塊拿掉', 'image': scene(red), 'base': 4, 'steps': 25}])
+    four = a_group(folder, 2, [{'words': '雨後的街角', 'image': scene((60 + 120 * n, 200, 160 + 120 * n, 300, (200, 60 * n, 40))), 'batch': 'f' * 32, 'nth': n, 'options': {'apart': said}}
+                               for n, said in enumerate((['照原句'], ['遠景', '黃昏'], ['近景', '陰天'], ['低角度', '入夜']))])
+    small = [scene((20 + n, 40, 90 + n, 110, (230, 180, 40)), size=(320, 240)) for n in range(150)]
+    many = a_group(folder, 3, [{'words': f'往右一點，第 {n + 1} 次', 'image': small[n], 'base': n - 1 if n else None, 'star': n in (12, 30, 44), 'day': 4 if n < 30 else 5} for n in range(60)])
+    more = a_group(folder, 4, [{'words': f'再往右，第 {n + 1} 次', 'image': small[n], 'base': n - 1 if n else None, 'day': 6} for n in range(150)])
+    # Five of one sentence from before the writer was sent to different places, so they differ only by the seed.
+    same = a_group(folder, 5, [{'words': '雨後的小巷，一隻貓坐在門口', 'image': scene((40 + 60 * n, 300, 140 + 60 * n, 420, (60, 40 * n, 160)), size=(480, 640))} for n in range(5)])
+    plain = scene(size=(480, 640))
+    r, g, b = plain.split()
+    colder = Image.merge('RGB', (r.point(lambda v: max(0, v - 14)), g.point(lambda v: max(0, v - 14)), b.point(lambda v: min(255, v + 14))))
+    hat = colder.copy()
+    ImageDraw.Draw(hat).rectangle((180, 60, 300, 150), fill=(220, 30, 30))
+    other = scene(*((x, y, x + 60, y + 60, ((x * 7 + y) % 256, (y * 3) % 256, (x + y * 5) % 256)) for x in range(0, 480, 60) for y in range(0, 640, 60)), size=(480, 640))
+    tall = a_group(folder, 6, [
+        {'words': '門口的一位老人', 'image': plain}, {'words': '整張調冷一點', 'image': colder, 'base': 0}, {'words': '戴一頂紅帽子', 'image': hat, 'base': 1},
+        *({'words': '換成雪景', 'image': other, 'base': 2, 'batch': 'e' * 32, 'nth': n} for n in range(3)), {'words': '重新畫過', 'image': plain, 'base': 5}])
+    own = a_group(folder, 7, [{'words': '左邊放一個紅色方塊', 'image': scene(red), 'base': scene()}, {'words': '方塊換成綠色', 'image': scene(green), 'base': 0}])
+    note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more, 'same': same, 'tall': tall, 'own': own}), encoding='utf-8')
+
+
 def backup_files(folder):
     """Two dates share a long list. The newest date alone needs the first file."""
     for kind in ('LoRA', '備份清單', '圖片'):
@@ -122,9 +185,11 @@ class PageTest(unittest.TestCase):
                 more = {'ollama': True}
             if name == 'atonce':
                 more = {'pictures_at_once': 2}
+            if name == 'shelf':
+                more = {'ollama': True, 'helper_clip': ''}
             if name in ('gaps', 'came', 'came2', 'titles', 'titles2', 'proposed', 'proposed2', 'enlarged', 'badges', 'room', 'gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'advised', 'diagnose2', 'diagnose3', 'full', 'keyboard', 'leftTalk', 'leftSigns', 'cleared', 'styleform'):
                 more = {'ollama': True, 'helper_clip': ''}
-            if name in ('film', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
+            if name in ('film', 'films', 'filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy', 'backup', 'allofthem'):
                 more = {'video_models': {'unet': 'h3', 'clip': 'reader', 'clip_free': 'free', 'vae': 'pictures', 'sound': 'sound', 'lora': 'fast', 'grow': 'grow'}}
                 if name in ('filmkeeps', 'filmback', 'filmlate', 'filmlines', 'filmcamera', 'dummy'):
                     more['video_dir'] = 'video-models'
@@ -132,6 +197,8 @@ class PageTest(unittest.TestCase):
                 more = {'basalt': True}
             if name in ('settings', 'models', 'effort', 'bring', 'endings', 'places', 'asked'):
                 more = {'ollama': True, 'basalt': True}
+            if name in ('called', 'once'):
+                more = {'ollama': True, 'helper_clip': '', **({'basalt': True} if name == 'called' else {})}
             # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
             away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
             env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name in ('steps', 'advised', 'paperstays') else '',
@@ -176,8 +243,18 @@ class PageTest(unittest.TestCase):
                     for n in range(1, 9):
                         fill(env.folder, 1, n, prompt=f'黃昏的車站，第{n}月台上有一盞燈。')
                     fill(env.folder, 4, 9, family=f'{9:032x}', prompt='窗邊的一艘紙船')
+                    fill(env.folder, 1, 13, family=f'{9:032x}', prompt='窗邊的兩艘紙船')
+                if name == 'called':  # The wall begins with six of them.
+                    for n in range(1, 7):
+                        fill(env.folder, 1, n, prompt=f'黃昏的車站，第{n}月台上有一盞燈。')
                 if name == 'beside':
                     moving_pictures(env.folder)
+                if name in ('history', 'history2', 'order', 'shelf'):
+                    histories(env.folder, Path(folder) / 'groups.json')
+                if name == 'shelf':
+                    env.fill_trash(2)
+                    for n in range(3):
+                        fill(env.folder, 1, 301 + n, prompt=f'窗台上的第 {n + 1} 盆薄荷', created=f'2026-01-10T0{n}:00:00+00:00')
                 if name == 'lying':
                     backup_files(Path(folder) / 'copies')
                 picture((1280, 960)).save(Path(folder) / 'base.png')
@@ -205,9 +282,12 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'asked', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listmenu', 'brought', 'firstword', 'history', 'history2', 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'papertold', 'paperfits', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'asked', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
+setattr(PageTest, 'test_groupsize', lambda self: self.flow('groupsize'))
+setattr(PageTest, 'test_called', lambda self: self.flow('called'))
+setattr(PageTest, 'test_once', lambda self: self.flow('once'))
 setattr(PageTest, 'test_filmkeeps', lambda self: self.flow('filmkeeps'))
 setattr(PageTest, 'test_filmback', lambda self: self.flow('filmback'))
 setattr(PageTest, 'test_filmlate', lambda self: self.flow('filmlate'))
@@ -215,6 +295,9 @@ setattr(PageTest, 'test_filmlines', lambda self: self.flow('filmlines'))
 setattr(PageTest, 'test_filmcamera', lambda self: self.flow('filmcamera'))
 setattr(PageTest, 'test_dummy', lambda self: self.flow('dummy'))
 setattr(PageTest, 'test_allofthem', lambda self: self.flow('allofthem'))
+setattr(PageTest, 'test_order', lambda self: self.flow('order'))
+setattr(PageTest, 'test_nostyle', lambda self: self.flow('nostyle'))
+setattr(PageTest, 'test_shelf', lambda self: self.flow('shelf'))
 
 if __name__ == '__main__':
     unittest.main()

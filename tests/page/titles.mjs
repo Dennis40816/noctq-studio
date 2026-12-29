@@ -24,7 +24,7 @@ export const TITLES = `(()=>{
   return [...new Set(out)];})()`;
 
 // Every page with long words in it, on a computer and on a phone.
-export async function titles({p, control, shown, text, training, side, viewCurrent, folder, HOME, edits = false}) {
+export async function titles({p, control, shown, text, training, side, viewCurrent, deedRow, folder, HOME, edits = false}) {
   const LONG = '雨後的港口，木棧道上站著一位撐紅傘的少年，他左手提著一只舊皮箱，遠處的燈塔剛剛亮起來。'.repeat(8), NAME = '用在季節卡片和節慶海報上的水彩暈染畫風', shots = process.env.NOCTQ_PAGE_SHOTS, wrong = [];
   let size = '';
   const see = async (where, selector) => {
@@ -49,10 +49,10 @@ export async function titles({p, control, shown, text, training, side, viewCurre
       await p.go(HOME); await p.run(`studio.show(data.jobs.find(j=>j.result&&!j.reference_url))`); await p.run(`document.querySelector('#canvasEdit').click()`); await p.until('studio.making()'); await p.run(`quantity.value='2';quantity.oninput()`);
       await start('two changes of one request', '把背景改成下雪的晚上，' + LONG, 2); await see('a change that is drawn');
       {const {root} = await p.send('DOM.getDocument'), {nodeId} = await p.send('DOM.querySelector', {nodeId: root.nodeId, selector: '#prompt'}), {nodes} = await p.send('Accessibility.getPartialAXTree', {nodeId, fetchRelatives: false}); if (!nodes[0].ignored && !nodes[0].name?.value) wrong.push('the box for the words has no name at ' + size);}
-      await press('#deeds>summary'); await see('more beside a change', '#canvasCompare'); await p.run(`document.querySelector('#deeds').open=false`); await compared('before and after');
-      await press('.batch-strip .text-action'); await see('two pictures of one request', '.batch-dialog[open] .batch-card');
-      const arrow = `document.querySelector('.batch-close').getBoundingClientRect().top-document.querySelector('.batch-dialog[open]').getBoundingClientRect().top`, was = await p.run(arrow); await p.click('#batchSheetTitle'); await see('all the words above a group'); if (Math.abs(await p.run(arrow) - was) > 1) wrong.push('the way back of a group slides down beside its words at ' + size); await press('.batch-close');
-      await viewCurrent(); await press('#previewStar'); await see('where a favourite can go', '#starTo'); await press('#imagePreviewMenu>summary'); await press('#previewInfo'); await p.run(`document.querySelector('#infoMore').open=true`); await see('all the details', '#infoExtra a'); if (!/放大精修後[\d,]+ × [\d,]+，約/.test(await p.run(text('#infoFacts')))) wrong.push('nothing tells how large a refined picture will be at ' + size); await press('#infoClose');
+      await press('#deeds>summary'); await see('more beside a change', '#pictureMenu'); await p.key('Escape', 27); await compared('before and after');
+      await press('.batch-strip .text-action'); await see('two pictures of one request', '.batch-dialog[open] .batch-card'); await press('.batch-dialog[open] [data-batch-focus=pick]');
+      const arrow = `document.querySelector('.batch-close').getBoundingClientRect().top-document.querySelector('.batch-dialog[open]').getBoundingClientRect().top`, was = await p.run(arrow); await p.click('.batch-dialog[open] .batch-asks'); await see('all the words above a group'); if (Math.abs(await p.run(arrow) - was) > 1) wrong.push('the way back of a group slides down beside its words at ' + size); await press('.batch-close');
+      await viewCurrent(); await press('#previewStar'); await see('where a favourite can go', '#starTo'); await press('#previewDots'); await press(await deedRow('previewInfo')); await p.run(`document.querySelector('#infoMore').open=true`); await see('all the details', '#infoExtra a'); if (!/放大精修後[\d,]+ × [\d,]+，約/.test(await p.run(text('#infoFacts')))) wrong.push('nothing tells how large a refined picture will be at ' + size); await press('#infoClose');
       await p.run('imagePreview.close()');
     }
     for (const [w, h] of [[1440, 900], [390, 844]]) {
@@ -84,10 +84,10 @@ export async function titles({p, control, shown, text, training, side, viewCurre
     await p.run(`fetch('/api/unqueue',{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({ids:data.line.map(x=>x.id)})})`); await control({steps_delay: .01}); await p.until('!data.active&&!isBusy()', 'all is drawn', 60000);
     await p.go(HOME); await press('#homeAll'); await p.until('!studio.home()'); await see('all pictures');
     await viewCurrent(); await p.until('imagePreviewPhoto.naturalWidth>0'); await see('one picture', '#previewEdit');
-    await press('#imagePreviewMenu>summary'); await see('what can be done', '#previewInfo'); await press('#previewInfo'); await see('details', '#infoClose'); await press('#infoClose'); await p.until('!detailsSheet.open');
+    await press('#previewDots'); await see('what can be done', '#pictureMenu'); await press(await deedRow('previewInfo')); await see('details', '#infoClose'); await press('#infoClose'); await p.until('!detailsSheet.open');
     await press('#previewWords'); await see('all the words', '#readDialog'); await p.run('noctqRead.leave()'); await viewCurrent();
-    await press('#imagePreviewMenu>summary'); await press('#previewGroup'); await see('group', '.batch-dialog[open] .batch-card');
-    if (w > 1000) { await press('.batch-card input'); await see('two of a group'); } await p.run(`document.querySelector('.batch-dialog[open]').close()`);
+    await press('#previewDots'); await press(await deedRow('previewGroup')); await see('group', '.batch-sheet .batch-card'); await press('.batch-views>button:first-child'); await see('the steps of a group', '.batch-sheet .vstep'); await press('.batch-views>button:last-child');
+    await press('.batch-sheet [data-batch-focus=pick]'); await see('choosing in a group', '.batch-sheet .batch-card'); await press('.batch-sheet .batch-card .batch-open'); await see('one of a group'); await p.run(`document.querySelector('.batch-dialog[open]')?.close();imagePreview.close()`);
     await viewCurrent(); await press('#previewEdit'); await p.until('studio.making()'); await p.type('#prompt', LONG); await see('a change', '#circleOpen'); await press('#basePin'); await see('a base that stays');
     await press('#writeWide'); await see('words over the whole window'); await p.run(`document.querySelector('#wideDone').checkVisibility()&&document.querySelector('#wideDone').click()`);
     await press('#circleOpen'); await p.until(`document.querySelector('#drawBase').naturalWidth>0`); await see('region', '#drawDialog'); await press('#drawClose');

@@ -90,7 +90,8 @@
 #isle:is([data-form=page],[data-form=going])>#islePill{visibility:hidden!important}
 #isleSheet{position:absolute;top:calc(env(safe-area-inset-top,0px) + var(--s2));left:0;right:0;margin-inline:auto;width:var(--w);max-height:var(--h);border-radius:28px;pointer-events:auto;display:grid;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);outline:0;overflow:hidden}
 #isleNow{grid-row:1}#isleHead{grid-row:2}#isleScroll{grid-row:3}#isleFoot{grid-row:4}
-#isleHead{position:relative;padding:var(--side) calc(var(--side) + var(--control) + var(--s2)) var(--s4) var(--side);touch-action:none;user-select:none}
+/* The button that closes is 44 px high and stands on the head. The head ends 8 px under it, or what scrolls up to its edge would stand closer. */
+#isleHead{position:relative;min-height:calc(var(--side) + 44px + var(--s2));padding:var(--side) calc(var(--side) + var(--control) + var(--s2)) var(--s4) var(--side);touch-action:none;user-select:none}
 .i-big{font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.01em}
 .i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
 #isleSub{font-size:14px;line-height:20px;color:var(--dim);min-height:20px;overflow-wrap:anywhere}
@@ -262,7 +263,7 @@
 
 /* The last tasks */
 #isleRecent{outline:0}
-#isleRecent>h3{line-height:28px}
+#isle #isleUnfold{width:100%;justify-content:space-between;color:inherit;font:inherit}
 #isleNone{color:var(--dim);font-size:14px}
 #isleTasks>h4{font-size:13px;line-height:20px;font-weight:400;color:var(--dim);margin:var(--s4) 0 0}
 #isleTasks>h4:first-child{margin-top:var(--s2)}
@@ -311,8 +312,8 @@ div.i-sent{display:grid;gap:var(--s2)}
 @media(hover:hover) and (pointer:fine){
  #isle[data-form=page][data-past]>.i-side:not([hidden]){position:absolute;top:50%;translate:0 -50%;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#14151af0;color:var(--text);pointer-events:auto}
  #isle>.i-side:hover{background:var(--night)}
- #isleLater{left:calc(50% - var(--w)/2 - 48px - var(--s4))}
- #isleEarlier{right:calc(50% - var(--w)/2 - 48px - var(--s4))}
+ #isleEarlier{left:calc(50% - var(--w)/2 - 48px - var(--s4))}
+ #isleLater{right:calc(50% - var(--w)/2 - 48px - var(--s4))}
 }
 
 /* The desktop, and a phone on its side: the picture on the left and the way on the right, with the same parts. */
@@ -324,6 +325,7 @@ div.i-sent{display:grid;gap:var(--s2)}
 #isle[data-kind=two] .i-act:not(.only,.told){flex:0 1 auto;padding:0 var(--s4)}
 
 #isle[data-low] :is(#isleShut,#isleBack,#islePast){top:6px}
+#isle[data-low] #isleHead{min-height:calc(6px + 44px + var(--s2))}
 #isle[data-low] .i-big{font-size:22px;line-height:28px}
 #isle[data-bare]>#isleSheet,#isle[data-low][data-bare][data-kind=two]>#isleSheet{grid-template-columns:minmax(0,1fr);width:min(var(--w),560px)}
 #isle[data-bare] :is(#isleHead,#isleScroll,#isleFoot){grid-column:1}

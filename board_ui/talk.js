@@ -661,6 +661,7 @@ function createTalk(){
    return start.slice(0,2).join('')+'…'+start.slice(-2).join('')+text.slice(n);
   });
  }
+ const OPEN='M5 5h14v10h-8l-4 4v-4H5z',BIN='M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5';
  async function renderStart(){
   const turn=++listing;let past=[];
   try{
@@ -686,6 +687,7 @@ function createTalk(){
     if(pic){const img=make('img');img.alt='';setThumb(img,'/api/thumb/'+pic.id+(pic.of==='result'?'':'?of='+pic.of),'/'+(pic.of==='result'?'image':pic.of)+'/'+pic.id);open.append(img);}
     open.type='button';open.append(make('span','',shorten(titles[i],90)),make('small','',!going?date:waiting(talk)?'等上一題':'回答中…'));
     open.onclick=async()=>{if(talk.head){if(await openTalk(talk.id))caret(box);return;}now=[run,...waits].find(x=>x?.talk.id===talk.id)?.talk??talk;render();words.fit();caret(box);};row.append(open);
+    noctqMenu.of(row,()=>({label:'這段對話',at:open,groups:[[['打開',OPEN,()=>open.click()]],[!going&&['刪除',BIN,()=>row.lastElementChild.click()]]]}));
     if(!going){
      const drop=btn('×',async()=>{
       if(heads.has(talk.id)){if(await deleted(talk.id,true))toast('已刪除這段對話。',()=>{back();void deleted(talk.id,false);});caret(box);return;}
@@ -946,19 +948,18 @@ function createTalk(){
  // Finished pictures of the workbench, the newest and the old ones. ids: of jobs.
  function bring(ids){
   const some=ids.filter(id=>{const j=everyJob().find(x=>x.id===id);return !j||j.result;});choosing=false;open();
-  if(some.length)attach(some.map(id=>{const j=everyJob().find(x=>x.id===id);return Object.assign(async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();},{told:j?asked(j):'',of:placeIn(j)});}),'張圖');
+  if(some.length)attach(some.map(id=>{const j=everyJob().find(x=>x.id===id);return Object.assign(async()=>{const r=await fetch('/image/'+id);if(!r.ok)throw Error();return r.blob();},{told:j?wordsFor(j):'',of:placeIn(j)});}),'張圖');
   if(some.length<ids.length)toast('沒畫成的沒有圖，所以沒有加入。');
  }
  // The library is where they are chosen, with its search, its folders and all that is older.
  let choosing=false;
- function choose(){add.open=false;choosing=true;if(managing)el('manage').click();studio.library(true);if(showTrash)el('gallery').click();el('manage').click();}
+ function choose(){add.open=false;studio.library(true);if(showTrash)el('gallery').click();if(managing)el('manage').click();choosing=true;el('manage').click();}
  function bulk(){
   if(!managing)choosing=false;const b=el('bulkTalk');el('history').classList.toggle('for-talk',choosing);
-  b.hidden=showTrash;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';
+  b.hidden=showTrash||selected.size===1&&!choosing;b.disabled=!selected.size;b.classList.toggle('primary',choosing);if(choosing)el('manage').textContent='取消';b.title='加入對話';
  }
  el('talkLibrary').onclick=choose;el('bulkTalk').onclick=()=>{const ids=[...selected];el('manage').click();bring(ids);};
  new MutationObserver(()=>{if(el('history').hidden&&choosing&&managing)el('manage').click();}).observe(el('history'),{attributes:true,attributeFilter:['hidden']});
- el('previewTalk').onclick=()=>{const {id}=previewJob;noctqLarge.leave();bring([id]);};
 
  el('talkPick').onclick=()=>{add.open=false;el('talkFile').click();};
  el('talkFile').onchange=()=>{const files=[...el('talkFile').files];el('talkFile').value='';if(files.length)attach(files);};
@@ -998,17 +999,21 @@ function createTalk(){
  el('talkNew').onclick=()=>{if(now.turns.length){now=fresh();render();}caret(box);};
  let press=null;
  el('talkFree').onclick=()=>{press?.();back();};
- function tick(){
-  if(panel.hidden)return;
+ // What the card means for the next question, whoever asks it: the conversation, or the window of a diagnosis.
+ function cardNow(){
   // The reading of the card trails the end of an answer by up to two seconds, and the server needs a moment to see that it was stopped.
   // The model is still there then, or it is on its way out. A picture that waited for the answer takes the card at once.
   const lease=hardware?.lease,busy=lease?.state==='busy',ending=busy&&lease.mine&&lease.task==='talk'&&Date.now()<ended?.at+15000,next=(!busy||ending)&&(data.active?'image':data.analyzing?'vision':'');
   const stays=!!ended?.warm&&ended.model===model.value&&(ending||!busy&&!(Date.parse(hardware?.sampled_at)>ended.at)),tag=LARGE.find(([id])=>id===model.value)?.[1].split('/').pop();
-  const line=cardLine({offline:pollingError,running:!!run,ending,outside:outsideNow(),lease:next?{state:'busy',mine:true,task:next}:stays?{state:'warm',mine:true,kept:'talk'}:lease,
+  return cardLine({offline:pollingError,running:!!run,ending,outside:outsideNow(),lease:next?{state:'busy',mine:true,task:next}:stays?{state:'warm',mine:true,kept:'talk'}:lease,
    loaded:stays||!!hardware?.loaded?.some(name=>name===tag||name===tag+':latest'),seconds:usual()});
-  const text=el('talkCardText'),b=el('talkFree');if(text.textContent!==line.text)text.textContent=line.text;
+ }
+ const free=line=>line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
+ function tick(){
+  if(panel.hidden)return;
+  const line=cardNow(),text=el('talkCardText'),b=el('talkFree');if(text.textContent!==line.text)text.textContent=line.text;
   el('talkCard').classList.toggle('warn',!!line.warn);b.hidden=!line.button;if(b.textContent!==(line.button??''))b.textContent=line.button;b.disabled=releasing||freeing;
-  press=line.warn?freeOutside:()=>{ended=null;el('gpuRelease').click();};
+  press=free(line);
  }
  model.replaceChildren(...LARGE.map(([id])=>new Option(HELPERS[id],id)));fitNames(model);model.hidden=LARGE.length<2;
  {const kept=helperNamed(read(localStorage,'noctq.talkModel'));
@@ -1052,6 +1057,6 @@ function createTalk(){
  // Notices and pictures stand above the words. When the keyboard comes up, the words and the button to send them stay in sight.
  {const show=()=>requestAnimationFrame(()=>{if(document.activeElement!==box)return;for(const e of [el('talkSend'),box])e.scrollIntoView({block:'nearest',behavior:'instant'});});box.addEventListener('focus',show);window.visualViewport?.addEventListener('resize',show);}
  // typing: something that opens by itself would take the box away. back: true when the box has the focus again.
- return {going,tick,bring,bulk,aim:aimAll,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
+ return {going,tick,card(){const line=cardNow();return {...line,press:free(line),busy:releasing||freeing};},bring,bulk,aim:aimAll,choosing:()=>choosing,diagnose,typing:()=>seen()&&(panel.contains(document.activeElement)||!!box.value.trim()||!!pictures.length),back:()=>{if(!panel.hidden)caret(box);}};
 }
 if(LARGE.length)talk=createTalk();

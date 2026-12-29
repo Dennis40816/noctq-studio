@@ -307,6 +307,22 @@ class ShortPrompts(unittest.TestCase):
         self.assertTrue(all(a != b for one, other in zip(lines, lines[1:]) for a, b in zip(one, other)), 'two in a row share nothing')
         self.assertEqual(vary.direction(0, '一碗拉麵'), '', 'the first one is free')
 
+    def test_the_page_can_name_the_way_of_each_picture(self):
+        self.assertEqual({len(choices): len(names) for choices, names in vary.NAMES.items()}, {len(choices): len(choices) for choices in vary.NAMES})
+        self.assertEqual({choices for choices in vary.NAMES}, {vary.CAMERA, vary.LIGHT, vary.SURROUNDINGS, vary.COLOURS, vary.VIEW, vary.MOTIFS}, 'a list that is told to the helper has names for the page')
+        for how in ((None, None), ('tile', None), ('none', None), (None, '厚塗，夕陽的暖光')):
+            for request in ('一碗拉麵', '夜晚的老街', '貓的特寫', '水墨畫，山谷', '一隻狗，白底，側面，陽光，冷色調'):
+                for n in range(1, 36):
+                    told, names = vary.direction(n, request, *how), vary.says(n, request, *how)
+                    meant = [choices[(n - 1) % len(choices)] for choices in vary.NAMES if choices[(n - 1) % len(choices)] in told]
+                    known = {choices[i]: name for choices, all_of in vary.NAMES.items() for i, name in enumerate(all_of)}
+                    self.assertEqual(sorted(names), sorted(name for name in map(known.get, meant) if name in names))
+                    self.assertEqual(len(names), min(2, len(meant)), (how, request, n))
+        self.assertEqual(vary.says(1, '一碗拉麵'), ['遠景', '黃昏'])
+        self.assertEqual(vary.says(1, '夜晚的老街'), ['遠景', '周圍有東西'], 'silent for what the request says')
+        self.assertEqual(vary.says(0, '夜晚的老街'), ['照原句'])
+        self.assertTrue(all(len(name) <= 7 for names in vary.NAMES.values() for name in names))
+
     def test_what_the_request_says_is_never_changed(self):
         said = lambda request, *how: [name for name in ('camera', 'light', 'surroundings', 'colours') if {'camera': 'The camera is', 'light': 'The light:', 'surroundings': 'The surroundings:',
                                       'colours': 'these colours:'}[name] in vary.direction(2, request, *how)]
@@ -427,22 +443,6 @@ class ShortPrompts(unittest.TestCase):
                 ('天后宫的栏杆，积雪覆盖的屋顶。', '天后宮的欄杆，積雪覆蓋的屋頂。'),
                 ('房间里的书柜旁边挂着窗帘，墙上点着蜡烛。', '房間裡的書櫃旁邊掛著窗簾，牆上點著蠟燭。'),
                 ('雨の夜の写真。学校と国道の街灯が点いている。', '雨の夜の写真。学校と国道の街灯が点いている。'),
-                ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
-            self.assertEqual(script.traditional(said), wanted)
-        self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')
-        self.assertEqual(script.traditional('头发很长。', '招牌寫著「发财面馆」'), '頭髮很長。', 'letters on a sign say nothing about the writer')
-        with mock.patch.object(expand, '_write', return_value='女子的头发垂在肩后，手里拿着一把黑色雨伞，伞面反射霓虹灯的光。'):
-            self.assertIn('女子的頭髮垂在肩後，手裡拿著一把黑色雨傘，傘面反射霓虹燈的光。', expand.expand('雨夜的老街', '16:9', 1))
-
-    @unittest.skipUnless(sys.platform == 'win32', 'the characters come from Windows')
-    def test_simplified_characters_of_a_model_become_traditional(self):
-        for said, wanted in (
-                ('头发湿润，几缕碎发贴着额角，发出微光。', '頭髮濕潤，幾縷碎髮貼著額角，發出微光。'),
-                ('皇后站在宫殿后面，手里拿着怀表。', '皇后站在宮殿後面，手裡拿著懷錶。'),
-                ('木制的桌面上有一只白色杯子，旁边放着面粉。', '木製的桌面上有一隻白色杯子，旁邊放著麵粉。'),
-                ('树干粗壮，地面干燥，茶几上几本书。', '樹幹粗壯，地面乾燥，茶几上幾本書。'),
-                ('招牌写着「发财面馆」，后方是云层。', '招牌寫著「发财面馆」，後方是雲層。'),
-                ('皇后與茶几，窗台上一只杯子。', '皇后與茶几，窗台上一只杯子。'),
                 ('一張wide廣角攝影照片，女子站著。', '一張廣角攝影照片，女子站著。')):
             self.assertEqual(script.traditional(said), wanted)
         self.assertEqual(script.traditional('头发很长，站在窗边。', '一位长发女子'), '头发很长，站在窗边。', 'whoever writes Simplified gets it back')

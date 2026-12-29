@@ -68,7 +68,7 @@ const noctqHome=(()=>{
 
  // ---- what stands on home
  let first=false,heads='',style='',cells=[],shelf='row',most=30;const MANY=30;
- const words=j=>asked(j).replace(/\s+/g,' ').trim().slice(0,80)||kindName(j);
+ const words=j=>saysOf(j).replace(/\s+/g,' ').trim().slice(0,80);
  // The last picture that is finished. When all of them lie in folders, the one in there.
  const last=()=>{const done=data.jobs.filter(j=>j.result&&!j.missing&&!j.archived_at);return done.find(j=>!j.folder)??done[0]??null;};
  function cell(i,key,tag,make){
@@ -94,14 +94,15 @@ const noctqHome=(()=>{
    if(first&&looks[i]){const x=looks[i];cell(i,'s:'+x.id,'button',b=>{b.title=x.name;b.setAttribute('aria-label','用「'+x.name+'」畫畫看');b.append(picture('/static/style-'+x.id+'.jpg'));b.onclick=()=>borrow(x);});continue;}
    const one=row[i];if(!one){cell(i,'none','span');continue;}
    const {job,now:run}=one,fresh=!run&&noctqWall.fresh(job);
-   const many=run&&data.batch?.current===run.id&&data.batch.total>1?data.batch.ids.length+' / '+data.batch.total:''; // Which one of a series it is.
+   const does=run&&doing(run),writes=does?.pen>=0;
+   const many=!run||data.batch?.current!==run.id||data.batch.total<2?'':writes?does.of&&does.pen+1+' / '+data.batch.total:data.batch.ids.length+' / '+data.batch.total; // Which one of a series it is, or whose words are written.
    const group=groups.find(f=>f.shown.id===one.id),parts=!run&&group?.size>1?coverFor(group):[];
-   const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many,parts.map(x=>x.id)]),'button',b=>{
-    b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=brief(words(run??job));b.setAttribute('aria-label',(run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
+   const e=cell(i,JSON.stringify([one.id,!!run,job?.result.url,fresh,many,writes,parts.map(x=>x.id)]),'button',b=>{
+    b.dataset.job=one.id;b.classList.toggle('run',!!run);b.classList.toggle('new',fresh);b.title=brief(words(run??job));b.setAttribute('aria-label',(writes?does.says+'：':run?'正在畫'+(many&&'第 '+many.replace(' / ',' 張，共 ')+' 張')+'：':fresh?'剛畫好：':'')+words(run??job));
     if(parts.length>1)b.append(cutCover(parts,null,result=>result.thumb_url));else if(job){const img=picture('');setThumb(img,job.result.thumb_url,job.result.url);showClear(img,job.result);b.append(img);}if(run){if(many){const of=document.createElement('b');of.className='cell-number';of.textContent=many;b.append(of);}b.append(document.createElement('span'));}
     b.onclick=()=>{const j=data.jobs.find(x=>x.id===one.id);if(j)studio.open(j,b);};
    });
-   if(run){const part=run.total>0?run.step/run.total:0,far=part?Math.round(part*100)+'%':'…';e.style.setProperty('--done',part);if(e.lastChild.textContent!==far)e.lastChild.textContent=far;}
+   if(run){const part=run.total>0?run.step/run.total:0,far=part?Math.round(part*100)+'%':writes?'補寫':'…';e.style.setProperty('--done',part);if(e.lastChild.textContent!==far)e.lastChild.textContent=far;}
   }
  }
  // More of them before the end of the open shelf is reached.
@@ -185,7 +186,7 @@ const noctqHome=(()=>{
   addEventListener('click',e=>{const go=beside;beside=null;if(go&&e.detail){e.preventDefault();e.stopImmediatePropagation();go();}},true);
   for(const kind of ['focusin','focusout'])document.addEventListener(kind,()=>setTimeout(look));addEventListener('resize',()=>{look();setTimeout(look);});window.visualViewport?.addEventListener('resize',look);
   by('homeOn').onclick=()=>studio.goOn();by('homeAll').onclick=()=>{if(first)samples(true);else studio.toAll();};
-  by('setGo').onclick=()=>{openSet(false);if(!submit.disabled)submit.click();};
+  by('setGo').onclick=()=>{openSet(false);if(!submit.disabled)submit.click();};by('setOk').onclick=()=>openSet(false);
   // The styles directly, without the settings around them. Whatever closes them leads to home.
   const form=by('form'),menu=by('artMenu');
   by('homeArt').onclick=()=>{if(stylesOpen){stylesOpen=false;openSet(false);return;}if(finger.matches)prompt.blur();openSet(true);form.classList.add('direct');menu.open=true;by('homeArt').setAttribute('aria-expanded','true');(menu.querySelector('input:checked')??menu.querySelector('.sheet-back')).focus({preventScroll:true});};

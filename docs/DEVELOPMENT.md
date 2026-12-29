@@ -221,7 +221,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 其他程式的對話 | `noctq_gateway.py` | `/ollama/` 底下的請求原樣轉給 Ollama 或 Basalt。會載入模型的請求先拿 GPU 租約，等候時每 5 秒回一行註解，對方才不會逾時 |
 | 影片 | `noctq_video.py`、`board_ui/video.html`、`video.js`、`video.css` | 獨立的一頁，不載入主頁的程式。每支影片一個資料夾，在 `data/videos/`，進度記在 `about.json`。大的尺寸先做小的，再放大潛在影像、補細節，所以「試看」就是「做成大的」的第一段。引擎剛停下別的工作時會等它，最多 60 秒 |
 | 網頁上的對話 | `noctq_talk.py`、`board_ui/talk.js` | `POST /api/talk` 的回覆是一行一個 JSON：先說在等什麼，再逐字送出回答。Basalt 的回答由 `noctq_basalt.write()` 轉成和 Ollama 一樣的格式。網頁送出的每一題都帶一個 `id`，連線斷了也會繼續寫。網頁用 `GET /api/talk/{id}` 接回全部的回答，用 `POST /api/talk/{id}/stop` 停止。同一個 `id` 再送一次也是接回，不會重問。打岔的那一題用 `instead` 列出它取代的 `id`，工作台會先停掉它們。模型正在載入時先等它載完，才不會從頭再載一次。寫好的回答在記憶體裡留一天，工作台重新啟動就沒有了。每 5 秒至少有一行，超過 16 秒沒有聲音，網頁就重新連線。沒有帶 `id` 的問題，斷線就結束。模型在載入途中結束時，會自動再試一次。對話只存在瀏覽器的 IndexedDB，伺服器不寫進檔案或紀錄檔。網頁每次只寫入一題，兩個分頁才不會蓋掉對方。前一題的分頁重新載入或關掉時，由問下一題的分頁先接回它的回答，再送出下一題。按「再問一次」時，舊的回答留在那一題的 `earlier`，新的第一個字到了才拿掉 |
-| 診斷一組圖 | `board_ui/diagnose.js`、`noctq_talk.py` 的 `shot()` | `castOf()` 把一組圖排成版本 1、2、3，另外有起始圖 `0`、已經不在這組的底圖 `B5` 和參考圖 `R3`。`askText()` 寫出送給模型的全文，設定的名稱和值取自網頁本身。網頁只送圖的編號 `{id, of, tag, area}`，`shot()` 在伺服器縮小圖片，並在上方加一條寫著編號的黑條，因為兩個引擎都把圖放在文字前面。`nextOf()` 在回答裡找第一行是「底圖：版本 3」的程式碼區塊，格式不對時也盡量找：簡體字、英文、國字數字，以及中間夾著「提示詞：」都算。模型換了新的寫法時，先在 `ui-logic.test.cjs` 加一個例子，再改 `baseOf()`。`board.js` 的 `takeNext()` 把文字和底圖一起放進輸入框，並拿掉舊草稿的參考圖和延伸範圍。按鈕在圖片那一排的「⋯」裡（`#canvasDiagnose`）。沒畫成的工作也有這個「⋯」，裡面只有「詳細」和「診斷」。等待中的診斷記在 `talk.js` 的 `waits`，所在的分頁握著 `noctq.waits.<題號>` 這個鎖。網頁重新載入時，`pickUp()` 會找回沒有人握著的，再送出去 |
+| 診斷一組圖 | `board_ui/diagnose.js`、`noctq_talk.py` 的 `shot()` | `castOf()` 把一組圖排成第 1、2、3 張，另外有起始圖 `0`、已經不在這組的底圖 `B5` 和參考圖 `R3`。`askText()` 寫出送給模型的全文，設定的名稱和值取自網頁本身。網頁只送圖的編號 `{id, of, tag, area}`，`shot()` 在伺服器縮小圖片，並在上方加一條寫著編號的黑條，因為兩個引擎都把圖放在文字前面。`nextOf()` 在回答裡找第一行是「底圖：第 3 張」的程式碼區塊，舊對話裡的「底圖：版本 3」也算，格式不對時也盡量找：簡體字、英文、國字數字，以及中間夾著「提示詞：」都算。模型換了新的寫法時，先在 `ui-logic.test.cjs` 加一個例子，再改 `baseOf()`。`board.js` 的 `takeNext()` 把文字和底圖一起放進輸入框，並拿掉舊草稿的參考圖和延伸範圍。按鈕在圖片那一排的「⋯」裡（`#canvasDiagnose`）。沒畫成的工作也有這個「⋯」，裡面只有「詳細」和「診斷」。等待中的診斷記在 `talk.js` 的 `waits`，所在的分頁握著 `noctq.waits.<題號>` 這個鎖。網頁重新載入時，`pickUp()` 會找回沒有人握著的，再送出去 |
 | 對話放不下時 | `board_ui/room.js`、`noctq_talk.py`、`noctq_basalt.too_long()` | 送出前先估算 token，見[對話能讀多少](#對話能讀多少) |
 | 沒有排隊的程式 | `noctq_live_status.py` | 向 `other_ollama_url` 查詢已載入的模型。其他程式沒有名稱，只在租約空著而且顯存仍超過 `gpu_admission_mib` 時算數。只提醒，不擋工作 |
 | 延伸畫面 | `noctq_extend.py` | 算出畫布大小，並把原圖的像素貼回去 |
@@ -233,7 +233,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 成品檢查 | `noctq_quality.py` | 只用 CPU，結果寫進 `result.checks`。提醒不會讓工作變成失敗 |
 | 一次選好幾張 | `board_ui/choose.js` | 圖片牆的長按多選，和「同一組放在一起」的開關。圖片牆自己記選了哪些，圖庫沿用 `managing` 和 `selected`。`tilesOf()` 決定一格放一組還是一張，圖片牆、圖庫都從這裡拿。整組裡較早的圖由 `wholeFamily()` 補齊後一起選。 |
 | 滑鼠和鍵盤 | `board_ui/desk.js` | 圖片兩側的箭頭、圖片牆的方向鍵和右鍵選單。選單的每一項都呼叫別處已有的按鈕或函式。`Ctrl`、`Shift` 點選在 `choose.js` |
-| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()` |
+| 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()`，見下面的[一張圖改了什麼](#一張圖改了什麼) |
+| 一張圖改了什麼 | `board_ui/change.js`（`noctqChange`）、`versions.js`（`noctqVersions`）、`versions.css` | 見下面的[一張圖改了什麼](#一張圖改了什麼) |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下：`batch`、`nth`，還有那一張的編號 `id`，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。`under` 以資料庫裡的為準，正在畫的工作寫回 `options` 時不會蓋掉它（`still_under`）。一個位置只會看到一張圖：從垃圾桶或備份回來的圖，如果位置已經有別張，就排到下一個空位（`own_place`）。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶。工作台重新啟動後，要先向 ComfyUI 問清楚那張到底有沒有畫好，才會補畫 |
 | 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
 | 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip`。它等的那張被永久刪除時，`options.before` 會記著再前一張（`keep_ways`）。兩個都沒有時，`ways` 是空的，只能把它拿掉 |
@@ -246,15 +247,19 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
+| 跟著一句話來的「不要出現」 | `board_ui/howto.js` 的 `withGuests()`、`board.js` 的 `guests`、`noctq_board.py` 的 `came_along()` | 他自己的清單是 `wantedNegative`（畫新圖）和 `wantedAvoid`（改圖）。從對話帶進來的字不放進這兩個清單，而是放在 `guests`，和 `written` 一樣跟著那一句走：換底圖、存草稿、復原都帶著它，送出或清空時就沒有了。要讀整份清單時用 `negativeNow()` 和 `avoidNow()`。`as` 是他在欄位裡留下的整串，所以他拿掉的字不會回來。`less` 是他自己寫的、這一句先不用的字，只有診斷會用到。送出時整串在 `negative`，帶進來的那幾個另外記在 `negative_guests`，所以再畫一次和帶回設定分得出來。頁面流程是 `once` 和 `proposed` |
 | 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `live: true` 就改成一行一個 JSON，邊寫邊送。畫面由 `paper.js` 負責。頁面流程是 `says` |
 | 邊寫邊看的補寫 | `noctq_live.py`、`noctq_writing.py`、`noctq_helper.py`、`noctq_basalt.py`、`noctq_ollama.py` | 一次補寫有一個 `Live`，放在 `hears` 這個 `ContextVar` 裡。寫字的執行緒告訴它狀態和每一小段，所以沒有人在聽時，問模型的方式完全一樣。聽的人出錯只記錯誤的種類，不影響補寫。`POST /api/writing` 立刻回答，工作在背後做，同一個 `id` 再送一次還是同一次補寫。`GET /api/writing/{id}` 是一行一個 JSON：`whole` 是到目前為止的全文，`add` 接在後面，`sure` 是已經確定的字數，最後一行是結果。`job:<工作的 id>` 可以聽正在畫的那張，它在等一次補寫時，也會聽到那一次的字。`POST …/stop` 停止，已經寫完的整句會留下來。停止比補寫先到時，工作台會記住那個 `id`，之後到的補寫不會開始。工作帶的 `writing` 還沒到時，最多等 8 秒。`round` 是第幾輪，`why` 是原因，`like` 是前一次和同批的另一張太像，`ran` 是已經過了幾秒。補寫和對話一樣在 `LEASE` 排隊，沒有期限，時限從拿到顯示卡才開始算。ComfyUI 裡的模型一次給全文，所以只有狀態，沒有逐字。測試是 `tests/test_writing.py` |
-| 補寫的每一版 | `noctq_writing.py`、`shared` 表的 `words` | `key` 是一張紙（`sheet`），`place` 是第幾版。已經有的字不修改，也沒有數量上限。某一張在 `texts` 裡是 `null`，輪到時才寫好，就由 `filled` 補進那個空位。空位已經有別的字，或這次的「不要出現」不一樣時，會另外加一版。那一版的 `avoid` 是新的，`older` 記住沿用的那幾張當時聽到的是什麼，`from` 是上一版。要問某一份字的補寫聽到什麼，用 `told_of`，網頁是 `toldOf()`，不要直接讀 `avoid`。每張圖的 `version` 一定指向有它那份字的版本。改寫或停止時，沒有寫到的那幾張保留原來的字，`older` 也照樣記住它們。工作台先存好，再告訴網頁。`how` 是 `first`、`other`、`hint`、`more`、`hand`、`half` 或 `auto`。`GET /api/words/{sheet}` 讀全部，`POST` 加一版，帶 `id`，所以送兩次還是一版。沒有圖也沒有草稿提到一張紙時，`{"gone": true}` 或垃圾桶的永久刪除會刪掉它的字。送出的工作帶 `texts`（每張一段，`null` 就輪到時才寫），也能帶 `writing: id` 等那一次寫完。那一次沒寫成時，`unwritten` 會寫原因和改用哪一份字。`alike` 記住重寫過仍然很像的是哪幾張，從 0 開始，後面是重寫的次數，畫圖時會變成 `same_note`。網頁的草稿把一次補寫的句子、「不要出現」和要不要換過去存在 `going`，所以重新載入後不會算到別的句子上 |
+| 補寫的每一版 | `noctq_writing.py`、`shared` 表的 `words` | `key` 是一張紙（`sheet`），`place` 是第幾版。已經有的字不修改，也沒有數量上限。某一張在 `texts` 裡是 `null`，輪到時才寫好，就由 `filled` 補進那個空位。空位已經有別的字，或這次的「不要出現」不一樣時，會另外加一版。那一版的 `avoid` 是新的，`older` 記住沿用的那幾張當時聽到的是什麼，`apart` 留著它們的短名稱，`from` 是上一版。要問某一份字的補寫聽到什麼，用 `told_of`，網頁是 `toldOf()`，不要直接讀 `avoid`。每張圖的 `version` 一定指向有它那份字的版本。改寫或停止時，沒有寫到的那幾張保留原來的字，`older` 也照樣記住它們。工作台先存好，再告訴網頁。`how` 是 `first`、`other`、`hint`、`more`、`hand`、`half` 或 `auto`。`GET /api/words/{sheet}` 讀全部，`POST` 加一版，帶 `id`，所以送兩次還是一版。沒有圖也沒有草稿提到一張紙時，`{"gone": true}` 或垃圾桶的永久刪除會刪掉它的字。送出的工作帶 `texts`（每張一段，`null` 就輪到時才寫），也能帶 `writing: id` 等那一次寫完。那一次沒寫成時，`unwritten` 會寫原因和改用哪一份字。`alike` 記住重寫過仍然很像的是哪幾張，從 0 開始，後面是重寫的次數，畫圖時會變成 `same_note`。網頁的草稿把一次補寫的句子、「不要出現」和要不要換過去存在 `going`，所以重新載入後不會算到別的句子上 |
 | 送出前看「實際送出的字」 | `noctq_writing.py` 的 `/api/sent`、`noctq_reference.py`、`noctq_wide.py` | 組出全文的函式沒有副作用，畫圖和 `/api/sent` 用同一個，所以兩邊一字不差。`nth` 是要看第幾張，從 0 開始。新增會加進提示詞的東西時，請加在那裡 |
 | 每張各有一份字 | `noctq_each.py`、`noctq_board.py` 的 `put_details()`、`plan.js` 的 `request()` 和 `wishes()` | 卡片裡的字從 `paper.js` 的 `his()` 算出哪些是他自己的：原句，加上他手改的那一段。`take().own` 就是這一份，這次要寫字的那幾張從它寫起。一組只有一份要求，所以那幾張裡有一張在他手改別張時已經有字，`his()` 就不算那次手改。他看過的字放在 `texts`，`null` 的那幾張輪到時才寫。沒有 `sheet` 的舊草稿照舊：`written.from` 是原句，`written.wish` 是算他自己的字。新寫的字會和同一批的其他張比：扣掉原句和畫風之後，相同的詞對達到 0.45 就換種子和方向重寫，最多 2 次。界線是用 85 份真實補寫量的，數字寫在檔頭。測試是 `tests/test_each.py`，替身寫的字要用 `tests/scenes.py` 的 `<scene>`，只差一個數字會被當成同一份 |
-| 句子下面的補寫 | `board_ui/paper.js`（`noctqPaper`）、`paper.css` | 「會送出什麼」只由 `picked()` 和 `take()` 決定，不要另外讀 `written`。`written` 有 `sheet` 時，`at` 是看著的版本，0 是只用原句，`hand` 是正在改、還沒變成一版的字。沒有 `sheet` 的 `written` 是放進輸入框的字，照舊。改圖時只有「不要出現」不同的話，`goes()` 留下手改過的字，其他給 `null`，輪到時重寫。哪幾份是手改的由 `byHand()` 沿著 `from` 找。模型重新寫的字就算開頭和他的一樣，也不算他的，只有接著他的字寫的才算。目前的底圖是哪一張成品，只問 `baseNow()`：帶回設定時底圖是檔案，`slots[0].of` 記著它是哪一張，重新載入也還在。頁面流程是 `paperbase`。`unheard()` 說新的「不要出現」是不是沒有人讀到，卡片和句子下面那一行都用它。頁面流程是 `paperstays`。卡片有 `line`、`some`、`all` 三種大小，寫在 `#desktop` 的 `data-paper`。版本存在 `localStorage` 的 `noctq.words.*`，斷線也能翻。測試是 `tests/paper.test.cjs`，頁面流程是 `paperstates`、`paperbeside`、`paperversions`、`papersets`、`paperplace` 和 `paperaway`，內容在 `tests/page/paper.mjs`。名稱以 `paper` 開頭的流程會多開一個逐字寫的 Basalt 替身，速度由 `pace` 決定 |
+| 句子下面的補寫 | `board_ui/paper.js`（`noctqPaper`）、`paper.css` | 「會送出什麼」只由 `picked()` 和 `take()` 決定，不要另外讀 `written`。`written` 有 `sheet` 時，`at` 是看著的版本，0 是只用原句，`hand` 是正在改、還沒變成一版的字。沒有 `sheet` 的 `written` 是放進輸入框的字，照舊。改圖時只有「不要出現」不同的話，`goes()` 留下手改過的字，其他給 `null`，輪到時重寫。哪幾份是手改的由 `byHand()` 沿著 `from` 找。模型重新寫的字就算開頭和他的一樣，也不算他的，只有接著他的字寫的才算。目前的底圖是哪一張成品，只問 `baseNow()`：帶回設定時底圖是檔案，`slots[0].of` 記著它是哪一張，重新載入也還在。之後送出的只有檔案，所以工作把那個 `id` 記在 `copy_of`。頁面流程是 `paperbase`。`unheard()` 說新的「不要出現」是不是沒有人讀到，卡片和句子下面那一行都用它。頁面流程是 `paperstays`。卡片有 `line`、`some`、`all` 三種大小，寫在 `#desktop` 的 `data-paper`。版本存在 `localStorage` 的 `noctq.words.*`，斷線也能翻。測試是 `tests/paper.test.cjs`，頁面流程是 `paperstates`、`paperbeside`、`paperversions`、`papersets`、`paperplace` 和 `paperaway`，內容在 `tests/page/paper.mjs`。名稱以 `paper` 開頭的流程會多開一個逐字寫的 Basalt 替身，速度由 `pace` 決定 |
 | 畫風的空格 | `noctq_gaps.py`、`noctq_board.py` 的 `process()` | 網頁送出 `style_gaps`，輪到那張圖時才補。模型問不到時，空格連同前面的逗號一起拿掉。模型有回答但沒有字時，工作會停下來並寫出空格的名稱。一組圖每張各補一次。測試是 `tests/test_gaps.py` |
 | 畫風的公版 | `noctq_style_form.py`、`board_ui/form.js`（`noctqForm`） | `POST /api/style-form` 收 `text`、`lora`、`trained`（LoRA 訓練時的那一句）和 `pictures`，回答 `text`、`apart`（像是畫面內容的字）、`open`（沒提到的項目）、`missing`、`added`、`lost`（不見的字）、`fresh`（多出來的字）和 `same`。它只排字，不存檔。空格、`pic1`、引號裡的字、否定（`denied()`）和數字（`counts()`）由程式比對，少了就再問一次，還是少就寫在 `missing`。`apart` 裡有使用者沒寫過的字時，那一段不送給頁面。網頁不等了，伺服器就停下來並讓出顯示卡。`form.sync()` 掛在 `rebuild()` 裡。每一份文字（共用的，或某個 LoRA 自己的）各有自己的幾個版本。手改過的新版再編排時留成「上一版」。關視窗時由 `form.keep()` 放進草稿，換畫風或存檔後才清掉。測試是 `tests/test_style_form.py`，頁面流程是 `styleform` |
+| 每樣東西的選單 | `board_ui/menu.js` | 右鍵、長按、`Shift`＋`F10` 和三個點打開的是同一個 `noctqMenu`。東西是一個節點時用 `of(node, make)`，`make()` 給 `{label, groups}`；圖片用 `seek()` 找。危險的一列自己一組，放最後。第五個值是第一次按時先問的話。`/video` 也用它，所以裡面沒有 `board.js` 的名稱。改名的小視窗 `#nameDialog` 由 `name()` 打開。手指操作時，超過 8 列就改成下方的圖示頁（`shape()` 加上 `.as-sheet`），視窗太矮放不下清單時也一樣。內容仍是同一份。`beside: true` 讓清單站在按鈕左邊，`press(button, made)` 給自己處理點擊的按鈕用。一列也可以是 `{says, of: [[名稱, 做什麼]], can}`，會排成一排短選項，例如「延伸到」。圖片的選單只有一份，在 `desk.js` 的 `entries()`；大圖的「⋯」是 `noctqDesk.large(想找的那一列)`，圖示在 `noctqLarge.SIGNS`。頁面流程是 `onemenu`、`menusheet` 和 `listmenu` |
+| 主頁上的影片 | `board_ui/films.js` | `noctqFilms` 只在有 `data-video` 時讀 `/api/videos`：有影片在做時每 1.5 秒，平常每 15 秒，頁面看不見時不讀。它把影片交給 `queue.join()`，動態島問 `going()` 和 `ended()`。租約裡影片也叫 `image`，`named()` 和 `waits()` 只在頁面上改寫成「做影片」。測試是 `films` 流程和 `tests/island.test.cjs` |
+| 貼上或拖進來的圖 | `board_ui/drops.js` | 主頁的貼上，和拖檔案時蓋住整頁的兩塊區域。看著成品或改圖時先當參考圖，幫的是畫面上那一張（`studio.changes()`），其他時候是要改的圖。被換掉的底圖、選區和句子由 `snapshotDraft()` 記住，按「復原」就回來。對話和視窗自己收自己的圖 |
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |
@@ -339,6 +344,48 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 診斷 | 對話會整段存進歷史，歷史會備份，所以題目裡只放記號 `ORIGIN_MARK` 和圖的編號（`turn.record`）。`talkRoom.compose()` 送出前才用 `noctqRecord.wordsOf()` 換成內容。同名的指示只附一份全文，其他的只附不同的那幾行，見 `rulesText()` |
 
 測試紀錄時用自己寫的指示。真的補寫規則只比對長度和雜湊，不要印出來，截圖時也不要展開。
+
+## 一張圖改了什麼
+
+整組的步驟、大圖下面的「之前、之後」，都從 `change.js` 拿資料。別的畫面要顯示一筆工作改了什麼時，也用它，不要再寫一份。
+
+| 用什麼 | 做什麼 |
+| --- | --- |
+| `noctqChange.of(job)` | 使用者的句子、從哪張改的、和那一張不同的設定 |
+| `noctqChange.pair(job, 寬, 高)` | 同一個位置的改之前和改之後，兩個 `canvas`。`now` 是算好之後的答案 |
+| `noctqChange.stepsIn()` | 把一組圖排成步驟。同一個 `batch` 而且同一張底圖是一步。沒有 `batch` 時，同一張底圖、同一句話、設定相同而且相鄰的也算一步。沒畫成的自成一步。`facts` 是整步共同的不同，`pics[].own` 是那一張自己的，`chance` 表示只差種子 |
+| `noctqChange.fromOf(job)` | 從哪裡來。`after` 是還在等的那張，`other` 是另一組的圖，`gone` 只有整組都載入時才會回答 |
+| `noctqChange.ownEach(jobs)` | 同一句的幾張各自有什麼：方向、補上的，或補寫的文字裡別張都沒有的句子 |
+| `noctqVersions.create()` | 畫出步驟的清單。`board.js` 決定按下去做什麼 |
+
+**哪裡變了**
+
+- `differenceOf()` 比較兩張 256 像素的小圖。回答有六種：`none` 看不出、`tone` 只有整張的色調或明暗、`places` 有幾處、`many` 到處都有小地方、`much` 大半張、`whole` 整張。有位置時，`tone: true` 表示整張的色調也變了。
+- 圖稍微移動不算改變。整張的顏色移動 6 階（`TONE`）以上才算 `tone`。約 50 對真的改圖裡，普通的局部修改會讓整張移動 0 到 5 階，所以不能設得更低。飽和度降一點、對比降 10% 因此仍是 `none`。
+- 整張放大 0.5% 以上或加雜點時會標錯，這是已知的限制。
+- 它在 12-28 用 81 對真的改圖量過，40 個單一位置的修改都標對地方。那些圖都是測試版自己畫的。照片、圈選、換畫風和一路改很多次的還沒有量。
+- 一次只算一對，而且等瀏覽器有空、那一列靠近畫面時才算。答案留在記憶體裡，關掉網頁就沒了。
+- 去背、放大、延伸不比較，前後都放完整的圖。
+- 頁面不能寫「有照你的意思改」。它只知道哪裡變了。
+
+**不能說錯的事**
+
+- 新圖的 `options.negative` 前面有內建的英文清單，改圖沒有。`avoidOf()` 先拿掉那份清單。新圖和改圖之間只說多了什麼，不說少了什麼。
+- 他手改過的字照送時，後來才加的「不要出現」可能沒有人讀到。工作的 `avoid_after` 記住是哪幾樣，`avoidOf()` 就不會說成「不要有」。
+- 較早的圖沒有載入時，不能說底圖已刪除，張數和編號也要照整組算。清單由 `noctqVersions.lacksOlder()` 說少了幾張。
+- 步數和尺寸要畫完才知道，所以同一批畫到一半時不拿它們分步驟。
+
+**一個視窗，兩個位置**
+
+整組的內容是同一份 DOM。平常在 `.batch-dialog`，寬 1000、高 560 以上時，步驟、圖片和選取都移到大圖左邊的 `.preview-rail`（`toRail()`、`leaveRail()`）。只有「看這一組」和「挑選」（`openBatch()`）仍然整頁打開。關掉時清空，不留圖片和觀察器。
+
+大圖換到別張時會呼叫 `follow()`，清單標出那一張並捲到看得見的地方。大圖下面的文字由 `steady()` 保留這一組用過的最大高度，所以換張時圖不會跳動。
+
+**每一張自己的方向**
+
+`noctq_vary.says()` 和 `direction()` 用同一份選項，回傳最多兩個短名稱。`put_details()` 把它存成 `options.apart`，只有同一句的幾張新圖才有。在英文清單加一項時，`NAMES` 也要加一項，測試會檢查。畫圖和補寫都不讀 `apart`，舊版程式看到它也不受影響。
+
+頁面流程是 `history` 和 `history2`，純函式的測試是 `tests/change.test.cjs`。
 
 ## 對話能讀多少
 

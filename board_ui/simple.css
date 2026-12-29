@@ -67,6 +67,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #setBox .picks>.pop{flex:none;max-width:100%}
 #setBox .picks>.pop>summary{display:flex;gap:var(--s1);width:auto;min-height:var(--control);padding:0 var(--s2);font-size:14px;color:var(--dim)}
 #setBox .picks>.pop>summary>b{font-weight:450}
+#setBox #exampleMenu>summary{padding-right:var(--s2)} /* What the rows say ends in one line. */
 #exampleMenu .extras>:is(#qualityBox,#stepsBox,#samplingBox,#backdropBox):not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
 #exampleMenu .extras>#backdropBox>.lasts,#samplingBox>:is(#waySays,#wayOwn){flex:1 1 100%}
 #stepsHint:empty{display:none} /* An empty one would push the choice away from the edge. */
@@ -103,7 +104,8 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 }
 @media(max-width:345px){
  #writeQuick>button{min-width:36px;padding-inline:0}
- #setBox .picks>.pop>summary{padding-inline:var(--s1)}
+ #setBox :is(.picks>.pop>summary,#placesOpen){padding-inline:var(--s1)}
+ #setBox #exampleMenu>summary{padding-right:var(--s1)}
 }
 /* Two rows below the words where the page is low: one line of the words has to do. */
 @media(max-height:500px){#desktop:not([data-view=home]) #prompt{min-height:max(40px,1lh + 8px)}}
@@ -116,24 +118,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 .deed.sign{position:relative;justify-items:center;align-content:center;min-width:0;min-height:76px;padding:var(--s2) var(--s1);border-radius:14px;font-size:13px;line-height:1.25;text-align:center}
 .deed.sign>svg{width:23px;height:23px;stroke-width:1.5}
 .deed.sign>strong{font-weight:450}
-/* ---- the menu of the large picture: the deeds of the canvas, each on a row that a thumb hits */
-#previewMoreList{width:min(312px,calc(100vw - 2*var(--s4)));max-height:calc(100dvh - 88px);grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);padding:var(--s2);overflow:auto;overscroll-behavior:contain;white-space:normal}
-#previewMoreList>:is(button,a):not([hidden]){display:grid;justify-items:center;align-content:center;gap:var(--s1);min-width:0;min-height:64px;height:auto;padding:var(--s1) 0;border:0;background:none;color:var(--text);font-size:13px;line-height:1.3;text-align:center;cursor:pointer}
-@media(max-width:699px),(max-width:960px) and (max-height:500px){#imagePreviewMenu{position:static}#previewMoreList{position:fixed;inset:auto var(--s2) auto auto;top:calc(var(--control) + var(--s4) + env(safe-area-inset-top))}} /* The button is not at the edge there, so the list keeps to the page. */
-@media(max-width:559px){
- #previewMoreList{max-height:calc(100dvh - 6 * var(--control) - env(safe-area-inset-bottom))}
-}
-/* On a turned phone the menu can use the picture side, leaving the words and controls free. */
-@media(min-width:560px) and (max-width:960px) and (max-height:500px){
- #previewMoreList{right:calc(min(330px,40vw) + var(--s2));width:calc(100vw - min(330px,40vw) - 2 * var(--s2));grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
-}
-#previewMoreList svg{width:22px;height:22px}
-#previewMoreList>:is(button,a):hover{background:var(--hover)}
-#previewExtend:not([hidden]){grid-column:1/-1;display:grid;gap:var(--s2);padding:var(--s2)}
-#previewExtend:hover{background:none}
-#previewExtend>span{font-size:13px;color:var(--dim)}
-#previewRatios{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:var(--s2)}
-#previewRatios>button{min-width:0;min-height:44px;padding:0}
+
 #previewDeeds{position:relative;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--s2);padding:var(--s4) var(--s2) calc(var(--s4) + env(safe-area-inset-bottom))}
 #previewDeeds>:is(button,a){flex:none;padding:0;min-width:var(--control);height:var(--control)}
 #previewDeeds>:is(#previewBack,#previewCancel,#previewRetry){padding-inline:var(--s4)}
@@ -156,6 +141,7 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
  #previewDeeds:has(#previewRefine:not([hidden])){padding-inline:0}
 }
 #imagePreviewState{padding:var(--s4);overflow:auto;overflow-wrap:anywhere;text-align:center;white-space:pre-line}
+#imagePreviewState.writes{grid-template-columns:minmax(0,600px);justify-content:center;place-items:start stretch;text-align:start;font-variant-numeric:tabular-nums} /* To read along while they are written. */
 /* Progress or an error can need several lines at large text sizes. */
 .image-preview-frame:has(>#imagePreviewState.over-picture){display:flex;flex-direction:column-reverse}
 #imagePreviewState.over-picture{position:static;flex:none;max-height:50%;background:var(--raised)}
@@ -164,7 +150,6 @@ html:not(.motion-off) .go-sign.busy>svg{animation:sending 1s ease-in-out infinit
 #previewPattern{background-position:center;background-size:auto 45%}
 #imagePreview .image-preview-head>div:first-child{min-width:0}
 #imagePreviewSize{overflow-wrap:anywhere}
-#imagePreviewMenu>summary{color:var(--text)}
 #previewWords{cursor:pointer}
 #imagePreview #previewTurn{min-height:var(--control);min-width:var(--control)}
 #previewDeeds>.button{display:grid;place-items:center}
@@ -225,9 +210,6 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 #readDialog .ghost{min-width:var(--control);min-height:var(--control);padding:0}
 #readDialog .ghost svg{width:var(--icon-size);height:var(--icon-size)}
 #readMore path{stroke-width:4} /* Round ends give the three dots their size. */
-#readExtras{flex:none;max-height:52dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;border-top:1px solid var(--hair);padding:var(--s2) var(--side) var(--s4)}
-#readExtras{display:flex;flex-wrap:wrap;gap:var(--s4);justify-content:space-evenly}
-#readExtras .named{gap:var(--s2);padding-inline:var(--in)}
 #wordsSteps{clear:both;padding-top:var(--s4)}
 #wordsSteps>summary{line-height:var(--control)}
 #wordsBefore{display:grid;gap:var(--s2);grid-template-columns:minmax(0,1fr)}
@@ -274,11 +256,13 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
  [data-view=home] #setUsual{min-height:32px}
  [data-view=home] #setBox>#wayBox{grid-column:1/-1}
 }
-/* A low window: the rows stand closer, so that the ones of this time are in sight as well. */
-@media(min-width:960px) and (min-height:501px) and (max-height:760px){[data-view=home] #setBox:not([hidden]){--setting-row:var(--s2)}}
+/* The rows stand close, so that the ones of this time and the line of the steps are in sight as well. */
+@media(min-width:960px) and (min-height:501px){[data-view=home] #setBox:not([hidden]){--setting-row:var(--s2)}}
 /* A turned phone has two columns, so the steps and the way back stand side by side. */
 @media(min-width:600px) and (max-height:500px),(min-width:960px){
  #writeQuick>button,#setBox .picks>.pop>summary{min-width:36px;padding-inline:var(--s1)}
+ #setBox #placesOpen{padding-inline:var(--s1)}
+ #setBox #exampleMenu>summary{padding-right:var(--s1)}
 }
 @media(min-width:600px) and (max-height:500px){
  [data-sheet] #setBox>#wayBox{grid-column:1;min-width:0}
@@ -297,11 +281,15 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 /* ---- a row of the settings says its name and what is chosen. A press opens the choices. */
 #setBox .picks>.pop{flex:1 1 auto;min-width:0}
 #setBox .picks>.pop>summary,#setBox #placesOpen{width:100%;justify-content:flex-end;color:var(--text);background:none;font-size:14px}
+#setBox #placesOpen{gap:var(--s1);min-height:var(--control);text-align:right}
 #setBox #writeLabel{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 #setBox #artLabel{position:static;clip-path:none;width:auto;height:auto;min-width:0;overflow:hidden;white-space:nowrap}
-#setBox #exampleMenu>summary{flex-wrap:wrap;row-gap:0}
-#setBox #exampleMenu>summary>#moreLabel{margin-left:auto}
-@media(max-width:345px){#setBox #exampleMenu>summary{height:auto}#setBox #exampleMenu>summary>#moreLabel{min-width:0;white-space:normal;text-align:right}}
+/* What stands behind the last row takes a second line when the letters are large. Its name and its arrow keep their place. */
+#setBox #exampleMenu>summary{grid-template-columns:var(--setting) auto;gap:var(--s1);height:auto;min-height:var(--control)}
+#setBox #exampleMenu>summary>strong{flex:none}
+#setBox #exampleMenu>summary>#moreLabel{min-width:0;margin-left:auto;white-space:normal;text-align:right}
+/* The way back stays in sight while the page behind that row scrolls. */
+#exampleMenu .sheet-head{position:sticky;z-index:2;top:calc(-1*var(--side));margin-top:calc(-1*var(--side));padding-top:var(--side);background:inherit}
 #writeBox>#writeQuick>button{flex:1 1 0}
 /* On a narrow window the two groups are two cards: what stays, and what counts once. */
 @media(max-width:959px),(max-height:500px){
@@ -408,11 +396,9 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
   #countMenu .switch{grid-column:1/5}
   #countMenu>label{grid-column:5}
   #countMenu>#varyRow{grid-column:1/-1}
-  #bulkbar:has(>#bulkFolder:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
-  #bulkbar button{min-width:0;max-width:100%;white-space:normal;padding-inline:var(--s1)}
-  .job.ready>.job-meta{grid-area:3/1/4/3}
+  .job.ready>.job-meta{grid-area:3/1/4/3;flex-wrap:wrap} /* The time has a line of its own where large letters leave no room beside a long name. */
+  .job.ready>.job-meta>time{flex-basis:auto}
   .job.ready>.actions{grid-area:4/1/5/3;justify-content:flex-end}
-  .job.ready>.actions>.button{width:40px}
   #talkForm{grid-template-columns:minmax(0,1fr)}
   #talkPictures{flex-wrap:nowrap;overflow-x:auto}
   #talkPictures>.ref{flex:none}

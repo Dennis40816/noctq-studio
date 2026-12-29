@@ -600,6 +600,31 @@ class Writing(unittest.TestCase):
                 self.assertEqual([self.ways(r['id']) for r in rows],
                                  [[(t, [t], False, False), *([(m, [], True, False)] if n == at else [])] for n, (t, m) in enumerate(zip(texts, mine))])
                 self.assertEqual({s['shared'] for r in rows for s in self.record(r['id']) if s['kind'] == 'words'}, {0}, 'and none has the words of another one')
+                self.assertEqual([bool(r['options'].get('apart')) for r in rows], [n != at for n in range(3)], 'what was asked of a text is said below its picture, as long as the text is that one')
+
+    def test_one_text_for_all_of_them_carries_no_name(self):
+        """What stands below a picture sets it apart from the others. With the same words for each of them there is nothing to say."""
+        id, sheet, texts = self.read('一碗湯麵')
+        for count in (2, 3):
+            rows = self.rows(self.env.submit(prompt='一碗湯麵', expand=True, helper=FAST, count=count, sheet=sheet, version=id, texts=texts[:1]))
+            self.assertEqual([(r['prompt'], r['options'].get('apart')) for r in rows], [(texts[0], None)] * count)
+
+    def test_a_text_that_is_only_taken_over_keeps_its_name(self):
+        """A version that goes on from another one knows what was asked of the texts that it has from there, see heard_before()."""
+        id, sheet, texts = self.read('一碗湯麵')
+        was = self.words(sheet)[0]['apart']
+        self.assertEqual(sorted(was), ['0', '1', '2'])
+        # The set is drawn with another thing that must not appear, and one text is written then.
+        rows = self.rows(self.env.submit(prompt='一碗湯麵', expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=id, texts=[texts[0], None, texts[2]], negative='雨傘'))
+        last = self.words(sheet)[-1]
+        self.assertEqual((last['id'], last['from'], last['older'], last['apart']), (rows[-1]['options']['version'], id, {'0': '', '2': ''}, {n: was[n] for n in ('0', '2')}))
+        # A change that was stopped before it came to all of them.
+        self.engine(answer=NIGHT, pace=.02)
+        two, _ = self.begin(sheet, prompt='一碗湯麵', hint='改成夜景', texts=texts, **{'from': id})
+        self.hear(two, until=lambda part: part.get('n') == 1)
+        self.env.call(f'/api/writing/{two}/stop', {})
+        done = self.hear(two)[-1][1]['done']
+        self.assertEqual((done['stayed'][-1], done['apart']), (2, {str(n): was[str(n)] for n in done['stayed']}))
 
     def test_a_change_of_an_older_version_names_that_one(self):
         self.engine(answer=LONG)
@@ -701,6 +726,7 @@ class Writing(unittest.TestCase):
                 rows = self.rows(self.env.submit(prompt='一座碼頭', expand=True, helper=FAST, count=3, vary=True, sheet=sheet, version=id, texts=read, negative=negative))
                 self.assertEqual([said(r['id'])[0] for r in rows], ends)
         self.assertEqual(said(rows[0]['id'])[1], '補寫之後才加的，補寫的模型沒有看到')
+        self.assertEqual([r['options'].get('avoid_after') for r in rows], [['釣魚的人'], None, ['釣魚的人']], 'and the page can say which ones')
 
     def test_his_own_words_for_a_change_stay_when_only_what_must_not_appear_is_another(self):
         said = lambda jid: next((c['is'], c['why']) for s in self.record(jid) if s['kind'] == 'choices' for c in s['list'] if c['what'] == 'avoid')
@@ -730,6 +756,18 @@ class Writing(unittest.TestCase):
         self.assertEqual([said(r['id'])[0] for r in rows], ['只交給補寫', '沒有用到', '只交給補寫'])
         self.assertTrue(any(s.get('edited') for s in self.record(rows[1]['id']) if s['kind'] == 'words'), 'the record still says that he changed them')
 
+    def test_a_base_that_comes_as_a_file_can_still_say_which_finished_picture_it_is(self):
+        change, sheet, base = {'prompt': '把船改成紅色', 'expand': True, 'helper': FAST}, name(), name()
+        jid = self.env.submit(**change, upload=png(picture()), copy_of=base, sheet=sheet)
+        self.env.wait(jid)
+        self.assertEqual([v['base'] for v in self.words(sheet)], [base], 'the words that it wrote for itself are for that picture')
+        again = self.env.submit(**change, reference_from=jid, sheet=name())
+        self.env.wait(again)
+        self.assertEqual([self.env.job(id)['options'].get('copy_of') for id in (jid, again)], [base, base])
+        other = self.env.submit(**change, upload=png(picture()), copy_of=['x'], sheet=(sheet := name()))
+        self.env.wait(other)
+        self.assertEqual((self.env.job(other)['options'].get('copy_of'), 'base' in self.words(sheet)[0]), (None, False), 'a photo of his own is none')
+
     def test_a_set_that_waits_says_the_same_about_what_must_not_appear(self):
         """Its words are written while it stands in the line. What is true of the first one is not told of the others."""
         change = {'prompt': '把船改成紅色', 'upload': png(picture())}
@@ -743,7 +781,7 @@ class Writing(unittest.TestCase):
         self.assertEqual(self.env.job(jid)['status'], 'waiting')
         rows = self.rows(jid)
         self.assertEqual([r['prompt'] == mine for r in rows], [True, False, False])
-        self.assertEqual([bool(r['options'].get('avoid_after')) for r in rows], [True, False, False])
+        self.assertEqual([r['options'].get('avoid_after') for r in rows], [['文字'], None, None])
         told = [next(c['is'] for s in self.record(r['id']) if s['kind'] == 'choices' for c in s['list'] if c['what'] == 'avoid') for r in rows]
         self.assertEqual(told, ['沒有用到', '只交給補寫', '只交給補寫'])
 
