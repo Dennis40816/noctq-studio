@@ -468,7 +468,7 @@ class Workbench(unittest.TestCase):
                     self.assertEqual((half['rows'], half['rules'] == {} or list(half['rules']) == [course['rows'][-1]['rule']]), (course['rows'][-1:], True))
                 # Whoever may only ask how far a run is hears nothing of all this.
                 after = self.env.call('/api/training-progress')[1]
-                self.assertLessEqual({*after}, {'going', 'ended', 'failed', 'stopped', 'step', 'phase', 'done', 'total', 'left', 'after', 'began', 'elapsed', 'loss', 'curve'}, before)
+                self.assertLessEqual({*after}, {'going', 'ended', 'failed', 'stopped', 'step', 'phase', 'done', 'total', 'left', 'after', 'began', 'elapsed', 'loss', 'curve', 'stopping', 'settings'}, before)
                 said = json.dumps(after, ensure_ascii=False)
                 self.assertFalse([word for word in (name, '0.png', '少年', '找手', '合成') if word in said], said)
                 self.assertFalse([p for p in (self.env.folder / 'data/style-training').rglob('*') if p.suffix in ('.jsonl', '.now') or 'asked' in p.name], 'nothing of it lies in the training')
