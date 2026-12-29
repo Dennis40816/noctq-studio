@@ -90,7 +90,8 @@
 #isle:is([data-form=page],[data-form=going])>#islePill{visibility:hidden!important}
 #isleSheet{position:absolute;top:calc(env(safe-area-inset-top,0px) + var(--s2));left:0;right:0;margin-inline:auto;width:var(--w);max-height:var(--h);border-radius:28px;pointer-events:auto;display:grid;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);outline:0;overflow:hidden}
 #isleNow{grid-row:1}#isleHead{grid-row:2}#isleScroll{grid-row:3}#isleFoot{grid-row:4}
-#isleHead{position:relative;padding:var(--side) calc(var(--side) + var(--control) + var(--s2)) var(--s4) var(--side);touch-action:none;user-select:none}
+/* The button that closes is 44 px high and stands on the head. The head ends 8 px under it, or what scrolls up to its edge would stand closer. */
+#isleHead{position:relative;min-height:calc(var(--side) + 44px + var(--s2));padding:var(--side) calc(var(--side) + var(--control) + var(--s2)) var(--s4) var(--side);touch-action:none;user-select:none}
 .i-big{font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.01em}
 .i-big>b{display:inline-block;font-weight:inherit;transform-origin:0 0}
 #isleSub{font-size:14px;line-height:20px;color:var(--dim);min-height:20px;overflow-wrap:anywhere}
@@ -324,6 +325,7 @@ div.i-sent{display:grid;gap:var(--s2)}
 #isle[data-kind=two] .i-act:not(.only,.told){flex:0 1 auto;padding:0 var(--s4)}
 
 #isle[data-low] :is(#isleShut,#isleBack,#islePast){top:6px}
+#isle[data-low] #isleHead{min-height:calc(6px + 44px + var(--s2))}
 #isle[data-low] .i-big{font-size:22px;line-height:28px}
 #isle[data-bare]>#isleSheet,#isle[data-low][data-bare][data-kind=two]>#isleSheet{grid-template-columns:minmax(0,1fr);width:min(var(--w),560px)}
 #isle[data-bare] :is(#isleHead,#isleScroll,#isleFoot){grid-column:1}

@@ -18,7 +18,7 @@
 | `Start-Test.ps1` | 啟動測試環境，見[建立測試環境](#建立測試環境) |
 | `models.json` | 模型清單：來源、大小、SHA-256 |
 
-這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`styles`（自訂畫風）、`style-training`（訓練圖）、`measured`（量好的手腳座標）、`backup`（備份的設定）、`phone.json`（從手機連線的開關）、`logs`、`cache`。更新程式不會動到它們。
+這些由電腦產生，Git 會忽略：`noctq.local.json`（設定）、`board-history.sqlite3`（歷史）、`references`（參考圖）、`styles`（自訂畫風）、`style-training`（訓練圖）、`measured`（量好的手腳座標）、`training-asked`（訓練時問模型的過程）、`backup`（備份的設定）、`phone.json`（從手機連線的開關）、`logs`、`cache`。更新程式不會動到它們。
 
 ## 一次修改的流程
 
@@ -264,6 +264,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 圖片拿來做什麼 | `board_ui/take.js`（`noctqTake`） | 只是把原本的四個入口排成一題。「學畫風」會記住那張圖，顯示卡一空就呼叫 `describe(0)`，讀完由 `took()` 採用，不開分析視窗 |
 | 再畫一次與比較 | `noctq_redraw.py` 的 `front()`、`noctq_board.py` 的 `weigh()`、`mend()`，`board_ui/repair.js` | 自己開始的補畫帶 `round`（壞圖重畫是 0），結果先寫 `behind`，核對完才知道誰在前面。網頁等 `behind` 變成 false 才換過去，圖片牆和底圖也不選 `behind` 的圖。`redraw` 是 `true`、2 或 `"all"`，`mend` 是壞圖重畫。停止這種工作不留紀錄。圖片下面那一行由 `noctqRepair.draw()` 排：最要緊的在前面，其餘收起來 |
 | 誤差曲線的大圖 | `board_ui/curve.js`（`noctqCurve.open(run, steps)`） | 訓練頁與控制島共用。打開時自己讀 `/api/training-progress`，關掉就停。只放大步數，誤差的刻度跟著看得到的部分走。練完的曲線由 `keep_curve()` 存在該次的訓練設定檔（`誤差`），`detail()` 的 `curve` 送給頁面，這時不讀 `/api/training-progress`。 |
+| 訓練問模型的過程 | `noctq_asked.py`、`tools/train_style.py`、`board_ui/asked.js`、`asked.css`（`noctqAsked.open(name, file, pictureOf)`） | 寫描述時的每一題都記在資料夾的 `training-asked/<開始時間>`：每張圖一個只增加的 `.jsonl`，正在回答的那一題在 `.now`，規則每次執行只存一份。步驟的名稱放在 `noctq_asked.stage` 這個 context variable，用 `during()` 或 `stage.set()` 在每一步開始的地方設定。新的一步要自己加名稱，否則會算進前一步。等待由 `at_work` 告知，回覆由 `listens` 一小段一小段送來，最多每半秒抄一次。Ollama 要算把握的題目不能分段送，所以寫完才看得到。記錄出錯時只寫一行日誌，不含內容，也不會影響訓練。`repeated()` 用算術找重複的句子，只做記號。只留最近 3 次，刪除訓練時由 `forget()` 一起刪。它不在訓練的資料夾裡，也不在備份裡，`GET /api/training-progress` 也不會提到它，`tests/test_asked.py` 會證明這些。頁面用 `GET /api/training/{name}/asked` 拿清單，用 `/asked/{file}?from=N&run=ID` 拿一張圖第 N 題之後的部分，`*` 是整個資料夾的清單。頁面打開時每秒問一次，看不到時不問。測試是 `tests/asked.test.cjs` 和 `asked` 流程 |
 | 怎麼畫出來的 | `noctq_record.py`、`noctq_why.py`、`board_ui/record.js`、`read.js` | 見下面的[過程紀錄](#過程紀錄) |
 | 圖片的文字 | `board_ui/words.js` | 「你寫的」「補寫後的」和之前幾步的複製與放進輸入框。輸入框有字時，用 `noctqDesk.menu()` 問要換掉還是接在後面。`noctqWords.of(job)` 給出每一段和它的記號：補寫過的字帶 `{text}`，送出時就不再補寫。 |
 | 當掉後重啟 | `noctq_supervise.py` | 只在 Windows 回報原生當機時重啟 ComfyUI。正常結束不會重啟 |
