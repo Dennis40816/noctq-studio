@@ -7,6 +7,7 @@ import {serve} from './serve.mjs';
 import {PHONES, OVERLAPS, SMALL} from './phones.mjs';
 import {TITLES, titles} from './titles.mjs';
 import {paper, FLOWS as PAPER} from './paper.mjs';
+import * as curtains from './curtain.mjs';
 
 const [flow, board, comfy, folder, ollama, guest] = process.argv.slice(2);
 // With NOCTQ_PAGE_AWAY a flow opens the page as a phone does: through the address of the private network, see serve.mjs. The computer itself uses HERE.
@@ -2248,10 +2249,10 @@ const flows = {
     await p.click('#canvasCompare');
     await p.until(`document.querySelector('#compareDialog').open&&document.querySelector('#compareAfter').naturalWidth>0`);
     await sleep(200);
-    assert.equal(await p.run(shown('.v154-compare-controls')), true, 'a few pixels more or less, as the model rounds the size, still get the slider');
+    assert.equal(await p.run(shown('#compareWays')), true, 'a few pixels more or less, as the model rounds the size, still get the slider');
     await tidy('compare');
     await p.run(`new Promise(done=>{const a=document.querySelector('#compareAfter');a.onload=done;a.src=document.querySelector('#compareBefore').src})`);
-    await p.until(shown('.v154-compare-controls'), 'pictures of one size get the slider');
+    await p.until(shown('#compareWays'), 'pictures of one size get the slider');
     await p.key('Escape', 27); await p.until(`!document.querySelector('dialog[open]')`);
     // Held down, the picture shows what it was before. Let go, it is itself again, and nothing else happens.
     {const [x, y] = await p.run(`(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('#canvasPhoto').getBoundingClientRect())`), mouse = type => p.send('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1}), before = shown('#beforePeek');
@@ -2272,7 +2273,7 @@ const flows = {
     // An edit that changed nothing: it is said once, below the picture and not on it.
     await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await control({mode: 'same'}); await make('add a small flower'); await control({mode: 'ok'});
     await p.until(shown('#weakEdit'), 'the page compared the two pictures');
-    assert.match(await p.run(text('#canvasChecks')), /看不出有改動/); assert.equal(await p.run(text('#weakEdit')), '請用「對照」確認改動。', 'only the way to see it is added');
+    assert.match(await p.run(text('#canvasChecks')), /看不出有改動/); assert.equal(await p.run(text('#weakEdit')), '拉圖上的圓鈕，可以看改之前。', 'only the way to see it is added');
     for (const [width, height] of [[1366, 768], [390, 844]]) {
       await p.size(width, height); await sleep(100);
       assert.deepEqual(await p.run(`(()=>{const r=document.querySelector('#canvasSurface').getBoundingClientRect(),on=[];for(let x=.05;x<1;x+=.1)for(let y=.05;y<1;y+=.1){const e=document.elementFromPoint(r.x+r.width*x,r.y+r.height*y);if(!e.closest('#canvasFrame,#toast,#islePill,#bigCount,#newPicture'))on.push(e.id||e.className);}return [r.height>100,...new Set(on)]})()`), [true], 'nothing lies on the picture at ' + width);
@@ -2282,7 +2283,7 @@ const flows = {
     await p.size(1366, 768);
     // A picture without words and without a comparison: the line is there for this alone, and says all of it.
     await p.run(`(()=>{const j=data.jobs[0];Object.assign(j,{prompt:'',options:{...j.options,typed:'',follow:null}});j.result.checks=j.result.followed=null;studio.show(data.jobs[1]);studio.show(j);})()`);
-    await p.until(shown('#weakEdit')); assert.equal(await p.run(text('#weakEdit')), '前後畫面差異很小，請用「對照」確認改動。');
+    await p.until(shown('#weakEdit')); assert.equal(await p.run(text('#weakEdit')), '前後畫面差異很小，拉圖上的圓鈕，可以看改之前。');
   },
   // While a picture is edited, the base picture is the finished one on the canvas. Nothing else in the box changes.
   async base() {
@@ -3783,7 +3784,7 @@ const flows = {
     await tap(row(chain[2])); await p.until(`imagePreview.open&&previewJob.id==='${chain[2]}'&&!previewDuo.hidden`); await p.until(`!!document.querySelector('#previewNow canvas')?.width&&!previewLit.hidden`, 'the place is lit');
     assert.ok((await p.run(text('#previewSaid'))).startsWith('方塊換成綠色')); assert.match(await p.run(`previewFrom.innerText.replaceAll('\\u00a0',' ').replace(/\\s+/g,' ')`), /^從 2 改的 步數 完整 25 步 → 加速 8 步 不要有 \+人物$/); assert.match(await p.run(text('#imagePreviewSize')), /第 3 \/ 7 張$/); await look('lit');
     await p.until('previewLit.hidden', 'and it goes by itself'); await calm('a picture with what it changed'); await look('one');
-    await tap('#previewWas'); assert.deepEqual(await p.run(`[previewBefore.hidden,new URL(previewBefore.src).pathname,previewWas.getAttribute('aria-pressed')]`), [false, '/reference/' + chain[2], 'true']); await tap('#previewNow'); assert.equal(await p.run('previewBefore.hidden'), true);
+    await p.until('previewCurtain.ready()', 'the handle on the picture'); await tap('#previewWas'); await sleep(300); assert.deepEqual(await p.run(`[previewCurtain.off(),previewWas.getAttribute('aria-pressed'),previewBefore.hidden]`), [true, 'true', true], 'the line goes to the place, see the flow curtain'); await tap('#previewNow'); await p.until('!previewCurtain.off()');
     await tap('#previewFrom button'); await p.until(`previewJob.id==='${chain[1]}'`, 'to the picture it was made from'); await p.run('turnPreview(-1)'); assert.equal(await p.run('previewJob.id'), chain[0], 'the earlier one stands at the left'); assert.equal(await p.run('previewDuo.hidden'), true, 'the first one changed nothing');
     // From an older one onwards.
     await p.run('turnPreview(1)'); await p.run('turnPreview(1)'); assert.equal(await p.run('previewJob.id'), chain[2]); await tap('#previewEdit'); await p.until(`!document.querySelector('dialog[open]')&&studio.making()&&previous?.id==='${chain[2]}'`, 'the next change begins from it'); await p.run('studio.make(false)');
@@ -3828,7 +3829,7 @@ const flows = {
     for (const [w, h] of [[1000, 700], [1440, 900], [1920, 1080]]) {
       await p.size(w, h); await open(chain[7]); await p.until(`imagePreview.open&&previewJob.id==='${chain[7]}'&&${stepsOf(8)}`); await sleep(600); await tidy(`the steps beside the picture at ${w}`); await look('beside-' + w);
       await p.key('ArrowDown', 40); await p.until(`/^顯示卡|沒畫成/.test(${text('#imagePreviewState')})||previewJob.id==='${chain[6]}'`); await p.key('ArrowLeft', 37); await p.until(`previewJob.id==='${chain[5]}'&&document.querySelector('.vstep.now').dataset.id==='${chain[5]}'`);
-      for (const type of ['rawKeyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', {type, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86}); assert.equal(await p.run('previewBefore.hidden'), type === 'keyUp', 'V shows the one before for as long as it is held'); }
+      for (const type of ['rawKeyDown', 'keyUp']) { await p.send('Input.dispatchKeyEvent', {type, key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86}); await p.until(type === 'keyUp' ? 'previewBefore.hidden' : '!previewBefore.hidden', 'V shows the one before for as long as it is held'); }
       await p.key('End', 35); await p.until(`previewJob.id==='${chain[0]}'`); await p.key('Home', 36); await p.until(`previewJob.id!=='${chain[0]}'`);
       await p.click('.batch-views>button:last-child'); await p.until(`${seriesPage(8)}&&imagePreview.open&&!!document.querySelector('.preview-rail .batch-card')`, 'the pictures stand at the same place'); await tidy(`the pictures at ${w}`); await look('pictures-' + w); await p.click('.batch-views>button:first-child'); await p.until(`imagePreview.open&&${stepsOf(8)}`); await p.key('Escape', 27); await p.until(`!document.querySelector('dialog[open]')`);
     }
@@ -5359,7 +5360,7 @@ const flows = {
     assert.match(await p.run(text('#canvasSize')), /2736 × 1536/);
     assert.equal(await p.run(`studio.box('new').text`), 'half a thought', 'the draft is left alone');
     await p.click('#canvasCompare');
-    await p.until(shown('.v154-compare-controls'), 'a larger version of the same picture gets the slider');
+    await p.until(`${shown('#compareWays')}&&!document.querySelector('#compareAfter').hidden`, 'a larger version of the same picture gets the slider');
     await tidy('refined compare');
     await p.key('Escape', 27);
     await viewCurrent(); await p.until(shown('#previewRefine'), 'the result can be refined again'); await p.click('#previewRefine');
@@ -8500,6 +8501,8 @@ const flows = {
   },
 };
 
+// So does the line over a changed picture.
+for (const [name, go] of Object.entries({curtain: curtains.first, curtain2: curtains.second, curtain3: curtains.third, curtain4: curtains.fourth})) flows[name] = () => go({p, home: HOME, folder, board});
 // The card with the written words has a file of its own.
 for (const name of PAPER) flows['paper' + name] = () => paper({p, home: HOME, finished, folder, tidy, person, browser, control})[name]();
 const closeViewer = async () => { await p.key('Escape', 27); await p.until('!imagePreview.open', 'the viewer closes'); };

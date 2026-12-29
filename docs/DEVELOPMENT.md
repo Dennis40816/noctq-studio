@@ -235,6 +235,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 滑鼠和鍵盤 | `board_ui/desk.js` | 圖片兩側的箭頭、圖片牆的方向鍵和右鍵選單。選單的每一項都呼叫別處已有的按鈕或函式。`Ctrl`、`Shift` 點選在 `choose.js` |
 | 同一組的圖 | `noctq_family.py`、`board_ui/group.js` | 每筆工作的 `family` 欄是組別，新增時就寫好，所以永久刪除其中一張也不會拆散。`GET /api/jobs` 的 `families` 是每組的張數，`GET /api/families/<組別>` 回傳整組。舊資料在啟動時補上，用自己加入的檔案改的舊圖由背景比對檔案。同時畫的幾張新圖算同一組，升級後第一次啟動會把以前的同批圖也合起來，這一步不會自動還原。環境變數 `NOCTQ_TOGETHER=0` 維持舊行為，只給升級測試用。一格裡的小圖來自 `/api/jobs` 的 `covers`（每組最新四張），版面是 `board.js` 的 `cutCover()` 和 `.mosaic`。`group.js` 是最近幾張的快速瀏覽，整組的視窗在 `board.js` 的 `openVersions()`，見下面的[一張圖改了什麼](#一張圖改了什麼) |
 | 一張圖改了什麼 | `board_ui/change.js`（`noctqChange`）、`versions.js`（`noctqVersions`）、`versions.css` | 見下面的[一張圖改了什麼](#一張圖改了什麼) |
+| 圖上的對照線 | `board_ui/curtain.js`（`noctqCurtain`）、`curtain.css` | 大圖、單張畫面和對照視窗共用。見下面的[圖上的對照線](#圖上的對照線) |
 | 同一句話畫的幾張 | `noctq_brothers.py` | 一次畫幾張、「再來一張」和補畫，都是同一句話畫的，程式裡叫 brothers。每筆工作的 `batch` 欄是第一張的編號，`nth` 欄是排在第幾個，從 0 開始，`picked` 欄是選中的時間。這些是欄位，不放在 `options`，因為再來一張會複製 `options`。從其中一張改出來的是版本，`options.under` 記著它在哪一張底下：`batch`、`nth`，還有那一張的編號 `id`，所以那一張永久刪除了也還知道。只要還有版本，它的位置就不給別張。`under` 以資料庫裡的為準，正在畫的工作寫回 `options` 時不會蓋掉它（`still_under`）。一個位置只會看到一張圖：從垃圾桶或備份回來的圖，如果位置已經有別張，就排到下一個空位（`own_place`）。舊資料在啟動時補上，只補確定的，舊版一次畫的幾張新圖仍然各自一格。`GET /api/jobs` 的 `brothers` 是手上這幾組還缺的圖，例如很久以前畫的另外幾張。選一張用 `POST /api/jobs/<編號>/pick`。`/api/again` 帶 `instead: true` 時，新的一張站在失敗那張的位置，失敗的移到垃圾桶。工作台重新啟動後，要先向 ComfyUI 問清楚那張到底有沒有畫好，才會補畫 |
 | 幫忙的圖 | `noctq_beside.py` | 一句話可以附上幾張別的圖，程式裡叫 helpers。`POST /api/jobs` 的 `helpers` 是清單，每一項是上傳的檔案（`upload`）或成品的編號（`job`），另外可以附上用途（`role`）、裡面是什麼（`what`）和框起來的範圍（`box`，四個 0 到 1 的數字）。有底圖時，第一張幫忙的圖是 pic2。沒有底圖時就是畫新圖，第一張是 pic1。`upload2` 是以前的寫法，當成只有一項的清單。用途是「畫風」而且文字沒有自己寫明時（沒有 `typed`），送出的指示會多一句「照它的畫風」。第三張起，節點的編號從 101 開始，前兩張的工作流一個位元組都沒變，`test_graphs.py` 會比對。ComfyUI 一次能讀幾張，由 `picture_room()` 從 `/object_info` 查，網頁用 `GET /api/picture-room` 問，答案包含底圖。放不下時會說明要拿掉幾張，不會自己少用一張 |
 | 還在畫就先寫下一句 | `noctq_after.py` | `previous` 可以是還沒畫好的圖。這件工作排進隊伍，`options.needs` 記著它在等哪一張。那一張一畫好，它就拿到自己的一份，之後和別的工作一樣。那一張失敗時，它留在隊伍裡，`line` 的那一項有 `stuck` 和 `ways`，後面的工作先畫。`again` 是補畫前一張：`/api/again` 帶 `instead: true`。`before` 是改用再前一張：`POST /api/jobs/<編號>/skip`。它等的那張被永久刪除時，`options.before` 會記著再前一張（`keep_ways`）。兩個都沒有時，`ways` 是空的，只能把它拿掉 |
@@ -352,6 +353,9 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | --- | --- |
 | `noctqChange.of(job)` | 使用者的句子、從哪張改的、和那一張不同的設定 |
 | `noctqChange.pair(job, 寬, 高)` | 同一個位置的改之前和改之後，兩個 `canvas`。`now` 是算好之後的答案 |
+| `noctqChange.old(job, 寬, 還要嗎)` | 改之前的圖。連線斷掉或程式正在重開時，隔 2、8、30 秒再拿，直到沒有人要。檔案真的不在就回答 `null` |
+| `noctqChange.lost(id)` | 改之前的檔案已經不在。這時不提供「之前」、圓鈕和按住看底圖 |
+| `noctqChange.lay(元素, job, 還要嗎)` | 把整張改之前的圖蓋上去。圖解碼後才出現，所以不會看到空的黑框 |
 | `noctqChange.stepsIn()` | 把一組圖排成步驟。同一個 `batch` 而且同一張底圖是一步。沒有 `batch` 時，同一張底圖、同一句話、設定相同而且相鄰的也算一步。沒畫成的自成一步。`facts` 是整步共同的不同，`pics[].own` 是那一張自己的，`chance` 表示只差種子 |
 | `noctqChange.fromOf(job)` | 從哪裡來。`after` 是還在等的那張，`other` 是另一組的圖，`gone` 只有整組都載入時才會回答 |
 | `noctqChange.ownEach(jobs)` | 同一句的幾張各自有什麼：方向、補上的，或補寫的文字裡別張都沒有的句子 |
@@ -385,6 +389,26 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 `noctq_vary.says()` 和 `direction()` 用同一份選項，回傳最多兩個短名稱。`put_details()` 把它存成 `options.apart`，只有同一句的幾張新圖才有。在英文清單加一項時，`NAMES` 也要加一項，測試會檢查。畫圖和補寫都不讀 `apart`，舊版程式看到它也不受影響。
 
 頁面流程是 `history` 和 `history2`，純函式的測試是 `tests/change.test.cjs`。
+
+### 圖上的對照線
+
+`noctqCurtain.on(框, 圖, {zoom, changed, came, yields})` 把線放進一個圖框，回傳 `show()`、`go()`、`rest()`、`ready()`、`off()`、`along()`、`take()`、`difference()` 和 `layer`。`board.js` 的 `curtainOf(job)` 準備 `show()` 要的資料。算式是純函式，由 `tests/curtain.test.cjs` 測試。畫面由 `curtain` 到 `curtain4` 四個流程測試。`curtain4` 用一個小的轉送程式，讓圖晚到、斷線或不存在。
+
+- 線的位置記成整張圖的幾分之幾。放大和移動時不改它，所以線留在螢幕上原來的地方。改之前的圖用同一個 `transform`。
+- 只有圓鈕接手指。它是 `role="slider"` 的 `button`，所以既有的滑動、按住和放大都用 `closest('button')` 避開它。單張畫面的滑動另外用 `noctqCurtain.has()`。`zoom.join()` 讓圓鈕上的手指也算兩指之一。
+- 從圓鈕開始、往上或往下的手指是給圖的。`yields()` 把它交給 `wireWipe()` 的 `begin()`，從它開始的地方算起。放大時交給 `wireCanvasZoom()` 的 `grab()`。
+- 滑鼠按圓鈕不拿鍵盤焦點，所以接著打的字和方向鍵照舊。用 `Tab` 才會到圓鈕上。
+- 圓鈕平常在圖的 72% 高。那裡有小的改變時，`handleHigh()` 選最近一個不擋住它的高度。所以圓鈕等 `places()` 回答後才出現，最多多等 0.7 秒。拉的時候，圓鈕也跟著手指上下移動。
+- 兩個名字在圖的上緣。那個角落有改變時，`nameLies()` 讓名字移到同一邊的下緣。上下都有改變時留在上緣，拉的時候變淡。
+- `go()` 也接受 `noctqChange` 的一個位置。線走到它的中間，它的框亮 1.2 秒，其他的框變淡。
+- 在單張畫面用兩指放大時，`along()` 和 `take()` 把線帶到大圖，留在螢幕上同一個地方。縮回整張時，線如果在圖的左緣，就收起來。
+- 手機橫放時，放大的圖會超出圖框，所以線可以走到螢幕邊。
+- 圓鈕離螢幕左右邊緣至少 24 px，避開 Android 的返回手勢。線可以走到底，圓鈕會停在前面。
+- 滑動換圖時，`wireWipe()` 的 `along` 讓線跟著圖走。
+- 換圖時什麼都不載入。畫面靜下來 260 毫秒後，才拿 640 px 的改之前。手指或滑鼠碰到圓鈕時，再換成螢幕需要的大小。放大後又拉線時才換成原檔，只放大不會。
+- 小圖拿到之後才比形狀。寬高比相差 1% 以內才有圓鈕。改圖時引擎把底圖拉成新的大小，所以用 `fill`。放大精修是置中裁切，所以用 `cover`。
+- 底圖的檔案不在時，沒有圓鈕，也沒有訊息。瀏覽器的主控台仍會有 404。
+- 對照視窗的名字在圖的上方，三種看法都留著同一列，所以視窗不會變高或變矮。只有一張讀得到時，就顯示那一張。
 
 ## 對話能讀多少
 

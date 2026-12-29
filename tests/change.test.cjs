@@ -8,7 +8,7 @@ const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/change.js'), 'utf8').replace(/\r\n/g, '\n');
 const pure = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n');
 // As a plain function. In a context of its own every use of Math went the long way, and this file took two minutes.
-const ui = new Function('negativePrompt', pure + '\nreturn {differenceOf, around, together, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach};')('Text, watermark, blurry subject');
+const ui = new Function('negativePrompt', pure + '\nreturn {differenceOf, around, together, markOf, partFor, factsOf, factWords, sharedOf, stepsIn, fromWords, numberOf, ownEach};')('Text, watermark, blurry subject');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- where two pictures differ
@@ -59,6 +59,11 @@ test('the frame holds the whole place and stays in the picture', () => {
     assert.ok(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1.0001 && q.y + q.h <= 1.0001);
     assert.ok(q.x <= p.x + .001 && q.y <= p.y + .001 && q.x + q.w >= p.x + p.w - .001 && q.y + q.h >= p.y + p.h - .001, JSON.stringify([p, q]));
   }
+});
+test('a mark goes a little beyond the place, as far on every side, and stays on the picture', () => {
+  const is4 = (m, want) => ['l', 't', 'r', 'b'].forEach((k, i) => assert.ok(Math.abs(m[k] - want[i]) < 1e-9, `${k}: ${m[k]} and not ${want[i]}`));
+  is4(ui.markOf({x: .4, y: .4, w: .2, h: .2}, 2), [.375, .35, .625, .65]);
+  is4(ui.markOf({x: 0, y: .9, w: 1, h: .1}, 1), [0, .875, 1, 1]);
 });
 test('far places are left out of the pair and counted', () => assert.equal(ui.together([{x: 0, y: 0, w: .2, h: .2}, {x: .8, y: .8, w: .1, h: .1}]).rest, 1));
 test('a cut fills its frame, and what was asked for lies in it', () => {

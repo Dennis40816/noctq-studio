@@ -13,7 +13,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lab import OURS, Environment, Service, free_port, picture
@@ -102,6 +102,54 @@ def histories(folder, note):
         *({'words': '換成雪景', 'image': other, 'base': 2, 'batch': 'e' * 32, 'nth': n} for n in range(3)), {'words': '重新畫過', 'image': plain, 'base': 5}])
     own = a_group(folder, 7, [{'words': '左邊放一個紅色方塊', 'image': scene(red), 'base': scene()}, {'words': '方塊換成綠色', 'image': scene(green), 'base': 0}])
     note.write_text(json.dumps({'chain': chain, 'four': four, 'many': many, 'more': more, 'same': same, 'tall': tall, 'own': own}), encoding='utf-8')
+
+
+def changed_pictures(folder, note):
+    """A picture and what was changed in it: upright, wide, of another shape, cut out, refined, and one whose picture before is gone. Then small things: where the handle stands, in the upper corners, and on a very narrow picture."""
+    def house(size, *, snow=False, balloon=False, soft=0, spots=()):  # spots: (x, y, colour), each a tenth of the width wide
+        w, h = size
+        image = Image.new('RGB', size, (150, 190, 225))
+        pen = ImageDraw.Draw(image)
+        for y in range(int(h * .6)):
+            pen.line((0, y, w, y), fill=(110 + y * 90 // h, 160 + y * 60 // h, 215))
+        pen.rectangle((0, h * .6, w, h), fill=(235, 240, 246) if snow else (96, 140, 78))
+        for n in range(9):
+            x = w * (n * .13 - .02)
+            pen.polygon([(x, h * .64), (x + w * .06, h * .42), (x + w * .12, h * .64)], fill=(52, 92 + 6 * n, 66))
+        pen.rectangle((w * .32, h * .5, w * .68, h * .76), fill=(196, 150, 104), outline=(90, 60, 40), width=max(2, w // 160))
+        pen.polygon([(w * .27, h * .5), (w * .5, h * .34), (w * .73, h * .5)], fill=(250, 250, 252) if snow else (150, 62, 48))
+        pen.rectangle((w * .46, h * .62, w * .55, h * .76), fill=(84, 54, 36))
+        for x in (.36, .59):
+            pen.rectangle((w * x, h * .55, w * (x + .06), h * .6), fill=(250, 220, 130))
+        if balloon:
+            pen.ellipse((w * .74, h * .12, w * .92, h * .12 + w * .2), fill=(226, 66, 58))
+            pen.line((w * .83, h * .12 + w * .2, w * .83, h * .4), fill=(60, 50, 50), width=max(1, w // 300))
+        for x, y, colour in spots:
+            pen.ellipse((w * x, h * y, w * (x + .1), h * y + w * .1), fill=colour)
+        return image.filter(ImageFilter.GaussianBlur(soft)) if soft else image
+    tall, wide = (832, 1216), (1216, 832)
+    cut = house(tall).convert('RGBA')
+    polygon = Image.new('L', tall, 0)
+    ImageDraw.Draw(polygon).polygon([(tall[0] * .27, tall[1] * .5), (tall[0] * .5, tall[1] * .34), (tall[0] * .73, tall[1] * .5), (tall[0] * .68, tall[1] * .76), (tall[0] * .32, tall[1] * .76)], fill=255)
+    cut.putalpha(polygon)
+    ids = a_group(folder, 1, [
+        {'words': '湖邊的一間小木屋', 'image': house(tall)},
+        {'words': '右上角放一顆紅氣球', 'image': house(tall, balloon=True), 'base': 0},
+        {'words': '屋頂和地上都積雪', 'image': house(tall, snow=True, balloon=True), 'base': 1},
+        {'words': '去背', 'image': cut, 'base': 0, 'options': {'backdrop': 'none'}}])
+    lying = a_group(folder, 2, [
+        {'words': '草地上的小木屋', 'image': house(wide)},
+        {'words': '右上角放一顆紅氣球', 'image': house(wide, balloon=True), 'base': 0},
+        {'words': '這張的底圖不見了', 'image': house(wide, snow=True), 'base': 0}])
+    square = a_group(folder, 3, [{'words': '改成方形', 'image': house((960, 960), balloon=True), 'base': house(wide)}, {'words': '高一點點', 'image': house((1216, 840), balloon=True), 'base': house(wide)}])
+    sharp = a_group(folder, 4, [{'words': '遠遠的小木屋', 'image': house((416, 608), soft=2)}, {'words': '放大精修', 'image': house((1664, 2432)), 'base': 0, 'options': {'refine': True}}])
+    small = a_group(folder, 5, [{'words': '門前的草地', 'image': house(tall)}, {'words': '門前放一顆藍色的球', 'image': house(tall, spots=[(.45, .69, (40, 110, 200))]), 'base': 0}, {'words': '左邊放一顆紅色的球', 'image': house(tall, spots=[(.06, .69, (210, 50, 50))]), 'base': 0}])
+    corner = a_group(folder, 6, [{'words': '左上角有太陽', 'image': house(tall, spots=[(.03, .02, (250, 215, 80))])}, {'words': '太陽拿掉，右上角加月亮', 'image': house(tall, spots=[(.87, .02, (240, 236, 220))]), 'base': 0}])
+    strip = a_group(folder, 7, [{'words': '很高的一張', 'image': house((512, 2048))}, {'words': '右上角放一顆紅氣球', 'image': house((512, 2048), balloon=True), 'base': 0}])
+    (folder / f'data/references/board-{lying[2]}.png').unlink()
+    with closing(sqlite3.connect(folder / 'data/board-history.sqlite3')) as c, c:
+        c.execute("UPDATE jobs SET result=json_set(result, '$.alpha', json('true')) WHERE id=?", (ids[3],))
+    note.write_text(json.dumps({'tall': ids, 'wide': lying, 'other': square, 'sharp': sharp, 'small': small, 'corner': corner, 'strip': strip}), encoding='utf-8')
 
 
 def backup_files(folder):
@@ -255,6 +303,8 @@ class PageTest(unittest.TestCase):
                     env.fill_trash(2)
                     for n in range(3):
                         fill(env.folder, 1, 301 + n, prompt=f'窗台上的第 {n + 1} 盆薄荷', created=f'2026-01-10T0{n}:00:00+00:00')
+                if name.startswith('curtain'):
+                    changed_pictures(env.folder, Path(folder) / 'changed.json')
                 if name == 'lying':
                     backup_files(Path(folder) / 'copies')
                 picture((1280, 960)).save(Path(folder) / 'base.png')
@@ -282,7 +332,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'onemore', 'films', 'onemenu', 'menusheet', 'listmenu', 'brought', 'firstword', 'history', 'history2', 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'papertold', 'paperfits', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in (*PageTest.TWO, 'curtain', 'curtain2', 'curtain3', 'curtain4', 'onemore', 'films', 'onemenu', 'menusheet', 'listmenu', 'brought', 'firstword', 'history', 'history2', 'paperstates', 'paperbeside', 'paperversions', 'papersets', 'paperplace', 'paperaway', 'paperkept', 'papersent', 'papergone', 'papersays', 'paperbroke', 'paperturned', 'paperstays', 'paperbase', 'paperwide', 'papertold', 'paperfits', 'styleform', 'leaveout', 'advised', 'choosing', 'film', 'leftTalk', 'leftStyle', 'leftPage', 'leftSigns', 'gaps', 'came', 'came2', 'recent', 'titles', 'titles2', 'enlarged', 'badges', 'room', 'sampling', 'chart', 'sheet', 'combos', 'proposed', 'proposed2', 'each', 'atonce', 'home', 'places', 'stacks', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'reading', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'fix', 'cleared', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'unfinished', 'resumed', 'addstop', 'trained', 'pick', 'import', 'backup', 'lying', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 setattr(PageTest, 'test_groupsize', lambda self: self.flow('groupsize'))

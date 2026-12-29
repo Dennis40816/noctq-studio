@@ -21,7 +21,7 @@
 #canvasSurface{grid-area:1/1/2/-1;position:relative;min-width:0;container-type:size;display:grid;place-items:center}
 #canvasFrame{border-radius:0}
 /* All of it is not on the screen: one finger on the picture moves the page along, as it does beside it. */
-#desktop.goes-on:not(.wall,.making) :is(#canvasFrame[data-fit],#canvasFrame[data-fit] img){touch-action:pan-y}
+#desktop.goes-on:not(.wall,.making) :is(#canvasFrame[data-fit],#canvasFrame[data-fit] img,#canvasFrame[data-fit] .curtain-knob){touch-action:pan-y}
 #firstWait{position:absolute;inset:38dvh 0 auto;text-align:center;color:var(--dim);animation:late .2s .5s both} /* Nobody sees it on a line that is quick. */
 @keyframes late{from{opacity:0}}
 #canvasWaiting,#canvasSurface>.blank{grid-area:1/1}
