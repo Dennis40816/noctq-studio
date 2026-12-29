@@ -55,8 +55,10 @@ export async function recent({p, control, shown, text, isle: page, send, tidy, p
   for (let n = 0; n < 40 && !await p.run(`document.querySelector('#isleEnd').hidden`); n++) { await p.run(`document.querySelector('#isleScroll').scrollTop=1e6`); await sleep(200); }
   assert.deepEqual(await p.run(`[${rows}.length,!!${row('很久以前')},document.querySelector('#isleEnd').hidden]`), [1 + 1 + 1 + 130 + 2 + 2, true, true], 'all of them, to the very first'); assert.equal(await p.run('data.jobs.length'), loaded, 'the rest of the page knows nothing of it');
   // ---- one of the old ones, and back to the same place
-  await p.run(`document.querySelector('#isleScroll').scrollTop=4200`); await sleep(100); const [top, id] = await p.run(`(s=>[s.scrollTop,document.elementFromPoint(195,500).closest('.i-task').dataset.id])(document.querySelector('#isleScroll'))`);
-  await hand.press([195, 500]); await p.until(`${past}&&data.jobs.some(j=>j.id==='${id}')`, 'an old one is shown'); assert.equal(await p.run(text('#isleBig')), '畫好了'); await p.until(`document.querySelector('.i-now')?.naturalWidth>0`, 'with its picture');
+  await p.run(`document.querySelector('#isleScroll').scrollTop=4200`); await sleep(100);
+  // The press goes to the middle of the first task under this line. A day's name may stand on the line itself.
+  const [top, id, y] = await p.run(`(s=>{const b=[...document.querySelectorAll('#isleTasks .i-task')].find(e=>e.getBoundingClientRect().top>440),r=b.getBoundingClientRect();return [s.scrollTop,b.dataset.id,Math.round(r.top+r.height/2)];})(document.querySelector('#isleScroll'))`);
+  await hand.press([195, y]); await p.until(`${past}&&data.jobs.some(j=>j.id==='${id}')`, 'an old one is shown'); assert.equal(await p.run(text('#isleBig')), '畫好了'); await p.until(`document.querySelector('.i-now')?.naturalWidth>0`, 'with its picture');
   await p.click('#isleFoot [data-act=show]'); await p.until(`imagePreview.open&&previewJob.id==='${id}'`, 'the large picture');
   const beside = await p.run(`[previewBeside(-1)?.id,previewBeside(1)?.id]`), next = n => (parseInt(id, 16) + n).toString(16).padStart(32, '0'); assert.deepEqual(beside, [next(-1), next(1)], 'at its left the task before it, and at its right the one after it'); await p.key('Escape', 27); await p.until(`!imagePreview.open&&${past}`, 'and back to the task');
   await back(); assert.ok(Math.abs(await p.run(`document.querySelector('#isleScroll').scrollTop`) - top) < 2, 'at the place where he was');
@@ -108,4 +110,6 @@ export async function recent({p, control, shown, text, isle: page, send, tidy, p
   await sleep(200); const head = await hand.box('#isleBig'); await hand.push([head[0], head[1]], [head[0], head[1] + 260]); await p.until(`!(${sheet})`, 'a pull closes it'); await p.until(`document.querySelector('#isle').dataset.form==='pill'`);
   assert.equal(await p.run(`document.querySelector('#isleSheet').style.translate`), ''); await p.send('Page.reload'); await p.until(`document.readyState==='complete'&&typeof data!=='undefined'&&data.jobs.length>5`); await sleep(300); await isle.open(); await p.until(`${rows}.length>5&&!!${row('六艘紙船')}`, 'after a reload');
   await isle.shut();
+  // The training window asks for a training that this fake workbench does not have. Its answer can come after the window is shut.
+  p.problems.splice(0, p.problems.length, ...p.problems.filter(t => !/api\/training\//.test(t)));
 }

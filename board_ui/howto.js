@@ -82,7 +82,9 @@ const noctqHow=(()=>{
     e.hidden=true;let before=false;for(const x of words.children)if(x.dataset.dot)x.hidden=!before||x.nextSibling.hidden;else before||=!x.hidden;
    }
   }
-  const kept=[part('count'),...words.children].find(e=>e&&!e.hidden);
+  let kept=[part('count'),...words.children].find(e=>e&&!e.hidden);
+  // A style with a long name would be taken away whole on a narrow line. The shape says more than an empty button.
+  if(words.hasAttribute('data-change')&&kept===part('style')&&end(kept)>end(words)+.5){kept.hidden=true;kept=part('shape');kept.hidden=false;for(const x of words.children)if(x.dataset.dot)x.hidden=true;}
   for(let n=0;n<(by('oddCount').checkVisibility()?5:4);n++){if(n)line.dataset.short=n;if(end(kept)<=end(words)+.5)break;}
   const whole=()=>{const r=document.createRange();r.selectNodeContents(time);return r.getBoundingClientRect().width<=time.getBoundingClientRect().width+.5;};
   for(let n=0;n<4;n++){const now=timeWords(...paced,n);if(time.textContent!==now)time.textContent=now;if(whole())break;}

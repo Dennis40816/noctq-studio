@@ -415,6 +415,7 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // A phone on its side has the least room. One part is whole there too, and a new picture has its shape.
       await p.phone(844, 390); await sleep(200); assert.deepEqual(await p.run(line), ['4 張', true, true], 'on its side: the number'); await look('paper-number-lying'); await calm('a change on its side', false); await p.run(`quantity.value='1';quantity.oninput()`); await sleep(200); assert.deepEqual(await p.run(line), ['同原圖', true, true]);
       await p.run(`setArt({key:'s:ink',values:{}})`); await sleep(200); assert.deepEqual(await p.run(`[...${line},${shown('#ratioMark')}]`), ['水墨畫', true, true, false], 'and a style by its name');
+      await p.run(`{document.querySelector('#setWords [data-part=style]').textContent='老街的水彩速寫與大幅風景畫';dispatchEvent(new Event('resize'));}`); await sleep(250); assert.deepEqual(await p.run(line), ['同原圖', true, true], 'a name that does not fit leaves a word that does');
     },
     // The connection breaks, the page is loaded again, the workbench goes: the words are still there.
     async away() {
