@@ -16,9 +16,11 @@ const backups=(()=>{
  const locks=()=>now.password||now.lost; // A password was set. Then nothing goes out without it, also when this computer cannot read it any more.
  const say=(id,text,failed=false)=>{const e=el(id);e.textContent=text;e.hidden=!text;e.className=failed?'error':'quiet';};
  const fail=(id,e,what)=>{const said=what+reason(e,'請再試一次。');say(id,said,true);if(!dialog.open)toastError(said);};
- function row(name,{on=false,note='',under=false,off=false}={}){
+ // One line with its box. What is chosen for a moment has the box in front, and a setting is a switch at the end.
+ function row(name,{on=false,note='',under=false,keeps=false}={}){
   const label=document.createElement('label'),box=document.createElement('input'),text=document.createElement('span'),small=document.createElement('small');
-  label.className='pack-row'+(under?' under':'');box.type='checkbox';box.checked=on;box.disabled=off;text.textContent=name;small.textContent=note;label.append(box,text,small);
+  label.className=(keeps?'on-off':'pack-row')+(under?' under':'');box.type='checkbox';box.checked=on;text.textContent=name;small.textContent=note;
+  if(keeps){const said=document.createElement('span');said.append(text,small);box.className='toggle';box.setAttribute('role','switch');label.append(said,box);}else label.append(box,text,small);
   return {label,box};
  }
  function told(){
@@ -34,7 +36,7 @@ const backups=(()=>{
    if(done.checked)said.push('抽查了 '+count(done.checked)+' 個舊檔案'+(done.damaged?'。':'，都沒有壞。'));
    if(done.cleared)said.push('清掉 '+count(done.cleared)+' 個舊檔案，騰出 '+weight(done.freed||0)+'。'+(done.bared&&locks()&&now.where in CLOUD?'雲端的垃圾桶裡還有沒加密的舊檔，記得清空。':''));
    if(done.unknown)said.push('有 '+count(done.unknown)+' 個檔案看不出內容，所以留著。');
-  }else if(!failed)said.push('還沒有備份過。'+(now.daily?'每天 '+now.at+' 會自動做，也可以現在就按「現在備份」。':'')+(all.items?'勾選的一共 '+weight(all.items.reduce((n,x)=>n+(x.on?x.bytes:0),0))+'。':''));
+  }else if(!failed)said.push('還沒有備份過。'+(now.daily?'每天 '+now.at+' 會自動做，也可以現在就按「現在備份」。':'')+(all.items?'要備份的一共 '+weight(all.items.reduce((n,x)=>n+(x.on?x.bytes:0),0))+'。':''));
   if(!now.daily)said.push('每天自動備份沒有打開。');
   if(now.before)said.push(now.before.text);
   if(now.lost)said.push((now.cannot||'這台電腦存的密碼讀不出來了，')+'所以現在沒有備份。'+(now.cannot?'':'到下面的「密碼與私人的內容」再輸入一次，就會接著備份。'));
@@ -45,7 +47,7 @@ const backups=(()=>{
  // The style that was taken into use last. With a password it goes there with the ticked items only.
  function lastStyle({file,time,left=[]}){
   const names=left.map(id=>ITEMS[id]).join('和');
-  return left.length>1?'最近選用的畫風 '+file+' 沒有備份，因為沒有勾選'+names+'。':'最近選用的畫風：'+file+'，'+time+'。'+(names?'沒有勾選'+names+'，所以少了這一項。':'');
+  return left.length>1?'最近選用的畫風 '+file+' 沒有備份，因為沒有打開'+names+'。':'最近選用的畫風：'+file+'，'+time+'。'+(names?'沒有打開'+names+'，所以少了這一項。':'');
  }
  // What there is, but does not go anywhere without a password.
  function unlocked(){
@@ -79,22 +81,22 @@ const backups=(()=>{
   if(back)say('backupDone','正在還原'+(back.total?'：'+back.text+'，'+count(back.done)+'／'+count(back.total)+' 個':'')+'。');else if(now.cut||now.restored)say('backupDone',...wayBack());
  }
  function showAll(){
-  const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:!now.folder?'':at?at.path:OWN;
+  const at=all.places.find(p=>p.path.toLowerCase()===now.folder.toLowerCase()),chosen=typing?OWN:at?.path??now.folder;
   setTip('backupTip','把畫風、訓練、歷史'+(all.videos?'、影片':'')+'和畫好的圖複製到另一個地方，每天一次。',now.password?'全部都會先用密碼加密。':'設好密碼，全部都會先加密。',old()==='all'?'只有你確認刪除時，工作台才會刪掉備份。':'備份完成後，會自動清掉'+(old()==='same'?'重複的檔案。':'已有較新版本的檔案。'),'用不到顯示卡，畫圖不會變慢。');
   const words='歷史紀錄、參考圖'+(all.videos?'、做好的影片':'')+'和畫好的圖',without=now.lost?'再輸入一次密碼之前，什麼都不會備份。':words+'不會備份，其他的會直接放過去，沒有加密。';
   el('backupItemsLock').textContent=now.password?'全部都會先加密。':now.cannot||now.lost?without:'現在沒有密碼：'+without+'在下面設好密碼，全部都會先加密。';
   el('backupPrivateLock').textContent=now.password?'全部都會加密，畫風、訓練、LoRA 和設定也一樣。檔名看不出內容。':(now.cannot||now.lost?'':'設好密碼，全部都會先加密再放過去，檔名也看不出內容。')+(now.lost?'':'沒有密碼時，')+without;
-  el('backupNamesSay').textContent=locks()?'下面的勾選現在用不到，但會記住：哪天沒有密碼，勾起來的就不會放過去。':'私人的畫風和訓練請在這裡勾起來，沒有密碼時就不會放過去。沒勾的會直接放過去，沒有加密，雲端硬碟的公司讀得到。';
+  el('backupNamesSay').textContent=locks()?'下面的開關現在用不到，但會記住：哪天沒有密碼，打開的就不會放過去。':'打開的就是私人的，沒有密碼時不會放過去。沒打開的會直接放過去，沒有加密，雲端硬碟的公司讀得到。';
   if(document.activeElement!==el('backupOld'))el('backupOld').value=old();say('backupOldSays',OLD[old()]);
-  place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),new Option('自己填路徑…',OWN));
-  place.value=chosen;el('backupPath').hidden=chosen!==OWN;if(document.activeElement!==folder)folder.value=now.folder;
-  say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。'+(locks()?sealed():'沒有加密的檔案，'+cloud()+' 讀得到。'+(now.done||!all.names.length?'':'設好密碼就會全部加密，或先在下面勾起私人的畫風。'))
-   :at?'檔案放在 '+now.folder+'。'+(at.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':'')+(all.away?'現在連不上這個資料夾。':''):'');
+  place.replaceChildren(new Option('不備份',''),...all.places.map(p=>new Option(p.kind in CLOUD?CLOUD[p.kind]+(p.name?'（'+p.name+'）':''):p.name+(p.same?'（和工作台同一顆硬碟）':''),p.path)),...(at||!now.folder?[]:[nameOption(now.folder,now.folder,30)]),new Option('選資料夾…',OWN));
+  place.value=chosen;el('backupPath').hidden=!typing;if(document.activeElement!==folder)folder.value=now.folder;
+  say('backupWhere',now.where in CLOUD?'檔案放在 '+now.folder+'，由 '+CLOUD[now.where]+' 程式上傳。'+(locks()?sealed():'沒有加密的檔案，'+cloud()+' 讀得到。'+(now.done||!all.names.length?'':'設好密碼就會全部加密，或先在下面標出私人的畫風。'))
+   :now.folder?'檔案放在 '+now.folder+'。'+(at?.same?'這是同一顆硬碟，壞掉時會和工作台一起不見。':'')+(all.away?'現在連不上這個資料夾。':''):'');
   el('backupItems').replaceChildren(...all.items.map(item=>{
-   const {label,box}=row(ITEMS[item.id],{on:item.on,note:item.files?count(item.files)+(item.id==='videos'?' 支':' 個')+' · '+weight(item.bytes):'沒有'});
+   const {label,box}=row(ITEMS[item.id],{keeps:true,on:item.on,note:item.files?count(item.files)+(item.id==='videos'?' 支':' 個')+' · '+weight(item.bytes):'沒有'});
    box.onchange=()=>void change({skip:all.items.filter(x=>x===item?!box.checked:!x.on).map(x=>x.id)});return label;}));
   names.replaceChildren(...all.names.map(name=>{
-   const {label,box}=row(name.called,{on:name.private,note:(name.what.join('、')||'現在沒有')+(name.called===name.name?'':' · 資料夾「'+name.name+'」')});
+   const {label,box}=row(name.called,{keeps:true,on:name.private,note:(name.what.join('、')||'現在沒有')+(name.called===name.name?'':' · 資料夾「'+name.name+'」')});
    box.onchange=()=>void change({private:{[name.name]:box.checked}});return label;}));
   if(!all.names.length)names.textContent='現在沒有自訂的畫風，也沒有訓練。';
   say('backupExposed',bare(all.exposed),true);
@@ -150,7 +152,17 @@ const backups=(()=>{
  async function act(path,body={},id='backupNote',what='沒有開始。'){
   try{await ask(path,body);show();void follow();return true;}catch(e){fail(id,e,what);return false;}
  }
- place.onchange=()=>{typing=place.value===OWN;if(!typing)return void change({folder:place.value});el('backupPath').hidden=false;caret(folder);};
+ // A folder with other things in it gets one more for the backup, called as in the list of the drives. One that holds a backup already goes on.
+ const NAME='NoctQ 備份',holds=here=>here.trail.at(-1).name===NAME||here.folders.some(f=>f.name==='備份清單'),free=here=>!here.folders.length&&!here.pictures.length&&!here.others&&!here.words;
+ // The folder of its own is only made with the first backup. So the window begins in the one around it.
+ const around=path=>!path?null:path.endsWith(NAME)&&/[\\/]/.test(path.at(-NAME.length-1))?path.slice(0,-NAME.length).replace(/(?<!:)[\\/]$/,''):path;
+ const within=here=>holds(here)||free(here)?here.path:here.path+(/[\\/]$/.test(here.path)?'':here.path.includes('\\')?'\\':'/')+NAME;
+ place.onchange=()=>{
+  typing=false;if(place.value!==OWN)return void change({folder:place.value});
+  noctqPick(path=>void change({folder:path}),{title:'選放備份的資料夾',start:around(now.folder),at:within,left:showAll,
+   about:here=>!here.path?'這些是工作台那台電腦上的資料夾。最好選另一顆硬碟，或雲端硬碟。':holds(here)?'這裡已經有備份，會接著放。':free(here)?'備份會直接放在這裡。':'這裡有別的東西，所以會放進裡面的「'+NAME+'」。',
+   own:()=>{typing=true;showAll();caret(folder);}});
+ };
  folder.onchange=()=>{typing=false;void change({folder:folder.value});};
  for(const [input,go] of [[folder,()=>folder.blur()],[secret,()=>el('backupKeep').click()],[el('backupOpen'),()=>el('backupRestore').click()]])input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go();}}; // Enter would close the window.
  el('backupNow').onclick=()=>void act('/now');
@@ -319,19 +331,19 @@ const backups=(()=>{
   if(!date&&!whole&&plan.dates.length)body.append(make('span',(plan.lists?'這些日期將無法還原，檔案仍會保留：':'這些備份將無法還原所選的檔案：')+'\n'+plan.dates.map(when).join('\n')));
   if(plan.index&&!date&&!whole)body.append(make('span','刪掉加密的目錄，還原時可能連後來刪掉的圖也一起補回來。'));
   if(!whole&&plan.unreadable.length)body.append(make('span','讀不到這些清單：'+plan.unreadable.map(when).join('、')+'。'+(date?'只會刪除這次的清單。':'無法確認它們是否也用到這些檔案。')));
-  if(!whole)body.append(make('span','工作台還有的，下次會再備份，除非在「要備份什麼」取消勾選。'));
+  if(!whole)body.append(make('span','工作台還有的，下次會再備份，除非在「要備份什麼」關掉。'));
   if(plan.gone.length>1)body.append(make('span','工作台裡已經沒有：'+plan.gone.join('、')));
   dlg.returnValue='cancel';dlg.showModal();body.scrollTop=0;
   return new Promise(done=>dlg.addEventListener('close',()=>done(dlg.returnValue==='purge'),{once:true}));
  }
- // What somebody should know before the whole backup goes. The new one holds only what is ticked, and without a password not even all of that.
+ // What somebody should know before the whole backup goes. The new one holds only what is switched on, and without a password not even all of that.
  function anewWords(){
   const left=all.items?.filter(x=>!x.on&&x.files).map(x=>ITEMS[x.id])??[],bare=locks()?'':unlocked();
-  if(unticked())return ['現在沒有勾選任何項目，所以不會有新的備份。',now.where in CLOUD&&'雲端的垃圾桶要另外清空，空間才會回來。'].filter(Boolean);
+  if(unticked())return ['現在一項都沒有打開，所以不會有新的備份。',now.where in CLOUD&&'雲端的垃圾桶要另外清空，空間才會回來。'].filter(Boolean);
   return ['新的備份做好之前，不會有任何備份。',
    now.lost&&'這台電腦存的密碼讀不出來了。再輸入一次，新的備份才會開始。',
    !locks()&&'現在沒有密碼，所以畫風和訓練會直接放過去，沒有加密。'+(bare?bare+'不會備份。':''),
-   left.length&&'沒有勾選的不會再備份：'+left.join('、')+'。',
+   left.length&&'沒有打開的不會再備份：'+left.join('、')+'。',
    old()!=='newest'&&'只想省空間的話，把「舊的備份」改成「只留最新一份」比較安全。',
    now.where in CLOUD&&'雲端的垃圾桶要另外清空，空間才會回來。'].filter(Boolean);
  }
@@ -349,7 +361,7 @@ const backups=(()=>{
    if(!await question(plan,request))return;
    if(request.all)say(note,'正在刪除…');
    const out=await askBackup('/delete',{...request,...(request.all?{again:true}:{}),confirm:plan.confirm}); // The workbench begins the new backup by itself, also when this page is gone by then.
-   toast('已刪除 '+count(plan.files)+' 個檔案，騰出 '+weight(plan.bytes)+'。'+(!request.all?'':out.begun?'開始重新備份。':now.lost?'再輸入一次密碼，才會重新備份。':unticked()?'沒有勾選任何項目，所以沒有新的備份。':'等一下會重新備份。'));
+   toast('已刪除 '+count(plan.files)+' 個檔案，騰出 '+weight(plan.bytes)+'。'+(!request.all?'':out.begun?'開始重新備份。':now.lost?'再輸入一次密碼，才會重新備份。':unticked()?'一項都沒有打開，所以沒有新的備份。':'等一下會重新備份。'));
    latest=undefined;if(!fold.open)el('backupFilesNow').textContent='展開查看';
    await read();if(el('backupBack').open)await listDates();
    if(request.all)el('backupNote').scrollIntoView({block:'nearest'});

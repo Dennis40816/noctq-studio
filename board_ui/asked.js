@@ -144,7 +144,7 @@ window.noctqAsked=(()=>{
  const one=make('section','asked-one'),why=make('ul','asked-why'),facts=make('p','asked-facts'),folded={rule:false,asked:true,said:true};
  one.append(why,facts);one.setAttribute('aria-label','這一題');
  function part(key,name){
-  const box=make('details','asked-part'),head=make('summary'),title=make('span','',name),size=make('small'),text=make('p','words-text'),row=make('div','asked-line'),sign=setIcon(btn('',()=>void copy(text.textContent,'已複製「'+name+'」。'),'ghost inline-icon'),'複製：'+name.slice(3),copyPath);
+  const box=make('details','asked-part fold'),head=make('summary'),title=make('span','',name),size=make('small'),text=make('p','words-text'),row=make('div','asked-line'),sign=setIcon(btn('',()=>void copy(text.textContent,'已複製「'+name+'」。'),'ghost inline-icon'),'複製：'+name.slice(3),copyPath);
   head.append(title,size);row.append(sign,text);box.append(head,row);box.open=folded[key];box.addEventListener('toggle',()=>{folded[key]=box.open;});one.append(box);
   return {box,text,fill(words,empty=''){
    const was=text.textContent,next=words||empty;box.toggleAttribute('data-none',!words);sign.hidden=!words;put(size,words?words.length.toLocaleString('en-US')+' 字':'');

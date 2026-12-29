@@ -355,54 +355,10 @@ button.cell{cursor:pointer}
 .tools .chip{min-height:36px;margin:0}
 /* How it is drawn. The words make room for it. */
 #form:has(#setBox:not([hidden])) #prompt{max-height:5lh}
-#setBox{--label:minmax(88px,max-content);--setting:var(--label) minmax(0,1fr);flex:0 1 auto;min-height:0;padding:var(--s4);border-radius:18px;background:#ffffff0a}
-#setBox>*{display:grid;grid-template-columns:var(--setting);align-items:center;gap:var(--s2)}
-#setBox>details.pop{display:block}
-#setBox>[hidden]{display:none}
-#setBox>section>.with-tip>strong,#setBox>details>summary>strong{font-weight:450;color:var(--dim);font-size:14px}
-#shapes{display:flex;flex-wrap:wrap;gap:var(--s2)}
-.shape{display:grid;justify-items:center;align-content:end;gap:var(--s1);min-width:48px;min-height:54px;padding:var(--s1);border:0;border-radius:12px;background:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.shape i{border:1.6px solid currentColor;border-radius:3px}
-.shape:hover:not(:disabled){background:var(--hover)}
-.shape[aria-pressed=true]{background:var(--press);color:var(--text)}
-#setBox :is(.shape,.switch>button)[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--text)} /* what is chosen shows at one look, also beside its neighbours */
 #error>.text-action{min-height:44px;margin-left:var(--s4);color:var(--text)}
-.shape:disabled{opacity:.35}
-#shapeBox>:is(#aspectRow,#sizeRow){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#shapeBox>#ownRow{grid-column:2}
-.own-size input{width:84px!important;height:40px}
-/* Each number and the field have a separate column, even on a narrow phone. */
-#setBox>#countMenu{grid-template-columns:var(--label) repeat(5,minmax(0,1fr))}
-#countMenu .switch{display:grid;grid-template-columns:subgrid;grid-column:2/6;gap:var(--s2);padding:0;background:none}
-#countMenu .switch>button{padding-inline:0;min-width:0;min-height:var(--control);border-radius:12px}
-#countMenu>#varyRow{grid-column:2/-1}
-#countMenu>label{display:flex;grid-column:6;align-items:center;gap:var(--s2);font-size:14px;color:var(--dim)}
-#countMenu>label input{width:100%;height:var(--control);padding-inline:var(--s1);text-align:center}
-#countMenu>label>span{position:absolute;clip-path:inset(50%)}
-@media(min-width:821px) and (min-height:501px),(min-width:961px){
- #desktop:not(.column,[data-view=home]) #countMenu{grid-template-columns:var(--label) repeat(4,minmax(0,1fr)) auto}
- #desktop:not(.column,[data-view=home]) #countMenu .switch{background:var(--hover);gap:var(--join);padding:var(--join)}
- #desktop:not(.column,[data-view=home]) #countMenu .switch>button{min-height:calc(var(--control) - 2*var(--join))}
- #desktop:not(.column,[data-view=home]) #countMenu>label>span{position:static;clip-path:none}
- #desktop:not(.column,[data-view=home]) #countMenu>label input{width:78px}
-}
-/* One of the four is chosen: then the field beside them only offers another number, and does not say the same one again. */
-#countMenu:has(.switch>[aria-pressed=true])>label:has(#candidateCount):not(:focus-within){position:relative}
-#countMenu:has(.switch>[aria-pressed=true])>label:not(:focus-within)>#candidateCount{color:transparent}
-#countMenu:has(.switch>[aria-pressed=true])>label:has(#candidateCount):not(:focus-within)::after{content:"自訂";position:absolute;right:0;width:min(100%,78px);text-align:center;font-size:13px;color:var(--dim);pointer-events:none}
-#varyRow .opt{gap:var(--s2);font-size:14px}
-#varyRow input{width:17px;min-width:17px;flex:none}
-#setBox .pop{position:static;padding:0}
-#setBox .pop>summary{grid-column:1/-1;display:grid;grid-template-columns:var(--setting) 18px;align-items:center;gap:var(--s2);width:100%;height:auto;min-height:var(--control);padding:0;border-radius:12px;cursor:pointer;list-style:none;text-align:left;white-space:nowrap}
-#setBox .pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
-#setBox .pop>summary:hover{background:var(--hover)}
-#setBox .pop>summary>span{overflow:hidden;text-overflow:ellipsis}
 #setBox .pop>.sheet{position:absolute;inset:auto var(--s4) calc(2*var(--s4) + var(--control));width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:var(--control);height:var(--control);border-radius:12px}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
-#exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:var(--s1);border-radius:50%;background:var(--hue)}
-#exampleMenu.changed>summary::before{content:none}
-#setBox>.foot{display:flex;flex:none;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
 #writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick){grid-column:1/-1}
@@ -462,9 +418,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column #modeSwitch>button{padding-inline:var(--s2)}
 .column #panelHead .ghost{min-width:38px;padding:0 var(--s1)}
 .column #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
-.column #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.column #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
-.column .shape{min-width:0;padding-inline:0}
 .column .tools>#submit{padding-inline:var(--in)}
 .column #circleOpen{padding-inline:var(--s2)}
 
@@ -525,11 +478,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #panelHead .ghost{flex:none;padding:0}
  #panelHead:has(#promptBack:not([hidden])) #counter{display:none}
  #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
- #shapeBox>:has(>#shapeTitle),#shapeBox>#shapeTitle{align-self:start;min-height:var(--control)}
  #setBox .pop>.sheet{max-height:min(var(--menu),calc(100dvh - 124px))}
- #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
- #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
- .shape{min-width:0;padding-inline:0}
  #circleOpen{padding-inline:var(--s2)}
  #desktop.few:not(.making)>#folderRow:not([hidden]){grid-row:7;padding-inline:var(--side)}
  #desktop.few:not(.making)>#reel:not([hidden]){grid-row:6;padding-inline:var(--side)}
@@ -629,7 +578,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall .tile-slot>.tile-drop,.wall #canvasSurface>#bigDrop{display:grid;right:var(--s2);bottom:var(--s2);width:44px;height:44px;border-radius:0;opacity:1;pointer-events:auto;background:radial-gradient(circle at 24px 24px,#0c0c0d73 0 12.5px,transparent 13.5px);color:#ffffffd9;padding:var(--s1) 0 0 var(--s1)}
  .wall .tile-slot>.tile-drop svg,.wall #canvasSurface>#bigDrop svg{width:14px;height:14px}
  .wall :is(.tile-drop,#bigDrop)[hidden]{display:none!important}
- #settingsDialog .prompt-option:has(>[type=checkbox]){min-height:44px}
  .batch-strip>.icon{width:44px;height:44px}
  .batch-strip .text-action{min-height:44px}
  #canvasNext>*{min-height:var(--control)}

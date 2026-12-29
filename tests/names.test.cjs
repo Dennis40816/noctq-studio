@@ -54,12 +54,13 @@ test('an entry of the round menu keeps its sign and the word below it', () => {
 
 // A page with one menu. A wide letter takes 20 points, a narrow one 10, and wide ones that lean as many as they need.
 function menuWith(names, room) {
-  const options = names.map(textContent => ({textContent, dataset: {}, label: textContent, removeAttribute() { this.label = this.textContent; }})), made = [];
+  const options = names.map(textContent => ({textContent, dataset: {}, label: textContent, hasAttribute() { return this.label !== this.textContent; }, removeAttribute() { this.label = this.textContent; }})), made = [];
   const node = () => ({style: {}, children: [], setAttribute() {}, remove() {}, replaceChildren(...all) { this.children = all; }, getBoundingClientRect() { return {width: [...this.textContent].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e7f ? 20 : c === 'W' ? 15 : 10), 0)}; }});
   const all = read('board_ui', 'folders.js').split('\n'), from = start => all[all.findIndex(l => l.startsWith(start))], at = all.findIndex(l => l.startsWith('function fitNames(')), whole = all.slice(at, all.indexOf('}', at) + 1).join('\n');
   const watch = class { constructor(run) { made.push(run); } observe() { return this; } };
   const fit = vm.runInNewContext(from('function nameOption(') + '\n' + whole + '\nfitNames', {Option: class { constructor(name) { this.dataset = {}; this.textContent = name; } }, document: {createElement: node}, getComputedStyle: () => ({paddingLeft: '8', paddingRight: '8', font: 'x'}), ResizeObserver: watch, MutationObserver: watch});
-  const menu = {clientWidth: room + 16 + 24, classList: {contains: () => false}, options, after() {}}; fit(menu); made[0](); return options.map(o => o.label);
+  const menu = {style: {cssText: ''}, get clientWidth() { return /max-content/.test(this.style.cssText) ? 9999 : room + 16 + 24; }, classList: {contains: () => false}, options, after() {}, addEventListener() {}}; // Its names together are wider than any room.
+  fit(menu); made[0](); return options.map(o => o.label);
 }
 test('the name of a model stays whole where it has the room', () => {
   assert.deepEqual(menuWith(['Fast · Basalt', 'Qwen4 · Basalt'], 140), ['Fast · Basalt', 'Qwen4 · Basalt']);

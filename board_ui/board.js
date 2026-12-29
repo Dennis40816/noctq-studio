@@ -73,7 +73,7 @@ function candidateNotice(){
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail),countdown?.id===b.current&&!!job.way)+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
- const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.nextSibling;if(name.data!==' '+said){name.data=' '+said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
+ const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.labels[0];if(name.textContent!==said){name.textContent=said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
  const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear, words that a model wrote are written again, see goes() in paper.js.
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(anew?'你改過的張照你的字畫，其他張重寫。':noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
@@ -421,7 +421,7 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
    if(model()===id&&!select.hidden)select.focus({preventScroll:true});
   }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
   ask.disabled=false;ask.textContent='查思考強度';
- },'text-action');
+ },select.closest('.rows')?'text-action button':'text-action');
  none.textContent='這個模型沒有思考強度';box.append(none,ask);
  let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
  const draw=()=>{
@@ -608,7 +608,7 @@ const queue=(()=>{
  function draw(){
   if(!dialog.open)return;
   const found=rows(),waits=found.filter(x=>!x.doing),mine=waits.filter(x=>x.act);
-  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'現在沒有工作。');note.className=failed?'error':'quiet';
+  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden;
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
   const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
@@ -647,11 +647,13 @@ const queue=(()=>{
 // One line says how the next picture will be drawn, with the real values. Behind it are all the ways to change them.
 const SHAPES=['16:9','4:3','3:2','1:1','2:3','3:4','9:16','phone'];
 let shapesDrawn='';
+// What stands at the end of a line. What is as usual is quiet.
+function sayRow(node,said,usual){if(node.textContent!==said)node.textContent=said;node.classList.toggle('usual',usual);}
 function nameSettings(){
  const news=usesText(),own=news&&ownNow(),many=String(countNow()||'?'),style=artNow(),wide=news?own?own.join(' × '):aspect.value==='own'?'自訂尺寸':aspect.value:size.value?'延伸到 '+size.value:'同原圖',usual=wantedPreset==='quality';
  const button=el('setOpen');button.title='怎麼畫';button.setAttribute('aria-label','怎麼畫：'+[wide,many+' 張',style?.name,!usual&&preset.selectedOptions[0]?.textContent,testSeed?.value?'種子 '+testSeed.value:''].filter(Boolean).join(' · '));
  button.classList.toggle('changed',!!style||!usual||many!=='1'||!!testSeed?.value||(news?aspect.value!=='16:9':!!size.value));
- const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、')||'找設定、畫質、種子、背景';if(el('moreLabel').textContent!==more)el('moreLabel').textContent=more;
+ const more=[backdropNow()&&(news?BACKDROPS[backdropNow()]:'去背'),testSeed?.value&&'固定種子'].filter(Boolean).join('、');sayRow(el('moreLabel'),more||'照平常',!more);
  // The shapes stand there as shapes. The two lists stay what holds the choice.
  const list=news?aspect:size,offers=[...list.options].map(o=>[o.value,o.disabled]),key=JSON.stringify([news,offers,list.disabled]);
  if(key!==shapesDrawn){
@@ -1352,7 +1354,7 @@ function renderArt(){
  artDrawn=artUse().key;
  const entry=artEntry(),now=artNow(),own=[GAME_LOOK,...ownLooks],shown=artPictures().length,listed=JSON.stringify([artOrder,looks.map(x=>x.id),own.map(x=>[x.name,lookCover('m:'+x.name)]),art.once&&[art.once.name,lookCover('once')]]);
  artMenu.hidden=!artAllowed()||!looks.length&&optionsState==='done'&&!own.length;artMenu.classList.toggle('on',!!now);
- nameEnds(el('artLabel'),now?.name??'不套用');artMenu.querySelector('summary').title=now?'畫風：'+brief(now.name,11):'畫風';
+ nameEnds(el('artLabel'),now?.name??'不套用');el('artLabel').classList.toggle('usual',!now);artMenu.querySelector('summary').title=now?'畫風：'+brief(now.name,11):'畫風';
  if(artListed!==listed){
   artListed=listed;
   el('artLooks').replaceChildren(...byUse(looks,x=>'s:'+x.id).map(x=>lookItem('s:'+x.id,x.name,'/static/style-'+x.id+'.jpg')));
@@ -1783,10 +1785,15 @@ function groupNumber(b,size){
 // group: {size, whole, busy}. whole: the card stands for all of its group. Else it is one picture of it, found by a search.
 function updateRow(t,j,group={}){
  const {size=1,whole=false}=group,going=group.busy&&group.busy!==j?group.busy:null,many=whole&&size>1;
- const q=t.q,dk=JSON.stringify([j.stage,j.status,j.error,j.missing,j.damaged,j.unmerged,going?.stage,going?.status]);
+ const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
+ const q=t.q,dk=JSON.stringify([j.stage,j.status,j.error,j.missing,j.damaged,j.unmerged,going?.stage,going?.status,!!picture]);
  if(dk!==t.dynKey){
   t.dynKey=dk;q('.state').textContent=stateName(going??j);q('.state').dataset.state=going?.status??(wasStopped(j)?'stopped':j.status);
   const wrong=wasStopped(j)&&!j.unmerged?'':troubles(j);q('.failure').hidden=!wrong;q('.failure').textContent=wrong;
+  // Where no picture is, its place says why, and nothing below says it again.
+  const told=!picture&&j.status==='failed'&&!going,name=document.createElement('strong'),why=document.createElement('span');name.textContent=noPicture(j);why.textContent=wrong;
+  t.node.classList.toggle('no-picture',told);q('.job-blank').replaceChildren(...told&&wrong?[name,why]:[name]);
+  if(told&&wrong)q('.preview').setAttribute('aria-description',name.textContent+'。'+wrong);else q('.preview').removeAttribute('aria-description');
  }
  t.node.dataset.family=familyOf(j);t.node.dataset.place=placeOf(j);noctqFolders.card(t.node,j,many);t.node.classList.toggle('stacked',many);t.node.classList.toggle('ready',!showTrash&&!!j.result&&eligible(j));
  // A group is known by its first picture. The last change alone says little about it.
@@ -1794,10 +1801,9 @@ function updateRow(t,j,group={}){
  const sk=JSON.stringify([j.status,j.result?.url,j.missing,showTrash,j.options?.region_mask,j.reference_url,needsLook(j),j.starred,size,whole,placeOf(j)]);
  if(sk===t.staticKey)return;t.staticKey=sk;
  const a=q('.actions'),image=q('.preview img'),blank=q('.job-blank'),trigger=q('.preview');a.replaceChildren();
- const picture=j.result?.thumb_url||j.result?.url||j.reference_thumb_url||j.reference_url;
  const parts=group?.whole&&size>1&&!showTrash?coverFor(group):[],cut=parts.length>1?parts.map(x=>x.id).join():'';
  if(trigger.dataset.cut!==cut){trigger.dataset.cut=cut;trigger.querySelector('.mosaic')?.remove();if(cut)trigger.append(cutCover(parts,j.result?.size,result=>result.thumb_url));}
- image.hidden=!picture||!!cut;blank.hidden=!!picture;blank.textContent=j.status==='failed'?'沒有成品':j.status==='waiting'?'排隊中':'處理中';
+ image.hidden=!picture||!!cut;blank.hidden=!!picture;
  if(picture)setThumb(image,picture,j.result?.url||j.reference_url);showClear(image,j.result);
  q('.job-flag').hidden=!needsLook(j);
  const family=q('.job-family');groupNumber(family,size);family.onclick=e=>managing?trigger.click():window.noctqGroup.open(j.id,family,e.detail===0);
@@ -2274,6 +2280,12 @@ function attachReplay(t,j,container){
  };
  detail.ontoggle=refresh;if(detail.open)refresh();
 }
+// Where nothing is: a sign, what that means, how it goes on, and one button that does something about it. The first sentence is the name.
+function emptyPlace(says,path,way){
+ const [,head,rest]=says.match(/^((?:「[^」]*」|[^。])*?)。(.*)$/s)??[,says,''],name=document.createElement('strong'),more=document.createElement('span'),box=setIcon(document.createElement('div'),'',path);
+ box.removeAttribute('title');box.removeAttribute('aria-label');box.className='empty';name.textContent=head;more.textContent=rest;box.append(name,...more.textContent?[more]:[],...way?[way]:[]);return box;
+}
+const lookAll=()=>{el('search').value='';el('filter').value='all';draw();caret(el('search'),el('historyClose'));};
 function draw(){
  setButton();
  const s=el('search').value,f=el('filter').value;
@@ -2297,9 +2309,9 @@ function draw(){
   if(next!==t.node)target.insertBefore(t.node,next);prev=t.node;
  }
  const keep=new Set(visible.map(j=>'job-'+j.id));
- const none=visible.length?'':showTrash?'垃圾桶目前沒有符合的記錄。':noctqFolders.empty(s,f)||data.jobs.length?noctqFolders.empty(s,f)||'沒有符合的任務。試試換關鍵字或篩選。':'送出第一張圖後，提示詞和成品會出現在這裡。',about=none+'\n'+s+'\n'+f,note=[...target.children].find(n=>n.dataset.about===about); // The same words stay, with the button in them.
+ const words=s.trim(),some=words||f!=='all',none=visible.length?'':!showTrash&&noctqFolders.empty(s,f)||(words?'找不到「'+shorten(words,12)+'」。試試別的字，或看全部的圖。':some?'這一類沒有圖。可以看全部的圖。':showTrash?'垃圾桶是空的。丟掉的圖會先放在這裡，可以還原。':'還沒有圖。送出第一張之後，提示詞和成品會出現在這裡。'),about=none+'\n'+s+'\n'+f,note=[...target.children].find(n=>n.dataset.about===about); // The same words stay, with the button in them.
  for(const n of Array.from(target.children))if(!keep.has(n.id)&&n!==note)n.remove();
- if(none&&!note){const p=document.createElement('p'),all=showTrash?null:noctqFolders.everywhere(s,f);p.className='empty';p.dataset.about=about;p.textContent=none;if(all)p.append(all);target.append(p);}
+ if(none&&!note){const way=!showTrash&&noctqFolders.everywhere(s,f)||some&&btn(words?'清除搜尋':'看全部的圖',lookAll),box=emptyPlace(none,some?SEEK:showTrash?'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5':FOLDER,way);box.dataset.about=about;target.append(box);}
  renderMore(jobs.length,showTrash?source.length:source.filter(j=>placeOf(j)===noctqFolders.open()).length);
  const known=new Set(everyJob().map(j=>j.id));
  for(const id of rows.keys())if(!known.has(id))rows.delete(id);
@@ -3920,10 +3932,10 @@ addEventListener('resize',()=>{if(document.activeElement===prompt&&prompt.select
   // Something may stand above the bar. The page ends above that, so everything on it can be brought into sight.
   const told=composer.querySelector('.said').getBoundingClientRect();root.setProperty('--low',Math.max(0,Math.round(innerHeight-(told.height?Math.min(top,told.top):top)))+'px');
   // On home they stand above the title, and nothing below them moves.
-  const home=studio?.home(),tight=innerHeight<=500,gap=spacing('s2'),edge=spacing('s4');
-  if(home?f.width:r.width)for(const [name,v] of home?[['--say-x',f.left],['--say-w',f.width],['--say-b',innerHeight-(told.height?told.top:f.top)+(tight?spacing('s1'):gap)],['--say-h',44]]:making?[['--say-x',f.left+gap],['--say-w',f.width-2*gap],['--say-b',innerHeight-f.top-46-gap],['--say-h',46]]:turned.matches&&!el('lost').hidden&&composer.getBoundingClientRect().left>400?[['--say-x',edge],['--say-w',composer.getBoundingClientRect().left-2*edge],['--say-b',edge],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+gap],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
+  const home=studio?.home(),tight=innerHeight<=500,gap=spacing('s2'),edge=spacing('s4'),sheet=el('setBox').getBoundingClientRect(); // The open settings of a phone lie over the panel. A message stands above them.
+  if(home?f.width:r.width)for(const [name,v] of home?[['--say-x',f.left],['--say-w',f.width],['--say-b',innerHeight-(told.height?told.top:f.top)+(tight?spacing('s1'):gap)],['--say-h',44]]:making?[['--say-x',f.left+gap],['--say-w',f.width-2*gap],['--say-b',sheet.height&&sheet.top<f.top+46+gap&&sheet.bottom>f.top?innerHeight-Math.max(sheet.top,46+gap)+gap:innerHeight-f.top-46-gap],['--say-h',46]]:turned.matches&&!el('lost').hidden&&composer.getBoundingClientRect().left>400?[['--say-x',edge],['--say-w',composer.getBoundingClientRect().left-2*edge],['--say-b',edge],['--say-h',48]]:[['--say-x',r.left],['--say-w',el('moreOpen').getBoundingClientRect().right-r.left],['--say-b',innerHeight-Math.min(top-(parseFloat(getComputedStyle(el('desktop')).getPropertyValue('--row'))||0),told.height?told.top:top)+gap],['--say-h',48]])root.setProperty(name,Math.round(v)+'px');
  };
- placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));addEventListener('resize',look);
+ placeMessage=look;const watch=new ResizeObserver(look);watch.observe(composer);watch.observe(el('form'));watch.observe(el('nextRow'));watch.observe(el('panelHead'));watch.observe(el('setBox'));addEventListener('resize',look);
 }
 function layered(box,opener,seen=()=>{}){
  const dialog=box.closest('dialog'),goes=[...box.querySelectorAll('.layer-go')],groupOf=go=>el(go.getAttribute('aria-controls')),goTo=id=>goes.find(go=>groupOf(go).id===id),named=opener.title;
@@ -5374,7 +5386,7 @@ controls(true);count();studio.rest();poll();
    if(clear)throw Error('這張圖的背景是透明的，還不能圈選。可以關掉這裡，直接寫要改什麼。');
    base.src=address;
    if(!ready||paint.width!==w||paint.height!==h){draws(false);lay(w,h);await begin();if(!here())return;}
-   showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'選出要修改的範圍；畫錯可以擦掉或復原。');
+   showBounds();say(again?'已帶回上次沒有套用的選區。':dirty?'底圖載好了，可以套用選區。':narrow.matches?TOOLS[mode][1]:'畫錯可以擦掉或復原。');
   }catch(e){if(token===serial&&dialog.open){
    const keeps=ready&&dirty&&!came;if(keeps)layBy(); // The line was gone. What was drawn is there again the next time.
    draws(false);drawing=false;path=null;el('drawApply').disabled=true;say((e.message||'無法讀取底圖。')+(keeps?'畫好的選區留著，再開一次畫布就會帶回。':''));
@@ -5462,7 +5474,7 @@ const importStyle=(()=>{
   try{out=await work(going.signal);}
   catch(e){
    const off=e.name==='AbortError',said=[off?'已取消，沒有匯入。':reason(e,hint),!off];
-   if(!dialog.open)toastError(said[0]);else if(list.childElementCount)say(...said);else void look(kept(),true,said);
+   if(dialog.open)say(...said);else toastError(said[0]);
   }finally{going=null;dialog.toggleAttribute('data-busy',false);bar.hidden=stop.hidden=true;part.textContent='';}
   if(!out)return;
   dialog.close();
@@ -5478,6 +5490,9 @@ const importStyle=(()=>{
  },'請再試一次。從手機上傳時，螢幕要一直亮著。');
  const kept=()=>{try{return localStorage.getItem(KEPT)??''}catch{return ''}};
  stop.onclick=()=>going?.abort();
+ // First from where: this device, or the computer of the workbench. Its folders are only read when somebody wants them.
+ const folders=on=>{turn++;say('');dialog.toggleAttribute('data-look',on);if(on)void look(kept(),true);};
+ el('importPc').onclick=()=>folders(true);el('importBack').onclick=()=>{folders(false);el('importPc').focus({preventScroll:true});};
  el('importPick').onclick=()=>el('importFile').click();
  el('importFile').onchange=()=>{const [file]=el('importFile').files;el('importFile').value='';if(file)void send(file);};
  el('importUp').onclick=()=>void look(above);el('importTop').onclick=()=>void look(null);
@@ -5489,8 +5504,7 @@ const importStyle=(()=>{
  // done: what to do with the style. file: one that is here already.
  return (done,file)=>{
   dialog.showModal();if(going)return;
-  take=done;say('');place.value='';if(file)return void send(file);
-  void look(kept(),true);
+  take=done;place.value='';folders(false);if(file)void send(file);
  };
 })();
 // From the list of styles the new one is chosen at once.
@@ -5587,7 +5601,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  async function look(name){
   clearTimeout(timer);const at=turn;
   try{const next=await ask(address(name));if(at===turn&&dialog.open&&choice.value===name){show(next);if(kept){const {files,folder}=kept;kept=null;void add(files,folder);}}}
-  catch(e){if(dialog.open&&choice.value===name)say(reason(e,'稍後會再試。'),true);}
+  catch(e){if(dialog.open&&choice.value===name){el('trainWaits').hidden=true;say(reason(e,'稍後會再試。'),true);}}
   if(dialog.open&&choice.value===name){clearTimeout(timer);timer=setTimeout(()=>look(name),document.hidden?60000:now?.run?.stopping?400:now?.run?.going?2000:8000);}
  }
  // Three tabs in the order of the work: the pictures and how they are learned, the training itself, and what came of it.
@@ -5628,7 +5642,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const back=node('button',{type:'button',className:'quiet',textContent:'‹',title:'上一版描述',ariaLabel:file+' 的上一版描述',onclick:()=>turnTo(-1)}),count=node('small',{className:'quiet'});
   const on=node('button',{type:'button',className:'quiet',textContent:'›',title:'下一版描述',ariaLabel:file+' 的下一版描述',onclick:()=>turnTo(1)}),line=node('span',{className:'train-turn',hidden:true},back,count,on);
   const which=()=>{line.hidden=wordings.length<2;back.disabled=!at;on.disabled=at===wordings.length-1;count.textContent=(at+1)+'/'+wordings.length;};which();
-  const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes',hidden:true},node('summary'),node('div'));
+  const wrong=node('div',{className:'train-doubts',hidden:true}),better=node('details',{className:'train-fixes more',hidden:true},node('summary'),node('div'));
   const doing=node('button',{type:'button',className:'train-doing',title:'問模型的過程',ariaHasPopup:'dialog',hidden:true,onclick:()=>askedOf(file)},node('i',{className:'spin'}),node('span'));
   const full=node('button',{type:'button',className:'icon train-full',onclick:()=>openPic(file)});setIcon(full,'看 '+file+' 的大圖和全部的描述','M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7').title='看大圖和全部的描述';
   const row=node('div',{className:'row'},line,long,about,why,weak,weakTip,full),desk=node('div',{className:'train-desk'},words,row,wrong,better),item=node('div',{className:'train-card'},shot,away,menu,doing,desk);
@@ -5967,7 +5981,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  function showWriting(){
   const some=now.pictures.filter(p=>p.words),full=withWords(),left=some.filter(p=>!p.checked).length,bad=now.pictures.filter(p=>p.doubts.length).length,busy=!!now.run?.going||!!now.elsewhere;
   const again=el('trainAgain'),compare=el('trainCheck'),only=el('trainDoubts');grid.classList.toggle('rich',now.settings['描述長度']==='rich');
-  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
+  el('trainStraight').checked=straight();el('trainFix').checked=now.settings['自動修正'];el('trainPointsRow').hidden=!now.settings['自動修正']&&!several()||now.settings['描述長度']!=='rich';el('trainPhrasesRow').hidden=now.settings['描述長度']!=='rich';el('trainExtra').hidden=el('trainPointsRow').hidden&&el('trainPhrasesRow').hidden;el('trainFixNote').hidden=!now.settings['自動修正']||now.measured;el('trainUnfixed').hidden=!straight()||now.settings['自動修正']||several();
   el('trainFixRow').hidden=several();const plain=now.settings['純提示'];el('trainDraftsNote').hidden=plain?!(now.settings['寫幾份']>1):!several()||now.measured;el('trainDraftsNote').textContent=plain?'用「純 prompt」時只寫一份':'這個檢查模型沒測過，合成時可能選錯'; // Making one out of several puts them right anyway.
   drawEfforts();
   if(document.activeElement!==el('trainPoints'))el('trainPoints').value=now.points;
@@ -5984,16 +5998,16 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  // What the model is told in every step. It can be read here, and some of the steps can be left out.
  function showHarness(){
   const pure=now.settings['純提示'],all=el('trainSent');el('trainPlain').checked=pure;all.hidden=!pure;if(all.lastChild.textContent!==now.sent)all.lastChild.textContent=now.sent;
-  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFix').parentElement.title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;
+  el('trainAsked').inert=pure;el('trainFix').disabled=pure;el('trainFixRow').title=pure?'用「純 prompt」時不會自動修正':'';el('trainDrafts').disabled=pure;
   const box=el('trainAsked'),next=JSON.stringify([now.name,now.harness]),off=now.harness.filter(s=>!s.on).length;
   el('trainOff').textContent=pure?'純 prompt':off?'略過 '+off+' 步':'';if(box.dataset.now===next)return;
   const open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.key)),focus=box.contains(document.activeElement)?document.activeElement.dataset.key:'';box.dataset.now=next;
   box.replaceChildren(...now.harness.map(s=>{
    const make=(tag,more,...kids)=>{const n=Object.assign(document.createElement(tag),more);n.append(...kids);return n;};
-   const tick=make('input',{type:'checkbox',checked:s.on,disabled:!s.optional,ariaLabel:s.name});tick.dataset.key=s.key;
+   const tick=make('input',{type:'checkbox',className:'toggle',checked:s.on,disabled:!s.optional,ariaLabel:s.name});tick.dataset.key=s.key;tick.setAttribute('role','switch');
    tick.onchange=()=>void act('settings',()=>({'略過的指示':now.harness.filter(x=>x.key===s.key?!tick.checked:!x.on).map(x=>x.key)}));
-   const text=make('details',{open:open.has(s.key)},make('summary',{textContent:'看內容'}),make('pre',{textContent:s.text}));text.dataset.key=s.key;
-   return make('div',{className:'train-step'},make('label',{},tick,make('span',{textContent:s.name}),...(s.optional?[]:[make('small',{className:'quiet',textContent:'一定會做'})])),make('small',{className:'quiet',textContent:s.note}),text);
+   const text=make('details',{className:'more',open:open.has(s.key)},make('summary',{textContent:'看內容'}),make('pre',{textContent:s.text}));text.dataset.key=s.key;
+   return make('div',{className:'train-step'},make('label',{className:'on-off'},make('span',{},make('span',{textContent:s.name}),...(s.optional?[]:[make('small',{className:'quiet',textContent:'一定會做'})])),tick),make('small',{className:'quiet',textContent:s.note}),text);
   }));
   if(focus)box.querySelector('input[data-key="'+focus+'"]')?.focus({preventScroll:true});
  }
@@ -6046,7 +6060,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   go.textContent={open:'加入圖片',describe:(straight()?'寫描述並訓練 · ':'讓模型寫描述 · ')+empty+' 張',cut:'去背 · '+bare+' 張',train:'開始訓練 · 約 '+long(now.minutes),try:'試畫比較',pick:'重新訓練 · 約 '+long(now.minutes)}[now.next];
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
   if(on){onward.textContent='從第 '+rest.step+' 步接著練 · 約 '+long(rest.minutes);if(now.next==='train')go.textContent='重新訓練 · 約 '+long(now.minutes);}
-  go.className=on||now.next==='pick'?'text-action':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
+  go.className=on||now.next==='pick'?'text-action button':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
   if(adding()){stopping(!!addsTo(now.name).ending);return say(adding());}
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
@@ -6207,7 +6221,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
    const left=typedOf(state.name,p.file,'told');if(!left)continue;
    if(left.size!==p.size.join())arrivedTyped(state.name,p.file,'told');else{hints.set(p.file,left.text);if(left.made===p.made&&p.told===left.was&&(left.done||!p.told))keepHint(p.file);}
   }
-  if(state.run?.going)watch(state.name);el('trainNew').hidden=true;el('trainPictures').hidden=false;
+  if(state.run?.going)watch(state.name);el('trainNew').hidden=el('trainWaits').hidden=true;el('trainPictures').hidden=false;
   const before=trains();still(()=>{showLive();showPictures();showSettings();showWriting();showResults();showKeep();});showTabs();
   const fresh=placed!==state.name;if(fresh)tellTyped();
   const turns=fresh||trains()!==before&&(before?dialog.dataset.tab==='run':!typing());placed=state.name;if(turns)turnTab(fitting());else showFoot();
@@ -6219,6 +6233,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   leavePic();pic.close();trial.close();hints.clear();clearTimeout(timer);turn++;now=told=needs=kept=null;version=undefined;read=armed='';choice.value=name;grid.classList.remove('doubted');el('trainKeep').hidden=tabs.hidden=true;el('trainKeep').open=el('trainAll').open=el('trainNeeds').open=false;placed='';
   el('trainNew').hidden=!!name;el('trainPictures').hidden=el('trainResults').hidden=el('trainLive').hidden=el('trainUse').hidden=bar.hidden=stop.hidden=go.hidden=el('trainOnward').hidden=el('trainRestart').hidden=el('trainNeeds').hidden=true;
   el('trainCheck').hidden=el('trainCourse').hidden=el('trainLine').hidden=true;
+  dialog.dataset.tab='prep';el('trainWaits').hidden=!name; // What was open belongs to the training before. Which tab fits is known when this one has come.
   if(!name){const taken=[...choice.options].map(o=>o.value);el('trainNames').replaceChildren(...ownLooks.filter(x=>!taken.includes(x.name)).map(x=>new Option(x.name,x.name)));for(const c of cards.values())c.item.remove();cards.clear();say('給它一個名字，之後會出現在畫風選單。選現有的名字，練好的 LoRA 會加進那個畫風。');caret(el('trainName'));return;}
   say('');void look(name);
  }
@@ -6230,7 +6245,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   choose(wanted??out.running??out.styles[0]?.name??'');
  }
  el('trainOpen').onclick=()=>trainingOpen();
- trainingOpen=name=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';list(name).catch(e=>say(reason(e,'請稍後再開一次。'),true));};
+ trainingOpen=name=>{dialog.showModal();choice.replaceChildren();el('trainName').value='';el('trainNew').hidden=true;el('trainWaits').hidden=false;list(name).catch(e=>{el('trainWaits').hidden=true;say(reason(e,'請稍後再開一次。'),true);});};
  choice.onchange=()=>choose(choice.value);
  el('trainCut').onchange=()=>void act('settings',{'去背':el('trainCut').checked});
  const split=el('trainSplit'),slide=()=>grid.style.setProperty('--cut',split.value+'%');split.oninput=slide;slide();
@@ -6717,7 +6732,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
 (()=>{
  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
  const report=el('styleAnswer'),zh=el('styleZh'),en=el('styleText');
- const reading=make('details','v154-reading');reading.append(make('summary',null,'閱讀設定'));
+ const reading=make('details','v154-reading more');reading.append(make('summary',null,'閱讀設定'));
  const readingRow=make('div','v154-reading-row');
  function range(label,min,max,step,value){const l=make('label');l.textContent=label;const x=document.createElement('input');x.type='range';x.min=min;x.max=max;x.step=step;x.value=value;const o=make('output');l.append(x,o);readingRow.append(l);return {x,o};}
  const font=range('字級',16,28,1,18),line=range('行距',1.3,2.2,0.1,1.6);
@@ -6728,7 +6743,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
 
  function readSize(w,h){
   const side=editSide(presets[preset.value],w,h,slots[1]?'original':'');
-  return side?' → 輸出約 '+encodedSize(w,h,side).join(' × '):'';
+  return side?' → 約 '+encodedSize(w,h,side).join(' × '):'';
  }
  function updateSize(){
   const [w,h]=baseSize(),has=!usesText()&&w>0&&h>0&&!slots[0]?.waits,locked=!!regionFile&&intent==='edit';
@@ -6736,15 +6751,15 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const dims=!usesText()?null:backdropNow()==='tile'?drawn??presets[preset.value]?.render?.[aspectNow()]??textSize():textSize(),grown=has&&extendTo()?extendSize(presets[preset.value],w,h,extendTo()):null;
   const ratio=usesText()?dims[0]/dims[1]:16/9,mark=el('ratioMark').style;
   mark.width=Math.round(ratio>=1?14:14*ratio)+'px';mark.height=Math.round(ratio>=1?14/ratio:14)+'px';
-  const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?'原圖 '+w+' × '+h+' → 延伸到 '+grown.join(' × '):has?'原圖 '+w+' × '+h+readSize(w,h):'';
-  if(el('sizenote').textContent!==said)el('sizenote').textContent=said;taskSteps.changed();
+  const said=locked?(has?'維持原圖 '+w+' × '+h:'維持原圖尺寸'):usesText()&&isOwn(aspectNow())&&!own?ownRange():typed?'先畫 '+drawn.join(' × ')+(own[0]*own[1]>drawn[0]*drawn[1]*1.02?'，再放大成 '+own.join(' × ')+'，細節不會變多':'，存成 '+own.join(' × ')):dims?dims.join(' × '):grown?w+' × '+h+' → 延伸到 '+grown.join(' × '):has?(after=>(after?'':'原圖 ')+w+' × '+h+after)(readSize(w,h)):'';
+  if(el('sizenote').textContent!==said){el('sizenote').textContent=said;el('sizenote').classList.toggle('long',said.length>13);}taskSteps.changed();
  }
  window.noctqSizeChanged=updateSize;size.addEventListener('change',updateSize);el('thumb1').addEventListener('load',updateSize);
  new MutationObserver(updateSize).observe(el('regionStatus'),{childList:true,characterData:true,subtree:true});
 
  const roles=make('div','v154-roles');roles.hidden=true;const roleLabel=make('label',null,'參考圖用途');const role=document.createElement('select');role.setAttribute('aria-label','參考圖用途');
  for(const [value,label] of [['','由提示詞決定'],['color','色彩'],['material','材質'],['composition','構圖'],['pose','姿勢'],['person','人物'],['art','畫風']])role.add(new Option(label,value));roleLabel.append(role);window.noctqRole=role;
- const roleDetails=make('details','v154-role-preview');roleDetails.append(make('summary',null,'查看送出文字與圖序'));const roleText=make('pre');roleDetails.append(roleText);roles.append(roleLabel,roleDetails);el('refGrid').after(roles);
+ const roleDetails=make('details','v154-role-preview more');roleDetails.append(make('summary',null,'查看送出文字與圖序'));const roleText=make('pre');roleDetails.append(roleText);roles.append(roleLabel,roleDetails);el('refGrid').after(roles);
  const descriptions={color:'只參考 pic2 的色彩；以 pic1 為底圖，其他內容依指令保留。',material:'只參考 pic2 的材質與紋理；以 pic1 為底圖，其他內容依指令保留。',composition:'參考 pic2 的構圖；以 pic1 為底圖，其他內容依指令保留。',pose:'參考 pic2 的姿勢；以 pic1 為底圖，其他內容依指令保留。',
   person:'把 pic2 的人物放進 pic1，保留這個人的五官與髮型；以 pic1 為底圖，其他內容依指令保留。',art:'換成 pic2 的畫風。只借 pic2 的畫法、筆觸、顏色與紙張，不要畫出 pic2 裡的東西；以 pic1 為底圖，其他內容依指令保留。'};
  desktopRoleText=function(t){return t&&intent==='edit'&&slots[0]&&slots[1]&&descriptions[role.value]?t+'\n\n'+descriptions[role.value]:t;};
@@ -6780,7 +6795,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
  }
 
  // Keep the two original strings intact for copying and manual selection.
- const parts=make('details','parts155'),summary=make('summary',null,'分段選取英文');
+ const parts=make('details','parts155 more'),summary=make('summary',null,'分段選取英文');
  const list=make('div','parts-list'),foot=make('div','row between'),amount=make('span','quiet');
  const add=make('button','button','加入所選');add.type='button';
  foot.append(amount,add);parts.append(summary,list,foot);reading.after(parts);

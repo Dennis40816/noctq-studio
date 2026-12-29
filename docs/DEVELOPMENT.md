@@ -83,6 +83,27 @@ Three more rules keep the main page usable. The page tests check the first two o
 - Nothing that can be pressed is covered, cut or smaller than 36 px. See `SMALL` and `OVERLAPS` in `tests/page/phones.mjs`.
 - A box that scrolls up and down has `touch-action: pan-y pinch-zoom` when a sideways swipe does something there. Without it the browser takes the swipe and goes back a page.
 
+## Shared parts of the windows
+
+`board_ui/parts.css` holds what the windows are made of. A window names the part
+and does not draw it again.
+
+| Part | Class | Use it for |
+| --- | --- | --- |
+| Card of settings | `.rows` with `.line` | One thing on each line: its name at the left, its value at the right |
+| Text in a card | `.rows > .field` | A field without a box of its own |
+| Switch | `.on-off` with `input.toggle` | One thing that is on or off |
+| Tick | `input[type=checkbox]` without `toggle` | Some out of a list |
+| List to choose from | `select` | It opens the same way everywhere. `plain-select` is the one without a box |
+| Fold | `details.more`, `details.fold` | One line, or a part of a page, that opens |
+| Quiet button | `.text-action.button` | What can be done besides the main thing |
+| Empty place | `.empty` | A sign, what it means, and one button that helps |
+| Reading | `.blanks` | Grey blocks while a list is read |
+
+A window begins with its name, and its × is at the right of the name.
+`tests/parts.test.cjs` checks the switch, the fold and the head of every window.
+A window that has to be different is named there with the reason.
+
 ## 測試
 
 以下指令在專案資料夾執行。請用裝有 aiohttp、Pillow、numpy 的 Python 3.13。
@@ -210,7 +231,7 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 | 機制 | 檔案 | 重點 |
 | --- | --- | --- |
-| 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
+| 分層的視窗 | `board_ui/board.js` 的 `layered()`、`board_ui/board.css` 的 `.layers`、`settings.css` | 三層：左邊的組名清單、一組的內容、組內收起來的 `.fold`。寬的視窗把清單和內容並排，手機先看清單再進去。組名、組內標題、說明各有固定的字級（20、15、14），共用同一套 class，不要替某一組另外寫樣式。組裡有問題時用 `tell()` 寫在組名下面，開啟視窗的按鈕也會出現黃點 |
 | 模型的清單 | `noctq_needs.py`、`board_ui/models.js` | `every()` 列出設定檔裡的每個模型，和訓練前的檢查用同一套判斷。只讀檔頭和大小，不載入模型。`GET /api/models` 另外附上每個訓練選了哪些。用在哪裡、有沒有占著顯示卡，由網頁照現在的選擇和 `/api/gpu-status` 算出來 |
 | 每一步和它的模型 | `noctq_steps.py`、`board_ui/steps.js`、`steps.css` | 見下面的[步驟和模型](#步驟和模型) |
 | 畫質與尺寸 | `noctq_sizes.py` | 三段畫質（`draft`、`quality`、`ultra`）與七種比例的唯一來源。網頁從 `/api/options` 讀取。改圖加了別的圖時，`options.helper_size` 決定成品多大：`original` 跟著底圖，是預設。`small` 比較小也比較快，是以前的尺寸。沒有這一欄的是舊工作，重畫時照舊的尺寸 |
@@ -241,14 +262,15 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 | 當掉後接著畫 | `noctq_underway.py` | 正在畫的那張和它的批次記在 `underway` 表，當掉後用來接回。`sent` 表示已經交給模型或 ComfyUI，`tries` 是重來過幾次。舊版不認得這張表，也不會動它。`GET /api/jobs` 的標頭 `X-NoctQ-Trash` 說網頁已經有哪一份垃圾桶的前 100 列，相同時回答就不含 `trash`，沒有送的網頁照舊拿到全部 |
 | 手機和電腦共用的草稿與對話 | `noctq_shared.py`、`board_ui/shared.js`、`draft.js`、`talk.js` | `shared` 表的一列是一句草稿、一題對話、一段對話的刪除記號，或這張表的名字。圖放在資料夾 `data/shared`，檔名是 SHA-256。每次寫入都帶 `was`（看到的版本）和 `n`（這一頁送出的第幾次）。中間有人先寫過，兩句就都留著，規則在 `take()` 和 `goes()`。放在旁邊的那一句用頁面取的名字（`aside`），同一頁的兩句才不會互相蓋掉。`seen` 是頁面看過的每一頁的 `n`，換回較舊的歷史時，靠它認出誰比較新。`POST /api/jobs` 的 `draft` 讓圖片工作和草稿的結束在同一筆交易裡。頁面用標頭 `X-NoctQ-Shared` 說出它知道的號碼，號碼一變，`/api/jobs` 的等待就立刻以空的 304 結束。舊版不認識這張表，也不會動它。`tests/test_shared.py` 的 `Page` 是頁面該怎麼做的樣本，`ROUNDS=20000` 可以多玩幾局。頁面這一邊，`shared.js` 負責收送、每個分頁自己的紀錄和「沒送出的」清單，最上面的純函式由 `tests/shared.test.cjs` 測試。`draft.js` 是圖片輸入框怎麼讀出來、怎麼換成另一句。只在看的頁面絕不寫入，剛碰過的輸入框 3 秒內不動。瀏覽器裡的 IndexedDB 都留在版本 1，舊版才打得開。兩台裝置的流程是 `both`、`apart` 和 `chat` |
 | 自己的資料夾 | `noctq_folders.py`、`board_ui/folders.js`、`folders.css` | `folders` 表是資料夾，每筆工作的 `folder` 欄是它在哪一個，空的就是成品。檔案不搬動。`GET /api/jobs` 的第一頁只有成品，另外回傳 `folders`、`spread`（分在幾個地方的組）和 `placed`（移動過幾次）。網頁用 `X-NoctQ-Folders` 要打開的資料夾，用 `X-NoctQ-Also` 要可能在資料夾裡的底圖。`placed` 變了，網頁就問 `/api/folders/where`：手上的圖現在在哪裡，已載入的清單又缺了哪些圖。一次最多補 500 張，其餘按「載入更早的記錄」會接著載。問題沒有送到時，3 秒後再問一次。刪除的資料夾先標記，下次啟動才清掉，所以可以復原 |
-| 從電腦選資料夾 | `noctq_pick.py`、`board_ui/pick.js`、`pick.css` | 訓練頁用它走過電腦的資料夾。只讀和複製，不寫入那些資料夾。路徑一律放在 POST 的內容裡，不放網址。`POST /api/pick/folder` 列出一層，帶 `deep` 時連下面每一層的圖，頁面不等了就停。`/count` 數看得到的那幾個資料夾，`/preview` 給一張小圖。`POST /api/training/<名稱>/copy` 一次複製一張，檢查用上傳的 `add()`，所以 `board.js` 的 `add()` 不分圖從哪裡來。讀磁碟用自己的執行緒，連不上的網路磁碟才不會卡住整個工作台。路徑前面加 `\\?\`，超過 260 個字也讀得到。常用資料夾和磁碟由 `noctq_places.py` 找。由 `tests/test_pick.py` 和流程 `pick` 測試 |
+| 讀不到的訓練圖 | `board_ui/again.js` | 訓練頁的圖沒有讀到時（工作台重啟、手機斷線），網址不會變，所以自己隔 1、2、4… 最多 15 秒再讀一次。讀到之前是灰色的。由流程 `trained` 測試 |
+| 從電腦選資料夾 | `noctq_pick.py`、`board_ui/pick.js`、`pick.css` | 訓練頁用它走過電腦的資料夾，備份用它選位置（這時只給資料夾，不列圖片，見檔案開頭）。只讀和複製，不寫入那些資料夾。路徑一律放在 POST 的內容裡，不放網址。`POST /api/pick/folder` 列出一層，帶 `deep` 時連下面每一層的圖，頁面不等了就停。`/count` 數看得到的那幾個資料夾，`/preview` 給一張小圖。`POST /api/training/<名稱>/copy` 一次複製一張，檢查用上傳的 `add()`，所以 `board.js` 的 `add()` 不分圖從哪裡來。讀磁碟用自己的執行緒，連不上的網路磁碟才不會卡住整個工作台。路徑前面加 `\\?\`，超過 260 個字也讀得到。常用資料夾和磁碟由 `noctq_places.py` 找。由 `tests/test_pick.py` 和流程 `pick` 測試 |
 | 每個視窗都有的動作 | `board_ui/windows.js` | 點視窗外面就關，手機往下拉也關。先捲動、再關閉：標題那一條隨時能拉，會捲動的內容要停在最上面一下，再慢慢長拉才算。兩者都呼叫 `close()`，所以視窗要留到下次的內容，寫在它自己的 `close` 事件裡。 |
 | 接著改 | `board_ui/chain.js`、`board.js` 的 `followBase()` | `noctqChain.grew(j)` 判斷一張圖是不是從輸入框裡的底圖長出來的，自己的檔案也算。只有這種圖會在寫到一半時接手當底圖，也只有它會放掉用過的選區。上次的選區、「從原圖改」和借來的種子也在這裡。頁面流程是 `chain` |
 | 排隊中的改動也累加 | `noctq_onward.py`、`noctq_board.py` 的 `build_on()` | 網頁送出 `after`，值是還沒畫好的那筆工作。輪到時由 `source()` 往前找第一張有成品的圖，`begin_with()` 用它換掉送出時的底圖，並接手畫風和組別。換不了時照用原本的底圖，並寫進 `notes`。一組圖的第二張起有 `series`，所以「接在一組後面」是接最新的那張。測試是 `tests/test_onward.py` |
 | 等別的程式讓出顯存 | `noctq_gpu.py` 的 `NoRoom`、`image_slot()` | 只有排隊中的圖會等，每 0.5 秒看一次，等的時候不占租約。其他工作仍然直接結束並說明原因 |
 | 每張圖自己的句子 | `board_ui/apart.js`、`board.js` 的 `turnToThis()` | 輸入框裡一次只有一句。換到別張圖寫字時，原本那句連同照片、第二張圖和選區放進 `noctqApart`，回去時再拿出來。字存在 `localStorage` 的 `noctq-apart`。在工作台上，放進去的那句仍是一列草稿（`row`），所以另一台也看得到。那一列在別處改過、送出或清掉時，這裡就放掉它。頁面流程是 `ownwords` |
 | 跟著一句話來的「不要出現」 | `board_ui/howto.js` 的 `withGuests()`、`board.js` 的 `guests`、`noctq_board.py` 的 `came_along()` | 他自己的清單是 `wantedNegative`（畫新圖）和 `wantedAvoid`（改圖）。從對話帶進來的字不放進這兩個清單，而是放在 `guests`，和 `written` 一樣跟著那一句走：換底圖、存草稿、復原都帶著它，送出或清空時就沒有了。要讀整份清單時用 `negativeNow()` 和 `avoidNow()`。`as` 是他在欄位裡留下的整串，所以他拿掉的字不會回來。`less` 是他自己寫的、這一句先不用的字，只有診斷會用到。送出時整串在 `negative`，帶進來的那幾個另外記在 `negative_guests`，所以再畫一次和帶回設定分得出來。頁面流程是 `once` 和 `proposed` |
-| 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`simple.css` | 控制項仍是 `board.js` 的那些，這個檔案只負責排法、那一行字和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
+| 怎麼畫：一行字與六列 | `board_ui/howto.js`（`noctqHow`）、`how.css` | 六列的排法只寫在 `how.css`：形狀和張數各五格，其他四列是點開的一行。直的視窗把名稱放在格子上面，電腦和橫放的手機放在左邊。點開後的內容在 `simple.css` 和 `wall.css`，整塊放在頁面哪裡在 `home.css`。一行尾端的字用 `sayRow()` 寫，照平常的會變淡。控制項仍是 `board.js` 的那些，`howto.js` 只負責那一行字、按鈕和名稱。`nameSettings()` 每次都呼叫 `noctqHow.draw()`。新增設定時，把名稱和舊名字加進 `PLACES`，「找設定」才找得到。只用一次的設定在送出時由 `spent()` 放掉。頁面流程是 `homes` |
 | 句子裡的設定，和會補上的字 | `board_ui/plan.js`（`noctqPlan`）、`noctq_ahead.py` | `read()` 不碰頁面，整段都是設定的字才算，測試是 `tests/plan.test.cjs`，一半是陷阱句。讀到的值蓋在設定上面：`aspectNow()`、`backdropNow()`、`artUse()`、`countNow()` 會先問 `noctqPlan.now()`，所以請用這幾個，不要直接讀控制項。`words()` 把那些字從送給模型的句子拿掉，張數除外。`/api/write-ahead` 會回傳寫好的 `text`，加上 `live: true` 就改成一行一個 JSON，邊寫邊送。畫面由 `paper.js` 負責。頁面流程是 `says` |
 | 邊寫邊看的補寫 | `noctq_live.py`、`noctq_writing.py`、`noctq_helper.py`、`noctq_basalt.py`、`noctq_ollama.py` | 一次補寫有一個 `Live`，放在 `hears` 這個 `ContextVar` 裡。寫字的執行緒告訴它狀態和每一小段，所以沒有人在聽時，問模型的方式完全一樣。聽的人出錯只記錯誤的種類，不影響補寫。`POST /api/writing` 立刻回答，工作在背後做，同一個 `id` 再送一次還是同一次補寫。`GET /api/writing/{id}` 是一行一個 JSON：`whole` 是到目前為止的全文，`add` 接在後面，`sure` 是已經確定的字數，最後一行是結果。`job:<工作的 id>` 可以聽正在畫的那張，它在等一次補寫時，也會聽到那一次的字。`POST …/stop` 停止，已經寫完的整句會留下來。停止比補寫先到時，工作台會記住那個 `id`，之後到的補寫不會開始。工作帶的 `writing` 還沒到時，最多等 8 秒。`round` 是第幾輪，`why` 是原因，`like` 是前一次和同批的另一張太像，`ran` 是已經過了幾秒。補寫和對話一樣在 `LEASE` 排隊，沒有期限，時限從拿到顯示卡才開始算。ComfyUI 裡的模型一次給全文，所以只有狀態，沒有逐字。測試是 `tests/test_writing.py` |
 | 補寫的每一版 | `noctq_writing.py`、`shared` 表的 `words` | `key` 是一張紙（`sheet`），`place` 是第幾版。已經有的字不修改，也沒有數量上限。某一張在 `texts` 裡是 `null`，輪到時才寫好，就由 `filled` 補進那個空位。空位已經有別的字，或這次的「不要出現」不一樣時，會另外加一版。那一版的 `avoid` 是新的，`older` 記住沿用的那幾張當時聽到的是什麼，`apart` 留著它們的短名稱，`from` 是上一版。要問某一份字的補寫聽到什麼，用 `told_of`，網頁是 `toldOf()`，不要直接讀 `avoid`。每張圖的 `version` 一定指向有它那份字的版本。改寫或停止時，沒有寫到的那幾張保留原來的字，`older` 也照樣記住它們。工作台先存好，再告訴網頁。`how` 是 `first`、`other`、`hint`、`more`、`hand`、`half` 或 `auto`。`GET /api/words/{sheet}` 讀全部，`POST` 加一版，帶 `id`，所以送兩次還是一版。沒有圖也沒有草稿提到一張紙時，`{"gone": true}` 或垃圾桶的永久刪除會刪掉它的字。送出的工作帶 `texts`（每張一段，`null` 就輪到時才寫），也能帶 `writing: id` 等那一次寫完。那一次沒寫成時，`unwritten` 會寫原因和改用哪一份字。`alike` 記住重寫過仍然很像的是哪幾張，從 0 開始，後面是重寫的次數，畫圖時會變成 `same_note`。網頁的草稿把一次補寫的句子、「不要出現」和要不要換過去存在 `going`，所以重新載入後不會算到別的句子上 |
