@@ -2702,6 +2702,148 @@ class TrainStyle(unittest.TestCase):
             measure.runs(tool, training, args, folder, truth, out, 'ollama')
         self.assertEqual([kind for kind, *_ in asked].count('DRAFT'), 3, 'another picture under the same name is done again')
 
+    def one_picture_measured(self, there=('蘋果', '傘', '磚牆')):
+        """A measure of one picture through runs(). Gives back the module, a function that runs it and returns (the summary, the row), and the folder of the results."""
+        import measure_look_back as measure
+        folder, out = self.root / 'measure', self.root / 'result'
+        folder.mkdir()
+        picture((640, 480)).save(folder / 'a.png')
+        truth = {'a.png': {'there': [*there], 'not_there': ['時鐘'], 'others_absent': False}}
+        measure.written(folder / measure.TRUTH, json.dumps(truth, ensure_ascii=False))
+        args = measure.arguments([str(folder), '--model', 'x', '--engine', 'unused', '--length', 'usual'])
+
+        def run():
+            with mock.patch('builtins.print'):
+                text = measure.runs(tool, training, args, folder, truth, out, 'ollama')
+            return text, json.loads((out / measure.RESULTS).read_text('utf-8'))['pictures']['a.png']
+        return measure, run, out
+
+    def test_the_measure_asks_again_what_found_the_card_taken(self):
+        import measure_look_back as measure
+        came = []
+
+        async def ask(system, request, png=None, **how):
+            came.append(system)
+            if len(came) == 1:
+                raise tool.LeaseBusy('somebody else has the card')
+            return '好', True
+        asking = measure.Asking(ask)
+        with self.assertRaises(tool.LeaseBusy):
+            asyncio.run(asking('s', 'r'))
+        self.assertEqual(asyncio.run(asking('s', 'r')), ('好', True))
+        self.assertEqual(len(came), 2)
+
+    def test_the_measure_gives_no_verdict_when_the_engine_tells_no_probabilities(self):
+        _, run, _ = self.one_picture_measured()
+        _, answer = self.measured_model()
+
+        async def words_only(system, request, png=None, **how):
+            text, done = await answer(system, request, png=png, **how)
+            return (re.sub(r'0\.\d\d', '對', text) if system.startswith(tool.JUDGE) else text), done
+        with mock.patch.object(tool, 'ask', words_only):
+            text, _ = run()
+        self.assertIn('不能下結論', text)
+        self.assertIn('引擎沒有給機率', text)
+        self.assertNotIn('沒有弄丟', text)
+
+    def test_the_measure_does_not_count_a_picture_whose_step_got_no_answer(self):
+        measure, run, out = self.one_picture_measured()
+        _, answer = self.measured_model()
+
+        async def silent(system, request, png=None, **how):
+            if system.startswith(tool.NOUNS):
+                raise RuntimeError('the model went away')
+            return await answer(system, request, png=png, **how)
+        with mock.patch.object(tool, 'ask', silent):
+            text, row = run()
+        self.assertIn('不能下結論', text)
+        self.assertIn('沒有回答（找名稱）', text)
+        self.assertNotIn('沒有弄丟', text)
+        counts = json.loads((out / measure.RESULTS).read_text('utf-8'))['counts']['total']
+        self.assertEqual((counts['pictures'], counts['unsound'], counts['labelled']), (1, 1, 0))
+        self.measured_model()
+        text, row = run()
+        self.assertEqual(row['ways']['on']['unfound'], {'手裡拿著蘋果': ['蘋果']}, 'what was not measured well is done once more')
+        self.assertIn('弄丟了 1 樣', text)
+        self.assertTrue([*out.glob('results-*.json')], 'and what was there is kept aside')
+
+    def test_the_measure_does_not_count_a_picture_that_one_way_did_not_merge(self):
+        _, run, _ = self.one_picture_measured()
+        _, answer = self.measured_model()
+
+        async def breaks(system, request, png=None, **how):
+            if '事實：\n' in request and '磚牆' in request and not system.startswith(tool.LOST):
+                raise RuntimeError('the model went away')
+            return await answer(system, request, png=png, **how)
+        with mock.patch.object(tool, 'ask', breaks):
+            text, row = run()
+        self.assertEqual((row['ways']['off']['whole'], row['ways']['on']['whole']), (True, False))
+        self.assertIn('不能下結論', text)
+        self.assertIn('沒有合成成功', text)
+
+    def test_the_measure_does_not_keep_a_picture_with_one_draft_only(self):
+        _, run, _ = self.one_picture_measured()
+        _, answer = self.measured_model()
+        came = []
+
+        async def once(system, request, png=None, **how):
+            text, done = await answer(system, request, png=png, **how)
+            if text.startswith('人物：'):
+                came.append(request)
+                if len(came) > 1:
+                    raise RuntimeError('the model went away')
+            return text, done
+        with mock.patch.object(tool, 'ask', once):
+            _, row = run()
+        self.assertNotIn('ways', row)
+        self.assertNotIn('drafting', row, 'the next run writes them again')
+        self.assertIn('只寫成 1 份初稿', row['error'])
+
+    def test_the_counting_of_the_measure_is_not_fooled_by_parts_of_other_things(self):
+        import measure_look_back as measure
+        swapped = '藍色的杯子和紅色的盤子'
+        self.assertEqual([measure.named(t, swapped) for t in ('紅&杯', '藍&盤', '藍&杯', '紅&盤')], [False, False, True, True])
+        self.assertEqual([measure.named(t, '穿著白色和服') for t in ('白&服',)], [True])
+        self.assertEqual([measure.named(t, '右手拿著書、左手拿著杯子') for t in ('左&手&杯', '左&手&書', '右&手&書')], [True, False, True])
+        self.assertTrue(measure.named('左&手&書', '左手拿著杯子和書'))
+        self.assertFalse(measure.named('看&右', '看不到右手'))
+        self.assertFalse(measure.named('看&上', '看起來上衣很新'))
+        entry = {'there': ['書', '書架'], 'not_there': ['腿'], 'others_absent': False}
+        self.assertEqual(measure.counted('牆上有書架，桌子擋住他的腿', entry, {}), (['書'], []), 'a shelf is no book, and what is hidden is not claimed to be seen')
+        self.assertEqual(measure.counted('書架上放著書，看得到他的腿', entry, {}), ([], ['看得到他的腿']))
+
+    def test_the_measure_gives_both_ways_one_answer_to_a_try_with_a_random_seed(self):
+        import measure_look_back as measure
+        came = []
+
+        async def ask(system, request, png=None, **how):
+            came.append(how['seed'])
+            return str(len(came)), True
+        asking = measure.Asking(ask)
+        ways = []
+        for seeds in ((11, 12), (21, 22)):
+            asking.begin()
+            ways.append([asyncio.run(asking('s', 'r', seed=seed, temperature=.7))[0] for seed in seeds])
+        self.assertEqual(ways, [['1', '2'], ['1', '2']], 'the other way gets the same answers, and two tries of one way stay two')
+
+    def test_the_measure_says_which_pictures_its_verdict_leaves_out(self):
+        import measure_look_back as measure
+        way = lambda **more: {'words': '一顆蘋果', 'questions': 1, 'seconds': 0, 'whole': True, 'unanswered': [], 'plain': 0, 'unread': 0, 'asked': {'回頭看': 1}, **more}
+        truth = {name: {'there': ['蘋果'], 'others_absent': False} for name in ('a.png', 'b.png')}
+        drafting = {'drafts': {'words': ['一', '二']}, 'questions': 1, 'seconds': 0}
+        results = {'copies': 3, 'pictures': {'a.png': {'drafting': drafting, 'ways': {'off': way(), 'on': way()}},
+                                             'b.png': {'drafting': drafting, 'ways': {'off': way(), 'on': way(unanswered=['指認'])}}}}
+        text = measure.summary(self.root, truth, results)[0]
+        for part in ('沒有弄丟清單上真的東西（另有 1 張不算）', '指認一次都沒有跑', 'b.png（不算）', '初稿只寫成 2 份'):
+            self.assertIn(part, text)
+        results['pictures']['a.png']['ways']['on']['unread'] = 1
+        self.assertIn('不能下結論', measure.summary(self.root, truth, results)[0])
+        del truth['a.png']
+        results['pictures']['a.png']['ways']['on']['unread'] = 0
+        text = measure.summary(self.root, truth, results)[0]
+        self.assertIn('不能下結論：有標註的圖都沒有照規矩跑完', text)
+        self.assertNotIn('還沒有標註', text)
+
     def test_the_measure_runs_through_with_a_stand_in_engine(self):
         folder, engine = self.root / 'measure', self.root / 'basalt.cmd'
         folder.mkdir()
@@ -2710,7 +2852,7 @@ class TrainStyle(unittest.TestCase):
         command = [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).resolve().parents[1] / 'tools/measure_look_back.py'), str(folder), '--unlabelled',
                    '--engine', f'http://127.0.0.1:{free_port()}', '--model-file', str(self.root / 'Stand-in.basalt'), '--basalt-exe', str(engine), '--lease', str(self.root / 'lease'), '--admission', '0']
         done = subprocess.run(command, capture_output=True, encoding='utf-8', timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:] + ((folder / 'result/summary.md').read_text('utf-8') if (folder / 'result/summary.md').is_file() else ''))
         results = json.loads((folder / 'result/results.json').read_text('utf-8'))
         row = results['pictures']['a.png']
         self.assertNotIn('error', row)

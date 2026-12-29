@@ -17,6 +17,10 @@ With --unlabelled every picture of the folder is measured, also without truth.js
 --out, by default FOLDER/result, gets results.json after every picture and summary.md in Traditional Chinese for the person. A run that was ended goes on behind the last
 finished picture. A picture is done again when the model, the settings, the picture or the code of the descriptions changed.
 
+A picture does not count, and no verdict comes from it, when the two ways did not run as they should: one of them did not merge, a question got no answer, the engine told no
+probabilities (then nothing is ever pointed at), or the step asked nothing. summary.md says which. The next run does such a picture once more, and before a finished picture
+is done again the result files are copied to a name with the time. The run ends with 1 when a picture is not measured.
+
 The counting goes by the names alone. So read the descriptions in summary.md too. Seconds are those of the model's answers. An answer that was used twice counts in both.
 It takes the graphics card in the same line as the workbench, and waits for it. It reads no settings file of the workbench.
 """
@@ -25,6 +29,7 @@ import collections
 import contextlib
 import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -150,11 +155,56 @@ def pieces(words):
     return [p.strip() for p in re.split(r'[，。；;,\n]|\.(?=\s|$)', words) if p.strip()]
 
 
-def named(thing, words):
-    """Whether one phrase of these words holds one of the names of this thing. An English name has to be a word of its own.
-    A name with & needs all of its parts in the same phrase: 紅&杯 is a red cup, and not a red table with a cup on it."""
-    there = lambda part, phrase: re.search(rf'\b{re.escape(part)}(?:e?s)?\b' if part.isascii() else re.escape(part), phrase, re.IGNORECASE)
-    return any(all(there(part, phrase) for part in name.split('&')) for name in thing.split('|') if name for phrase in pieces(words))
+JOINS = re.compile(r'(和|與|及|跟|、|\band\b)')  # What may hold two things in one phrase.
+# What says which one of several it is: a colour, a side, a number. (How a part of a name is one, and how a piece of a phrase holds one.)
+ATTRIBUTES = [(re.compile(part, re.IGNORECASE), re.compile(held, re.IGNORECASE)) for part, held in (
+    (r'[紅黃藍綠紫白黑灰米棕橙橘粉褐]|red|yellow|blue|green|purple|white|black|gr[ae]y|beige|brown|orange|pink',
+     r'[紅黃藍綠紫白黑灰米棕橙橘粉褐]|\b(?:red|yellow|blue|green|purple|white|black|gr[ae]y|beige|brown|orange|pink)\b'),
+    (r'[左右]|left|right', r'[左右]|\b(?:left|right)\b'),
+    (r'[一兩二三四五六七八九十\d]|one|two|three|four|five|six', r'[一兩二三四五六七八九十\d](?=[顆支個隻本把條張件枝根])|\b(?:one|two|three|four|five|six)\b'))]
+NOT_A_LOOK = re.compile('看(?:起來|不[到見清出]|得[到見出清]|上去)')  # 看不到右手 tells of no eyes that look right.
+HIDDEN = re.compile('[^和與及、]*被[^和與及、]{0,8}[擋遮].*|(?:擋住|遮住|遮擋住?|看不[到見]|沒有)[^和與及、]{0,6}')  # 桌子擋住他的腿 does not say that legs can be seen.
+
+
+def one_thing_each(phrase, held):
+    """The phrase in parts that each tell of one thing: it is parted at 和 and the like when both sides say which one, as in 紅色的杯子和藍色的盤子."""
+    first, *rest = JOINS.split(phrase)
+    parts = [first]
+    for join, bit in zip(rest[::2], rest[1::2]):
+        if held.search(parts[-1]) and held.search(bit):
+            parts.append(bit)
+        else:
+            parts[-1] += join + bit
+    return parts
+
+
+def naming(thing, words, rivals=(), absent=False):
+    """The phrases of these words that hold one of the names of this thing. An English name has to be a word of its own.
+    A name with & needs all of its parts in the same phrase: 紅&杯 is a red cup, and not a red table with a cup on it, and not a blue cup beside a red plate.
+    rivals: the other things of the list. A name inside a longer one of theirs does not count there: 書架 is no 書.
+    absent: the thing should not be there, so a phrase that says that it is hidden does not claim it."""
+    there = lambda part, piece: re.search(rf'\b{re.escape(part)}(?:e?s)?\b' if part.isascii() else re.escape(part), piece, re.IGNORECASE)
+    names = [name for name in thing.split('|') if name]
+    longer = [other for rival in rivals for other in rival.split('|') if '&' not in other and not other.isascii() and other not in names]
+
+    def holds(name, phrase):
+        parts, pieces_of = name.split('&'), [NOT_A_LOOK.sub(' ', phrase)]
+        if len(parts) == 1:
+            for other in longer:
+                if name != other and name in other:
+                    pieces_of = [piece.replace(other, ' ') for piece in pieces_of]
+            if absent:
+                pieces_of = [HIDDEN.sub(' ', piece) for piece in pieces_of]
+        else:
+            for part, held in ATTRIBUTES:
+                if any(part.fullmatch(p) for p in parts):
+                    pieces_of = [one for piece in pieces_of for one in one_thing_each(piece, held)]
+        return any(all(there(part, piece) for part in parts) for piece in pieces_of)
+    return [phrase for phrase in pieces(words) if any(holds(name, phrase) for name in names)]
+
+
+def named(thing, words, rivals=()):
+    return bool(naming(thing, words, rivals))
 
 
 def counted(words, entry, truth):
@@ -163,31 +213,52 @@ def counted(words, entry, truth):
     names = [name.casefold() for thing in there for name in thing.split('|')]
     others = [thing for other in truth.values() for thing in other.get('there', []) if not any(a in b or b in a for a in thing.casefold().split('|') for b in names)]
     absent = dict.fromkeys([*entry.get('not_there', []), *(others if entry.get('others_absent', True) else ())])
-    return [thing.split('|')[0] for thing in there if not named(thing, words)], [p for p in pieces(words) if any(named(thing, p) for thing in absent)]
+    rivals = [*there, *absent]
+    claimed = {phrase for thing in absent for phrase in naming(thing, words, rivals, absent=True)}
+    return [thing.split('|')[0] for thing in there if not named(thing, words, rivals)], [p for p in pieces(words) if p in claimed]
 
 
 def labelled(entry):
     return bool(entry.get('there') or entry.get('not_there'))
 
 
+def faults(ways):
+    """Why the two ways of this picture cannot be compared, in words for the person. Nothing when they ran as they should."""
+    why = []
+    if any(ways[way].get('whole') is False for way in WAYS):
+        why.append('有一邊沒有合成成功，走的是單份修正')
+    if silent := [kind for way in WAYS for kind in ways[way].get('unanswered', [])]:
+        why.append(f'{len(silent)} 個問題沒有回答（{"、".join(dict.fromkeys(silent))}）')
+    if any(ways[way].get('plain') for way in WAYS):
+        why.append('引擎沒有給機率，反查的指認不會跑')
+    if ways['on'].get('unread'):
+        why.append('指認的回答讀不出來')
+    if 'asked' in ways['on'] and not any(ways['on']['asked'].get(kind) for kind in STEP):
+        why.append('反查一個問題都沒有問')
+    return why
+
+
 def compared(entry, truth, ways):
     """What the two ways of one picture differ in. The counts only when a person labelled it."""
     words = {way: ways[way]['words'] for way in WAYS}
     said = {way: pieces(words[way]) for way in WAYS}
-    found = {'only_off': [p for p in said['off'] if p not in said['on']], 'only_on': [p for p in said['on'] if p not in said['off']],
-             **{key: {way: ways[way][key] for way in WAYS} for key in ('questions', 'seconds')}}
+    found = {'only_off': [p for p in said['off'] if p not in said['on']], 'only_on': [p for p in said['on'] if p not in said['off']], 'why': faults(ways),
+             'asked': ways['on'].get('asked', {}), **{key: {way: ways[way][key] for way in WAYS} for key in ('questions', 'seconds')}}
     if labelled(entry):
         counts = {way: counted(words[way], entry, truth) for way in WAYS}
-        found |= {'missing': {way: counts[way][0] for way in WAYS}, 'made_up': {way: counts[way][1] for way in WAYS},
-                  'lost': [thing.split('|')[0] for thing in entry.get('there', []) if named(thing, words['off']) and not named(thing, words['on'])]}
+        rivals = [*entry.get('there', []), *entry.get('not_there', [])]
+        lost = {thing.split('|')[0]: naming(thing, words['off'], rivals) for thing in entry.get('there', []) if named(thing, words['off'], rivals) and not named(thing, words['on'], rivals)}
+        found |= {'missing': {way: counts[way][0] for way in WAYS}, 'made_up': {way: counts[way][1] for way in WAYS}, 'lost': [*lost], 'lost_said': lost}
     return found
 
 
 def totals(rows):
-    """rows: [compared()]. The counts only over the labelled ones."""
-    known = [row for row in rows if 'lost' in row]
+    """rows: [compared()]. Only over those that ran as they should, and the counts only over the labelled ones of them."""
+    sound = [row for row in rows if not row['why']]
+    known = [row for row in sound if 'lost' in row]
     both = lambda key, some, count: {way: round(sum(count(row[key][way]) for row in some), 1) for way in WAYS}
-    return {'pictures': len(rows), 'labelled': len(known), 'questions': both('questions', rows, int), 'seconds': both('seconds', rows, float),
+    return {'pictures': len(rows), 'unsound': len(rows) - len(sound), 'labelled': len(known), 'questions': both('questions', sound, int), 'seconds': both('seconds', sound, float),
+            'asked': {kind: sum(row['asked'].get(kind, 0) for row in sound) for kind in STEP},
             **({'missing': both('missing', known, len), 'made_up': both('made_up', known, len), 'lost': sum(len(row['lost']) for row in known)} if known else {})}
 
 
@@ -201,17 +272,28 @@ def summary(folder, truth, results):
     lines = ['# 反查量測結果', '']
     if not rows:
         lines += ['**還沒有一張圖做完。**']
-    elif not total['labelled']:
+    elif total['unsound'] == len(rows):
+        lines += [f'**不能下結論：做完的 {len(rows)} 張，兩邊都沒有照規矩跑完。**', '', *(f'- {file}：{"；".join(row["why"])}。' for file, row in rows.items())]
+    elif not any('lost' in row for row in rows.values()):
         lines += ['**還沒有標註，所以沒有漏掉和寫錯的數字。**', '', f'打開 `{folder / "label.html"}` 標好，存成同一個資料夾的 `{TRUTH}`。再跑 `python tools/measure_look_back.py "{folder}"`，不用顯示卡。']
+    elif not total['labelled']:
+        lines += ['**不能下結論：有標註的圖都沒有照規矩跑完。**']
     else:
-        lines += [f'**反查開了以後，{"弄丟了 " + str(total["lost"]) + " 樣真的東西" if total["lost"] else "沒有弄丟清單上真的東西"}。**', '',
+        aside = f'（另有 {total["unsound"]} 張不算）' if total['unsound'] else ''
+        lines += [f'**反查開了以後，{"弄丟了 " + str(total["lost"]) + " 樣真的東西" if total["lost"] else "沒有弄丟清單上真的東西"}{aside}。**', '',
                   f'- 漏掉的東西：不反查 {total["missing"]["off"]}，反查 {total["missing"]["on"]}。',
                   f'- 寫了圖裡沒有的東西：不反查 {total["made_up"]["off"]} 句，反查 {total["made_up"]["on"]} 句。']
+    if total['unsound'] and total['unsound'] < len(rows):
+        lines += [f'- **另有 {total["unsound"]} 張沒有算進數字**：' + '；'.join(f'{file}（{"；".join(row["why"])}）' for file, row in rows.items() if row['why']) + '。']
+    if total['unsound'] < len(rows):
+        lines += [f'- 反查實際問了：回頭看 {total["asked"]["回頭看"]} 次、找名稱 {total["asked"]["找名稱"]} 次、指認 {total["asked"]["指認"]} 次。']
+        lines += [f'- **{kind}一次都沒有跑，上面的結果看不出它的好壞。**' for kind in ('回頭看', '指認') if not total['asked'][kind]]
     if rows:
         drafting = [done[file].get('drafting', {}) for file in rows]
-        lines += [f'- 問模型的次數：不反查 {total["questions"]["off"]}，反查 {total["questions"]["on"]}。',
-                  f'- 模型回答的秒數：不反查 {total["seconds"]["off"]}，反查 {total["seconds"]["on"]}。',
-                  f'- 做完 {total["pictures"]} 張，有標註的 {total["labelled"]} 張。',
+        if total['unsound'] < len(rows):
+            lines += [f'- 問模型的次數：不反查 {total["questions"]["off"]}，反查 {total["questions"]["on"]}。',
+                      f'- 模型回答的秒數：不反查 {total["seconds"]["off"]}，反查 {total["seconds"]["on"]}。']
+        lines += [f'- 做完 {total["pictures"]} 張，算進數字而且有標註的 {total["labelled"]} 張。',
                   f'- 兩邊用同一批初稿（{results.get("copies")} 份）。寫初稿另外問 {sum(d.get("questions", 0) for d in drafting)} 次、{sum(d.get("seconds", 0) for d in drafting):.1f} 秒。']
     if waiting:
         lines += [f'- 還沒做完：{"、".join(waiting)}。' + ''.join(f'\n- {file} 沒有做成：{results["pictures"][file]["error"]}' for file in waiting if results.get('pictures', {}).get(file, {}).get('error'))]
@@ -219,21 +301,25 @@ def summary(folder, truth, results):
         lines += ['', '| 圖 | 漏掉 | 沒有的東西 | 弄丟 | 問模型 | 秒 |', '|---|---|---|---|---|---|']
         for file, row in rows.items():
             arrow = lambda key, count=lambda x: x: f'{count(row[key]["off"])} → {count(row[key]["on"])}' if key in row else '未標'
-            lines.append(f'| {file} | {arrow("missing", len)} | {arrow("made_up", len)} | {len(row["lost"]) if "lost" in row else "未標"} | {arrow("questions")} | {arrow("seconds")} |')
+            lines.append(f'| {file}{"（不算）" if row["why"] else ""} | {arrow("missing", len)} | {arrow("made_up", len)} | {len(row["lost"]) if "lost" in row else "未標"} | {arrow("questions")} | {arrow("seconds")} |')
         lines += ['', '箭頭左邊是不反查，右邊是反查。數字只比對 truth.json 寫的名稱，請也看下面的句子。']
     listed, comma = lambda some: '；'.join(some) or '無', '、'
     for file, row in rows.items():
         on = done[file]['ways']['on']
         lines += ['', f'## {file}', '']
+        drafts = (done[file].get('drafting', {}).get('drafts') or {}).get('words', [])
+        if 1 < len(drafts) < (results.get('copies') or 0):
+            lines.append(f'- 初稿只寫成 {len(drafts)} 份。')
         if 'lost' in row:
-            lines += [f'- 弄丟的真東西：{listed(row["lost"])}', f'- 漏掉：不反查 {listed(row["missing"]["off"])}｜反查 {listed(row["missing"]["on"])}',
+            lost = [f'{thing}（原本寫：{comma.join(phrases)}）' for thing, phrases in row['lost_said'].items()]
+            lines += [f'- 弄丟的真東西：{listed(lost)}', f'- 漏掉：不反查 {listed(row["missing"]["off"])}｜反查 {listed(row["missing"]["on"])}',
                       f'- 沒有的東西：不反查 {listed(row["made_up"]["off"])}｜反查 {listed(row["made_up"]["on"])}']
         lines += [f'- 反查指認不出的句子：{listed(f"{p}（{comma.join(names)}）" for p, names in on.get("unfound", {}).items())}',
                   f'- 反查從圖裡提出的漏寫（還要核對通過才加）：{listed(on.get("overlooked", []))}',
                   f'- 只有不反查寫了的句子：{listed(row["only_off"])}',
                   f'- 只有反查寫了的句子：{listed(row["only_on"])}']
-        if any(done[file]['ways'][way].get('whole') is False for way in WAYS):
-            lines.append('- 注意：這張有一邊沒有合成成功，改走單份修正。')
+        if row['why']:
+            lines.append(f'- **這張不算**：{"；".join(row["why"])}。')
         lines += [''] + [f'{NAMES[way]}：{done[file]["ways"][way]["words"]}\n' for way in WAYS]
     return '\n'.join(lines).rstrip() + '\n', rows, total
 
@@ -294,8 +380,13 @@ def replaced(module, **new):
             setattr(module, name, value)
 
 
+KINDS = {'JUDGE': '比對', 'INSTEAD': '改寫', 'SIGHT': '回頭看', 'LOST': '漏寫核對', 'NOUNS': '找名稱', 'LOCATE': '指認'}  # The names of train_style and of the person.
+STEP = '回頭看', '找名稱', '指認'  # Only 反查 asks these.
+
+
 class Asking:
-    """Stands in for tool.ask. It counts the questions and the seconds of one way, and a question that the other way asked word for word gets the same answer."""
+    """Stands in for tool.ask. It counts the questions and the seconds of one way, and a question that the other way asked word for word gets the same answer.
+    The seed is no part of it: another try takes one by chance, and then the two ways would differ by chance."""
     def __init__(self, ask):
         self.ask, self.known = ask, {}
         self.begin()
@@ -304,14 +395,14 @@ class Asking:
         self.count, self.seconds, self.seen = 0, 0., collections.Counter()
 
     async def __call__(self, system, request, png=None, **how):
-        key = system, request, hashlib.sha256(png).hexdigest() if png else '', repr(sorted(how.items()))
+        key = system, request, hashlib.sha256(png).hexdigest() if png else '', repr(sorted((name, value) for name, value in how.items() if name != 'seed'))
         nth, known = self.seen[key], self.known.setdefault(key, [])
-        self.seen[key] += 1
         self.count += 1
         if nth >= len(known):
             began = time.monotonic()
             answer = await self.ask(system, request, png=png, **how)
             known.append((answer, time.monotonic() - began))
+        self.seen[key] += 1  # Only now: what found the card taken is asked again in the same words.
         answer, took = known[nth]
         self.seconds += took
         return answer
@@ -330,8 +421,28 @@ def styled(training, name, folder, files, chosen):
 
 def one_way(tool, training, style, file, words, drafts, asking):
     """Merge the drafts, or correct the one description when there are none, and tell what became of it and what the look backwards did."""
-    path, got = style / file, {'facts': [], 'unfound': {}, 'overlooked': []}
-    corrected, unfound, overlooked = tool.corrected, tool.unfound, tool.overlooked
+    path, got = style / file, {'facts': [], 'unfound': {}, 'overlooked': [], 'asked': {}, 'unanswered': [], 'plain': 0, 'unread': 0}
+    corrected, unfound, overlooked, answered = tool.corrected, tool.unfound, tool.overlooked, tool.answered
+
+    def asked(system, picture, chosen, *more, **how):
+        """One question of this way, taken where it still has the words of train_style, before it is put into the language of the person. The step only adds or takes away, so without an answer the work goes on and nobody sees it. Here it is noted."""
+        kind = next((KINDS[name] for name in KINDS if system.startswith(getattr(tool, name))), '其他')
+        got['asked'][kind] = got['asked'].get(kind, 0) + 1
+        try:
+            answer = answered(system, picture, chosen, *more, **how)
+        except (tool.GpuAdmissionError, tool.LeaseBusy):
+            raise
+        except (RuntimeError, OSError):
+            got['unanswered'].append(kind)
+            raise
+        if how.get('odds') and re.search('[對对錯错]', answer) and not re.search(r'[01]\.\d\d', answer):
+            got['plain'] += 1
+        if kind == '指認':
+            try:
+                json.loads(answer)
+            except ValueError:
+                got['unread'] += 1
+        return answer
 
     def facts(*of, **more):
         done = corrected(*of, **more)
@@ -349,7 +460,7 @@ def one_way(tool, training, style, file, words, drafts, asking):
         return found
     training.put(path.with_suffix('.txt'), words)
     asking.begin()
-    with replaced(tool, corrected=facts, unfound=not_found, overlooked=seen):
+    with replaced(tool, corrected=facts, unfound=not_found, overlooked=seen, answered=asked):
         if drafts:
             training.keep_drafts(path, drafts)
             tool.merge(path)
@@ -366,6 +477,16 @@ def signature(args, folder, file, words):
     return hashlib.sha256(b'\0'.join([json.dumps(said, ensure_ascii=False).encode(), (folder / file).read_bytes(), *code])).hexdigest()
 
 
+def set_aside(out):
+    """A copy of the result files as they are, under a name with the time."""
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    for name in (RESULTS, SUMMARY):
+        if (out / name).is_file():
+            stem, ending = name.split('.')
+            target = next(path for n in itertools.count() if not (path := out / f'{stem}-{stamp}{f"-{n}" if n else ""}.{ending}').exists())
+            shutil.copy2(out / name, target)
+
+
 def runs(tool, training, args, folder, truth, out, helper):
     """Every picture of the truth list, both ways. What is finished stands in results.json and is not done again."""
     results = loaded(out)
@@ -373,17 +494,25 @@ def runs(tool, training, args, folder, truth, out, helper):
     results.pop('counts', None)
     chosen = {'描述模型': helper, '檢查模型': helper, '描述長度': args.length, '描述方向': args.wish, '自動修正': True, '反查': False, '寫幾份': args.copies, '去背': False}
     styles = {name: styled(training, name, folder, truth, {**chosen, '反查': name == 'on'}) for name in ('drafts', *WAYS)}
-    asking, points = Asking(tool.ask), ''
+    asking, points, kept_aside = Asking(tool.ask), '', False
     with replaced(tool, ask=asking):
         for file, entry in truth.items():
             words = None if args.copies > 1 or args.fresh else entry.get('words')  # Drafts are always written by the model.
             key = signature(args, folder, file, words)
             row = results['pictures'].get(file)
-            if not row or row.get('key') != key:
+            same = bool(row) and row.get('key') == key
+            again = same and 'ways' in row and bool(faults(row['ways'])) and row.get('tries', 1) < 2  # Once more, and not for ever.
+            if row and 'ways' in row and (again or not same) and not kept_aside:
+                set_aside(out)
+                kept_aside = True
+            if not same:
                 row = results['pictures'][file] = {'key': key}
-            if 'ways' in row:
+            if 'ways' in row and not again:
                 print(f'{file}　之前做完了，不再做', flush=True)
                 continue
+            if again:
+                del row['ways']
+                row['tries'] = row.get('tries', 1) + 1
             row.pop('error', None)
             try:
                 if args.length == 'rich' and not points:  # Once for all pictures, and the same for both ways. It is not counted.
@@ -399,6 +528,8 @@ def runs(tool, training, args, folder, truth, out, helper):
                     if args.copies > 1:
                         words = tool.drafted(path, tool.shown(path), {**training.settings(styles['drafts']), '這張的提示': ''}, '', '')
                         drafts = training.drafts(path)
+                        if len(written_ones := drafts.get('words', [])) < 2:  # One draft is not merged, so this would measure another way.
+                            raise RuntimeError(f'只寫成 {len(written_ones)} 份初稿，走不到合成')
                     elif not words:
                         settings, lines = training.settings(styles['drafts']), []
                         words = tool.formed(tool.described(tool.shown(path), settings, lines=lines), lines, settings)
@@ -409,7 +540,7 @@ def runs(tool, training, args, folder, truth, out, helper):
                 ways = {way: one_way(tool, training, styles[way], file, start, drafts, asking) for way in WAYS}
             except (tool.GpuAdmissionError, tool.LeaseBusy):
                 raise
-            except (tool.Unclear, RuntimeError, OSError) as exc:  # One picture must not end the others. The next run tries it again.
+            except Exception as exc:  # One picture must not end the others, whatever it is. The next run tries it again.
                 row['error'] = f'{type(exc).__name__}: {exc}'
                 print(f'{file}　沒有做成：{row["error"]}', flush=True)
                 keep(folder, truth, out, results)
@@ -421,6 +552,8 @@ def runs(tool, training, args, folder, truth, out, helper):
             for way in WAYS:
                 counts = f'漏掉 {len(seen["missing"][way])}　沒有的東西 {len(seen["made_up"][way])} 句　' if 'missing' in seen else ''
                 print(f'  {NAMES[way]}　{counts}模型呼叫 {ways[way]["questions"]}　{ways[way]["seconds"]} 秒\n    {ways[way]["words"]}', flush=True)
+            if seen['why']:
+                print(f'  這張不算：{"；".join(seen["why"])}', flush=True)
             if seen.get('lost'):
                 print(f'  反查弄丟的：{"、".join(seen["lost"])}', flush=True)
     return keep(folder, truth, out, results)
@@ -499,6 +632,9 @@ def main(argv):
     with tempfile.TemporaryDirectory(prefix='noctq-measure-', ignore_cleanup_errors=True) as home:
         print('\n' + measure(args, folder, truth, out, Path(home)).split('\n## ')[0])
     print(f'結果在 {out}')
+    done = loaded(out)['pictures']
+    if left := [file for file in truth if 'ways' not in done.get(file, {}) or faults(done[file]['ways'])]:
+        raise SystemExit(f'{len(left)} 張沒有量好：{"、".join(left)}。原因在 {out / SUMMARY}')
 
 
 if __name__ == '__main__':
