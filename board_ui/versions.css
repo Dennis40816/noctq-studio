@@ -82,6 +82,7 @@ small>.vstar{vertical-align:-2px;margin-right:var(--join)}
  .vstep:not(.lost){display:grid;align-items:start}
 }
 @media(pointer:coarse),(max-width:820px){.batch-steps{scrollbar-width:none}}
+@media(min-width:821px) and (pointer:fine){.batch-steps{padding-right:var(--s4)}} /* A row reaches 8 pixels out into this room, and its mark stays 8 away from the scroll bar. */
 
 /* ---- 圖片: only pictures, and below each its number and what it has of its own. What can be done with them comes with a long press, the right button or 選取. */
 .batch-card{gap:var(--s1)}

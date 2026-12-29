@@ -358,6 +358,9 @@ button.cell{cursor:pointer}
 #error>.text-action{min-height:44px;margin-left:var(--s4);color:var(--text)}
 #setBox .pop>.sheet{position:absolute;inset:auto var(--s4) calc(2*var(--s4) + var(--control));width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:var(--control);height:var(--control);border-radius:12px}
+#setBox .art-head{flex-wrap:wrap} /* The sheet is as narrow as the column here, so what it says about the style has a line of its own. */
+#setBox .art-head #artNote{order:3;flex-basis:100%}
+#desktop:not([data-view=home]) #setBox .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}

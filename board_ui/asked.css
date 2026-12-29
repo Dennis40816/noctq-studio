@@ -78,7 +78,7 @@
 @media(min-width:1440px){
  #askedDialog{width:min(96vw,1760px)}
  #askedDialog[data-view=one] #askedBody{display:grid;grid-template:minmax(0,1fr)/minmax(360px,5fr) minmax(0,8fr);gap:var(--s5);padding-bottom:0;overflow:hidden}
- #askedDialog[data-view=one] :is(#askedFlow,#askedSide){min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-bottom:var(--s6)}
+ #askedDialog[data-view=one] :is(#askedFlow,#askedSide){min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--s2) var(--s6) 0}
  #askedSide .asked-one{margin:0;min-height:100%}
  #askedSide .words-text{font-size:16px}
 }
