@@ -54,6 +54,7 @@ const noctqChoose=(()=>{
   }
   bar.hidden=!on;if(!on)return;
   const n=ids.size,all=everyOne();parts.count.textContent=n+' 張';parts.folder.disabled=parts.drop.disabled=!n;
+  parts.more.hidden=n!==1;bar.querySelector('.stack-switch').hidden=n===1; // The menu of the one that is chosen takes the place of the switch, so no other button moves.
   const full=all.length>0&&all.every(j=>state(j,!apart,ids)==='true');parts.all.title=full?'全部不選':'全選';parts.all.setAttribute('aria-label',parts.all.title);parts.all.setAttribute('aria-pressed',String(full));
  }
  const everyOne=()=>{const seen=new Set();return [...document.querySelectorAll('#reel .tile'),by('bigOpen')].map(jobAt).filter(j=>j&&members(j,!apart).length&&!seen.has(keyOf(j))&&seen.add(keyOf(j)));};
@@ -73,18 +74,17 @@ const noctqChoose=(()=>{
 
  // ---- in the library, and from a row that has no room for it
  function inLibrary(j){
-  if(by('history').hidden)studio.browse();if(showTrash!==!!j.archived_at)return;
+  const here=!by('history').hidden;if(!here)studio.browse();if(showTrash!==!!j.archived_at)return;
   if(!managing){managing=true;selected.clear();}
-  void put([j],noctqChoose.piled(),true,selected,draw);by('job-'+j.id)?.scrollIntoView({block:'nearest'});
+  void put([j],noctqChoose.piled(),true,selected,draw);if(!here)by('job-'+j.id)?.scrollIntoView({block:'nearest'}); // What was pressed in the library stays where it is.
  }
 
  // ---- a mouse, as in the Explorer: Ctrl takes one more, Shift takes the whole row, and Ctrl+A takes all of them.
  // The words of a card count as well, unless some of them are marked.
- const WORDS='#jobs :is(.prompt-preview,.failure)',keyed=e=>{const t=e.closest(PLACES+',.batch-open,'+WORDS);return t?.matches(WORDS)&&!getSelection().isCollapsed?null:t;};
+ const WORDS='#jobs :is(.prompt-preview,.failure)',keyed=e=>{const t=e.closest(PLACES+','+WORDS);return t?.matches(WORDS)&&!getSelection().isCollapsed?null:t;};
  function withKeys(e){
-  const t=keyed(e.target);if(!t)return false;
-  const box=t.closest('.batch-card')?.querySelector('.batch-pick input'),row=t.closest('#jobs .job');
-  if(t.matches('.batch-open')){if(!box)return false;box.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,shiftKey:e.shiftKey}));return true;}
+  const t=keyed(e.target),row=t?.closest('#jobs .job');if(!t)return false;
+  if(t.closest('.batch-sheet')){const these=inGroup(t);if(these.length>1)noctqBatchView.pickAll(these);else if(these[0])noctqBatchView.pick(these[0],{range:e.shiftKey});return !!these.length;}
   if(row){
    const at=visibleJobs.findIndex(j=>'job-'+j.id===row.id),j=visibleJobs[at],piled=noctqChoose.piled();if(!j||!eligible(j))return false;
    const had=managing?visibleJobs.findIndex(x=>x.id===last):-1;if(!managing){managing=true;selected.clear();}
@@ -98,29 +98,35 @@ const noctqChoose=(()=>{
  }
  document.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target instanceof Element&&keyed(e.target))e.preventDefault();},true); // Or the browser marks the words in between.
  // For the menu under the right button. at: the tile, the row or the card.
- const chosen=at=>at.matches('.batch-card')?[...at.closest('.batch-dialog').querySelectorAll('.batch-card')].filter(c=>c.querySelector('.batch-pick input')?.checked).map(c=>c.dataset.id):at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
+ // In the window of a group: which picture. The words of a request with several mean all of them.
+ const inGroup=t=>{const {id,all}=t.closest('.batch-card,.vpic,.vstep')?.dataset??{};return id?[id]:all?.split(' ')??[];};
+ const chosen=at=>at.closest('.batch-sheet')?noctqBatchView.chosen():at.matches('.job')?managing?[...selected]:[]:on?[...ids]:[];
  function pick(at,j){
-  if(at.matches('.batch-card'))at.querySelector('.batch-pick input')?.click();
+  if(at.closest('.batch-sheet'))noctqBatchView.pick(j.id);
   else if(at.matches('.job')&&managing)void put([j],noctqChoose.piled(),state(j,noctqChoose.piled(),selected)!=='true',selected,draw);
   else if(at.matches('.job')||!reelStands())inLibrary(j);
   else if(on)press(at);else start(at);
  }
 
  // ---- the long press. A finger that moves on scrolls, and a second one means something else.
- const PLACES='#reel .tile,#reel .tile-count,#bigOpen,#jobs .preview';
+ const PLACES='#reel .tile,#reel .tile-count,#bigOpen,#jobs .preview,.batch-open,button.vstep,.vstep.several>.vwords,.vpic';
  let timer=0,at=null;
  const forget=()=>{clearTimeout(timer);timer=0;at=null;};
  document.addEventListener('pointerdown',e=>{
   ate=false;forget();const t=e.target instanceof Element&&e.target.closest(PLACES);
   if(!t||e.pointerType==='mouse'||!e.isPrimary||on)return;
-  at={x:e.clientX,y:e.clientY};timer=setTimeout(()=>{
-   forget();if(!t.isConnected||document.querySelector('dialog[open]'))return;
+  const r=t.getBoundingClientRect();at={x:e.clientX,y:e.clientY,t,left:r.x,top:r.y};timer=setTimeout(()=>{
+   forget();if(!t.isConnected)return;
+   if(t.closest('.batch-sheet')){const these=inGroup(t);if(!these.length||noctqBatchView.choosing())return;ate=true;navigator.vibrate?.(12);if(these.length>1)noctqBatchView.pickAll(these);else noctqBatchView.pick(these[0]);return;}
+   if(document.querySelector('dialog[open]'))return;
    const row=t.closest('#jobs .job'),j=row?everyJob().find(x=>'job-'+x.id===row.id):jobAt(t);if(!j||row&&managing)return;
    ate=true;navigator.vibrate?.(12);if(!row&&reelStands())start(t);else inLibrary(j);
   },LONG);
  },true);
  document.addEventListener('pointermove',e=>{if(at&&(!e.isPrimary||Math.hypot(e.clientX-at.x,e.clientY-at.y)>10))forget();},true);
- for(const kind of ['pointerup','pointercancel','scroll'])document.addEventListener(kind,forget,true);
+ for(const kind of ['pointerup','pointercancel'])document.addEventListener(kind,forget,true);
+ // Only when the picture moves away under the finger. The news of a scroll from before comes late, and another list is none of its business.
+ document.addEventListener('scroll',()=>{if(!at)return;const r=at.t.getBoundingClientRect();if(Math.abs(r.x-at.left)>1||Math.abs(r.y-at.top)>1)forget();},true);
  // The browser has a menu of its own for a long press.
  document.addEventListener('contextmenu',e=>{if((at||ate)&&e.target instanceof Element&&e.target.closest(PLACES))e.preventDefault();},true);
  document.addEventListener('click',e=>{
@@ -144,11 +150,12 @@ const noctqChoose=(()=>{
   const count=document.createElement('b');count.setAttribute('role','status');
   const sign=(id,says,path,go)=>{const b=setIcon(btn('',go,'ghost'),says,path);b.id=id;return b;};
   parts={count,all:sign('chooseAll','全選','M4 12.500l4 4L16.500 8M11 16l.5.5L20 8',()=>quick(()=>{const list=everyOne();void put(list,!apart,!list.every(j=>state(j,!apart,ids)==='true'),ids,paint);})),
+   more:sign('chooseMore','更多','M5.500 12h.01M12 12h.01M18.500 12h.01',()=>{const [id]=ids;noctqDesk.dots(parts.more,id,document.querySelector('#reel .tile[data-job="'+id+'"]')??undefined);}),
    folder:sign('chooseFolder','移到資料夾','M4 6h5l2 2.500h9V18.500H4zM12 11v5M9.500 13.500h5',()=>noctqFolders.several([...ids])),
-   drop:sign('chooseDrop','移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',()=>confirmArchive([...ids],true))};
-  bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.folder,parts.drop);by('nextRow').append(bar);
+   drop:sign('chooseDrop','移到垃圾桶','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',()=>confirmArchive([...ids]))};
+  bar.append(sign('chooseEnd','結束多選','M6 6l12 12M18 6 6 18',end),count,parts.all,stackSwitch('ghost'),parts.more,parts.folder,parts.drop);by('nextRow').append(bar);
   by('manage').before(stackSwitch('ghost'));
-  backCloses(bar,()=>on,end);
+  parts.more.setAttribute('aria-haspopup','menu');backCloses(bar,()=>on,end);
  }
  document.addEventListener('DOMContentLoaded',wire);
  return Object.freeze({

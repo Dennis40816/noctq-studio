@@ -64,6 +64,7 @@ import noctq_steps
 import noctq_stop
 import noctq_styles as styles
 import noctq_underway as underway
+import noctq_vary
 import noctq_writing
 from noctq_expand import LONGEST, SHORTEST, Unchanged, expand, instruct, is_length, is_short, point_out, restyle, revise, span
 from noctq_gpu import LEASE, OUTSIDE, GpuAdmissionError, image_slot, keep_warm, release_memory
@@ -598,6 +599,11 @@ def own_details(opts, prompt, pictures=(), number=0, others=(), asked=None):
     return noctq_each.of_its_own(write, opts['seed'], number, () if read else others, fixed_words(opts, asked if change else prompt), Unchanged)
 
 
+def shown_as(opts, prompt, number, tries, same, pictures=()):
+    """What the page says below this one of several pictures, see noctq_vary.says(), or None. tries, same: as own_details() returns them. Nothing that draws reads it."""
+    return None if same or pictures or opts.get('style_only') else noctq_vary.says(number + tries * noctq_each.TURNS, prompt, opts.get('backdrop'), (opts.get('style') or {}).get('text'))
+
+
 def nearly_same(tries):
     return f"這份字和同一批的另一張幾乎一樣，{f'再寫 {tries} 次還是很像，' if tries else ''}所以照樣畫了。"
 
@@ -607,14 +613,15 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
 
     others: the texts of the other pictures of the batch, when each one gets words of its own."""
     del opts['expand']
-    opts.pop('avoid_after', None)
-    vary, alone = opts.pop('vary', None), opts.get('style_only')
+    for key in ('avoid_after', 'apart'):
+        opts.pop(key, None)
+    vary, alone, given = opts.pop('vary', None), opts.get('style_only'), None
     try:
         text, tries, same = own_details(opts, prompt, pictures, number, others) if vary else (details_for(opts, prompt, pictures, number), 0, False)
         given = opts.pop('first', None) and not number
         opts.pop('wants', None)
-        if given and avoids_more(opts, version_of(opts), text):
-            opts['avoid_after'] = True
+        if given and (more := avoids_more(opts, version_of(opts), text)):
+            opts['avoid_after'] = more
         if text == prompt and (pictures or given):  # The first picture is drawn from the words as they were typed.
             return prompt, None
     except Unchanged as exc:
@@ -632,6 +639,13 @@ def put_details(opts, prompt, pictures=(), number=0, others=()):
     if opts.get('typed'):
         opts['composed'] = prompt  # The page put this together. A borrowed style is only in here.
     opts.update(expanded=True, typed=opts.get('typed') or prompt)
+    version = given and version_of(opts)
+    if version:
+        name = vary and noctq_writing.names(version).get('0')
+    else:
+        name = vary and not {'hint', 'write_note'} & opts.keys() and shown_as(opts, prompt, number, tries, same, pictures)
+    if name:
+        opts['apart'] = name
     return text, text
 
 
@@ -652,7 +666,7 @@ def words_in(written):
     return written.get('style_details') or written['prompt'] if written.get('style_only') else written['prompt']
 
 
-WRITTEN = 'expanded', 'typed', 'composed', 'style_details', 'same_note', 'avoid_after'  # What put_details() says about one text that was written before its picture begins.
+WRITTEN = 'expanded', 'typed', 'composed', 'apart', 'style_details', 'same_note', 'avoid_after'  # What put_details() says about one text that was written before its picture begins.
 
 
 def write_details(jid, opts, prompt, pictures=(), clock=None):
@@ -709,7 +723,7 @@ def note_words(jid, opts, prompt, texts, run=None):
         return
     typed = opts.get('typed')
     body = {'sentence': '' if opts.get('style_only') else prompt, 'how': 'auto', **({'typed': typed} if typed and typed != prompt else {}), **{k: opts[k] for k in ('helper', 'think', 'seed', 'places') if opts.get(k) is not None},
-            **({'base': opts['previous']} if opts.get('previous') else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
+            **({'base': base} if (base := opts.get('previous') or opts.get('copy_of')) else {}), **({'avoid': opts['negative'].strip()} if opts.get('negative') is not None else {}), **({'whole': True} if not opts.get('own_words') else {}),
             **({'style': opts['style']['name']} if opts.get('style') else {}), **({'look': True} if opts.get('style_only') else {})}
     try:
         opts['version'] = noctq_writing.filled(sys.modules[__name__], opts['sheet'], opts.get('version'), jid, texts, body)
@@ -779,7 +793,7 @@ def written_words(name, opts):
     return {'prompt': name, **{k: opts[k] for k in WRITTEN if k in opts}, **({'style_only': True} if opts.get('style_only') else {})}
 
 
-AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed', 'avoid_after'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
+AS_ASKED = 'expand', 'vary', 'first', 'wants', 'expanded', 'typed', 'composed', 'apart', 'avoid_after'  # What put_details() changes. The later pictures of a batch need it as it was, when there was no room for the words of all.
 
 
 def seen_by(opts, reference):
@@ -1594,10 +1608,11 @@ def version_of(opts):
 
 
 def avoids_more(opts, version, text):
-    """Whether the person added something that must not appear after this text of the version was written, so whoever wrote it did not hear of it."""
+    """What the person added to the things that must not appear after this text of the version was written, so whoever wrote it did not hear of it."""
     def words(negative):
-        return set(filter(None, noctq_graph.to_avoid(negative, not opts.get('aspect')).split('、')))
-    return bool(version) and not words(opts.get('negative')) <= words(noctq_writing.told_of(version, text))
+        return [*filter(None, noctq_graph.to_avoid(negative, not opts.get('aspect')).split('、'))]
+    told = version and words(noctq_writing.told_of(version, text))
+    return [word for word in words(opts.get('negative')) if word not in told] if version else []
 
 
 def before_hand(opts):
@@ -1634,7 +1649,8 @@ def later_words(texts, opts, prompt, left, version=None):
             return {'prompt': prompt, 'style_only': True, 'expanded': True, 'style_details': text}
         return {'prompt': text, 'expanded': True, 'typed': opts.get('typed') or prompt, **({'composed': prompt} if opts.get('typed') else {})}
     alike = noctq_writing.still_alike((version or {}).get('alike'), [opts.get('first'), *texts], fixed_words(opts, prompt))
-    return [text and {**shape(text), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **({'avoid_after': True} if avoids_more(opts, version, text) else {})} for n, text in enumerate(texts[:left], 1)]
+    names = noctq_writing.names(version)
+    return [text and {**shape(text), **({'apart': names[str(n)]} if str(n) in names else {}), **({'same_note': nearly_same(alike[str(n)])} if str(n) in alike else {}), **({'avoid_after': more} if (more := avoids_more(opts, version, text)) else {})} for n, text in enumerate(texts[:left], 1)]
 
 
 def begin(token, prompt, reference, opts, count=1, fixed=False, group=None, waited=False, plan=None):
@@ -2139,7 +2155,7 @@ async def decode(text, what):
     return data
 
 
-ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'paper.css', 'asked.css', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'paper.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'board.js', 'draft.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'record.js', 'read.js', 'curve.js', 'asked.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
+ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'versions.css', 'four.css', 'pick.css', 'simple.css', 'island.css', 'places.css', 'paper.css', 'asked.css', 'menu.js', 'folders.js', 'steps.js', 'wall.js', 'home.js', 'four.js', 'shared.js', 'chain.js', 'choose.js', 'apart.js', 'repair.js', 'plan.js', 'paper.js', 'take.js', 'howto.js', 'ways.js', 'places.js', 'form.js', 'films.js', 'change.js', 'board.js', 'versions.js', 'draft.js', 'drops.js', 'group.js', 'room.js', 'diagnose.js', 'talk.js', 'record.js', 'read.js', 'curve.js', 'asked.js', 'large.js', 'desk.js', 'models.js', 'backup.js', 'phone.js', 'words.js', 'windows.js', 'pick.js', 'island.js')
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
@@ -2316,6 +2332,11 @@ def file_name(result):
         return None
 
 
+# What the page calls a step that needs no words, see kindName() in board.js.
+STEP_NAME = """CASE WHEN json_valid(options) THEN CASE WHEN json_extract(options, '$.refine') THEN '放大精修' WHEN json_extract(options, '$.extend_only') THEN '延伸到 ' || json_extract(options, '$.extend')
+    WHEN json_extract(options, '$.cutout_only') THEN '去背' END END"""
+
+
 def read_jobs(before, query, trash=False, starred=False, folder='', held=(), also=()):
     """One page of the history or of the trash. Search runs over every row, not only the newest page.
 
@@ -2335,9 +2356,9 @@ def read_jobs(before, query, trash=False, starred=False, folder='', held=(), als
                 where.append(f'({key}, id) < (?, ?)')
                 values += [row[key], before]
         for word in query.split()[:8]:
-            # A completed prompt is also found by the words the user typed.
+            # A completed prompt is also found by the words the user typed, and a step without words by its name.
             fields = ['prompt', "CASE WHEN json_valid(options) THEN json_extract(options, '$.typed') END",
-                      "CASE WHEN json_valid(options) THEN json_extract(options, '$.style.name') END"]
+                      "CASE WHEN json_valid(options) THEN json_extract(options, '$.style.name') END", STEP_NAME]
             if re.search(r'[\d_.]', word):
                 # Every name holds "wide" or "ref", so a plain word is not looked up there.
                 fields.append('file_name(result)')
@@ -2520,18 +2541,19 @@ async def purge(req):
             return error(409, '請等目前工作完成再永久刪除。')
 
         def commit_then_remove():
-            files, total, gone, staged, sheets = [], 0, (), set(), ()
+            files, names, gone, staged, sheets = [], set(), (), set(), ()
 
             def capture(conn, targets):
-                nonlocal files, total, gone, sheets
+                nonlocal files, gone, sheets
                 gone = tuple(targets)
                 sheets = noctq_writing.of_jobs(conn, gone)
                 after.keep_ways(conn, gone)
                 for jid in gone:
-                    row = conn.execute('SELECT options FROM jobs WHERE id=?', (jid,)).fetchone()
+                    row = conn.execute('SELECT options, result FROM jobs WHERE id=?', (jid,)).fetchone()
                     staged.add(row and json.loads(row['options']).get('staged') or jid)
+                    names.update(FIG.findall(row and row['result'] or ''))
                 if delete_outputs:
-                    files, total = owned_png.collect(conn, targets)
+                    files = owned_png.collect(conn, targets)
             with db() as c:
                 changed = purge_trash(c, revision, None if mode == 'all' else ids, before_delete=capture)
                 noctq_writing.erase(c, sheets)
@@ -2541,11 +2563,13 @@ async def purge(req):
                 noctq_record.hand_over([jid for jid in now['ids'] if jid in gone], now['current'])  # Its later pictures still need their words.
             told = noctq_record.forget(gone)
             removed = owned_png.remove_confirmed(files, OUT, DB)
+            # These stay in the folder: still in use, without a proof, or put there again by somebody. One that was gone before is not among them.
+            kept = sum((OUT / name).is_file() for name in names)
             # The crop was derived for the model. The uploaded picture and mask stay, as the page promises.
             discard([INBOX / f'board-{jid}-roi.png' for jid in gone])
             for name in staged - staged_in_use():
                 noctq_comfy.clear_staged(name)
-            return {'changed': changed, 'removed_png': removed, 'kept_png': total - removed, **({} if told else {'record_left': True})}
+            return {'changed': changed, 'removed_png': removed, 'kept_png': kept, **({} if told else {'record_left': True})}
         try:
             done = await asyncio.to_thread(commit_then_remove)
         finally:  # Nothing that was deleted for good stays in memory.
@@ -3097,6 +3121,11 @@ def insert(token, prompt, reference, opts, waits=False, batch=None, beside=None,
     (placed if instead else bump)()
 
 
+def came_along(words, negative):
+    """The words to avoid that belong to this one sentence. They stand in the list that goes out, and whoever takes the settings back takes them out of his own list again. See withGuests() in howto.js."""
+    return [word.strip() for word in words if isinstance(word, str) and word.strip() and word.strip() in negative] if isinstance(words, list) and negative else []
+
+
 def check_request(b):
     """Everything that can be refused without touching a file. Returns the clean options."""
     prompt = b.get('prompt', '')
@@ -3195,10 +3224,12 @@ def check_request(b):
     first = read and read[0] or first
     given = b.get('given') if first and isinstance(b.get('given'), str) else None  # The words in the box that the first picture is drawn from. Its settings bring them back.
     first = first or (prompt if writes and not style_only and long_enough(prompt, detail) and not is_short(prompt, bool(helpers)) else None)  # See _details_for(): the others get a few more words of their own.
+    negative = negative if not has_first else (negative or '').strip() or None if writes and not style_only else None
+    came = came_along(b.get('negative_guests'), negative)
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
-        'previous': b.get('previous') if has_first else None, 'negative': negative if not has_first else (negative or '').strip() or None if writes and not style_only else None, **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
+        'previous': b.get('previous') if has_first else None, 'negative': negative, **({'negative_guests': came} if came else {}), **({'places': places} if not has_first and (places := noctq_front.clean(b.get('places'))) else {}),
         **({'expand': True, **({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})} if b.get('expand') in (True, 'now') and writes else {}),
         # Sent as typed. The one who writes it out for a second picture, if the check asks for one, is the one that was chosen.
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
@@ -3207,7 +3238,7 @@ def check_request(b):
         # Every picture of an edit shows the same change, each from another wording of it. With a style alone each one gets another description of how things look in it.
         **({'vary': True, **({'given': given} if given else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if each else {}),
         **({'first': first} if first and (each or read and read[0]) else {}), **({'texts': read[1:]} if any(read[1:]) else {}),
-        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
+        **({'writing': b['writing']} if expands and isinstance(b.get('writing'), str) and ID.fullmatch(b['writing']) else {}), **{k: b[k] for k in ('sheet', 'version', 'copy_of') if isinstance(b.get(k), str) and ID.fullmatch(b[k])}, **({'style_details': look} if look else {}),
         **({'refine': True} if refining else {}), **({'extend': extend, 'extend_only': extend_only} if extend else {}),
         **({'turbo': True} if turbo else {'fine': True} if b.get('fine') is True else {}), **({} if refining else sizes.picked(b)), **({'backdrop': backdrop} if backdrop else {}), **({'cutout_only': True} if cutout_only else {}),
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
@@ -3337,7 +3368,7 @@ async def store_pictures(b, token, opts, made):
         if not row or not row['reference']:
             raise ValueError('找不到要沿用參考圖的那筆工作。')
         old = json.loads(row['options'])
-        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'under', *(() if helpers else ('reference2', 'helpers')))
+        kept = ('region_mask', 'region_feather', 'region_exact', 'pose', 'notes', 'previous', 'copy_of', 'under', *(() if helpers else ('reference2', 'helpers')))
         opts.update({k: old.get(k) for k in kept if old.get(k)})
         opts['base_seeds'] = sorted({*(old['base_seeds'] if 'base_seeds' in old else ancestors(stored_options, old.get('previous'))), *seeds_of(helpers)})
         opts['base_key'] = row['family'] or row['id']

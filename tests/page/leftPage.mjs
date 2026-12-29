@@ -21,9 +21,10 @@ export async function leftPage({p, control, shown, text, circle, send}) {
   check(!/核實|獨佔|專屬/.test(await p.run(text('#trashHint p'))), 'the trash explains deletion in plain words');
   await p.click('#purgeAll'); await p.until(shown('#purgeText'));
   await look('trash-confirm-412x836');
-  // One picture and all of them: the same plain words, and the same name on the button.
+  // One and all of them: the same plain words, and the same name on the button. These cards have no picture, so none is spoken of.
   const asks = async title => { const said = await p.run(`[purgeTitle.textContent,purgeText.textContent,purgeConfirm.textContent].join('|')`); check(said === title + '|不能復原。參考圖和別張還在用的檔案會留著。|永久刪除', 'the question before it is deleted: ' + said); await p.click('#purgeDialog [value=cancel]'); await p.until(`!purgeDialog.open`); };
-  await asks('永久刪除垃圾桶裡的 2 張圖？'); await p.click('#jobs .job .archive-row[aria-label^=永久刪除]'); await p.until(shown('#purgeText')); await look('trash-one-412x836'); await asks('永久刪除這張圖？');
+  await asks('永久刪除垃圾桶裡的 2 筆？'); const one = '#jobs .job .archive-row[aria-label^=永久刪除]'; await p.click(one); await p.until(shown('#purgeText')); await look('trash-one-412x836'); await asks('永久刪除這一筆？');
+  await p.click(one); await p.until('purgeDialog.open'); await p.click('#purgeConfirm'); await p.until(`data.trash_count===1&&${shown('#toast')}`); check(await p.run(text('#toastText')) === '已永久刪除 1 筆。', 'the answer counts as the question did: ' + await p.run(text('#toastText'))); await look('trash-gone-412x836'); await p.run('hideToast()');
   await p.click('#historyClose');
 
   // Stop the second of a group after the first one is drawn.

@@ -88,7 +88,7 @@ function rulesText(given,names){
   const like=kinds.find(k=>k.name===r.name),other=like?otherLines(like.text,r.text):'';
   if(!like||other.length>r.text.length/2)kinds.push({...r,tags:[...r.tags],others:[]});else if(other)like.others.push({tags:r.tags,text:other});else like.tags.push(...r.tags);
  }
- return kinds.map(k=>'〈'+k.name+'〉用在'+names(k.tags)+'\n'+k.text+k.others.map(o=>'\n\n〈'+k.name+'〉用在'+names(o.tags)+' 時，只有這幾行不同：\n'+o.text).join('')).join('\n\n');
+ return kinds.map(k=>'〈'+k.name+'〉用在'+names(k.tags)+'\n'+k.text+k.others.map(o=>'\n\n〈'+k.name+'〉用在'+names(o.tags)+'時，只有這幾行不同：\n'+o.text).join('')).join('\n\n');
 }
 // found: the answer of /api/records. versions: [{id, tag}], the oldest first. The same story as an earlier version is told once.
 function originText(found,versions,rules=true){
@@ -99,9 +99,9 @@ function originText(found,versions,rules=true){
   const like=told.get(text);if(like)like.push(tag);else{const tags=[tag];told.set(text,tags);lines.push([tags,text]);}
  }
  if(!lines.length)return '';
- const names=tags=>'版本 '+tags.join('、'),tagOfId=new Map(versions.map(v=>[v.id,v.tag])),used=r=>(r.used??[]).map(id=>tagOfId.get(id)).filter(Boolean),given=rules?(found.rules??[]).filter(r=>r.text&&used(r).length):[];
+ const names=tags=>'第 '+tags.join('、')+' 張',tagOfId=new Map(versions.map(v=>[v.id,v.tag])),used=r=>(r.used??[]).map(id=>tagOfId.get(id)).filter(Boolean),given=rules?(found.rules??[]).filter(r=>r.text&&used(r).length):[];
  return ['【怎麼來的】\n這是工作台記下的事實。回答第 3 點時，說明問題出在哪一段：我寫的字、補寫、工作台多加的字、排除詞、設定'+(given.length?'，或補寫的指示。出在指示時，引用那一句，並寫出可以怎麼改。':'。')+'\n\n'+lines.map(([tags,text])=>names(tags)+'\n'+text).join('\n\n'),
-  missed.size&&'【漏掉的東西有沒有寫到】\n看圖核對沒看到這些東西。工作台只比對了字，沒有看意思，所以這一段不是事實。請自己讀每個版本送出的字：換了說法也算有寫，顏色、數量或左右不同就是寫錯。沒寫到或寫錯的，把正確的寫進新提示詞。寫對了的，換寫法、位置或設定。\n\n'+[...missed].map(([text,tags])=>names(tags)+'：'+text+'。').join('\n'),
+  missed.size&&'【漏掉的東西有沒有寫到】\n看圖核對沒看到這些東西。工作台只比對了字，沒有看意思，所以這一段不是事實。請自己讀每張送出的字：換了說法也算有寫，顏色、數量或左右不同就是寫錯。沒寫到或寫錯的，把正確的寫進新提示詞。寫對了的，換寫法、位置或設定。\n\n'+[...missed].map(([text,tags])=>names(tags)+'：'+text+'。').join('\n'),
   given.length&&'【工作台給補寫模型的指示】\n這是工作台交給補寫模型的話，放在這裡給你分析。\n\n'+rulesText(given.map(r=>({...r,tags:used(r)})),names)].filter(Boolean).join('\n\n');
 }
 const withOrigin=(question,text)=>String(question??'').replace(ORIGIN_MARK+'\n\n',()=>text?text+'\n\n':'');

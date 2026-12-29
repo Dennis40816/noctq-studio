@@ -162,7 +162,9 @@
  by('pickOff').onclick=()=>{by('pick').close();run(null,()=>take(pickFor,null));};
  // Every finished picture, newest first, those in the folders too. The next ones come before the end is reached.
  let lists=[],picking=0;
- const onePick=j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+String(j.prompt||'').slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by(pickFor),()=>fromBoard(pickFor,j.id));};return b;};
+ // His own words, or the plain name of a step that has none. The same as saysOf() in board.js, which this page does not load.
+ const called=j=>{const o=j.options??{};return o.refine?'放大精修':o.extend_only?'延伸到 '+o.extend:o.cutout_only?'去背':o.typed||j.prompt||'';};
+ const onePick=j=>{const b=make('button'),img=make('img');b.type='button';img.loading='lazy';img.src=j.result.thumb_url;img.alt='';b.setAttribute('aria-label','用這張：'+called(j).slice(0,40));b.append(img);b.onclick=()=>{by('pick').close();run(by(pickFor),()=>fromBoard(pickFor,j.id));};return b;};
  async function pickOn(){
   const mine=picking,more=by('pickMore'),got=[];if(more.disabled)return;
   more.disabled=true;more.textContent='載入中…';more.hidden=false;
@@ -223,6 +225,15 @@
  const cover=(v,wide=640)=>v.picture?at(v)+'/first.png?w='+wide:v.state==='done'?at(v)+'/end.png?w='+wide:v.ending?at(v)+'/ending.jpg':''; // A small copy. The picture itself has some megabytes.
  const family=v=>videos.filter(o=>o.family===v.family).sort((a,b)=>a.at-b.at);
  const tiles=new Map();
+ // The menu of a tile, see menu.js. The tile stands for all versions of one wish, so it says which of them goes.
+ const tileMenu=(rows,open)=>()=>{
+  const newest=rows[0],film=rows.find(v=>v.state==='done'),busy=BUSY.includes(newest.state);
+  return {label:'影片：'+newest.words,groups:[[['打開','M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',open]],[
+   ['放回輸入框','M5 19h3.500L18.500 9 15 5.500 5 15.500zM13 7.500l3.500 3.500',()=>run(null,()=>reuse(newest))],
+   film&&['下載',SIGNS.save,()=>{const a=make('a');a.href=at(film)+'/video.mp4?save=1';a.download='';a.click();}],
+   film&&['接著做',SIGNS.plus,()=>run(null,()=>goOn(film))],
+  ],[!busy&&[rows.length>1?'刪除最新一版':'刪除','M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12',()=>run(null,async()=>{await call(at(newest)+'/delete',{});videos=videos.filter(v=>v.id!==newest.id);}),true,'再按一次就永久刪除']]]};
+ };
  function works(){
   const groups=new Map();for(const v of videos)groups.set(v.family,[...(groups.get(v.family)||[]),v]); // newest first
   for(const [key,tile] of tiles)if(!groups.has(key)){tile.box.remove();tiles.delete(key);}
@@ -237,6 +248,7 @@
     box.append(front,make('span','two',newest.words));tile?.box.remove();tiles.set(key,tile={box,said,line,mark});
    }
    tile.box.onclick=()=>['writing','written','odd'].includes(newest.state)?go('plan',newest.id):go('watch',now.id);
+   noctqMenu.of(tile.box,tileMenu(rows,tile.box.onclick));
    if(tile.said.textContent!==short(now))tile.said.textContent=short(now);tile.said.className=['failed','odd'].includes(now.state)?'wrong':'';tile.line.style.width=100*part(now)+'%';
    if(by('list').children[n]!==tile.box)by('list').insertBefore(tile.box,by('list').children[n]||null);n++;
   }

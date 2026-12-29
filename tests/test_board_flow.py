@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -217,6 +218,7 @@ class BoardFlow(unittest.TestCase):
         self.assertIn('The camera is far away', second)
         for job in self.main.call('/api/jobs')[1]['jobs'][:3]:
             self.assertEqual((job['options']['expanded'], 'vary' in job['options'], 'expand' in job['options']), (True, False, False))
+        self.assertEqual([job['options']['apart'] for job in reversed(self.main.call('/api/jobs')[1]['jobs'][:3])], [['照原句'], ['遠景', '黃昏'], ['近景', '陰天']], 'the page says it below each of them')
 
     def test_words_that_were_read_belong_to_the_first_picture_of_a_batch(self):
         self.main.control(writer=self.ANOTHER)
@@ -249,7 +251,7 @@ class BoardFlow(unittest.TestCase):
             self.assertNotIn('The camera is', told, 'nothing else is left open')
         jobs = [j['options'] for j in self.main.call('/api/jobs')[1]['jobs'][:3]]
         self.assertEqual([bool(o.get('expanded')) for o in jobs], [True, True, False])
-        self.assertFalse(any(k in o for o in jobs for k in ('vary', 'expand', 'first')))
+        self.assertFalse(any(k in o for o in jobs for k in ('vary', 'expand', 'first', 'apart')), 'of an edit only the wording differs')
         self.main.submit(prompt='換成紅色', upload=png(picture()), expand=True, count=2)
         self.batch_end()
         self.assertEqual(len(set(self.words_of('換成紅色', 2))), 1, 'without the choice both have the same words')
@@ -584,6 +586,20 @@ class BoardFlow(unittest.TestCase):
         self.assertNotIn('finished picture', asked())
         plain = self.main.wait(self.main.submit(**{**edit, 'negative': '  '}))
         self.assertIsNone(plain['options'].get('negative'), plain)
+
+    def test_a_job_knows_which_words_to_avoid_came_with_its_sentence(self):
+        kept = lambda job: (job['status'], job['options'].get('negative'), job['options'].get('negative_guests'))
+        job = self.main.wait(self.main.submit(prompt='一座燈塔', negative='blurry，文字，浮水印，貓', negative_guests=['文字', ' 浮水印 ', '狗', '', 7]))
+        self.assertEqual(kept(job), ('done', 'blurry，文字，浮水印，貓', ['文字', '浮水印']), 'only those that are in the list')
+        again = self.main.wait(self.main.call('/api/again', {'id': job['id']})[1]['id'])
+        self.assertEqual(kept(again), kept(job), 'one more picture has them too')
+        for negative, guests in ((None, ['文字']), ('貓', ['文字']), ('貓', '貓'), ('貓', None), ('貓', {'貓': 1})):
+            with self.subTest(negative=negative, guests=guests):
+                job = self.main.wait(self.main.submit(prompt='一座燈塔', negative_guests=guests, **({'negative': negative} if negative else {})))
+                self.assertEqual(kept(job), ('done', negative, None), 'nothing is refused for it')
+        self.main.control(writer='桌面乾淨，木紋清楚，只有一盞檯燈亮著，暖黃色的光落在桌角，其他東西的位置和取景都維持不變。')
+        edit = {'prompt': '把檯燈打開', 'upload': png(picture()), 'negative': ' 杯子、文字 ', 'negative_guests': ['文字']}
+        self.assertEqual(kept(self.main.wait(self.main.submit(expand=True, **edit))), ('done', '杯子、文字', ['文字']))
 
     def test_details_can_be_read_before_anything_is_drawn(self):
         before = len(self.main.call('/api/jobs')[1]['jobs'])
@@ -1121,6 +1137,16 @@ print(heard, clock.name)"""
         older = self.main.call('/api/jobs?before=' + jid)[1]['jobs']
         self.assertNotIn(jid, [j['id'] for j in older])
 
+    def test_a_step_without_words_is_found_by_its_name(self):
+        """A card says 放大精修, so that is what somebody looks for."""
+        base = self.main.submit(prompt='a lantern ' + uuid.uuid4().hex[:6])
+        self.main.wait(base)
+        steps = {name: self.main.wait(self.main.submit(prompt='', previous=base, **body))['id'] for name, body in
+                 (('放大精修', {'refine': True}), ('延伸到 1:1', {'extend': '1:1'}), ('去背', {'backdrop': 'none'}))}
+        for name, jid in steps.items():
+            found = {j['id'] for j in self.main.call('/api/jobs?q=' + urllib.parse.quote(name))[1]['jobs']}
+            self.assertEqual(found & {base, *steps.values()}, {jid}, name)
+
     def test_the_whole_trash_can_be_paged(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             lab = Environment(folder)
@@ -1231,6 +1257,19 @@ print(heard, clock.name)"""
         self.assertFalse((self.main.folder / f"data/references/board-{job['id']}-roi.png").exists())
         for file in (self.main.folder / 'data').glob('board-history.sqlite3*'):
             self.assertNotIn(secret.encode(), file.read_bytes())
+
+    def test_deleting_forever_counts_the_files_that_are_still_there(self):
+        output, jobs = self.main.folder / 'comfy/output', [self.main.wait(self.main.submit()) for _ in range(3)]
+        drawn, back, lost = (next(output.glob(f"*{job['id']}*")) for job in jobs)
+        shutil.copy2(back, copy := self.main.folder / 'copy.png')  # The same bytes and the same time, as after a restore.
+        copy.replace(back)
+        lost.unlink()
+        ids = [job['id'] for job in jobs]
+        self.main.call('/api/archive', {'ids': ids, 'archive': True})
+        code, done = self.main.call('/api/trash/purge', {'mode': 'selected', 'ids': ids, 'revision': self.main.call('/api/jobs')[1]['trash_revision'],
+                                                         'confirm': True, 'delete_owned_png': True})
+        self.assertEqual((code, done['changed'], done['removed_png'], done['kept_png']), (200, 3, 1, 1))
+        self.assertEqual([path.exists() for path in (drawn, back, lost)], [False, True, False])
 
     def test_a_second_copy_does_not_touch_the_running_one(self):
         self.main.control(steps_delay=.05)
@@ -1619,6 +1658,7 @@ class Helpers(unittest.TestCase):
             self.assertEqual({(j['status'], j['options'].get('typed'), 'expand' in j['options'], 'vary' in j['options'], 'line' in j['options']) for j in made[jid] if j['options'].get('typed')}, {('done', text, False, False, False)})
             self.assertEqual(len({j['prompt'] for j in made[jid]}), len(made[jid]), 'words of its own for every picture')
             self.assertEqual(len({j['options']['seed'] for j in made[jid]}), len(made[jid]))
+            self.assertEqual([j['options'].get('apart') for j in reversed(made[jid])], [None] * 2 if jid == edit else [['照原句'], ['遠景', '黃昏'], ['近景', '陰天']][:len(made[jid])])
         self.assertFalse([j for jid in (second, edit) for j in made[jid] if 'write' in j['result']['timing']])
 
     def test_a_batch_in_line_writes_the_rest_when_it_is_its_turn(self):

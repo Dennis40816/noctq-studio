@@ -266,8 +266,20 @@ def throw_away(b):
         if not one or one['version'] != b.get('version'):
             raise Changed
         (STYLES / TRASH).mkdir(exist_ok=True)
-        move(one['folder'], STYLES / TRASH / first_free(one['folder'].name, lambda name: not (STYLES / TRASH / name).exists()))
-        return {}
+        lies = first_free(one['folder'].name, lambda name: not (STYLES / TRASH / name).exists())
+        move(one['folder'], STYLES / TRASH / lies)
+        return {'trash': lies}
+
+
+def bring_back(b):
+    """trash: the name of the folder in there, as throw_away() told it."""
+    if not fair(b['trash']) or not (STYLES / TRASH / b['trash'] / ABOUT).is_file():
+        raise ValueError('找不到這個畫風的資料夾。')
+    with _one:
+        lies = STYLES / TRASH / b['trash']
+        folder = STYLES / first_free(plain(told(json.loads((lies / ABOUT).read_bytes()))['name']), lambda name: not (STYLES / name).exists())
+        move(lies, folder)
+        return view(next(one for one in everything().values() if one['folder'] == folder))
 
 
 def mount_looks(app, board):
@@ -300,4 +312,4 @@ def mount_looks(app, board):
 
     # A name may have braces, which a plain {folder} does not take.
     app.add_routes([web.get('/api/styles', show), web.get('/api/styles/{folder:[^/]+}/{file:[^/]+}', show_picture),
-                    web.post('/api/styles/add', writes(add)), web.post('/api/styles/save', writes(save)), web.post('/api/styles/delete', writes(throw_away))])
+                    web.post('/api/styles/add', writes(add)), web.post('/api/styles/save', writes(save)), web.post('/api/styles/delete', writes(throw_away)), web.post('/api/styles/back', writes(bring_back))])

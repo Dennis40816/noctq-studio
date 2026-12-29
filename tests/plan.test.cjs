@@ -51,6 +51,8 @@ test('a point that belongs to a number or a name ends nothing', () => {
   // Where nothing of that follows, a point still ends a clause, also at the very end.
   const put = text => [...changes('', text).put]; assert.deepEqual(put('It is the end. Next comes a dog.'), ['It is the end', 'Next comes a dog']); assert.deepEqual(put('a dog.'), ['a dog']); assert.deepEqual(put('the sign says No.'), ['the sign says No']);
   assert.deepEqual(put('No. 7, v1. 5, 3.5'), ['No. 7', 'v1. 5', '3.5']); assert.equal(changes('the sign says No. 7.', 'the sign says No. 8.').gone, true, 'another number is another clause');
+  // The end of a line is no blank: what stands below it begins anew.
+  assert.deepEqual(put('It rains.\n3 ducks swim.'), ['It rains', '3 ducks swim']); assert.equal(add('it rains.\n3 ducks swim'), 'a house. it rains, 3 ducks swim.');
   // For a look, also when he goes on from it.
   const look = '木板是細線。', more = look + '門牌寫著No. 7，門口站著Mr. Li。', mine = wishes('', look, more); assert.equal(mine, '門牌寫著No. 7，門口站著Mr. Li'); assert.equal(wishes(mine, more, more + '背景留白。'), mine + '，背景留白');
 });

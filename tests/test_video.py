@@ -451,6 +451,9 @@ class Making(unittest.TestCase):
             patch.touch()
             self.assertEqual(video.control_model(), patch.name)
             self.assertIn('data-control="1"', video.render())
+            self.assertIn('>reader<', video.render(), 'a model goes by the name of its file')
+            with mock.patch.dict(video.CONFIG.video_models, clip='h3_reader_fp8.safetensors', clip_free='h3_reader_int8.safetensors'):
+                self.assertEqual(video.readers(), ['h3_reader_fp8', 'h3_reader_int8'], 'whole names when the short ones are the same')
             patch.unlink()
             self.assertIn('data-control=""', video.render())
 
