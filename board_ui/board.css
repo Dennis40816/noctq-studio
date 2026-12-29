@@ -692,7 +692,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
 .job-meta .state[data-state=failed]{color:var(--error)}
-.job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue)}
+.job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue);min-width:0;white-space:normal;overflow-wrap:anywhere} /* Why it waits is a whole sentence. It goes on in the next line and never pushes the list sideways. */
 .job-meta>:is(.state,.kind,time){white-space:nowrap}
 .job .failure{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
 .by-finger .job:not(.is-managing *) .select-hit{display:none}
@@ -1073,6 +1073,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainDialog[data-tab=run] #trainLive[hidden]~#trainIdle,#trainDialog[data-tab=pick] #trainResults[hidden]~#trainNothing{display:block;place-self:center;text-align:center}
 #trainDialog:has(#trainTabs[hidden]) .train-none{display:none}
 .train-side{display:grid;gap:var(--s4);align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
+@media(min-width:821px){.train-side{padding-right:var(--s2)}} /* Or the scroll bar stands against the lists. */
 #trainPictures{grid-template-rows:auto minmax(0,1fr)}
 #trainPictures>.train-work{grid-area:1/1/3/2}
 #trainParts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
