@@ -223,6 +223,8 @@ export async function second(context) {
     await p.click('#compareWays [value=line]'); assert.equal((await state('both')).seen, true); await p.run(`${both}.close()`); await p.until(`!${both}.open`);
   }
   await p.touch(false); await p.size(1440, 900);
+  // Closed and opened again at once, before the browser has said that it closed: the line is in the middle again, not where it was left.
+  await compare(ids.tall[1]); s = await ready('both'); const left = s.pic[0] + s.pic[2] * .7; await drag(middle(s.knob), [left, s.knob[1] + 22]); near((await state('both')).line, left, 6, 'the line was moved'); await compare(ids.tall[1]); s = await ready('both'); await sleep(200); s = await state('both'); near(s.line, s.pic[0] + s.pic[2] / 2, 1.5, 'it begins in the middle again'); await p.run(`${both}.close()`); await p.until(`!${both}.open`);
 
   // Another shape: nothing on the picture, and both side by side. A few points more or less are laid as the engine laid them.
   await open(ids.other[0]); await sleep(900); assert.equal((await state('large')).seen, false, 'another shape has no line'); await p.click('#previewWas'); await p.until('!previewBefore.hidden', 'the button shows all of the one before, as it did'); await p.click('#previewNow'); await compare(ids.other[0]); await sleep(200); assert.deepEqual([await p.run(way), await p.run('compareWays.hidden'), (await state('both')).seen], ['side', true, false]); assert.match(await p.run('compareStatus.textContent'), /尺寸不同/); await calm('another shape'); await look('compare-other');

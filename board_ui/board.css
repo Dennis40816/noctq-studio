@@ -1422,8 +1422,8 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 .batch-progress{color:var(--warn)}
 .batch-thumb .job-flag{left:auto;right:var(--s2);top:auto;bottom:var(--s2);pointer-events:none}
 .batch-reason{white-space:pre-wrap}
-/* Two to four of them, see lay(). */
-.batch-dialog.fitted .batch-grid{justify-content:center}
+/* Two to four of them, see lay(). All of them are in sight, so there is no scroll bar to keep away from. */
+.batch-dialog.fitted .batch-grid{justify-content:center;padding-right:0}
 .batch-line,.batch-actions{display:flex;align-items:center;flex:none;gap:var(--s2)}
 .batch-places:not([hidden]){align-self:start;gap:var(--s2)}
 .batch-places button{min-height:var(--hit)}

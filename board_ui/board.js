@@ -3246,6 +3246,7 @@ function initCompare(){
   if(d.open)return;
   const [was,is]=names??['改之前','改之後'];call(el('compareLeft'),was);call(el('compareRight'),is);
   const token=++marker;focusing=trigger;pairZoom.reset();
+  curtain.show(null); // The browser says only a moment later that a window closed. Opened again before that, the line would stand where it was left.
   audit?.abort();audit=new AbortController();
   status.classList.remove('region-warning');
   for(const i of images)i.hidden=true;
