@@ -1372,24 +1372,59 @@ def left_out(picture, said, points, chosen, room=True):
 NUMBERED = re.compile(r'^\s*(?:[-*#>•·・–—]+|\d+\s*(?:[.、)）｜|](?!\d)))\s*')  # The sign of a list before a line.
 
 
+# What the look backwards does not point at, although a model names it now and then: it has no shape of its own, or it is the person. Leaving a name out here only keeps a phrase.
+SHAPELESS = re.compile(
+    r'.*(?:光|光線|光影|影子|陰影|倒影|反光|光澤|色|色調|氣氛|氛圍|氣息|心情|情緒|表情|神情|姿勢|姿態|動作|視線|目光|風格|畫風|筆觸|構圖|景別|視角|角度|特寫|質感|質地|材質|紋理|紋路|木紋|皺褶|皺摺|皺紋|褶皺|縫線'
+    r'|天氣|清晨|早晨|上午|下午|傍晚|黃昏|白天|夜晚|頭髮|[短長直捲黑白金棕紅]髮|瀏海|髮絲)'
+    r'|[淺深亮暗淡鮮]?[黑白灰棕褐紅藍綠黃橙橘紫粉青]'
+    r'|(?:畫面|圖片)?的?(?:背景|前景|中景|遠景|近景|[遠近]處|遠方|邊緣|周圍|四周|[左右上下前後中內外]{0,2}(?:側|方|邊|面|央|間|角|端|半部)?)'
+    r'|(?:一[位個隻雙名]|[左右雙两兩]|畫面[左右][側侧]的?)?(?:手|手臂|手掌|手指|手腕|前臂|指尖|拳頭|肩|肩膀|頭|臉|臉頰|眼|眼睛|眉|眉毛|嘴|嘴巴|嘴唇|鼻|鼻子|耳|耳朵|頸|脖子|胸|胸口|腰|背|腿|膝|膝蓋|腳|脚|皮膚|身體|身形|體型'
+    r'|人|人物|主角|角色|少年|少女|男孩|女孩|男子|女子|男人|女人|老人|老爺爺|老奶奶|小孩|孩子|青年|學生)'
+    r'|(?:[\w-]+ )*(?:light|lighting|sunlight|daylight|moonlight|shadows?|reflections?|mood|atmosphere|style|composition|textures?|colou?rs?|wrinkles?|creases?|stitching|stitches|expression|gaze|pose|posture|weather|background|foreground|distance|evening|morning|afternoon|night|hair)'
+    r'|(?:(?:the|a|an|his|her|their|left|right|both) )*(?:left|right|top|bottom|middle|cent(?:re|er)|side|edge|corner|hands?|arms?|fingers?|face|eyes?|eyebrows?|mouth|lips?|nose|ears?|neck|shoulders?|chest|waist|back|legs?|knees?|foot|feet|head|skin|body|person|boy|girl|man|woman|child|figure)(?: side)?',
+    re.IGNORECASE)
+
+
 def names_one(phrase, names):
     return any(name.casefold() in phrase.casefold() for name in names)
 
 
+def tells_nothing_new(phrase, there):
+    "Whether one of those phrases holds every character, or word, of this one and tells the same with them."
+    return any({*marks(phrase)} <= {*marks(q)} and says(q, phrase) for q in there)
+
+
+def said_again(said, new, chosen):
+    "Those of the new phrases that the model reads as saying once more what another one says. Nothing that was there goes, and a new one with a detail of its own stays."
+    listen()
+    some, gone = [*said, *new], set()
+    for line in extra(SAME, None, chosen, listed(enumerate(some, 1)), tokens=400, temperature=.01).splitlines():
+        group = [p for p in dict.fromkeys(some[n - 1] for n in map(int, re.findall(r'(?<!\d)\d+(?!\d)', line)) if 0 < n <= len(some)) if p not in gone]
+        if 1 < len(group) <= MOST_ALIKE:
+            best = max(group, key=lambda p: (p in said, len({*marks(p)})))
+            gone |= {p for p in group if p in new and p != best and not adds(p, best) and (len(group) <= FEW_ALIKE or len({*marks(p)} & {*marks(best)}) * 2 >= len({*marks(p)}))}
+    return gone
+
+
 @noctq_asked.during('反查 · 漏寫')
-def overlooked(picture, said, chosen, room=True):
+def overlooked(picture, said, chosen, room=True, went=()):
     """Phrases for what the model tells when it has not read the description, and what no phrase of the description tells. Each of them still has to be confirmed.
 
-    room: only when the length that the person wants has room for one more."""
+    room: only when the length that the person wants has room for one more. went: the phrases that just went or changed. They do not come back.
+    Never when the person wants it short."""
     wish = chosen['描述方向'].strip()
-    if (limit := longest(wish)) and room and len('，'.join(said)) + 5 > limit:
+    asked = '\n'.join(filter(None, (wish, chosen.get('這張的提示', '').strip())))
+    # 不要寫少女 holds 寫少 and wants no shorter text.
+    if shorter(re.sub('少(?=[女年])', '', asked)) or (limit := longest(asked)) and room and len('，'.join(said)) + 5 > limit:
         return []
     listen()
     answer = extra(SIGHT, picture, chosen, tokens=800, temperature=.01)
     english, banned = noctq_harness.in_english(chosen), [w for rule in rules_of(wish) for w in forbidden(rule)]
-    seen = [p for p in dict.fromkeys(p for line in answer.splitlines() for p in phrases(NUMBERED.sub('', line)))
-            if p not in said and re.search(r'\w', p) and not any(odd.fullmatch(p) for odd in (HEADING, MISSING, UNSEEN))
-            and not (NOTHING.search(p) or ABSENCE.search(p) or REMARK.search(p) or refused(p) or foreign(p, wish, english) or any(w in p for w in banned))]
+    lines = [NUMBERED.sub('', line.strip()).strip().strip('*') for line in answer.splitlines()]
+    # Read like the other answers, so a label that it was not asked for does not stay in the phrase.
+    heard = told('\n'.join(line if PART.fullmatch(line) else '補充：' + line for line in lines if line), said)[len(said):]
+    seen = [p for p in dict.fromkeys(p.rstrip(' .') for p in heard)
+            if p not in said and re.search(r'\w', p) and not (ABSENCE.search(p) or REMARK.search(p) or foreign(p, wish, english) or any(w in p for w in banned))]
     if not seen:
         return []
     listen()
@@ -1398,7 +1433,16 @@ def overlooked(picture, said, chosen, room=True):
     answer = extra(LOST + (noctq_harness.HEED + noctq_harness.COVERED if said_so else ''), None, {**chosen, '略過的指示': []}, f'{said_so}事實：\n{listed(enumerate(seen, 1))}\n描述：{"，".join(said)}\n',
                    tokens=60 + 5 * len(seen), temperature=.01)
     named = {*map(int, re.findall(r'(?<!\d)\d+(?!\d)', answer))}
-    return [p for n, p in enumerate(seen, 1) if n in named]
+    found = [p for n, p in enumerate(seen, 1) if n in named and not tells_nothing_new(p, [*said, *went])]
+    kept = []  # It tells of one thing twice now and then. The fuller phrase stays.
+    for p in sorted(found, key=lambda p: -len({*marks(p)})):
+        if not tells_nothing_new(p, kept):
+            kept.append(p)
+    found = [p for p in found if p in kept]
+    if len(found) > 1:  # In other words only the model can tell.
+        again = said_again(said, found, chosen)
+        found = [p for p in found if p not in again]
+    return found
 
 
 @noctq_asked.during('反查 · 指認')
@@ -1413,7 +1457,8 @@ def unfound(picture, said, chosen):
     for m in filter(None, map(LINE.fullmatch, answer.splitlines())):
         if 0 < int(m[1]) <= len(said):
             phrase = said[int(m[1]) - 1]
-            some = [w for w in (w.strip(' 。「」') for w in re.split('[，,、]', m[2])) if re.search(r'\w', w) and w not in ('無', 'none') and names_one(phrase, [w]) and w not in own]
+            some = [w for w in (w.strip(' 。「」') for w in re.split('[，,、]', m[2]))
+                    if re.search(r'\w', w) and w not in ('無', 'none') and names_one(phrase, [w]) and w not in own and not (SHAPELESS.fullmatch(w) or ENGLISH_COLOUR.fullmatch(w))]
             if some:  # A name that the phrase does not have says nothing about it.
                 names[phrase] = some
     if not (things := [*dict.fromkeys(w for some in names.values() for w in some)]):
@@ -1423,13 +1468,21 @@ def unfound(picture, said, chosen):
     listen()
     answer = extra(LOCATE, picture, chosen, listed(enumerate(things, 1)), tokens=200 + 40 * len(things), temperature=.01,
                    schema={'type': 'object', 'required': ['boxes'], 'properties': {'boxes': {'type': 'array', 'items': box}}})
-    if not answer.rstrip().endswith((']', '}')):  # No answer, or one that was cut off.
+    if not answer.rstrip().endswith((']', '}')) or any(answer.count(a) != answer.count(b) for a, b in ('[]', '{}')):  # No answer, or one that was cut off.
         return {}
-    there = {label.strip() for label, edges in boxed(answer) if len(edges) == 4}
+    boxes, numbered = boxed(answer), {*things, *map(str, range(1, len(things) + 1))}
+    # One box that cannot be read, or that nobody can tell what it is of, may be the one of any of these things. So then nothing is taken for missing.
+    if not answer.count('"label"') == answer.count('"bbox') == len(boxes) or answer.count('"point') or any(len(edges) != 4 or label.strip() not in numbered for label, edges in boxes):
+        return {}
+    there = {label.strip() for label, _ in boxes}
     found = {name for n, name in enumerate(things, 1) if str(n) in there or name in there}
-    if not found and 'bbox' in answer:  # It pointed at something, and which one cannot be told.
-        return {}
     return {phrase: gone for phrase, some in names.items() if (gone := [w for w in some if w not in found])}
+
+
+def one_more_hand(phrase, there):
+    "Whether a phrase that only tells of a hand would add one to a hand that the others tell of already."
+    side = SIDE.search(phrase)
+    return bool(MORE_HANDS.search(phrase)) and any(HAND.search(q) and not (side and (other := SIDE.search(q)) and other[1] != side[1]) for q in there if q != phrase)
 
 
 def corrected(picture, words, chosen, points=(), known=None, agreed=None):
@@ -1447,7 +1500,7 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=None):
     for some, likely, quiet in known or judged(picture, said, chosen):
         missed += quiet
         if back:  # A little doubt alone takes nothing away, and a thing that was not pointed at is not enough either. Both together are.
-            nowhere |= unfound(picture, [p for n, p in some if CERTAIN < likely.get(n, 0) <= SOFT and p not in own], chosen)
+            nowhere |= unfound(picture, [p for n, p in some if max(CERTAIN, (agreed or {}).get(p, 0)) < likely.get(n, 0) <= SOFT and p not in own], chosen)
         doubts = [(n, p) for n, p in some if p in nowhere or unsure(p, likely.get(n, 0), own, english) and not (likely.get(n, 0) <= (agreed or {}).get(p, 0) and not foreign(p, own, english))]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
@@ -1466,8 +1519,7 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=None):
         del new[p]
     now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
-        side = SIDE.search(p)
-        if any(HAND.search(q) and not (side and (other := SIDE.search(q)) and other[1] != side[1]) for q in now if q != p):
+        if one_more_hand(p, now):
             new[p] = ''
             now.remove(p)
     for _ in range(2 if points else 0):  # What is left out is asked for when everything else is settled. Once more only when it is still too short.
@@ -1479,9 +1531,19 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=None):
             break
     if back:  # Last, so that it is held against all that is there, and the points that the person wants have their room first.
         gone = [w for some in nowhere.values() for w in some]
-        added = [p for p in overlooked(picture, now, chosen, not known) if p not in new and p not in tried and not names_one(p, gone)]
-        good, _ = confirmed(picture, added, chosen)
-        now += fitting(now, [p for p in added if p in good], None if known else longest(wish))
+        added = [p for p in overlooked(picture, now, chosen, not known, [*new]) if p not in new and p not in tried and not names_one(p, gone)]
+        try:
+            good, after = confirmed(picture, added, chosen)
+        except (GpuAdmissionError, LeaseBusy):
+            raise
+        except (RuntimeError, OSError) as exc:  # It only adds. What was put right before stays.
+            say(f'這一題沒有回答，先略過：{exc or type(exc).__name__}')
+            good, after = set(), {}
+        limit = None if known else longest('\n'.join((wish, chosen.get('這張的提示', ''))))
+        for p in [p for p in added if p in good]:
+            # One that cannot be true beside a phrase that is there stays out, and so does one more hand.
+            if not one_more_hand(p, now) and not any((sure := exclude(p, q)) > 1 or sure and after[p] > CERTAIN for q in now):
+                now += fitting(now, [p], limit)
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
 

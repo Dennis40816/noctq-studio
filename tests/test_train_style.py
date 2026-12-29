@@ -2434,7 +2434,7 @@ class TrainStyle(unittest.TestCase):
     def looking_back(self, sees='', untold='無', nouns='無', there='', **answers):
         """A model for the look backwards. there: what it can point at, by name. Gives back [(kind of question, request, whether it had the picture)]."""
         asked = []
-        kinds = {tool.JUDGE: 'JUDGE', tool.INSTEAD: 'INSTEAD', tool.SIGHT: 'SIGHT', tool.LOST: 'LOST', tool.NOUNS: 'NOUNS', tool.LOCATE: 'LOCATE', tool.ABSENT: 'ABSENT', tool.SUPPLY: 'SUPPLY'}
+        kinds = {tool.JUDGE: 'JUDGE', tool.INSTEAD: 'INSTEAD', tool.SIGHT: 'SIGHT', tool.LOST: 'LOST', tool.NOUNS: 'NOUNS', tool.LOCATE: 'LOCATE', tool.ABSENT: 'ABSENT', tool.SUPPLY: 'SUPPLY', tool.SAME: 'SAME'}
 
         def point(request):
             names = dict(line.split('. ', 1) for line in re.findall(r'^\d+\. .+$', request, re.M))
@@ -2472,7 +2472,7 @@ class TrainStyle(unittest.TestCase):
         now, changes, _ = tool.corrected(b'', '一位少年，坐著', self.BACK)
         self.assertEqual(now, ['一位少年', '坐著', '畫面右側有一盞路燈', '後面是一道磚牆'], 'what is covered stays out, and so does what the check does not find')
         self.assertEqual(changes, [['', '畫面右側有一盞路燈'], ['', '後面是一道磚牆']])
-        self.assertEqual([(kind, picture) for kind, _, picture in asked], [('JUDGE', True), ('SIGHT', True), ('LOST', False), ('JUDGE', True)], 'three more questions for a picture')
+        self.assertEqual([(kind, picture) for kind, _, picture in asked], [('JUDGE', True), ('SIGHT', True), ('LOST', False), ('SAME', False), ('JUDGE', True)], 'four more questions for a picture, three when at most one comes in')
         self.assertNotIn('少年', asked[1][1], 'it has not read the description')
         self.assertEqual(asked[2][1].split('請用')[0], '事實：\n1. 一位少年坐著\n2. 畫面右側有一盞路燈\n3. 後面是一道磚牆\n4. 天上有一架飛機\n\n描述：一位少年，坐著\n')
 
@@ -2522,6 +2522,81 @@ class TrainStyle(unittest.TestCase):
         asked = self.looking_back(nouns='1｜蘋果', JUDGE=self.doubting(蘋果=.15))
         tool.corrected(b'', words, {**self.BACK, '描述模型': 'builtin', '檢查模型': 'builtin'})
         self.assertEqual([kind for kind, *_ in asked], ['JUDGE', 'SIGHT'], 'the built-in model cannot point')
+
+    def test_only_what_has_a_shape_of_its_own_is_pointed_at(self):
+        # The model names such words although it was told not to, and it cannot box them. Then true phrases would go.
+        for phrase, name in {'窗外照進柔和的陽光': '陽光', '衣服的主色是紅色': '紅色', '畫面左側比較暗': '左側', '房間裡有安靜的氣氛': '氣氛', '整張圖是厚塗的畫風': '畫風', '少年留著黑色短髮': '黑色短髮',
+                             '少年的左手放著': '左手', '袖子上有幾道皺褶': '皺褶', '背景是一片模糊': '背景', '地上有長長的影子': '影子', '少年看起來很開心的表情': '表情',
+                             'warm sunlight comes in': 'warm sunlight', 'the coat is dark red': 'dark red', 'a calm mood in the room': 'calm mood', 'short black hair': 'black hair', 'on the left side': 'left side'}.items():
+            with self.subTest(name=name):
+                asked = self.looking_back(nouns=f'1｜{name}', JUDGE=self.doubting(**{phrase: .15}))
+                chosen = {**self.BACK, '指示語言': '英文'} if phrase.isascii() else self.BACK
+                self.assertEqual(tool.corrected(b'', phrase, chosen)[0], [phrase])
+                self.assertNotIn('LOCATE', [kind for kind, *_ in asked])
+
+    def test_a_pointing_that_is_read_in_part_takes_nothing_away(self):
+        words = '手裡拿著蘋果，背後有雨傘'
+        one = '{"label": "1", "bbox_2d": [1, 2, 3, 4]}'
+        for case, answer in {'another label': '{"boxes": [' + one + ', {"label": "umbrella", "bbox_2d": [1, 2, 3, 4]}]}',
+                             'a point and no box': '{"boxes": [' + one + ', {"label": "2", "point_2d": [5, 6]}]}',
+                             'a box without a label': '{"boxes": [' + one + ', {"bbox_2d": [5, 6, 7, 8]}]}',
+                             'cut off behind a box': '{"boxes": [' + one,
+                             'cut off behind its numbers': '{"boxes": [{"label": "1", "bbox_2d": [1, 2, 3, 4]'}.items():
+            with self.subTest(case=case):
+                self.looking_back(nouns='1｜蘋果\n2｜雨傘', JUDGE=self.doubting(蘋果=.15, 雨傘=.15), LOCATE=answer)
+                self.assertEqual(tool.corrected(b'', words, self.BACK)[0], ['手裡拿著蘋果', '背後有雨傘'])
+
+    def test_a_phrase_that_several_drafts_tell_is_not_pointed_at_for_a_little_doubt(self):
+        phrase = '手裡拿著蘋果'
+        asked = self.looking_back(nouns='1｜蘋果')
+        known = [([(1, phrase)], {1: .15}, [])]
+        self.assertEqual(tool.corrected(b'', phrase, self.BACK, known=known, agreed={phrase: .35})[0], [phrase])
+        self.assertNotIn('NOUNS', [kind for kind, *_ in asked])
+
+    def test_nothing_is_added_when_the_person_wants_it_short(self):
+        for chosen in ({'描述方向': '寫短一點'}, {'這張的提示': '太長了，簡短一點'}):
+            with self.subTest(chosen=chosen):
+                asked = self.looking_back(sees='後面是一道磚牆', untold='1', JUDGE=self.doubting())
+                self.assertEqual(tool.corrected(b'', '一位少年，坐著', {**self.BACK, **chosen})[0], ['一位少年', '坐著'])
+                self.assertEqual([kind for kind, *_ in asked], ['JUDGE'])
+
+    def test_the_length_wished_for_one_picture_holds_too(self):
+        self.looking_back(sees='畫面右側有一盞很高很高的黑色路燈\n後面是一道很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長很長的紅色磚牆', untold='1，2', JUDGE=self.doubting())
+        now = tool.corrected(b'', '一位少年，坐著', {**self.BACK, '這張的提示': '50 字以內'})[0]
+        self.assertEqual(now, ['一位少年', '坐著', '畫面右側有一盞很高很高的黑色路燈'])
+
+    def test_one_thing_is_not_added_twice_in_other_words(self):
+        asked = self.looking_back(sees='畫面右側有一盞路燈\n右邊有路燈\n地上有一雙拖鞋', untold='1，2，3', JUDGE=self.doubting(), SAME='3｜4')
+        self.assertEqual(tool.corrected(b'', '一位少年，坐著', self.BACK)[0], ['一位少年', '坐著', '畫面右側有一盞路燈', '地上有一雙拖鞋'])
+        self.assertIn('3. 畫面右側有一盞路燈\n4. 右邊有路燈\n', next(request for kind, request, _ in asked if kind == 'SAME'))
+        self.looking_back(sees='畫面右側有一盞路燈\n地上有一雙拖鞋', untold='1，2', JUDGE=self.doubting(), SAME='1｜3')
+        self.assertEqual(tool.corrected(b'', '右邊立著一盞燈，坐著', self.BACK)[0], ['右邊立著一盞燈', '坐著', '地上有一雙拖鞋'], 'a phrase that was there stays, and the new one does not join it')
+
+    def test_what_tells_nothing_new_does_not_come_in(self):
+        for case, words, sees, answers in (('it is there', '一位少年坐在長椅上', '少年坐在長椅上', {}),
+                                           ('it just went', '一位少年，手裡拿著蘋果', '蘋果拿在手裡', {'JUDGE': self.doubting(手裡拿著蘋果=.9)}),
+                                           ('it looks another way', '一位少年看著左邊', '少年的目光看向右邊', {}),
+                                           ('one more hand', '畫面左側的手握著杯子', '少年有兩隻手', {})):
+            with self.subTest(case=case):
+                self.looking_back(**{'sees': sees, 'untold': '1', 'JUDGE': self.doubting(), **answers})
+                now = tool.corrected(b'', words, self.BACK)[0]
+                self.assertNotIn(sees, now)
+        self.looking_back(sees='有一顆蘋果\n桌上有一顆蘋果', untold='1，2', JUDGE=self.doubting())
+        self.assertEqual(tool.corrected(b'', '一位少年', self.BACK)[0], ['一位少年', '桌上有一顆蘋果'])
+
+    def test_the_look_backwards_reads_labelled_lines_like_other_answers(self):
+        self.looking_back(sees='**背景：後面是一道磚牆**\n背景：無\n- 人物： 一位少女站在門口\n以下是畫面中的內容：', untold='1，2，3，4', JUDGE=self.doubting())
+        self.assertEqual(tool.corrected(b'', '一位少年', self.BACK)[0], ['一位少年', '後面是一道磚牆', '一位少女站在門口'])
+        self.looking_back(sees='1. A street lamp stands on the left.\n- Background: a brick wall is behind.', untold='1，2', JUDGE=self.doubting())
+        self.assertEqual(tool.corrected(b'', 'a boy', {**self.BACK, '指示語言': '英文'})[0], ['a boy', 'A street lamp stands on the left', 'a brick wall is behind'])
+
+    def test_a_check_of_the_new_phrases_that_fails_keeps_the_correction(self):
+        def judge(request):
+            if '磚牆' in request.split('\n')[0]:
+                raise RuntimeError('the model went away')
+            return self.doubting(蘋果=.9)(request)
+        self.looking_back(sees='後面是一道磚牆', untold='1', JUDGE=judge)
+        self.assertEqual(tool.corrected(b'', '一位少年，手裡拿著蘋果', self.BACK)[0], ['一位少年'])
 
     def test_every_question_of_the_look_backwards_is_listed_like_the_others(self):
         path = self.add(words='一位少年，手裡拿著蘋果。')
