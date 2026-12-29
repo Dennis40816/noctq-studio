@@ -177,7 +177,10 @@ const isleView=(()=>{
   const bad=news.find(n=>n.kind==='bad'||n.kind==='halt'&&n.age<=4),good=news.filter(n=>n.kind==='done'),young=good.find(n=>n.age<=6||n.id===w.shown),old=news.find(n=>n.kind!=='bad'),next=line[0]&&data.jobs.find(j=>j.id===line[0].id),check=data.looking?.now&&data.jobs.find(j=>j.id===data.looking.now);
   let v={tone:'run',signs:[],needs:[],after:[],foot:[],way:[],sub:[],more:line.length},told=null;
   const about=n=>{told=n;return drawing(v,w,n.job,n);};
-  if(job)drawing(v,w,job);
+  // The workbench can still name a finished picture as the one that runs. Its end is what there is to tell, and it is not told once more as other news.
+  const over=job&&/^(done|failed)$/.test(job.status)&&news.find(n=>n.id===job.id&&!n.goesOn);
+  if(over)about(over);
+  else if(job)drawing(v,w,job);
   else if(w.between&&next){drawing(v,w,next);Object.assign(v,{say:'換下一件',big:'換下一件',sub:[],stopping:true,more:line.length-1});}
   else if(w.reading)reading(v,w);
   else if(w.talk){const t=w.talk;Object.assign(v,{kind:'talk',icon:'talk',share:t.part??0,say:t.title,big:t.title,sub:[t.detail],what:{asked:t.question,sent:'',pictures:[],facts:[t.model].filter(Boolean)},foot:[{do:'talk',icon:'go',word:'打開對話',main:true}]});}
