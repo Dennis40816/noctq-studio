@@ -68,12 +68,12 @@
 .asked-part[data-none] .words-text{color:var(--dim)}
 .asked-part.live .words-text::after{content:"";display:inline-block;width:8px;height:16px;margin-left:var(--s1);border-radius:2px;background:var(--hue);vertical-align:-2px}
 #askedHint{color:var(--dim)}
-#askedNewest{position:absolute;right:calc(var(--side) + env(safe-area-inset-right));bottom:calc(var(--s4) + env(safe-area-inset-bottom));z-index:2;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);box-shadow:var(--lift)}
+/* The way back to the newest one has a row of its own below what scrolls, so it lies on no words. That row is only there with it. */
+#askedNewest{grid-row:3;justify-self:end;margin:var(--s2) calc(var(--side) + env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) 0;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);box-shadow:var(--lift)}
 
 /* ---- A wide window: the steps at the left, the open question at the right, and each of them scrolls by itself. */
 @media(max-width:1439px){
  #askedHint{display:none}
- #askedDialog:has(>#askedNewest:not([hidden])) #askedBody{padding-bottom:calc(var(--s6) + var(--control) + env(safe-area-inset-bottom))} /* Its button hides nothing. */
 }
 @media(min-width:1440px){
  #askedDialog{width:min(96vw,1760px)}

@@ -138,7 +138,7 @@ window.noctqAsked=(()=>{
   });
   const q=all.find(x=>x.n===open);drawOne(q,q===now);
   put(el('askedState'),askedState(seen));put(el('askedSum'),askedTotal(seen.rows,seen.now));put(el('askedAlert'),now?askedMarks(now).join('、'):'');el('askedCopy').hidden=!all.length;says();
-  if(follow&&now)toEnd();sees();
+  sees();if(follow&&now)toEnd(); // The button takes room from what scrolls. So the end is looked for after it came or went.
  }
  // ---- the question that is open
  const one=make('section','asked-one'),why=make('ul','asked-why'),facts=make('p','asked-facts'),folded={rule:false,asked:true,said:true};
