@@ -35,6 +35,7 @@ NEXT_ROUND = 60  # Seconds that a large model stays after an answer that was onl
 _there = ContextVar('noctq_large_model_that_is_loaded', default=None)
 _think = ContextVar('noctq_how_much_it_thinks', default=None)
 at_work = ContextVar('noctq_a_model_is_at_work', default=None)  # Called with False when a question may still have to wait, and with True as soon as a model gets it.
+listens = ContextVar('noctq_somebody_hears_the_answer', default=None)  # Called with every piece of the answer of a large model as it comes, see Live.heard(). Only ask() looks here. The writer of a picture has hears.
 TOGETHER = Together(LEASE)
 SEED = 7  # The same question about the same picture gets the same answer.
 
@@ -304,12 +305,12 @@ async def _ask(q, system, text, helper, png, schema, tokens, look, context, time
             elif held.model not in (None, model):
                 await asyncio.to_thread(noctq_ollama.unload, held.model)
             stage('analyze')
-            late = None
+            late, heard = None, listens.get() if not odds or model in noctq_basalt.MODELS else None  # Ollama weighs its words only in an answer that comes in one piece.
             if tell:
                 tell(True)  # Without a wait: a cancel in it would leave a model behind that nobody looks after.
             try:
                 answer, complete = await noctq_ollama.chat(system, text, model=model, pictures=[png] if png else (), schema=schema, tokens=tokens, context=room(think, context), timeout=max(timeout, noctq_ollama.PATIENCE),
-                                                           temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
+                                                           temperature=temperature, seed=seed, keep=bool(stays), odds=odds, first=first, think=think, **({'begun': lambda: None, 'heard': heard} if heard else {}), **({'seat': seat, 'spoiled': TOGETHER.spoil} if together else {}))
             except noctq_effort.TooLong as exc:
                 late = exc  # Told when the card is given back, because the model stays as after an answer.
             if not together:

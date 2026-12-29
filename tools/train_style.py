@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import noctq_asked
 import noctq_body
 import noctq_comfy as comfy_service
 import noctq_effort
@@ -474,6 +475,8 @@ def answered(system, picture, chosen, before='', requests=ANSWERS, **how):
     if is_large(helper):  # It is larger than the card, so loading it takes a while, and it stays until the run is over.
         picture, how = picture and small(picture), {**how, 'keep': 60, 'timeout': 600, 'first': noctq_harness.speak(ONE_PICTURE, chosen), **effort(chosen)}
     for request in requests:
+        if request is not requests[0]:
+            noctq_asked.again('script')
         answer = COPIED.sub(r'\1', THINK.sub('\n', question(system, before + request, helper=helper, png=picture, **how)))
         if not english and kind not in PLAIN and not SIMPLIFIED.search(own_words(chosen)):
             answer = traditional(answer)
@@ -497,7 +500,9 @@ def question(system, request, raw=False, **how):
         how['seat'] = work.seat
 
     def asked():
-        answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
+        with noctq_asked.question(system, request, how) as over:
+            answer, whole = asyncio.run(stoppable(ask(system, request, **how)))
+            over(answer, whole)
         return (answer, whole) if raw else answer if whole or how.get('schema') else unbroken(answer)
 
     try:
@@ -508,6 +513,7 @@ def question(system, request, raw=False, **how):
         say(f'再問一次：{exc or type(exc).__name__}')
     listen()
     how |= {'seed': random.randrange(1 << 32), 'temperature': max(.5, how.get('temperature', 0))}
+    noctq_asked.again('failed')
     return patient(asked)
 
 
@@ -524,6 +530,7 @@ def extra(system, picture, chosen, *more, **how):
         return ''
 
 
+@noctq_asked.during('找手')
 def hands(picture, chosen, bones=None):
     """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything.
 
@@ -1318,6 +1325,7 @@ def checklist(folder, chosen):
         listing.release()
 
 
+@noctq_asked.during(noctq_asked.LIST)
 def listed_once(folder, chosen):
     """What every description tells of. The model makes it from the usual points and from what the person wants, once for all pictures, and the person may change it."""
     if not (line := training.points(folder, chosen)):
@@ -1537,6 +1545,7 @@ def named_apart(picture, said, chosen, most):
     return pairs
 
 
+@noctq_asked.during('合成 · 對照圖片')
 def settled(picture, drafts, chosen, points, note):
     """(the facts that these drafts give, {fact: how many of them tell it}). No facts when the check had too little to say.
 
@@ -1580,6 +1589,7 @@ def settled(picture, drafts, chosen, points, note):
     return facts, votes
 
 
+@noctq_asked.during('合成 · 重寫成一份')
 def composed(picture, facts, chosen, seen, note):
     """(the phrases of the finished description, the lines of the answer). Unclear when it is none: a refusal, no words, or much too few."""
     wish, english, limit = chosen['描述方向'].strip(), noctq_harness.in_english(chosen), longest(chosen['描述方向'])
@@ -1600,6 +1610,7 @@ def composed(picture, facts, chosen, seen, note):
     raise Unclear(' '.join(answer.split()))
 
 
+@noctq_asked.during('合成 · 核對')
 def proven(picture, said, facts, votes, chosen, note):
     """The phrases of the finished description, held against the facts. What is new in it is compared with the picture, and where that fails the facts take its place. Facts that got lost come back."""
     wish, trust, english = chosen['描述方向'], own_words(chosen), noctq_harness.in_english(chosen)
@@ -1798,6 +1809,7 @@ def unrepeated(picture, words, chosen, lead=0):
     return '，'.join(p for p in said if p not in gone) + '。' if gone else words
 
 
+@noctq_asked.during('合成 · 照你的要求')  # What comes after its three steps, which have names of their own.
 def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     """(one description out of these, its lines). Unclear when the model wrote none.
 
@@ -1854,6 +1866,7 @@ def drafted(path, picture, chosen, before, hint=''):
         if words_of(path) != before or not path.is_file():
             return (kept['words'] or [''])[0]
         text, lines = DOING['describe'].format(path.name) + f'，第 {n + 1} / {count} 份', []
+        noctq_asked.stage.set(f'第 {n + 1} 份')
         show(text=text)
         say(text)
         listen()
@@ -1935,6 +1948,7 @@ def shown(path):
     return Shown(data.getvalue())
 
 
+@noctq_asked.during('檢查')
 def compare(path):
     if words := words_of(path):
         wrong, missed = compared(shown(path), words, checker(advised(path, words, settings(path.parent))))
@@ -1942,6 +1956,7 @@ def compare(path):
         say(path.name, '可能寫錯：' + '；'.join(f'{a} → {b or "看不到"}' for a, b in wrong) if wrong else '沒有找到寫錯的地方', *([f'有 {len(missed)} 句沒有檢查到'] if missed else []))
 
 
+@noctq_asked.during('修正')
 def correct(path, quiet=False):
     """Check what the model wrote just now, and put it right without a person. The words from before are kept. True when it came to its end.
 
@@ -2042,6 +2057,7 @@ def write_plainly(path, before, chosen, hint, picture):
     say(path.name, words if clear else '這不是描述：' + words, *([] if whole else ['（寫到上限就停了）']))
 
 
+@noctq_asked.during('寫描述')
 def write_out(path):
     """Whether new words were kept that can be checked."""
     before, clear, chosen, hint, picture = words_of(path), True, settings(path.parent), training.hint(path), shown(path)  # It may be removed meanwhile.
@@ -2128,35 +2144,41 @@ def measure(folder, files=()):
     chosen = settings(folder)
     if not is_large(helper_of(chosen)) or noctq_harness.plain(chosen) or noctq_harness.skipped(BODY, chosen):
         return
-    left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
-    wanted = lambda some: [p for p in some if p.name in files or files == (ALL,) or not files and not words_of(p)]
-    if not wanted(left):
-        return
-    training.note(text='正在找以前量過的手腳', file=None)
-    known, left = len(left), training.recall_bones(left, CONFIG.pose_model)
-    if known > len(left):
-        say(f'{known - len(left)} 張的手腳以前量過，直接用。')
-    if not (now := wanted(left)):
-        return
+
+    def one(path, model):
+        if training.bones(path) is None:  # After it had to wait for the card, some of them are done.
+            try:
+                of, seen = training.stands(path), shown(path)
+            except FileNotFoundError:  # The person took it out meanwhile.
+                return
+            training.keep_bones(path, of, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
 
     def work():
         comfy_there()
         if not (model := noctq_pose.reader()):
             return
         with image_slot(comfy_service.api, uses=noctq_names.bones()):
-            until = None
-            for n, path in enumerate([*now, *(p for p in left if p not in now)], 1):
-                until = until or n > len(now) and time.monotonic() + ALONG
-                if until and time.monotonic() > until:
+            for n, path in enumerate(now, 1):
+                listen()
+                training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
+                one(path, model)
+            until = time.monotonic() + ALONG
+            for path in training.recall_bones(others, CONFIG.pose_model, until):
+                if time.monotonic() >= until:
                     break
                 listen()
-                if n <= len(now):
-                    training.note(text=f'正在量手腳的方向，第 {n} / {len(now)} 張', file=None)
-                if path.is_file() and training.bones(path) is None:
-                    seen = shown(path)
-                    training.keep_bones(path, Image.open(io.BytesIO(seen)).size, noctq_pose.measured(seen, model), model)
+                one(path, model)
     try:
-        patient(work)
+        left = [p for p in pictures(folder) if training.bones(p) is None and training.seen(p) != (1, 1)]
+        if not (now := [p for p in left if p.name in files or files == (ALL,) or not files and not words_of(p)]):
+            return
+        others = [p for p in left if p not in now]
+        training.note(text='正在找以前量過的手腳', file=None)
+        known, now = len(now), training.recall_bones(now, CONFIG.pose_model)
+        if known > len(now):
+            say(f'{known - len(now)} 張的手腳以前量過，直接用。')
+        if now:
+            patient(work)
     except (Stopped, GpuAdmissionError, LeaseBusy):
         raise
     except Exception as exc:
@@ -2336,6 +2358,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
     def go(work):
         """All that is done with one picture. Beside others this runs in a thread of its own, so it changes nothing here but the work itself."""
         does, path = {'cut': cut_out, 'describe': write_out, 'check': compare, 'correct': correct, 'merge': merge}, folder / work.file
+        noctq_asked.picture(work.file)
         new = does[work.act](path)
         is_new(work.file)
         if new and work.what == 'describe':
@@ -3258,6 +3281,7 @@ def run(name, step, *files):
     if other and other['pid'] != os.getpid():
         raise SystemExit(f"「{other['name']}」正在處理，請等它做完。")
     training.begin(name, step, os.getpid(), files=files)
+    noctq_asked.begin(training.questions(), name, training.state().get('key'))
     onward, folder = training.ONWARD in files, training.HOME / name
     now = training.state()
     joined = now.get('joined') or 0
@@ -3305,6 +3329,7 @@ def run(name, step, *files):
         raise SystemExit(text) from None
     finally:
         noctq_stop.current.reset(token)
+        noctq_asked.end()
         if not stays:
             LEASE.cool()
     try:
