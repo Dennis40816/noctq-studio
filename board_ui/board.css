@@ -692,7 +692,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .job-meta .state{font-weight:450}
 .job-meta .state[data-state=done]{display:none}
 .job-meta .state[data-state=failed]{color:var(--error)}
-.job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue)}
+.job-meta .state:is([data-state=running],[data-state=queued]){color:var(--hue);min-width:0;white-space:normal;overflow-wrap:anywhere} /* Why it waits is a whole sentence. It goes on in the next line and never pushes the list sideways. */
 .job-meta>:is(.state,.kind,time){white-space:nowrap}
 .job .failure{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
 .by-finger .job:not(.is-managing *) .select-hit{display:none}
