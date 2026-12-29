@@ -61,6 +61,7 @@
 .asked-facts{font-size:14px;color:var(--dim);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .asked-part{margin-top:var(--s2)} /* It folds like every part of a page, see .fold in parts.css. */
 .asked-part>summary{min-height:var(--tap)}
+.asked-part[open]::details-content{gap:0;padding:0} /* In a card, as a fold in the rows of a card: no room of its own. */
 .asked-part>summary small{color:var(--dim)}
 .asked-line .inline-icon{float:right;margin:0 0 var(--s1) var(--s2)}
 .asked-line .words-text{margin:0;font-size:15px;line-height:1.65}

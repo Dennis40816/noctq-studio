@@ -86,6 +86,13 @@
  /* The room above the button fades in, clear of the last line when the sheet is at its end. */
  [data-sheet] #setBox>#setEnd{padding-top:var(--s4);background:linear-gradient(transparent,var(--raised2) var(--s4))}
 }
+/* A small phone that stands: less room between the parts, so all of the lines and the steps stay above the button. What is pressed stays as high. */
+@media(max-width:599px) and (min-height:601px) and (max-height:700px){
+ [data-sheet] #setBox>#setTitle{min-height:var(--control);padding-top:0}
+ [data-sheet] #setBox>#shapeBox{margin-top:0}
+ [data-sheet] #setBox>#countMenu{row-gap:var(--s1);padding-block:var(--s1)}
+ [data-sheet] #setBox>#artRow{margin-top:var(--s2)}
+}
 /* ---- a computer and a turned phone: the name stands beside its cells, and each line that opens is a card */
 @media(min-width:960px),(min-width:600px) and (max-height:500px){
  [data-sheet] #setBox:not([hidden]){--in-line:var(--s4);--label:96px;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
