@@ -1353,15 +1353,16 @@ input.toggle[type=checkbox]:checked{background:var(--hue)}
 #trainNeeds[data-verdict=yes] summary,:is(#trainNeeds,#modelList) [data-verdict=yes] .mark,#modelState[data-verdict=yes]{color:var(--good)}
 :is(#trainNeeds[data-verdict=no] summary,#modelState[data-verdict=no]){color:var(--warn)}
 .spin{flex:none;width:20px;height:20px;border:3px solid var(--press);border-top-color:var(--hue);border-radius:50%}
-/* A press on it shows what the models are asked about this picture, see asked.js. Without any question it leaves the press to the picture. */
-.train-doing{position:absolute;top:var(--s2);left:var(--s2);display:flex;align-items:center;gap:var(--s1);min-height:var(--control);padding:var(--s1) var(--s2);border:0;border-radius:99px;background:var(--raised);color:var(--text);font-size:14px;font-variant-numeric:tabular-nums;text-align:left}
+/* A press on it shows what the models are asked about this picture, see asked.js. Without any question it leaves the press to the picture.
+   It stands at the bottom of the picture, so that it takes no press that is meant for a button or for the middle of the picture. */
+.train-doing{position:absolute;grid-area:1/1/2/2;bottom:var(--s2);left:var(--s2);max-width:calc(100% - 30px - 3*var(--s2));text-wrap:balance;display:flex;align-items:center;gap:var(--s1);min-height:var(--control);padding:var(--s1) var(--s2);border:0;border-radius:99px;background:var(--raised);color:var(--text);font-size:14px;font-variant-numeric:tabular-nums;text-align:left}
 .train-doing:hover{background:var(--raised2)}
 .train-doing:disabled{pointer-events:none}
 .train-doing.waits .spin{display:none}
 .train-card.doing .train-shot{box-shadow:0 0 0 2px var(--hue)}
 @media(max-width:820px),(max-width:960px) and (max-height:500px){
  :is(#trainDraftsNote,.train-step small,.train-desk>.row small,.train-turn small){font-size:14px}
- .train-doing{top:calc(44px + 2*var(--s2));max-width:calc(100% - 2*var(--s2))}
+ .train-doing{max-width:calc(100% - 2*var(--s2))} /* the large view has no button at the bottom here */
  .train-head{flex-wrap:wrap}
  .train-head h2{font-size:17px;display:flex;align-items:center;min-height:var(--control)}
  .train-head select{flex:1;max-width:none}
