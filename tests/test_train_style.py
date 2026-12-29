@@ -2431,6 +2431,126 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual((now[-1], len(now), changes), ('背景是紅色跑道', 31, [['', '背景是紅色跑道']]))
         self.assertEqual(asked, ['JUDGE', 'ABSENT', 'SUPPLY', 'JUDGE'])
 
+    def looking_back(self, sees='', untold='無', nouns='無', there='', **answers):
+        """A model for the look backwards. there: what it can point at, by name. Gives back [(kind of question, request, whether it had the picture)]."""
+        asked = []
+        kinds = {tool.JUDGE: 'JUDGE', tool.INSTEAD: 'INSTEAD', tool.SIGHT: 'SIGHT', tool.LOST: 'LOST', tool.NOUNS: 'NOUNS', tool.LOCATE: 'LOCATE', tool.ABSENT: 'ABSENT', tool.SUPPLY: 'SUPPLY'}
+
+        def point(request):
+            names = dict(line.split('. ', 1) for line in re.findall(r'^\d+\. .+$', request, re.M))
+            return json.dumps({'boxes': [{'label': n, 'bbox_2d': [1, 2, 300, 400]} for n, name in names.items() if name in there]}, ensure_ascii=False)
+        said = {'SIGHT': sees, 'LOST': untold, 'NOUNS': nouns, 'LOCATE': point, **answers}
+
+        async def answer(system, request, png=None, **how):
+            kind = next(kind for start, kind in kinds.items() if system.startswith(start))
+            asked.append((kind, request, png is not None))
+            text = said.get(kind, '無')
+            return text(request) if callable(text) else text, True
+        self.enterContext(mock.patch.object(tool, 'ask', answer))
+        for module in (tool, training):
+            self.enterContext(mock.patch.object(module, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})))
+        return asked
+
+    BACK = {**LOOK, '反查': True}
+
+    def test_the_look_backwards_is_off_until_a_program_turns_it_on(self):
+        self.assertIs(training.DEFAULTS['反查'], False)
+        self.assertIs(training.settings(self.folder)['反查'], False)
+        asked = self.looking_back(sees='桌上有一顆蘋果', untold='1', nouns='1｜蘋果', JUDGE=self.doubting(蘋果=.15))
+        for chosen in (self.LOOK, {**self.LOOK, '反查': False}):
+            asked.clear()
+            self.assertEqual(tool.corrected(b'', '一位少年，手裡拿著蘋果', chosen)[:2], (['一位少年', '手裡拿著蘋果'], []))
+            self.assertEqual([kind for kind, *_ in asked], ['JUDGE'])
+        training.change(self.folder, {'反查': True})
+        self.assertIs(training.settings(self.folder)['反查'], True)
+        with self.assertRaises(ValueError):
+            training.change(self.folder, {'反查': 'yes'})
+
+    def test_what_is_left_out_is_seen_without_the_description(self):
+        asked = self.looking_back(sees='1. 一位少年坐著\n- 畫面右側有一盞路燈\n後面是一道磚牆\n天上有一架飛機\n看不到左手', untold='2，3，4',
+                                  JUDGE=self.doubting(飛機=.9))
+        now, changes, _ = tool.corrected(b'', '一位少年，坐著', self.BACK)
+        self.assertEqual(now, ['一位少年', '坐著', '畫面右側有一盞路燈', '後面是一道磚牆'], 'what is covered stays out, and so does what the check does not find')
+        self.assertEqual(changes, [['', '畫面右側有一盞路燈'], ['', '後面是一道磚牆']])
+        self.assertEqual([(kind, picture) for kind, _, picture in asked], [('JUDGE', True), ('SIGHT', True), ('LOST', False), ('JUDGE', True)], 'three more questions for a picture')
+        self.assertNotIn('少年', asked[1][1], 'it has not read the description')
+        self.assertEqual(asked[2][1].split('請用')[0], '事實：\n1. 一位少年坐著\n2. 畫面右側有一盞路燈\n3. 後面是一道磚牆\n4. 天上有一架飛機\n\n描述：一位少年，坐著\n')
+
+    def test_the_look_backwards_keeps_the_length_and_the_direction_of_the_person(self):
+        asked = self.looking_back(sees='畫面右側有一盞路燈\n後面是一道很長很長很長的紅色磚牆\n地上有少女的影子', untold='1，2，3', JUDGE=self.doubting())
+        now = tool.corrected(b'', '一位少年，坐著', {**self.BACK, '描述方向': '不要寫少女，60 字以內'})[0]
+        self.assertEqual(now, ['一位少年', '坐著', '畫面右側有一盞路燈', '後面是一道很長很長很長的紅色磚牆'])
+        self.assertIn('不要寫少女', next(request for kind, request, _ in asked if kind == 'LOST'), 'it hears what the person wants')
+        self.assertNotIn('影子', next(request for kind, request, _ in asked if kind == 'LOST'))
+        asked.clear()
+        long = '，'.join(f'第{n}件東西放在畫面裡' for n in range(6))
+        self.assertEqual(len(tool.corrected(b'', long, {**self.BACK, '描述方向': '50 字以內'})[0]), 6)
+        self.assertEqual([kind for kind, *_ in asked], ['JUDGE'], 'there is no room, so nothing is asked')
+
+    def test_a_thing_that_cannot_be_pointed_at_goes_when_it_is_doubted_too(self):
+        judge = self.doubting(蘋果=.15, 雨傘=.15, 花瓶=.0, 短髮=.15)
+        asked = self.looking_back(nouns='1｜蘋果\n2｜雨傘', there=['雨傘'], JUDGE=judge, INSTEAD='2｜手裡拿著蘋果')
+        now, changes, _ = tool.corrected(b'', '一位少年，手裡拿著蘋果，背後有雨傘，桌上有花瓶', self.BACK)
+        self.assertEqual((now, changes), (['一位少年', '背後有雨傘', '桌上有花瓶'], [['手裡拿著蘋果', '']]))
+        self.assertEqual([kind for kind, *_ in asked], ['JUDGE', 'NOUNS', 'LOCATE', 'INSTEAD', 'SIGHT'])
+        self.assertEqual(asked[1][1].split('請用')[0], '1. 手裡拿著蘋果\n2. 背後有雨傘\n', 'only what is doubted')
+        self.assertEqual((asked[1][2], asked[2][1].split('請用')[0]), (False, '1. 蘋果\n2. 雨傘\n'), 'the names without the sentences')
+
+    def test_what_is_there_stands_for_a_thing_that_cannot_be_pointed_at(self):
+        judge = self.doubting(蘋果=.15)
+        for now_there, words in (('手裡拿著橘子', ['一位少年', '手裡拿著橘子']), ('手裡握著一顆蘋果', ['一位少年']), ('看不到', ['一位少年'])):
+            self.looking_back(nouns='1｜蘋果', JUDGE=judge, INSTEAD='2｜' + now_there)
+            self.assertEqual(tool.corrected(b'', '一位少年，手裡拿著蘋果', self.BACK)[0], words, now_there)
+        self.looking_back(nouns='1｜蘋果', JUDGE=self.doubting(蘋果=.15, 橘子=.9), INSTEAD='2｜手裡拿著橘子')
+        self.assertEqual(tool.corrected(b'', '一位少年，手裡拿著蘋果', self.BACK)[0], ['一位少年'], 'it does not come back when what stands for it is wrong')
+        self.looking_back(sees='桌上有一顆蘋果', untold='1', nouns='1｜蘋果', JUDGE=judge)
+        self.assertEqual(tool.corrected(b'', '一位少年，手裡拿著蘋果', self.BACK)[0], ['一位少年'], 'nor does the look bring it back')
+
+    def test_one_weak_signal_takes_nothing_away(self):
+        words = '一位少年，手裡拿著蘋果'
+        stays = ['一位少年', '手裡拿著蘋果']
+        for case, more in {'it can be pointed at': {'nouns': '1｜蘋果', 'there': ['蘋果'], 'JUDGE': self.doubting(蘋果=.15)},
+                           'it is not doubted': {'nouns': '1｜蘋果', 'JUDGE': self.doubting(蘋果=.05)},
+                           'the pointing gave no answer': {'nouns': '1｜蘋果', 'JUDGE': self.doubting(蘋果=.15), 'LOCATE': '無'},
+                           'its answer was cut off': {'nouns': '1｜蘋果', 'JUDGE': self.doubting(蘋果=.15), 'LOCATE': '{"boxes": [{"label": "1", "bbox_2d": [1, 2'},
+                           'its boxes cannot be told apart': {'nouns': '1｜蘋果', 'JUDGE': self.doubting(蘋果=.15), 'LOCATE': '{"boxes": [{"label": "fruit", "bbox_2d": [1, 2, 3, 4]}]}'},
+                           'a name that the phrase does not have': {'nouns': '1｜香蕉', 'JUDGE': self.doubting(蘋果=.15)},
+                           'it names no thing': {'nouns': '無', 'JUDGE': self.doubting(蘋果=.15)}}.items():
+            with self.subTest(case=case):
+                self.looking_back(**more)
+                self.assertEqual(tool.corrected(b'', words, self.BACK)[0], stays)
+        asked = self.looking_back(nouns='1｜蘋果', JUDGE=self.doubting(蘋果=.15))
+        tool.corrected(b'', words, {**self.BACK, '描述模型': 'builtin', '檢查模型': 'builtin'})
+        self.assertEqual([kind for kind, *_ in asked], ['JUDGE', 'SIGHT'], 'the built-in model cannot point')
+
+    def test_every_question_of_the_look_backwards_is_listed_like_the_others(self):
+        path = self.add(words='一位少年，手裡拿著蘋果。')
+        self.looking_back(sees='後面是一道磚牆', untold='1', nouns='1｜蘋果', JUDGE=self.doubting(蘋果=.15))
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama', '反查': True})
+        home = self.root / 'asked'
+        tool.noctq_asked.begin(home, '我的', 'k')
+        self.addCleanup(tool.noctq_asked.end)
+        self.addCleanup(tool.noctq_asked._picture.set, None)
+        tool.noctq_asked.picture('a.png')
+        tool.correct(path)
+        rows = tool.noctq_asked.course(home, '我的', 'a.png')['rows']
+        self.assertEqual([row['stage'] for row in rows], ['修正', '反查 · 指認', '反查 · 指認', '修正', '反查 · 漏寫', '反查 · 漏寫', '修正'])
+        self.assertEqual(training.words_of(path), '一位少年，後面是一道磚牆。')
+
+    def test_the_measure_of_the_look_backwards_draws_its_pictures_and_counts(self):
+        import measure_look_back as measure
+        folder = self.root / 'measure'
+        with mock.patch('builtins.print'):
+            measure.main([str(folder)])
+        truth = json.loads((folder / measure.TRUTH).read_text('utf-8'))
+        self.assertEqual({p.name for p in folder.iterdir()}, {*truth, measure.TRUTH})
+        for name, entry in truth.items():
+            with self.subTest(name=name):
+                missing, wrong = measure.counted(entry['words'], entry, truth)
+                self.assertEqual(len(missing), 3 if name == 'house.png' else 2)
+                self.assertEqual(len(wrong), 2 if name == 'table.png' else 1)
+        self.assertEqual(measure.counted('a red ball on two tables, a catalogue', {'there': ['球|ball', '桌|table', '窗|window']}, {'x': {'there': ['貓|cat']}}), (['窗'], []))
+
     def test_a_description_that_became_too_short_is_filled_once_more(self):
         rounds = iter(range(10, 99))
         more = lambda request: '補充：' + '，'.join(f'畫面的角落裡看得到小東西{next(rounds)}號' for _ in range(10))
@@ -4352,7 +4472,7 @@ class Harness(unittest.TestCase):
 
     CHINESE = {**training.DEFAULTS, '指示語言': '中文'}
     FORMAT = {'JSON', 'label', 'bbox'}  # the names that the answer about the hands is read by
-    KINDS = 'ONE_PICTURE POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
+    KINDS = 'ONE_PICTURE POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY SIGHT NOUNS LOCATE'.split()
 
     def test_the_questions_are_in_one_language(self):
         for kind in self.KINDS:
@@ -4457,7 +4577,7 @@ class English(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'ask', ask))
 
     def test_nothing_chinese_is_asked_but_the_two_words_of_the_check(self):
-        for kind in 'ONE_PICTURE SIDES POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
+        for kind in 'ONE_PICTURE SIDES POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY SIGHT NOUNS LOCATE'.split():
             said = noctq_harness.speak(getattr(noctq_harness, kind), {'指示語言': '英文'})
             self.assertEqual((self.HAN.findall(said), 'Chinese' in said, '：' in said), ([], False, False), (kind, said))
         for look in tool.LOOKS:

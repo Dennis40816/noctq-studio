@@ -55,7 +55,8 @@ from noctq_config import CONFIG
 from noctq_gpu import LEASE, LIMIT_MIB, GpuAdmissionError, admit_gpu, image_slot, keep_warm, release_memory, require_idle, roomy, used_vram_mib
 import noctq_english
 import noctq_harness
-from noctq_harness import ABSENT, ANYWHERE, BODY, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIMBS, LIST, LOOKS, LOST, MIXED, MORE, OBEY, ONE_PICTURE, OTHERS, POINT, REVISE, SAME, SIDES, SUPPLY, THERE, WHOSE, WISH
+from noctq_harness import (ABSENT, ANYWHERE, BODY, CLASH, DESCRIBE, EDGE, INSTEAD, JUDGE, LATER, LIMBS, LIST, LOCATE, LOOKS, LOST, MIXED, MORE, NOUNS, OBEY, ONE_PICTURE, OTHERS, POINT, REVISE, SAME, SIDES,
+                           SIGHT, SUPPLY, THERE, WHOSE, WISH)
 from noctq_expand import Unchanged, expand
 from noctq_graph import text_graph, trained
 from noctq_traditional import traditional
@@ -448,7 +449,7 @@ ANSWERS = '請用台灣的繁體中文，仔細看圖，逐項回答。', '請�
 CHANGED_SO = '請仔細看圖，照這個人要改的去改，用台灣的繁體中文寫出改好的整段描述。', '請只用繁體中文，不要用簡體字，照這個人要改的去改，寫出改好的整段描述。'  # What stands last counts most.
 
 
-PLAIN = JUDGE, POINT, THERE, WHOSE  # Their answers are numbers and set words.
+PLAIN = JUDGE, POINT, THERE, WHOSE, LOCATE  # Their answers are numbers and set words.
 
 
 class Shown(bytes):
@@ -530,6 +531,14 @@ def extra(system, picture, chosen, *more, **how):
         return ''
 
 
+def boxed(answer):
+    """[(label, the numbers of its box)] of an answer that points at things."""
+    boxes, half = [], ()
+    for part in BOX.findall(answer):  # A brace is missing now and then, and either half may come first.
+        boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
+    return [(name, [float(x) for x in re.findall(r'[\d.]+', box)]) for name, box in boxes]
+
+
 @noctq_asked.during('找手')
 def hands(picture, chosen, bones=None):
     """How many hands can be seen on either side of the picture, as {'左': 1, '右': 0}. None when the model did not point at anything.
@@ -537,15 +546,12 @@ def hands(picture, chosen, bones=None):
     With '別人' it also holds how many of somebody else reach in from outside, and with '不明' those that nobody can tell whose they are. Neither of them is in the first two numbers.
     With '誰' it holds [side, which person] for every hand when there are several persons, and with '身體' where the limbs of a single person point. bones: what training.bones() has.
     What is not there has no key."""
-    boxes, half = [], ()
     english = noctq_harness.in_english(chosen)
     names = noctq_english.BOXES if english else {}
     schema = json.loads(functools.reduce(lambda text, name: text.replace(f'"{names[name]}"', f'"{name}"'), names, json.dumps(BOXES, ensure_ascii=False)))
-    for part in BOX.findall(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=schema)):  # A brace is missing now and then, and either half may come first.
-        boxes, half = ([*boxes, (part[0] or half[0], part[1] or half[1])], ()) if half and bool(half[0]) != bool(part[0]) else (boxes, part)
-    if not boxes:
+    if not (boxes := boxed(extra(POINT, picture, chosen, tokens=400, temperature=.01, schema=schema))):
         return None
-    found = [(names.get(name, name), edges) for name, box in boxes if len(edges := [float(x) for x in re.findall(r'[\d.]+', box)]) == 4]
+    found = [(names.get(name, name), edges) for name, edges in boxes if len(edges) == 4]
     heads, there = (sorted((edges for name, edges in found if word in name), key=middle) for word in ('頭', '手'))
     there = [box for box in there if real(picture, heads, box, chosen)]
     seen = {'左': 0, '右': 0}
@@ -1363,23 +1369,92 @@ def left_out(picture, said, points, chosen, room=True):
     return fitting(said, [p for p in new if not ABSENCE.search(p)], limit if room else None)
 
 
+NUMBERED = re.compile(r'^\s*(?:[-*#>•·・–—]+|\d+\s*(?:[.、)）｜|](?!\d)))\s*')  # The sign of a list before a line.
+
+
+def names_one(phrase, names):
+    return any(name.casefold() in phrase.casefold() for name in names)
+
+
+@noctq_asked.during('反查 · 漏寫')
+def overlooked(picture, said, chosen, room=True):
+    """Phrases for what the model tells when it has not read the description, and what no phrase of the description tells. Each of them still has to be confirmed.
+
+    room: only when the length that the person wants has room for one more."""
+    wish = chosen['描述方向'].strip()
+    if (limit := longest(wish)) and room and len('，'.join(said)) + 5 > limit:
+        return []
+    listen()
+    answer = extra(SIGHT, picture, chosen, tokens=800, temperature=.01)
+    english, banned = noctq_harness.in_english(chosen), [w for rule in rules_of(wish) for w in forbidden(rule)]
+    seen = [p for p in dict.fromkeys(p for line in answer.splitlines() for p in phrases(NUMBERED.sub('', line)))
+            if p not in said and re.search(r'\w', p) and not any(odd.fullmatch(p) for odd in (HEADING, MISSING, UNSEEN))
+            and not (NOTHING.search(p) or ABSENCE.search(p) or REMARK.search(p) or refused(p) or foreign(p, wish, english) or any(w in p for w in banned))]
+    if not seen:
+        return []
+    listen()
+    said_so = advice(chosen)
+    # The question of 「補回」, which the person may have left out for the drafts. This step has its own setting.
+    answer = extra(LOST + (noctq_harness.HEED + noctq_harness.COVERED if said_so else ''), None, {**chosen, '略過的指示': []}, f'{said_so}事實：\n{listed(enumerate(seen, 1))}\n描述：{"，".join(said)}\n',
+                   tokens=60 + 5 * len(seen), temperature=.01)
+    named = {*map(int, re.findall(r'(?<!\d)\d+(?!\d)', answer))}
+    return [p for n, p in enumerate(seen, 1) if n in named]
+
+
+@noctq_asked.during('反查 · 指認')
+def unfound(picture, said, chosen):
+    """{phrase: the names of things in it that the model cannot point at}. It points at the names alone, without the sentences around them.
+
+    Nothing when this model cannot point or its answer cannot be read, because then nothing speaks against any phrase."""
+    if not said or not is_large(helper_of(chosen)):  # Only a large model can point.
+        return {}
+    listen()
+    answer, own, names = extra(NOUNS, None, chosen, listed(enumerate(said, 1)), tokens=60 + 20 * len(said), temperature=.01), own_words(chosen), {}
+    for m in filter(None, map(LINE.fullmatch, answer.splitlines())):
+        if 0 < int(m[1]) <= len(said):
+            phrase = said[int(m[1]) - 1]
+            some = [w for w in (w.strip(' 。「」') for w in re.split('[，,、]', m[2])) if re.search(r'\w', w) and w not in ('無', 'none') and names_one(phrase, [w]) and w not in own]
+            if some:  # A name that the phrase does not have says nothing about it.
+                names[phrase] = some
+    if not (things := [*dict.fromkeys(w for some in names.values() for w in some)]):
+        return {}
+    box = {'type': 'object', 'required': ['label', 'bbox_2d'], 'properties': {'label': {'type': 'string', 'enum': [str(n) for n in range(1, len(things) + 1)]},
+                                                                             'bbox_2d': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4}}}
+    listen()
+    answer = extra(LOCATE, picture, chosen, listed(enumerate(things, 1)), tokens=200 + 40 * len(things), temperature=.01,
+                   schema={'type': 'object', 'required': ['boxes'], 'properties': {'boxes': {'type': 'array', 'items': box}}})
+    if not answer.rstrip().endswith((']', '}')):  # No answer, or one that was cut off.
+        return {}
+    there = {label.strip() for label, edges in boxed(answer) if len(edges) == 4}
+    found = {name for n, name in enumerate(things, 1) if str(n) in there or name in there}
+    if not found and 'bbox' in answer:  # It pointed at something, and which one cannot be told.
+        return {}
+    return {phrase: gone for phrase, some in names.items() if (gone := [w for w in some if w not in found])}
+
+
 def corrected(picture, words, chosen, points=(), known=None, agreed=None):
     """(the phrases, [[before, now], ...], the phrases without an answer). It ends after two rounds, and no person looks at it in between.
 
     In the first round a doubted phrase becomes what can be seen there, or it goes. In the second one only the new phrases are checked, and a doubted one goes.
     When it is doubted much more than the phrase that it stands for, that one comes back. Then what is left out comes in, checked as well.
-    points: what the description has to tell of. Without them nothing is added.
+    points: what the description has to tell of. Without them nothing is added, unless 反查 is on.
+    With 反查 the picture is also asked backwards. A thing that a phrase names, and that is doubted a little, is pointed at without the sentence. When the model cannot, the phrase goes,
+    or becomes what is there. Then what the model tells without the description, and no phrase has, comes in when the check confirms it.
     known: the answers of judged(), when these phrases were compared before. agreed: {phrase: how much doubt it may have without a change}.
     Six pictures by Qwen4, 283 phrases: 12.4 % were wrong before and 6.9 % after, and 10 serious mistakes became 2."""
     said, new, missed, wish, own, before = [*dict.fromkeys(phrases(words))], {}, [], chosen['描述方向'], own_words(chosen), {}
-    english = noctq_harness.in_english(chosen)
+    english, back, nowhere = noctq_harness.in_english(chosen), chosen.get('反查') is True, {}
     for some, likely, quiet in known or judged(picture, said, chosen):
         missed += quiet
-        doubts = [(n, p) for n, p in some if unsure(p, likely.get(n, 0), own, english) and not (likely.get(n, 0) <= (agreed or {}).get(p, 0) and not foreign(p, own, english))]
+        if back:  # A little doubt alone takes nothing away, and a thing that was not pointed at is not enough either. Both together are.
+            nowhere |= unfound(picture, [p for n, p in some if CERTAIN < likely.get(n, 0) <= SOFT and p not in own], chosen)
+        doubts = [(n, p) for n, p in some if p in nowhere or unsure(p, likely.get(n, 0), own, english) and not (likely.get(n, 0) <= (agreed or {}).get(p, 0) and not foreign(p, own, english))]
         for n, other in (instead(picture, doubts, chosen) if doubts else {}).items():
             p = dict(some)[n]
             before[p] = likely.get(n, 0)
-            if other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
+            if gone := nowhere.get(p):  # Only what does not name that thing again can stand for the phrase.
+                other = [q for q in other or () if not names_one(q, gone)]
+            elif other is None or any(q in p or p in q for q in other):  # It was told that this is probably wrong, and says the same again. No answer is no better.
                 if likely.get(n, 0) <= SOFT and not foreign(p, own, english):
                     continue
                 other = []
@@ -1387,7 +1462,7 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=None):
     stand_ins = [*dict.fromkeys(q for q in new.values() if q)]
     tried = {*stand_ins}
     good, after = confirmed(picture, stand_ins, chosen)
-    for p in [p for p, q in new.items() if q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, own, english)]:
+    for p in [p for p, q in new.items() if p not in nowhere and q in after and q not in good and before[p] <= SOFT and round(after[q] - before[p], 2) >= WORSE and not foreign(p, own, english)]:
         del new[p]
     now = [q for q in (new.get(p, p) for p in said) if q in said or q in good]
     for p in [p for p in now if p in said and MORE_HANDS.search(p)]:
@@ -1402,6 +1477,11 @@ def corrected(picture, words, chosen, points=(), known=None, agreed=None):
         tried.update(added)
         if len('，'.join(now)) >= min(enough(chosen), longest(wish) or enough(chosen)):
             break
+    if back:  # Last, so that it is held against all that is there, and the points that the person wants have their room first.
+        gone = [w for some in nowhere.values() for w in some]
+        added = [p for p in overlooked(picture, now, chosen, not known) if p not in new and p not in tried and not names_one(p, gone)]
+        good, _ = confirmed(picture, added, chosen)
+        now += fitting(now, [p for p in added if p in good], None if known else longest(wish))
     changes = [[p, new[p] if new[p] in now else ''] for p in said if p in new]
     return now, changes + [['', p] for p in now if p not in said and p not in new.values()], missed
 
@@ -2336,7 +2416,7 @@ def prepare(folder, step, files=(), joined=0, calm=False):
 
     def way(kind):
         """The kind with everything that changes how long it takes."""
-        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))),
+        return kind if kind == 'cut' else ' '.join(map(str, (kind, helper_of(chosen), helper_of(checker(chosen)), chosen['描述長度'], chosen['自動修正'], *(['反查'] if chosen['反查'] else []), *(['plain'] if noctq_harness.plain(chosen) else []), *([f'x{n}'] if (n := noctq_harness.several(chosen)) else []), *(f'{who} thinks {level}' for who, one in (('writer', chosen), ('checker', checker(chosen))) if (level := effort(one).get('think'))),
                                                             *([f'{n} at once'] if (n := at_once(helper_of(checker(chosen) if kind == 'check' else chosen))) > 1 else []))))
 
     def pace():
@@ -2637,7 +2717,7 @@ def recipe(name, number, folder, chosen, find):
         '訓練': {**{k: chosen[k] for k in ('代號', '畫風說明', '學習速度', '容量', '圖片邊長', '偏重', '去背')}, '步數': chosen['steps'], '每幾步存一份': chosen['every'],
                  '種子': SEED, '最佳化方法': 'AdamW', '背景占的比重': BEHIND, '雜訊位移': shift_of(chosen)},
         '圖片': [{'檔名': p.name, '描述': words_of(p), '訓練大小': size_for(size, edge_for(size, chosen)), '只學主體': is_cut(p, chosen)} for p in found for size in (training.shape(p),)],
-        '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, **{k: chosen[k] for k in training.THOUGHTS if chosen[k]}, '必寫項目': training.points(folder, chosen)},
+        '寫描述': {**{k: chosen[k] for k in ('描述模型', '檢查模型', '描述長度', '描述方向', '自動修正')}, **{k: chosen[k] for k in training.THOUGHTS if chosen[k]}, **({'反查': True} if chosen['反查'] else {}), '必寫項目': training.points(folder, chosen)},
         '考題': chosen['考題'],
         '模型': {'生圖': model('diffusion_models', CONFIG.unet), '文字': model('text_encoders', CONFIG.clip), 'VAE': model('vae', CONFIG.vae),
                  **({'加速（只用在試畫）': model('loras', CONFIG.turbo_lora)} if CONFIG.turbo_lora else {})},

@@ -105,6 +105,18 @@ ABSENT = ('The request holds a checklist and a description in numbered phrases. 
 SUPPLY = ('You look closely at one picture for the training of an image model. For each point of the request write one line: the point, ｜, and one short phrase of five to fifteen characters in Traditional Chinese as used in Taiwan. '
           'The phrase names its subject and says what is seen, such as 棕色眼睛看著畫面左下方. Write 無 when it is not in the picture. Never guess. Never write 微微, 自然, 柔和 or 清晰. ' + EDGE + SIDES +
           'Never mention that it is a drawing, its style, its quality, brush work or shading.')
+# The look backwards, see corrected() in train_style.py. A check of a sentence that the model has in front of it tends to agree. So first it tells what it sees without the description,
+# and then it points at the things that a doubted phrase names, without the sentence around them.
+SIGHT = ('You look closely at one picture for the training of an image model. Tell everything that can be seen in it: every person and every thing, what each of them does or holds, and what is behind. '
+         'Answer in Traditional Chinese as used in Taiwan, with one short phrase in each line and nothing else. Each phrase names its subject and is clear by itself, such as 一位少年坐在長椅上 or 畫面左側有一盞路燈. '
+         'Never guess, and never tell what is missing or hidden. ' + EDGE + SIDES +
+         'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
+NOUNS = ('The request holds numbered phrases from a description of one picture. Go by their words alone. Which things does each phrase name that one could point at in the picture, such as an object, an animal, a piece of clothing or a part of the place? '
+         'Persons and parts of the body do not count, and neither do light, weather, colours, poses, looks and moods. '
+         'Answer with one line for each phrase that names such a thing: its number, ｜, and the shortest name of every such thing as it stands in the phrase, with ， between them, without colour, place or what is done with it. When no phrase names one answer only 無.')
+LOCATE = ('The request holds names of things by number. Find each of them in the picture. Give one box for every number whose thing can be seen, with that number as its label, and none for a thing that is not in the picture.\n'
+          'Answer with JSON alone, coordinates from 0 to 1000:\n'
+          '[{"label":"1","bbox_2d":[x1,y1,x2,y2]}]')
 # Several descriptions of one picture become one. What is true is settled phrase by phrase, and the last question only puts it into words.
 CLASH = ('The request holds numbered phrases from several descriptions of one picture. Go by their words alone. Which of them tell of the same thing, but so that only one of them can be true: '
          'another direction, side, colour, number, shape or object, such as 雙眼看著畫面左下方 and 目光看向鏡頭? '
@@ -204,6 +216,20 @@ CHINESE = {
         '臉型、耳朵、頸部和肩膀的形狀、一束頭髮或一道皺褶、材質、小東西、畫面邊緣有什麼，光和影子落在哪裡。',
     'Every phrase is clear by itself, such as 衣領的邊緣有一圈細縫線. Never repeat, never guess, and never tell what is missing or hidden. ':
         '每一句單獨看都要清楚，例如「衣領的邊緣有一圈細縫線」。不要重複，不要猜，也不要寫缺少或被遮住的東西。',
+    # SIGHT, NOUNS and LOCATE
+    'You look closely at one picture for the training of an image model. Tell everything that can be seen in it: every person and every thing, what each of them does or holds, and what is behind. ':
+        '你要仔細看一張圖片，它會用來訓練生圖模型。說出裡面看得到的一切：每一個人和每一樣東西，各自在做什麼或拿著什麼，後面有什麼。',
+    'Answer in Traditional Chinese as used in Taiwan, with one short phrase in each line and nothing else. Each phrase names its subject and is clear by itself, such as 一位少年坐在長椅上 or 畫面左側有一盞路燈. ':
+        '請用台灣的繁體中文回答，每行一句短句，不要寫別的。每一句都寫出主詞，單獨看也清楚，例如「一位少年坐在長椅上」或「畫面左側有一盞路燈」。',
+    'Never guess, and never tell what is missing or hidden. ': '不要猜，也不要寫缺少或被遮住的東西。',
+    'The request holds numbered phrases from a description of one picture. Go by their words alone. Which things does each phrase name that one could point at in the picture, such as an object, an animal, a piece of clothing or a part of the place? ':
+        '問題裡是一張圖的描述裡的編號短句。只看文字。每一句提到了哪些可以在圖上指出來的東西，例如物品、動物、衣物或場景的一部分？',
+    'Persons and parts of the body do not count, and neither do light, weather, colours, poses, looks and moods. ': '人物和身體部位不算，光線、天氣、顏色、姿勢、視線和心情也不算。',
+    'Answer with one line for each phrase that names such a thing: its number, ｜, and the shortest name of every such thing as it stands in the phrase, with ， between them, without colour, place or what is done with it. When no phrase names one answer only 無.':
+        '有提到這種東西的短句各回答一行：編號、｜、每一樣東西在短句裡的最短名稱，用「，」隔開，不寫顏色、位置和它被拿來做什麼。都沒有提到時只回答「無」。',
+    'The request holds names of things by number. Find each of them in the picture. Give one box for every number whose thing can be seen, with that number as its label, and none for a thing that is not in the picture.\n':
+        '問題裡是編號的東西名稱。在圖裡一樣一樣找。看得到的每個編號給一個框，label 寫那個編號；圖裡沒有的東西不要給框。\n',
+    'Answer with JSON alone, coordinates from 0 to 1000:\n': '只輸出 JSON，座標是 0 到 1000：\n',
     # REVISE
     'You look closely at one picture for the training of an image model. The request holds its description in Traditional Chinese as used in Taiwan, and what a person wants changed in it. ':
         '你要仔細看一張圖片，它會用來訓練生圖模型。問題裡有它的描述，還有一個人想改的地方。請用台灣的繁體中文回答。',

@@ -109,6 +109,10 @@ ENGLISH = {
         'Answer in English only, with the lines below: a label, a colon, and one or two short phrases with commas between them. ',
     'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.':
         'Answer with one line: their numbers with commas between them. When the description tells all of them answer only none.',
+    'Answer in Traditional Chinese as used in Taiwan, with one short phrase in each line and nothing else. Each phrase names its subject and is clear by itself, such as 一位少年坐在長椅上 or 畫面左側有一盞路燈. ':
+        'Answer in English only, with one short phrase in each line and nothing else. Each phrase names its subject and is clear by itself, such as a boy sits on a bench or a street lamp stands on the left side. ',
+    'Answer with one line for each phrase that names such a thing: its number, ｜, and the shortest name of every such thing as it stands in the phrase, with ， between them, without colour, place or what is done with it. When no phrase names one answer only 無.':
+        'Answer with one line for each phrase that names such a thing: its number, |, and the shortest name of every such thing as it stands in the phrase, with commas between them, without colour, place or what is done with it. When no phrase names one answer only none.',
     # What the program itself says in a request.
     '事實：\n': 'Facts:\n',
     '每一張圖的描述都要照這個要求寫：': 'Every description has to follow this wish: ',
