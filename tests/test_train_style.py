@@ -2626,6 +2626,119 @@ class TrainStyle(unittest.TestCase):
                 self.assertEqual(len(wrong), 2 if name == 'table.png' else 1)
         self.assertEqual(measure.counted('a red ball on two tables, a catalogue', {'there': ['球|ball', '桌|table', '窗|window']}, {'x': {'there': ['貓|cat']}}), (['窗'], []))
 
+    def test_the_measure_reads_names_that_need_two_things_in_one_phrase(self):
+        import measure_look_back as measure
+        self.assertTrue(measure.named('紅&杯|red&cup', '桌上有一個紅色的陶瓷杯'))
+        self.assertFalse(measure.named('紅&杯|red&cup', '紅色的桌子，上面有一個杯子'), 'not in two phrases')
+        self.assertEqual([measure.named('red&cup', words) for words in ('two red cups', 'a bored cupid')], [True, False])
+        truth = {'a': {'there': ['紅&杯'], 'not_there': ['藍&杯'], 'others_absent': False}, 'b': {'there': ['貓']}}
+        self.assertEqual(measure.counted('藍色的杯子，一隻貓', truth['a'], truth), (['紅&杯'], ['藍色的杯子']), 'what a person did not list is not held against a labelled picture')
+        self.assertEqual(measure.counted('藍色的杯子，一隻貓', {**truth['a'], 'others_absent': True}, truth)[1], ['藍色的杯子', '一隻貓'])
+
+    def measured_model(self):
+        """A model for the whole way of several drafts. It writes what it does not see, and the look backwards has an opinion on the apple and the wall."""
+        asked = []
+        kinds = {tool.JUDGE: 'JUDGE', tool.INSTEAD: 'INSTEAD', tool.SIGHT: 'SIGHT', tool.LOST: 'LOST', tool.NOUNS: 'NOUNS', tool.LOCATE: 'LOCATE', tool.SAME: 'SAME', tool.CLASH: 'CLASH',
+                 tool.ABSENT: 'ABSENT', tool.SUPPLY: 'SUPPLY', tool.LIST: 'LIST', tool.POINT: 'POINT'}
+        judge = self.doubting(蘋果=.15)
+        drafts = iter(['，手裡拿著蘋果'])  # Only the first draft tells of the apple. What all of them tell is not pointed at for a little doubt.
+
+        async def answer(system, request, png=None, **how):
+            kind = next((kind for start, kind in kinds.items() if system.startswith(start)), 'COMPOSE' if '事實：\n' in request else 'DRAFT')
+            asked.append((kind, system, request, how.get('seed')))
+            facts = '，'.join(re.findall(r'^\d+\. (.+)$', request, re.M))
+            return {'JUDGE': judge(request), 'SIGHT': '後面是一道磚牆', 'LOST': '1' if '磚牆' in request else '無', 'NOUNS': '\n'.join(f'{n}｜蘋果' for n, p in re.findall(r'^(\d+)\. (.+)$', request, re.M) if '蘋果' in p) or '無',
+                    'LOCATE': '{"boxes": []}', 'LIST': '人物，姿勢，視線，手，衣服，背景，光線，景別', 'COMPOSE': '補充：' + facts, 'DRAFT': f'人物：一位少年，坐著\n補充：背後有雨傘{next(drafts, "") if kind == "DRAFT" else ""}'}.get(kind, '無'), True
+        self.enterContext(mock.patch.object(tool, 'ask', answer))
+        for module in (tool, training):
+            self.enterContext(mock.patch.object(module, 'CONFIG', mock.Mock(large={'ollama': 'own-qwen4:32k'})))
+        return asked, answer
+
+    def test_the_measure_merges_the_same_drafts_with_and_without_the_step(self):
+        import measure_look_back as measure
+        folder, out = self.root / 'measure', self.root / 'result'
+        folder.mkdir()
+        picture((640, 480)).save(folder / 'a.png')
+        truth = {'a.png': {'there': ['蘋果', '傘', '磚牆'], 'not_there': ['時鐘'], 'others_absent': False}}
+        measure.written(folder / measure.TRUTH, json.dumps(truth, ensure_ascii=False))
+        asked, answer = self.measured_model()
+        args = measure.arguments([str(folder), '--model', 'x', '--engine', 'unused', '--length', 'usual'])
+        self.assertEqual(args.copies, 3)
+        with mock.patch('builtins.print'):
+            text = measure.runs(tool, training, args, folder, truth, out, 'ollama')
+        self.assertIs(tool.ask, answer, 'what stood in for it is taken away again')
+        kinds = [kind for kind, *_ in asked]
+        self.assertEqual((kinds.count('DRAFT'), kinds.count('POINT')), (3, 1), 'the hands and the drafts are asked once for both ways')
+        same = [(system, request, seed) for _, system, request, seed in asked]
+        self.assertEqual(len(same), len(set(same)), 'a question that both ways ask goes to the model once')
+        results = json.loads((out / measure.RESULTS).read_text('utf-8'))
+        row = results['pictures']['a.png']
+        self.assertEqual(len(row['drafting']['drafts']['words']), 3)
+        off, on = row['ways']['off'], row['ways']['on']
+        self.assertEqual((off['words'], on['words']), ('一位少年，坐著，背後有雨傘，手裡拿著蘋果。', '一位少年，坐著，背後有雨傘，後面是一道磚牆。'))
+        self.assertEqual((on['unfound'], on['overlooked'], off['unfound'], off['overlooked']), ({'手裡拿著蘋果': ['蘋果']}, ['後面是一道磚牆'], {}, []))
+        self.assertEqual((off['whole'], on['whole']), (True, True))
+        self.assertGreater(on['questions'], off['questions'], 'the step asks more, and what it shares counts in both')
+        counts = results['counts']
+        self.assertEqual((counts['pictures']['a.png']['lost'], counts['total']['lost'], counts['total']['missing'], counts['total']['made_up']), (['蘋果'], 1, {'off': 1, 'on': 1}, {'off': 0, 'on': 0}))
+        self.assertEqual(text, (out / measure.SUMMARY).read_text('utf-8'))
+        for part in ('反查開了以後，弄丟了 1 樣真的東西', '手裡拿著蘋果（蘋果）', '| a.png | 1 → 1 |'):
+            self.assertIn(part, text)
+
+        asked.clear()
+        with mock.patch('builtins.print'):
+            measure.runs(tool, training, args, folder, truth, out, 'ollama')
+        self.assertEqual(asked, [], 'what is finished is not done again')
+        measure.written(folder / measure.TRUTH, json.dumps({'a.png': {**truth['a.png'], 'there': ['傘', '磚牆']}}, ensure_ascii=False))
+        with mock.patch('builtins.print'):
+            measure.main([str(folder), '--out', str(out)])
+        self.assertEqual(json.loads((out / measure.RESULTS).read_text('utf-8'))['counts']['total']['lost'], 0, 'a truth list that changed is counted again without a model')
+        (folder / measure.TRUTH).unlink()
+        with mock.patch('builtins.print'):
+            measure.main([str(folder), '--out', str(out)])
+        self.assertIn('還沒有標註', (out / measure.SUMMARY).read_text('utf-8'))
+        picture((320, 320)).save(folder / 'a.png')
+        with mock.patch('builtins.print'):
+            measure.runs(tool, training, args, folder, truth, out, 'ollama')
+        self.assertEqual([kind for kind, *_ in asked].count('DRAFT'), 3, 'another picture under the same name is done again')
+
+    def test_the_measure_runs_through_with_a_stand_in_engine(self):
+        folder, engine = self.root / 'measure', self.root / 'basalt.cmd'
+        folder.mkdir()
+        picture((640, 480)).save(folder / 'a.png')
+        engine.write_text(f'@"{sys.executable}" -B -X utf8 "{Path(__file__).with_name("fake_basalt.py")}" %*\n', 'utf-8')
+        command = [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).resolve().parents[1] / 'tools/measure_look_back.py'), str(folder), '--unlabelled',
+                   '--engine', f'http://127.0.0.1:{free_port()}', '--model-file', str(self.root / 'Stand-in.basalt'), '--basalt-exe', str(engine), '--lease', str(self.root / 'lease'), '--admission', '0']
+        done = subprocess.run(command, capture_output=True, encoding='utf-8', timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        results = json.loads((folder / 'result/results.json').read_text('utf-8'))
+        row = results['pictures']['a.png']
+        self.assertNotIn('error', row)
+        self.assertEqual((len(row['drafting']['drafts']['words']), row['ways']['off']['whole'], row['ways']['on']['whole']), (3, True, True), done.stderr[-3000:])
+        self.assertIn('還沒有標註', (folder / 'result/summary.md').read_text('utf-8'))
+
+    def test_the_harder_pictures_are_drawn_and_get_a_page_to_label_them_on(self):
+        import draw_look_back_pictures as draw
+        folder = self.root / 'made'
+        port = free_port()
+        service = Service(port, [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).with_name('fake_comfy.py')), str(port), str(self.root / 'comfy')], dict(os.environ)).start()
+        self.addCleanup(service.kill)
+        said = self.root / 'workbench.json'
+        said.write_text(json.dumps({'comfy_dir': 'comfy', 'gpu_lease_dir': 'lease', 'gpu_admission_mib': 0, 'board_port': 18189, 'basalt_exe': 'never.exe'}), 'utf-8')
+        command = [sys.executable, '-B', '-X', 'utf8', str(Path(__file__).resolve().parents[1] / 'tools/draw_look_back_pictures.py'), str(folder), '--settings', str(said), '--comfy', f'http://127.0.0.1:{port}']
+        done = subprocess.run(command, capture_output=True, encoding='utf-8', timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self.assertEqual(done.returncode, 0, done.stdout[-1000:] + done.stderr[-3000:])
+        files = [file for file, *_ in draw.PICTURES]
+        self.assertEqual((len(files), sorted(p.name for p in folder.iterdir())), (12, sorted([*files, 'label.html'])))
+        page = (folder / 'label.html').read_text('utf-8')
+        self.assertEqual(page.count('<section '), 12)
+        again = subprocess.run([*command, '--only', 'p03'], capture_output=True, encoding='utf-8', timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self.assertNotIn('秒', again.stdout, 'what is there is not drawn again')
+        if node := shutil.which('node'):
+            (self.root / 'page.js').write_text(draw.SCRIPT + "\nconsole.log(JSON.stringify(truth([{name: 'a.png', marks: [['紅&杯', 'there'], ['藍&杯', 'not'], ['貓', '']], more: ' 傘|umbrella \\n\\n', gone: ''}, {name: 'b.png', marks: [['貓', '']], more: '', gone: ''}])))", 'utf-8')
+            made = subprocess.run([node, str(self.root / 'page.js')], capture_output=True, encoding='utf-8', timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            self.assertEqual(json.loads(made.stdout or 'null'), {'a.png': {'there': ['紅&杯', '傘|umbrella'], 'not_there': ['藍&杯'], 'others_absent': False}}, made.stderr[-2000:])
+
     def test_a_description_that_became_too_short_is_filled_once_more(self):
         rounds = iter(range(10, 99))
         more = lambda request: '補充：' + '，'.join(f'畫面的角落裡看得到小東西{next(rounds)}號' for _ in range(10))
