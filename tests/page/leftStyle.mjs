@@ -68,6 +68,14 @@ export async function leftStyle({p, training, shown, text, shut}) {
       (!i || x - row[i-1][2] >= 8) && (w > 1000 || height >= 44 && right - x >= 44));
     check(fits(tools), `Training tools at ${w}: ${JSON.stringify(tools)}`);
     if (w < 1000) check(fits(signs), `Photo controls at ${w}: ${JSON.stringify(signs)}`);
+    // Beside the pictures the column of the settings scrolls by itself. Its bar keeps the usual distance from what can be pressed.
+    if (w > 1000) {
+      const [measured, near] = await p.run(`(()=>{const found=[...document.querySelectorAll('#trainDialog .train-side')].flatMap(column=>{
+        const edge=column.getBoundingClientRect().left+column.clientLeft+column.clientWidth;
+        return [...column.querySelectorAll('select,input,textarea,button,summary')].filter(c=>c.offsetWidth).map(c=>[c.id||c.textContent.trim().slice(0,8),Math.round(edge-c.getBoundingClientRect().right)])});
+        return [found.length,found.filter(x=>x[1]<8)]})()`);
+      check(measured > 3 && !near.length, `Beside the scroll bar at ${w}: ${measured} measured, ${JSON.stringify(near)}`);
+    }
     await shot('training-' + w);
   }
   await shut();
