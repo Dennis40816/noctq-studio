@@ -2382,8 +2382,8 @@ const flows = {
     // A pin holds against new versions. A photo gets it with one press.
     await p.click('#newPicture'); await p.file('#file1', [path.join(folder, 'small.png')]); await p.until(`slots[0]?.label==='small.png'`); await p.click('#basePin'); assert.equal(await p.run(text('#basePinText')), '已固定');
     await make('kept'); assert.deepEqual(await p.run('[previous,slots[0].label]'), [null, 'small.png']); await p.click('#basePin');
-    // A borrowed seed is used once. One that was typed stays.
-    await previewAction('previewSame'); await p.until(`testSeed.value!==''&&!restoring`); await make('borrowed'); assert.equal(await p.run('testSeed.value'), '');
+    // A change that is taken back starts with a new seed. One that was typed stays.
+    await previewAction('previewSame'); await p.until(`/已帶回設定/.test(${text('#toast')})&&!restoring`); assert.equal(await p.run('testSeed.value'), ''); await make('borrowed'); assert.equal(await p.run('testSeed.value'), '');
     await p.run(`testSeed.value='42';testSeed.oninput()`); await make('typed'); assert.equal(await p.run('testSeed.value'), '42'); await p.run(`testSeed.value='';testSeed.oninput()`);
     // Sentences that are sent one after another add up as well, although the pictures are still being drawn.
     const row = `[${shown('#afterRow')},${text('#afterSays')},${text('#afterFlip')}]`, before = await p.run('data.jobs.length'); await control({steps_delay: .3}); assert.equal(await p.run(shown('#afterRow')), false);
@@ -2439,7 +2439,7 @@ const flows = {
     p.problems.splice(0,p.problems.length,...p.problems.filter(x=>!/status of 400/.test(x))); // The helper that would not pose.
     await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'beside head')]})});
     await p.click('#dummyPut');await p.until(`videoDummy.get().length===3`);assert.equal(await get(`document.querySelector('#dummyPlay').title`),'停止','it plays at once');
-    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/要改哪裡/);
+    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/手舉高一點/);
     const posed=await poses();await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'up')]})});
     await p.type('#dummyWish','最後手舉直');await p.click('#dummyPut');await p.until(`videoDummy.get()[2].said.right_hand==='up'`);const changed=await poses();assert.deepEqual(changed.slice(0,2),posed.slice(0,2));assert.notDeepEqual(changed[2].joints,posed[2].joints);await shot('posed');
     await p.click('#dummyUndo');assert.deepEqual(await poses(),posed);
@@ -5698,6 +5698,24 @@ const flows = {
     await p.go(HOME); assert.deepEqual(await p.run('[editSteps,pickedSteps(true),pickedSteps(false)]'), ['all', 'all', 'all'], 'kept, and new pictures have their own');
     await p.run(`studio.show(data.jobs[0])`); await p.click('#canvasEdit'); await p.click('#stepsChip'); assert.deepEqual(await p.run(`[${shown('#stepsChip')},editSteps,allSteps,fineSteps]`), [false, 'turbo', true, false]);
     await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make it blue'))`); await p.until(`editSteps==='all'`, 'the settings of an older change come back'); await p.run(`restore(data.jobs.find(j=>(j.options.typed||j.prompt)==='make the heron run'))`); await p.until(`editSteps==='turbo'`, 'and those of this one');
+    // The bold way of a change is the usual way at the fast steps. Chosen, it takes all steps and the page says so. Whoever asks for the fast steps gets them, in the usual way.
+    const way = () => p.run(`[pickedSteps(),document.querySelector('[name=steps]:checked').value,document.querySelector('#stepsChip').hidden?'':document.querySelector('#stepsChip').textContent,noctqWays.now().edit]`);
+    const bold = () => p.run(`document.querySelector('#waySwitch [value="er_sde/simple"]').click()`), fast = ['turbo', 'turbo', '', ''], whole = ['all', 'all', '完整 25 步 ×', 'er_sde/simple'];
+    assert.equal(await p.run('testSeed.value'), '', 'a change that is taken back starts with a new seed'); assert.deepEqual(await way(), fast);
+    await bold(); assert.deepEqual(await way(), whole); await tidy('the bold way of a change');
+    if (process.env.NOCTQ_PAGE_SHOTS) { await p.phone(412, 836); await p.click('#setOpen'); await p.click('#exampleMenu>summary'); await p.run(`document.querySelector('#stepsBox').scrollIntoView()`); await sleep(400); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, 'bold.png')); await p.click('#exampleMenu>summary'); await p.key('Escape', 27); }
+    await make('make it purple'); assert.deepEqual(await p.run(`[${last}.result.steps,${last}.options.turbo??null,${last}.options.sampler]`), [25, null, 'er_sde']);
+    await p.run(`document.querySelector('[name="steps"][value="turbo"]').click()`); assert.deepEqual(await way(), fast, 'the fast steps again, in the usual way');
+    await bold(); await p.click('#stepsChip'); assert.deepEqual(await way(), fast, 'the word takes both back');
+    // By name it is the same way: what is shown is what is sent. Opening the lists chooses nothing, and at the fast steps their usual pair stays the usual way.
+    const radio = value => p.run(`document.querySelector('#waySwitch [value="${value}"]').click()`), lists = () => p.run(`{const x=document.querySelector('#waySampler');x.value='er_sde';x.dispatchEvent(new Event('change'));}`);
+    await bold(); await radio('own'); assert.deepEqual(await way(), whole, 'bold, then the lists');
+    await p.run(`document.querySelector('[name="steps"][value="turbo"]').click()`); assert.deepEqual(await way(), fast);
+    await radio(''); await radio('own'); assert.deepEqual(await way(), fast, 'the lists alone change nothing'); await lists(); assert.deepEqual(await way(), fast);
+    await radio('');
+    // A job that was drawn fast in the bold way was drawn in the usual way. A new picture that is taken back keeps its seed.
+    assert.equal(await p.run(`(noctqWays.take({turbo:true,sampler:'er_sde'}),noctqWays.now().edit)`), '');
+    await p.run(`restore(data.jobs.find(j=>j.options.typed==='a red fox'))`); await p.until(`usesText()&&!restoring&&testSeed.value!==''`, 'a new picture keeps its seed');
       },
   // The way of drawing: a few with a name, one press each. Whoever wants another one opens the two lists of the engine.
   // The curve of the error over the whole page: it goes on by itself, and two fingers come closer.

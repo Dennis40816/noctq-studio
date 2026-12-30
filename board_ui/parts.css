@@ -79,6 +79,7 @@ input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--
 :is(.more,.fold)[open]::details-content{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding-top:var(--s2)}
 .fold{border-top:1px solid var(--hair)}
 .fold:last-child{border-bottom:1px solid var(--hair)}
+.rows>.fold:last-child{border-bottom:0}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:48px}
 .fold>summary>span{font:600 15px/1.4 var(--face)}
 .fold>summary>small{margin-left:auto;text-align:right;font-size:14px}

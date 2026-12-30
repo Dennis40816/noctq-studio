@@ -60,7 +60,7 @@ const noctqPlaces=(()=>{
   return li;
  }
  function card(r,n){
-  const li=document.createElement('li'),at='第 '+(n+1)+' 處',drop=btn('×',()=>change(rows.filter(x=>x!==r)),'icon'),things=document.createElement('ol');
+  const li=document.createElement('li'),at='第 '+(n+1)+' 處',drop=btn('×',()=>{const before=now();change(rows.filter(x=>x!==r));toast('已拿掉'+at+'。',()=>change(before));},'icon'),things=document.createElement('ol');
   drop.setAttribute('aria-label','拿掉'+at);things.className='place-things';things.append(...r.things.map((t,k)=>thing(r,t,k,at)));things.firstElementChild.append(drop); // Where the other lines have their way up.
   const more=btn('再加一件',()=>{r.things.push(empty());change(rows);if(caret())el('placesList').children[n].querySelector('.place-things>li:last-child>input').focus();},'button place-more');
   li.append(things,more);return li;
