@@ -2669,6 +2669,17 @@ def rested(folder):
         raise SystemExit(f'接續用的檔案讀不出來，請重新訓練。（{type(exc).__name__}）') from None
 
 
+def card_memory(torch, device):
+    """What PyTorch holds on the graphics card, for the log. '' without a card, or when it cannot be told."""
+    try:
+        if torch.device(device).type != 'cuda':
+            return ''
+        used, held = (value(device) / 1024 ** 3 for value in (torch.cuda.memory_allocated, torch.cuda.memory_reserved))
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        return ''
+    return f'顯示卡記憶體：使用中 {used:.2f} GB，保留 {held:.2f} GB'
+
+
 def learn(name, folder, chosen, onward=False, card=None):
     """card: what this process holds. With it a picture that the person asks for meanwhile is drawn first."""
     training.note(text='正在載入模型，大約 1 分鐘')
@@ -2869,6 +2880,10 @@ def learn(name, folder, chosen, onward=False, card=None):
                 if step - start >= 10:
                     training.note(pace=(time.time() - began) / (step - start) / size)
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
+                if holds := card_memory(torch, device):
+                    say(holds)
+            if step % 50 == 0:  # Nothing else gives back what PyTorch keeps. On Windows what is too much goes into shared memory, and every step takes several times as long.
+                memory.soft_empty_cache()
             if step % chosen['every'] == 0 or step == steps:
                 try:
                     keep(step)

@@ -2946,6 +2946,24 @@ class TrainStyle(unittest.TestCase):
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
             return tool.hands(TINY, {**self.LARGE, **chosen}, bones), asked
 
+    def test_graphics_memory_is_given_back_and_told_while_it_learns(self):
+        given, said = [], []
+        with self.loop() as real, mock.patch.object(tool, 'say', lambda *words: said.append(' '.join(map(str, words)))), mock.patch.object(tool, 'card_memory', lambda torch, device: '顯示卡記憶體：某個數字'):
+            real.memory.soft_empty_cache = lambda: given.append(len(said))
+            real.learn()
+        self.assertEqual(len(given), 1, 'once in 60 steps, at step 50')
+        lines = [line for line in said if line.startswith(('誤差', '顯示卡記憶體'))]
+        self.assertEqual([line[:2] for line in lines], ['誤差', '顯示'] * (len(lines) // 2))
+        self.assertGreater(len(lines), 2)
+
+    def test_what_the_card_holds_is_told_only_with_a_card(self):
+        gb = 1024 ** 3
+        torch = types.SimpleNamespace(device=lambda device: types.SimpleNamespace(type=device.partition(':')[0]),
+                                      cuda=types.SimpleNamespace(memory_allocated=lambda device: 2 * gb, memory_reserved=lambda device: 3 * gb))
+        self.assertEqual(tool.card_memory(torch, 'cuda:0'), '顯示卡記憶體：使用中 2.00 GB，保留 3.00 GB')
+        self.assertEqual(tool.card_memory(torch, 'cpu'), '')
+        self.assertEqual(tool.card_memory(types.SimpleNamespace(), 'cuda'), '', 'a stand-in without these')
+
     def test_a_hand_that_reaches_in_is_not_one_of_the_person(self):
         """The black sleeve of somebody who put a scarf on her became her own black sweater, and the check found nothing wrong with it."""
         there = [('頭', 500, 200), ('手', 700, 400), ('手', 300, 400)]
