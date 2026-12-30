@@ -288,7 +288,7 @@ const avoidInEdit=()=>!usesText()&&writeKind()==='edit'&&!backdropNow()&&canWrit
 const avoidWaits=()=>{const words=avoidInEdit();return !!words&&!(reviewed()&&written.avoid===words)&&!(noctqPaper.version()&&(noctqPaper.version().v.avoid===words||noctqPaper.version().kept&&writes.avoid));},avoidsByWriting=()=>avoidWaits()&&writes.avoid; // Whoever turns the writing off keeps the words, and they rest.
 const ownNegative=()=>{const list=negativeNow();return list!==null&&list!==negativePrompt&&!!list.trim();};
 // A change has a choice of its own (editSteps). Measured on two people: 25 steps left them standing in 6 of 6 large movements and missed plain changes too, eight steps moved them.
-const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&!PAGE.turboLora?'all':kind;};
+const pickedSteps=(edit=!usesText())=>{const kind=edit?editSteps:fineSteps?'fine':allSteps?'all':'turbo';return kind==='turbo'&&(!PAGE.turboLora||noctqWays.bold(edit?'edit':'new'))?'all':kind;};
 const usualSteps=(edit=!usesText())=>edit&&PAGE.turboLora?'turbo':'all';
 const turboNow=()=>pickedSteps()==='turbo';
 const fineNow=()=>pickedSteps()==='fine';
@@ -952,7 +952,8 @@ function renderSteps(){
  noctqWays.draw();
 }
 // The hint of it depends on the steps, so both are drawn together.
-function setSteps(kind){touchDrawing();if(usesText()){allSteps=kind!=='turbo';fineSteps=kind==='fine';}else editSteps=kind;controls(true);save();planAhead();}
+function setSteps(kind){touchDrawing();if(kind==='turbo'&&noctqWays.bold())noctqWays.usually(); // Whoever asks for the fast steps gets them.
+ if(usesText()){allSteps=kind!=='turbo';fineSteps=kind==='fine';}else editSteps=kind;controls(true);save();planAhead();}
 for(const x of document.getElementsByName('steps'))x.onchange=()=>setSteps(x.value);
 el('stepsChip').onclick=()=>{setSteps(usualSteps());caret();};
 function setBackdrop(value){noctqPlan.tap('backdrop');touchComposer();backdrop=value;if(value&&!usesText())size.value='';controls(true);save();planAhead();}
@@ -1567,7 +1568,8 @@ async function restore(j,images=0){
   const given=j.options?.style_only&&j.options.version?'':j.options?.given; // These words of his were the first of several pictures. Those of a look come back in the card when they are a version.
   prompt.value=given?given:look?look:j.options?.extend_only||j.options?.cutout_only||j.options?.style_only?'':styled?styled.text:j.options?.typed||j.prompt;
   if(styled){intent='style';adoptedStyle=styled.style;}
-  const seed=j.result?.seed??j.options?.seed;testSeed.value=Number.isInteger(seed)&&!images?String(seed):'';noctqChain.borrow(!!testSeed.value);if(images)quantity.value=String(images);
+  const seed=j.result?.seed??j.options?.seed;testSeed.value=Number.isInteger(seed)&&!images&&(!a||j.options?.refine)?String(seed):''; // A change with its old seed would draw the same picture again.
+ noctqChain.borrow(!!testSeed.value);if(images)quantity.value=String(images);
   wantedPreset=Object.hasOwn(presets,j.options?.preset??'')?j.options.preset:'quality';
   guests=cameWith(j);{const list=typeof j.options?.negative==='string'?offList(j.options.negative,guests.came):null;if(!a){wantedNegative=guests.came.length&&list===negativePrompt?null:list;noctqPlaces.put(j.options?.places);}else{wantedAvoid=list??'';writes.avoid=true;}}
   if(a)reuse={id:j.id,slots:[...slots],region:regionFile};
@@ -3739,7 +3741,7 @@ function replacePrompt(text,message,mark=written,came=guests){
 function takeSettings(set,chat=false){
  const done=[],missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase();
  const TAKE={
-  steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
+  steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(v==='turbo'&&noctqWays.bold())noctqWays.usually();if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
   quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},
   style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不套用|不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
   strength:v=>{if(!artNow()?.lora)return false;const now=artUse();noctqPlan.tap('style');art={...now,strength:Number(v)};artPicked=true;},
