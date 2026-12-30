@@ -3,12 +3,14 @@ import asyncio
 import gzip
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -167,6 +169,39 @@ class Fast(unittest.TestCase):
         file.unlink()
         self.assertEqual(self.get(job['result']['thumb_url'])[0], 404)
 
+    def test_a_start_makes_the_first_small_pictures_by_itself(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        env = Environment(folder)
+        self.addCleanup(env.stop)
+        env.start()
+        jid = env.wait(env.submit())['id']
+        env.board.kill()
+        ready = folder / 'ready'
+        env.board.command = [*env.python, '-c', f"""import pathlib, sys
+sys.path.insert(0, {str(lab.ROOT / 'app')!r})
+import noctq_board as board
+real = board.prepare_first_screen
+async def told():
+    await real()
+    pathlib.Path({str(ready)!r}).touch()
+board.prepare_first_screen = told
+board.main()"""]
+        stored = lambda: sorted(p.relative_to(env.folder).as_posix() for part in ('comfy', 'data') for p in (env.folder / part).rglob('*') if p.is_file() and 'sqlite3' not in p.name)
+        before = stored()
+        env.board.start()
+        deadline = time.monotonic() + 30
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertTrue(ready.exists(), env.board.output())
+        self.assertEqual(stored(), before, 'they stay in memory')
+        file = next((env.folder / 'comfy/output').glob(f'*{jid}*'))
+        was = file.stat()
+        file.write_bytes(b'no picture any more')  # With the old time, so only one that was made before can still be shown.
+        os.utime(file, ns=(was.st_atime_ns, was.st_mtime_ns))
+        for more in ('', '?w=640'):
+            code, data = env.call(f'/api/thumb/{jid}{more}', raw=True)
+            self.assertEqual((code, data[8:12]), (200, b'WEBP'), more)
+
     # ---------- the trash ----------
     def test_rows_of_the_trash_that_a_page_has_are_not_sent_again(self):
         job, other = (self.main.wait(self.main.submit(prompt=p)) for p in ('a red fox', 'a boat'))
@@ -271,6 +306,62 @@ class Memory(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([key[0] for key in board.thumbs], ['a', 'c'])
             self.assertEqual(len((await self.ask('d', 2000)).body), 2000)
             self.assertEqual([key[0] for key in board.thumbs], ['d'], 'one that is larger than all the room is still shown')
+
+
+class Ahead(unittest.IsolatedAsyncioTestCase):
+    """The small pictures that are made after a start, before the page asks for them. Without a workbench."""
+
+    def setUp(self):
+        self.made = []
+        file = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))) / 'history.sqlite3'
+        self.enterContext(mock.patch.multiple(board, DB=file, thumbs=board.OrderedDict(), making={}, small_copy=self.copy, active=None))
+        with board.db() as c:
+            c.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, created TEXT, status TEXT, family TEXT, folder TEXT, folder_was TEXT, archived_at TEXT)')
+            folders.prepare(c)
+
+    def copy(self, jid, which, width):
+        self.made.append((jid, which, width))
+        if jid == 'broken':
+            raise OSError('not a picture')
+        return Path(__file__), Path(__file__).stat().st_mtime_ns, b'x'
+
+    def rows(self, *rows):
+        """(id, family) from the newest to the oldest, and where it is not drawn or lies elsewhere: status, folder, archived_at."""
+        with board.db() as c:
+            for n, (jid, group, *more) in enumerate(rows):
+                status, folder, gone = (*more, *('done', None, None)[len(more):])
+                c.execute('INSERT INTO jobs(id, created, status, family, folder, archived_at) VALUES (?,?,?,?,?,?)', (jid, f'{100_000 - n:06}', status, group, folder, gone))
+
+    def test_home_comes_first_and_then_the_wall_as_the_page_asks_for_them(self):
+        self.rows(('thrown', 'a', 'done', None, 'x'), ('filed', 'a', 'done', 'f'), ('failed', 'b', 'failed'), *((f'a{n}', 'a') for n in range(6)), ('alone', None),
+                  *((f'g{n}', f'g{n}') for n in range(80)))
+        home = ['a0', 'a1', 'a2', 'a3', 'alone', *(f'g{n}' for n in range(6))]  # Eight squares, the newest group with its newest four.
+        wall = home + [f'g{n}' for n in range(6, 59)]
+        self.assertEqual(len(wall), board.WALL_AHEAD)
+        self.assertEqual(board.first_screen(), [(jid, 'result', 320) for jid in home] + [(jid, 'result', 640) for jid in wall])
+
+    async def test_they_are_there_when_the_page_asks(self):
+        self.rows(('new', None), ('broken', None), ('old', None))
+        with self.assertLogs(board.log, 'WARNING'):
+            await board.prepare_first_screen()
+        self.assertEqual(list(board.thumbs), [(jid, 'result', width) for width in (320, 640) for jid in ('new', 'old')], 'one that cannot be read does not stop the others')
+        many = len(self.made)
+        await board.thumb(SimpleNamespace(match_info={'id': 'old'}, query={}))
+        self.assertEqual(len(self.made), many, 'the page gets the one that is there')
+
+    async def test_drawing_and_writing_go_first(self):
+        self.rows(('new', None), ('old', None))
+        for busy in (mock.patch.object(board, 'active', 'x'), mock.patch.object(board.noctq_writing, 'busy', lambda: True), mock.patch.object(board, 'vision_active', True)):
+            with busy:
+                work = asyncio.create_task(board.prepare_first_screen())
+                await asyncio.sleep(.2)
+                self.assertEqual(self.made, [], busy.attribute)
+                work.cancel()
+        with mock.patch.object(board, 'active', 'x'):
+            work = asyncio.create_task(board.prepare_first_screen())
+            await asyncio.sleep(.2)
+        await asyncio.wait_for(work, 10)  # The job is over, so it goes on.
+        self.assertEqual(len(self.made), 4)
 
 
 class Trash(unittest.TestCase):

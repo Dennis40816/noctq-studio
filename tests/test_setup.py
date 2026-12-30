@@ -449,6 +449,16 @@ class Checks(Case):
                 cfg = self.config(ollama_exe=exe, ollama_url=url, vision_model='eye', vision_models=more, board_port=free[0], comfy_url=f'http://127.0.0.1:{free[1]}')
                 self.assertEqual(setup.check_ollama(cfg)['status'], status, 'every one of them is looked at')
 
+    def test_one_opener_answers_every_question(self):
+        """A new one reads the certificate store, and meanwhile the workbench answers nobody."""
+        setup.local_opener.cache_clear()
+        self.addCleanup(setup.local_opener.cache_clear)
+        with mock.patch.object(setup.urllib.request, 'build_opener') as build:
+            build.return_value.open.side_effect = lambda *_, **__: io.BytesIO(b'{"models": []}')
+            cfg = self.config()
+            self.assertEqual([setup.ollama_call(cfg, '/api/tags') for _ in range(3)], [{'models': []}] * 3)
+        self.assertEqual(build.call_count, 1)
+
     def test_the_models_on_the_card_have_the_names_of_the_menu(self):
         # The page flow uses the same settings, see the flow "training".
         cfg = self.config(helper_clip='other_uncensored.safetensors', vision_model='hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',

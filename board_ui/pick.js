@@ -62,7 +62,8 @@ const noctqPick=(()=>{
   end();wide.disconnect();wide.observe(trail);wide.observe(trail.lastElementChild);
  }
  // Where one is stays in sight, also when the phone is turned.
- const end=()=>{trail.scrollLeft=trail.scrollWidth;},wide=new ResizeObserver(end);
+ const faded=()=>trail.classList.toggle('more',trail.scrollLeft>0),end=()=>{trail.scrollLeft=trail.scrollWidth;faded();},wide=new ResizeObserver(end);
+ trail.onscroll=faded;
  // What the number on the button does not say.
  function about(){
   if(only)return only.about(here);

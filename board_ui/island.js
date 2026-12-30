@@ -99,10 +99,11 @@ const isleView=(()=>{
   if(does?.pen>=0)v.shape.words=does.words?.(does.pen); // They stand where the picture will be.
   v.way=wayOf(j,{does,log,looking:data.looking,again:data.jobs.some(x=>x.id===data.redrawing&&x.options?.redraw_of===j.id),slow:w.slow(j),now});
   const time=left==null?'':left<1.5?'快好了':'剩 '+longLeft(left),short=left==null?'':left<1.5?'快好了':'剩 '+shortLeft(left),first=writes?does.says:!why?stage:away(j.stage)?'等待 ComfyUI':'等待顯卡';
-  v.big=done?'畫好了':halt?'已停止':bad?'沒畫成':asks?'停止中':writes?first:time||first;v.say=done||halt||bad||asks?v.big:writes?does.short:short||first;
+  const nothing=done&&!(n&&b?.total>1)&&!!j.result?.checks?.items?.some(i=>i.code==='unchanged'); // It is not the answer, so it is not called one.
+  v.big=nothing?'沒有改到':done?'畫好了':halt?'已停止':bad?'沒畫成':asks?'停止中':writes?first:time||first;v.say=done||halt||bad||asks?v.big:writes?does.short:short||first;
   const again=data.redrawing===j.id,whole=!!n&&b?.total>1,took=n?.took!==undefined?n.took:whole?(Date.parse(b.ended)-Date.parse(data.jobs.find(x=>x.id===b.ids[0])?.created))/1000:j.result?.timing?.total??j.result?.seconds;
-  v.sub=done?[took>0&&(whole?'整組用了 ':'用了 ')+span(took),n?.again&&(n.missed.length?'上一張沒有照做「'+n.missed.join('、')+'」，所以補畫了這張':'上一張是壞的，所以重畫了這張')].filter(Boolean):halt?[n?.back?'句子已放回輸入框':'']:bad?[j.error||'沒有回報原因']:
-   [writes&&!asks&&does.far,time&&!asks?again?'自動重畫'+(o.round>1?'，第 '+o.round+' 次':''):key==='draw'?'繪製中':writes?time:first:again?'自動重畫':'',gone>=1&&(why?'已等 ':'已用 ')+span(gone),left>120&&'約 '+clockAt(now+left*1000)+' 畫好'];
+  v.sub=done?[took>0&&(whole?'整組用了 ':'用了 ')+span(took),n?.again&&(n.missed.length?'上一張沒有照做「'+n.missed.join('、')+'」，所以補畫了這張':o.ladder&&o.broken==='unchanged'?'上一張看不出有改動，所以換做法畫了這張':'上一張是壞的，所以重畫了這張')].filter(Boolean):halt?[n?.back?'句子已放回輸入框':'']:bad?[j.error||'沒有回報原因']:
+   [writes&&!asks&&does.far,o.ladder&&!asks?o.round?'換做法再畫（第 '+o.round+' 次：'+o.ladder.name+'）':'換一個種子再畫':time&&!asks?again?'自動重畫'+(o.round>1?'，第 '+o.round+' 次':''):key==='draw'?'繪製中':writes?time:first:again?'自動重畫':'',gone>=1&&(why?'已等 ':'已用 ')+span(gone),left>120&&'約 '+clockAt(now+left*1000)+' 畫好'];
   v.step=j.stage==='取樣中'&&j.total&&going?j.step+' / '+j.total:writes&&!asks?short:'';if(writes&&!asks)v.whole=first;
   const steps=j.result?.steps,seed=j.result?.seed??o.seed; // While it is drawn the way shows the steps. Here they would make the line longer in the middle of the work.
   v.what={id:j.id,asked:w.says(j),sent:w.sent(j)!==w.asked(j)?w.sent(j):'',soon:going&&!!o.expand,pictures:[...helping(j).map(h=>[h.url,'參考圖']),...(j.style_urls??[]).map(u=>[u,'畫風參考'])].filter(p=>p[0]),
@@ -427,7 +428,7 @@ function createIsland(){
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
   const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,side=v.past&&pointed.matches?48+spacing('s4')+gap:gap,w=Math.min(vw-2*side,two?880:560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
-  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;
+  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what&&!(low&&v.way.length);
   // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
   const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+gap));
   const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,gap);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;

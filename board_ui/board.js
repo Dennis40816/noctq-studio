@@ -75,7 +75,7 @@ function candidateNotice(){
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.labels[0];if(name.textContent!==said){name.textContent=said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear, words that a model wrote are written again, see goes() in paper.js.
+ const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear or other settings, words that a model wrote are written again, see goes() in paper.js.
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(anew?'你改過的張照你的字畫，其他張重寫。':noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
@@ -542,6 +542,7 @@ function setSlot(i,f,label,url,keepView=false,result=null,back=null){
  slots[i]=back??(f||url?{file:f,url:url??URL.createObjectURL(f),label:label??f.name,blob:!url,result:result?.size?result:null}:null);
  draftBox?.arrived();const s=slots[i],n=i+1,box=el('drop'+n),img=el('thumb'+n),pick=el('pick'+n),role=['底圖','參考圖'][i];
  box.classList.toggle('has-file',!!s);img.hidden=!s;
+ if(i===1)el('refGrid').toggleAttribute('data-two',!!s); // For the styles, as data-fit is.
  if(s)img.src=s.result?.thumb_url?s.result.thumb_url+'?w=640':s.url;else img.removeAttribute('src');
  el('name'+n).textContent=s?.label??'';
  el('rm'+n).hidden=!s;if(i===0&&(!s||f))takeOffLook();
@@ -608,7 +609,7 @@ const queue=(()=>{
  function draw(){
   if(!dialog.open)return;
   const found=rows(),waits=found.filter(x=>!x.doing),mine=waits.filter(x=>x.act);
-  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden;
+  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden||!!found.length;
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
   const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
@@ -852,7 +853,7 @@ const wantsDetails=()=>canWrite()&&!reviewed()&&!noctqPaper.settled();
 let writes={new:true,look:true,edit:false,avoid:true}, // avoid: the writer also deals with what an edit is to leave out.
  wroteAs=null;
 const writeKind=()=>usesText()?'new':prompt.value.trim()&&!isLook()?'edit':'look';
-const writesNow=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()];
+const writesSet=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()],writesNow=()=>noctqPaper.renews()||writesSet(); // renews: words in the card that are out of date are written anew, see paper.js. writesSet: what he chose, and that is what is kept.
 const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(),file:slots[0].file,on};};
 const writesDetails=()=>avoidsByWriting()||writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
@@ -1585,7 +1586,7 @@ async function restore(j,images=0){
   else if(wantsDetails())bringWrites(false);
   if(!written&&!look)written=noctqPaper.markOf(j); // Its words come along, with every other version of them.
   if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
-  controls(true);noctqPaper.avoid(false);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
+  controls(true);noctqPaper.brought();noctqPaper.avoid(false);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
 }
@@ -1600,7 +1601,7 @@ async function sendNow(body){
  try{
   const seed=testSeed.value===''?{}:{seed:Number(testSeed.value)},way=body.refine?{}:noctqWays.add({},'edit'),steps=body.refine&&PAGE.turboLora?'turbo':pickedSteps(true); // Measured: a picture that is made larger is as sharp with the few steps.
   const sent={prompt:'',preset:preset.value,...seed,...body,...(body.file?{file:undefined,upload:await bytes(body.file)}:{})};
-  const j=await postCandidate({...withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),steps),...way});
+  const j=await postCandidate(noctqRepair.ask({...withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),steps),...way}));
   if(j.reference_url&&body.file)noctqChain.sent(from.slots[0],j.id);
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
   if(j.status==='waiting')linedUp();else studio?.show(j);
@@ -1719,7 +1720,9 @@ function showClear(image,result){
 }
 function setThumb(image,url,full){
  image.loading='lazy';image.decoding='async';
- if(url&&url!==full)image.addEventListener('error',()=>{image.src=full;},{once:true});
+ image.addEventListener('error',()=>{if(image.getAttribute('src')===full)image.dataset.lost=url||full;}); // Before the next one, which changes the address.
+ image.addEventListener('load',()=>delete image.dataset.lost);
+ if(url&&url!==full)image.addEventListener('error',()=>{if(image.getAttribute('src')===url)image.src=full;});
  image.src=url||full;
 }
 // The small copy of a picture that went into a job beside its base: /style_ref/ID is there as of=style_ref.
@@ -1742,7 +1745,7 @@ async function drawAgain(j,route='/api/redraw'){
  if(sending||restoring||pollingError)return;
  sending=true;setButton();
  try{
-  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id})});
+  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id,mend:!!noctqRepair.ask({}).mend})});
   const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始。');
   accepted(made);if(made.status==='waiting')linedUp();else studio?.show(made);
   draw();
@@ -2783,7 +2786,7 @@ function showRuntime(wallDone=false){
  const loaded=sample?.loaded??[];
  // Somebody can use the card without standing in our line. Just after a picture the reading is still about the picture.
  loud=!data.active&&hardware?.lease?.state!=='busy'&&Date.now()>=settledAt+8000&&(numbers.use.share??0)>=(loud?.3:.6);const outside=stale?null:outsideNow(),strange=loud&&!!lease?.idle&&!outside;
- put('leaseLine',strange||!lease&&!soon?'沒有回報誰在用顯卡':lease?lease.idle&&loaded.length?'':lease.text:'正在讀取顯卡狀態…');put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length&&!strange);
+ put('leaseLine',strange||!lease&&!soon?'沒有回報誰在用顯卡':lease?lease.idle&&(loaded.length||/^等待顯卡/.test(current?.stage??''))?'':lease.text:'正在讀取顯卡狀態…');put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length&&!strange);
  cardButton('gpuRelease',!lease?.canRelease||!!data.active||!!data.analyzing,releasing);
  put('outsideLine',outsideText(outside,!!hardware?.lease?.mine&&hardware.lease.state!=='free'));el('outsideLine').hidden=!outside;
  cardButton('outsideFree',!outside?.model,freeing);
@@ -2861,6 +2864,8 @@ window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}}
 // The reason of one that did not come out was on the screen: on the canvas, in its details, or in the list of them.
 const failureRead=id=>failures.has(id)||studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden&&!studio.onWall();
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
+// The workbench answers again, on whichever of its ways: the pictures that did not arrive are asked for once more.
+function answersAgain(){const was=pollingError;pollingError=false;if(was)for(const i of document.querySelectorAll('img[data-lost]')){const again=i.dataset.lost||i.getAttribute('src');delete i.dataset.lost;if(again)i.src=again;}return was;}
 let trashSent=null; // {mark, rows}: the first rows of the trash as the server sent them, as text. The server leaves them out as long as they are the same.
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
@@ -2884,7 +2889,7 @@ async function poll(hold=0){
    if(r.status!==304)listingTag=r.headers.get('ETag');
    applied=seq;lastBoardRead=Date.now();draftBox.polled(seq);
    asPressed(data.jobs);
-   if(pollingError){pollingError=false;draw();}
+   if(answersAgain())draw();
    else if(busyAfter&&Date.now()>=busyAfter){busyAfter=0;setButton();}
    if(!reading&&data.analyzing&&data.vision?.stage!=='prompt')updateVisionProgress();
    return;
@@ -2892,12 +2897,12 @@ async function poll(hold=0){
   const next=JSON.parse(body);applied=seq;for(const j of next.jobs??[])if(j.id===next.active)j.stage=noctqFilms.waits(j.stage);
   if(next.steps){ // Nothing but the running picture went on.
    const going=Object.entries(next.steps).map(([id,now])=>[data.jobs.find(j=>j.id===id),now]);
-   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
+   lastBoardRead=Date.now();answersAgain();for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
    // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
    const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
    reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
   }
-  listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
+  listingTag=r.headers.get('ETag');listingBody=body;answersAgain();
   if(next.trash){const mark=r.headers.get('X-NoctQ-Trash');trashSent=mark?{mark,rows:JSON.stringify(next.trash)}:null;}else if(trashSent)next.trash=JSON.parse(trashSent.rows);
   // Between two jobs of the line nothing is active for a moment. That is not the end.
   const finished=data.active&&!next.active&&!next.line?.length?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
@@ -3002,7 +3007,7 @@ el('form').onsubmit=async e=>{
   if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}
   const first=each?exact:look&&paper?.texts?.[0];if(first){body.first=first;body.given=each?raw:first;}
   else if(asTyped)body.first=body.prompt;
-  else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
+  else if(used.slots[0]&&text&&(followCheck.checked&&redrawCheck.checked||noctqRepair.ask({}).mend))body=withLength(withHelper(body)); // for a second picture, if a check asks for one
   const name=each&&look?'':each&&!own?wish:typed;if(name&&name!==body.prompt&&name.length<=limits.prompt)body.typed=name;
   if(after)body.after=after;
   if(total>1){body.count=total;if(vary)body.vary=true;}
@@ -3739,9 +3744,10 @@ function replacePrompt(text,message,mark=written,came=guests){
 // The settings that a diagnosis proposes, but for the writing, which needs the new words first. Gives what was changed, and what this workbench or this picture does not have.
 // chat: they come with a prompt of the conversation.
 function takeSettings(set,chat=false){
- const done=[],missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase();
+ const done=new Map(),missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase(),steps=pickedSteps(),bold=noctqWays.bold();
  const TAKE={
   steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(v==='turbo'&&noctqWays.bold())noctqWays.usually();if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
+  way:v=>{noctqWays.take(v==='usual'?{}:{sampler:'er_sde',schedule:'simple'});},
   quality:v=>{const key=Object.keys(presets).find(k=>k===v||plain(presets[k].label)===plain(v));if(!key)return false;wantedPreset=key;renderChoices();},
   style:v=>{const own=ownLooks.find(x=>plain(x.name)===plain(v)),ours=looks.find(x=>plain(x.name)===plain(v)),key=own||plain(GAME_LOOK.name)===plain(v)?'m:'+(own??GAME_LOOK).name:ours?'s:'+ours.id:'';if(!key&&!/^(?:不套用|不指定|無|没有|沒有|不用|none)$/.test(plain(v)))return false;noctqPlan.tap('style');art=key?{key,values:{}}:{...NO_ART};artPicked=true;},
   strength:v=>{if(!artNow()?.lora)return false;const now=artUse();noctqPlan.tap('style');art={...now,strength:Number(v)};artPicked=true;},
@@ -3752,9 +3758,13 @@ function takeSettings(set,chat=false){
   avoid:v=>{const words=partsOfList(v),named=words.join('\n');bringGuests(words,false,chat?[]:partsOfList(ownList()).filter(w=>!onList(named,w)&&!(news&&onList(negativePrompt,w))));if(!news)writes.avoid=true;},
   write:()=>{},
  };
- const ORDER=['style','strength'],at=key=>ORDER.indexOf(key); // The strength is of the style that comes with it.
- for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))(TAKE[key]?.(value)===false||!TAKE[key]?missed:done).push(settingName(key,value));
- return {done,missed};
+ // The fast steps put the way back to the usual one, so a way that comes with them is taken after them. The strength is of the style that comes with it.
+ const ORDER=['way','style','strength'],at=key=>ORDER.indexOf(key);
+ for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))if(TAKE[key]?.(value)===false||!TAKE[key])missed.push(settingName(key,value));else done.set(key,settingName(key,value));
+ // The way and the steps change each other, so both are told as they stand now.
+ if(done.has('steps')||pickedSteps()!==steps)done.set('steps',settingName('steps',pickedSteps()));
+ if(bold&&!noctqWays.bold()&&!done.has('way'))done.set('way',settingName('way','usual'));
+ return {done:[...done.values()],missed};
 }
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
 // name, id, of, family: which picture. Without an id a new picture is drawn. set: the settings that go along, as [key, value] of settingsOf(). All others stay.
@@ -4850,12 +4860,12 @@ function createStudio(){
  let lastSeen={}; // the picture that was on the screen last, and whose it is
  photo.onload=()=>{
   lastSeen={id:resultView?job.id:null,of:photo.dataset.of,src:photo.currentSrc||photo.src,alpha:!!(resultView&&job.result.alpha)};
-  photo.hidden=false;message('');shaped(photo.naturalWidth/photo.naturalHeight);zoom.refresh();el('canvasSurface').style.backgroundImage='';
+  delete photo.dataset.lost;photo.hidden=false;message('');shaped(photo.naturalWidth/photo.naturalHeight);zoom.refresh();el('canvasSurface').style.backgroundImage='';
   el('canvasSize').textContent=trueSize().join(' × ');renderDeeds();holdView(photo.getAttribute('src'));if(resultView)keepBeside(beside);
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
   if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
  };
- photo.onerror=()=>{if(reduced())photo.src=photo.dataset.of;else if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')}; // Without the smaller one it is the picture itself.
+ photo.onerror=()=>{if(reduced())photo.src=photo.dataset.of;else if(photo.hasAttribute('src')){photo.dataset.lost='';message(pollingError?'連不上工作台，接上後會自己顯示。':'圖片無法載入，請確認檔案是否存在。')}}; // Without the smaller one it is the picture itself.
  // Refinement, cutout and extension also work on a local file before it has a job.
  function renderDeeds(){
   if(job||el('deedMake').hidden)return;

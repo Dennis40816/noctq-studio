@@ -2,7 +2,7 @@
 /* The words that a model writes for the sentence of the person. They stand in a card below the sentence, letter by letter while they are written, and nobody has to wait for them:
    the rest of the page goes on, and a press on the button that draws takes them along.
    A sentence has a sheet on the workbench, and every text that was written for it is a version there, see app/noctq_writing.py. Nothing is ever written over.
-   Which one is chosen hangs on the mark of the box (written in board.js), so it goes wherever the sentence goes: {sheet, at: the version, or 0 for the sentence alone, nth: which picture of a set, hand: {nth: words that are being changed}, run: the writing on its way, going: what that one is for and whether he looks at it, mine: his own sentences that nothing was written for}.
+   Which one is chosen hangs on the mark of the box (written in board.js), so it goes wherever the sentence goes: {sheet, at: the version, or 0 for the sentence alone, made: what its writer was told beside the sentence, see toldNow(), nth: which picture of a set, hand: {nth: words that are being changed}, run: the writing on its way, going: what that one is for and whether he looks at it, mine: his own sentences that nothing was written for}.
    Read before board.js, whose names it uses only when it is called. */
 const noctqPaper=(()=>{
  // BEGIN PURE
@@ -95,14 +95,24 @@ const noctqPaper=(()=>{
  const about=()=>({sentence:asks(),typed:prompt.value.trim(),helper:helper.value,...(artNow()?.name?{style:artNow().name}:{}),...(avoids()?{avoid:avoids()}:{}),...(usesText()&&noctqPlaces.count()?{places:noctqPlaces.whole(noctqPlaces.now())}:{}),...(baseNow()?{base:baseNow()}:{})});
  const wants=v=>(v.look?'':v.sentence.trim())===asks()&&(usesText()||(v.avoid??'')===avoids()||!avoids()&&!v.avoid);
 
- const onlyAvoid=v=>(v.look?'':v.sentence.trim())===asks(); // Then only what must not appear is another one.
+ const onlyAvoid=v=>(v.look?'':v.sentence.trim())===asks(); // Then only what must not appear is another one, or a setting.
+
+ // ---------- the settings ----------
+ // What the writer is told beside the sentence, as it is now. What an edit is to leave out is kept with every text, see toldOf().
+ // base: the base picture of an edit. With another one the words stay, as they always did, so what hangs on it (wears: whether it is in the style already, area: whether a part of it is marked) is compared for the same picture only. A part that he marks counts on any. is: what counts with any.
+ // Nothing while the lists of the workbench are not here, or the second picture, for then nobody can tell.
+ const toldNow=()=>optionsState!=='done'||artAllowed()&&artUse().key&&!artEntry()||!usesText()&&slots[1]&&!slots[1].file?undefined:{base:usesText()?'':String(baseNow()??slots[0]?.label??''),wears:!usesText()&&wearsArt(),area:!usesText()&&!!regionFile,
+  is:JSON.stringify([artNow()?.text??'',lengthNow(),keepWords.checked,backdropNow(),...(usesText()?[aspectNow(),[...new Set(each(negativeNow()??''))].filter(w=>!each(negativePrompt).includes(w)).sort()]:[slots[1]?[slots[1].label,slots[1].file.size]:0])])};
+ // Whether they are others than the ones that were noted when a version was written or chosen. A version that he turns to is noted anew, so it goes out as it is.
+ const stale=was=>{const now=was&&toldNow();return !!now&&(was.is!==now.is||(was.base===now.base?was.wears!==now.wears||was.area!==now.area:now.area&&!was.area));};
+ const brought=()=>{if(mark()?.at)set({made:toldNow()},true);}; // A finished picture brought its words back together with its settings.
 
  // ---------- the mark ----------
  const mark=()=>written?.sheet?written:null,rows=()=>{const m=mark();return m?sheetOf(m.sheet).rows:[];},rowOf=id=>rows().find(v=>v.id===id)??null;
  const run=()=>{const m=mark(),r=m&&runs.get(m.sheet);return r&&!r.end?r:null;};
  // still: nobody changed the draft, so words that are being sent at this moment are not an older draft because of it.
  function set(change,still=false){written={...written,...change};for(const k in written)if(written[k]===undefined)delete written[k];if(still)noctqShared.touched();else touchDrawing();}
- const goingOf=r=>({asks:r.asks,avoid:r.avoid,typed:r.typed,watch:r.watch,many:r.many,kind:r.kind,...(r.how?.hint?{how:{hint:r.how.hint}}:r.how?.more?{how:{more:true}}:{})}),OVER={run:undefined,going:undefined};
+ const goingOf=r=>({asks:r.asks,avoid:r.avoid,made:r.made,typed:r.typed,watch:r.watch,many:r.many,kind:r.kind,...(r.how?.hint?{how:{hint:r.how.hint}}:r.how?.more?{how:{more:true}}:{})}),OVER={run:undefined,going:undefined};
  function watches(r,on){r.watch=on;if(mark()?.run===r.id)set({going:goingOf(r)},true);}
  const need=()=>{if(!written?.sheet)written={...written,sheet:newId()};return written.sheet;};
  function after(){count();save();setButton();} // Everything that shows how it is drawn.
@@ -113,16 +123,21 @@ const noctqPaper=(()=>{
  const own=v=>{const m=mark(),hand=m?.at===v.id?m.hand:null,all=byHand(v,rowOf);return texts(v).map((t,n)=>all[n]||!!hand?.[n]?.trim()&&t!==v.texts[n]);};
 
  // ---------- what is drawn ----------
- // The texts that go out as they stand, or null when none does. In a change of a picture other exclusions send the words of a model back to it, and those that he changed by hand stay as they are.
+ // The texts that go out as they stand, or null when none does. Other settings, and in a change of a picture other exclusions, send the words of a model back to it, and those that he changed by hand stay as they are.
  function goes(v){
-  if(wants(v)||!rewords()||!onlyAvoid(v))return wants(v)?texts(v):null;
-  const mine=own(v),out=texts(v).map((t,n)=>t&&(mine[n]||toldOf(v,n)===avoids())?t:null);const many=countNow()||1;return (many>1&&varyWords.checked?out.slice(0,many).some(Boolean):out[nth()])?out:null;
+  const old=stale(mark().made);if(wants(v)&&!old)return texts(v);
+  if(!wants(v)&&!(rewords()&&onlyAvoid(v)))return null;
+  const mine=own(v),out=texts(v).map((t,n)=>t&&(mine[n]||!old&&toldOf(v,n)===avoids())?t:null);const many=countNow()||1;return (many>1&&varyWords.checked?out.slice(0,many).some(Boolean):out[nth()])?out:null;
  }
+ // Whether the words that he is waiting for are for other settings than these.
+ const outdated=r=>!!r&&r.watch&&r.asks===asks()&&(r.avoid!==avoids()||stale(r.made));
+ // The settings are others and nothing of the words that he has or waits for goes out: they are written anew, also where an edit is not written by itself. So is what only must not appear.
+ const renews=()=>{const m=mark(),v=m?.at?rowOf(m.at):null;if(v&&goes(v))return false;return outdated(run())||!!v&&onlyAvoid(v);};
  // {plain}: the sentence as it is. {v, texts, kept}: this version, kept: although its writer was told of other exclusions. {run, v}: the words that are on their way. null: as if there were no card.
  function picked(){
   const m=mark();if(!m)return null;const r=run(),v=m.at?rowOf(m.at):null,all=v&&goes(v),mine=all?v:null;
-  if(r&&r.watch&&r.asks===asks()&&r.avoid===avoids())return {run:r,v:mine,texts:all};
-  return m.at===0?{plain:true}:mine?{v:mine,texts:all,kept:!wants(mine)}:null;
+  if(r&&r.watch&&r.asks===asks()&&r.avoid===avoids()&&!stale(r.made))return {run:r,v:mine,texts:all};
+  return m.at===0?{plain:true}:mine?{v:mine,texts:all,kept:!wants(mine)||texts(mine).some((t,n)=>!!t&&!all[n])}:null; // kept: only a part of the version goes out as it is.
  }
  const settled=()=>{const p=picked();return !!p&&!p.run;},version=()=>{const p=picked();return p&&!p.run&&!p.plain?p:null;},brings=()=>{const p=picked();return !!p&&!p.plain;};
  // Who hears of what must not appear only now, after these words: '' where there is nothing to say, 'none' or 'others' of the set. An edit is drawn by a model that does not read it, and so is a new picture with few steps or with pictures of a style.
@@ -160,7 +175,7 @@ const noctqPaper=(()=>{
   try{
    if(aheadHere())use();else keepHand();
    const m=mark(),v=m?.at?rowOf(m.at):null,had=v&&wants(v)&&(how.hint||how.more)?v.texts:null,sheet=need(),many=usesText()&&varied()&&!how.hint&&!how.more?countNow():1;
-   r={id:newId(),sheet,asks:asks(),avoid:avoids(),typed:prompt.value.trim(),how,state:{state:'wait'},texts:[],sure:[],watch:true,at:Date.now(),last:Date.now(),old:v?.id??null,many:had?had.filter(Boolean).length:many,kind:studio.kind(),guests,begun:new Promise(f=>{told=f;})};
+   r={id:newId(),sheet,asks:asks(),avoid:avoids(),made:toldNow(),typed:prompt.value.trim(),how,state:{state:'wait'},texts:[],sure:[],watch:true,at:Date.now(),last:Date.now(),old:v?.id??null,many:had?had.filter(Boolean).length:many,kind:studio.kind(),guests,begun:new Promise(f=>{told=f;})};
    runs.set(sheet,r);set({run:r.id,going:goingOf(r),nth:undefined});if(size==='line')size='some';dropAhead();after();el('paperText').scrollTop=0;
    const body=await draftBody(effectiveEdit(),false),full=withHelper({...body,typed:r.typed,expand:true,...(many>1?{count:many,vary:true}:{}),id:r.id,sheet,...(v?{from:v.id}:{}),...(baseNow()?{base:baseNow()}:{}),...(had?{texts:had}:{}),...how});
    const answer=await fetch('/api/writing',{method:'POST',headers:HEAD,signal:AbortSignal.timeout(60000),body:JSON.stringify(how.hint?full:withLength(full))});
@@ -203,7 +218,7 @@ const noctqPaper=(()=>{
  function arrive(){
   const m=mark(),r=m?.run&&runs.get(m.sheet);if(!r?.end||r.id!==m.run)return;runs.delete(m.sheet);
   const v=r.end.done,quick=Date.now()-(r.first??0)<2000;if(v){if(r.watch&&quick)requestAnimationFrame(()=>{by('paperText').scrollTop=0;}); // It came all at once, so nobody has read it yet.
-   if(r.watch){keepHand(true);set({...OVER,at:v.id,nth:Math.min(!quick&&live.run===r?live.n:m.nth??0,v.texts.length-1)||undefined,hand:undefined},true);held=v.id;}else{fresh=v.id;set(OVER,true);}return;}
+   if(r.watch){keepHand(true);set({...OVER,at:v.id,made:r.made,nth:Math.min(!quick&&live.run===r?live.n:m.nth??0,v.texts.length-1)||undefined,hand:undefined},true);held=v.id;}else{fresh=v.id;set(OVER,true);}return;}
   set(OVER,true);if(r.end.done===null){toast('已停止，還沒有寫好的句子。'+(rows().length?'之前寫的都還在。':''));return;}
   failed={sheet:r.sheet,asks:r.asks,says:r.end.lost?'工作台重新啟動，這次沒寫完':'沒寫成：'+(r.end.failed||'請再試一次。').replace(/^補寫失敗：/,'')};if(r.how?.hint&&!by('paperHint').value)by('paperHint').value=r.how.hint;
  }
@@ -221,7 +236,7 @@ const noctqPaper=(()=>{
  }
  let aheadAt=0;const soonAhead=()=>{aheadAt||=setTimeout(()=>{aheadAt=0;draw();},120);};
  // They are used, so they are a version like any other.
- function use(){const list=negativeNow(),all=ahead.texts?.some(Boolean)?ahead.texts:[ahead.text],v=add({how:'auto',texts:all,whole:!keepWords.checked,...(list!==null&&list!==negativePrompt?{avoid:list.trim()}:{})});set({at:v.id,hand:undefined});return v;}
+ function use(){const list=negativeNow(),all=ahead.texts?.some(Boolean)?ahead.texts:[ahead.text],v=add({how:'auto',texts:all,whole:!keepWords.checked,...(list!==null&&list!==negativePrompt?{avoid:list.trim()}:{})});set({at:v.id,made:toldNow(),hand:undefined});return v;}
  function keepHand(still=false){
   const m=mark(),v=m?.at?rowOf(m.at):null;if(!m?.hand)return;
   if(!v||!changed()){set({hand:undefined},still);return;}
@@ -255,6 +270,7 @@ const noctqPaper=(()=>{
     const other=!next.look&&prompt.value.trim()!==(next.typed??next.sentence).trim();if(other)keepMine();const m=written;if(next.places)noctqPlaces.put(next.places);if(other)putWords(next.typed??next.sentence,m);
    }
   }
+  if(next)set({made:toldNow()}); // He chose it, so it goes out as it is, whatever it was written for.
   after();by('paperText').scrollTop=0;
  }
  function turn(step){const all=items(),at=where(all),to=step<0?Math.ceil(at)-1:Math.floor(at)+1;go(all[to]);draw();}
@@ -268,7 +284,7 @@ const noctqPaper=(()=>{
  let picksAt=null; // The letter that was pressed, so that the cursor stands there.
  function leave(){if(!editing)return;const top=by('paperHand').scrollTop;editing=false;keepHand();after();by('paperText').scrollTop=top;} // Every change that he ends is a version.
  // ---------- none, once or from now on ----------
- const alone=()=>{if(mark()?.at&&usesText()){keepHand();set({at:0});}},anew=()=>{if(mark()?.at===0)set({at:undefined});}; // anew: the sentence alone is not what he wants any more.
+ const alone=()=>{const r=run(),old=outdated(r);if(old||mark()?.at&&(usesText()||renews())){if(old){r.dropped={at:mark().at};watches(r,false);}keepHand();set({at:0});}},anew=()=>{if(mark()?.at!==0)return;const r=run(),was=r?.dropped;if(was){delete r.dropped;watches(r,true);}set({at:was?.at||undefined});}; // anew: the sentence alone is not what he wants any more. dropped: words on their way that he said no to, so they count again with what he had chosen then.
  function none(){
   const box=by('writeDetails'),was=written;keepHand();if(box.checked){box.checked=false;box.onchange();}if(mark()?.at)set({at:0});after();
   toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();if(was?.at&&mark())set({at:was.at});after();},'照常補寫');
@@ -342,7 +358,7 @@ const noctqPaper=(()=>{
  function view(){
   const m=mark(),r=run(),p=picked(),n=nth();if(failed&&(failed.sheet!==m?.sheet||failed.asks!==asks()))failed=null;
   if(r&&r.watch&&(p?.run||!p)){const n=along(r),text=r.texts[n]??'',at=r.now??0,done=r.texts[at]?.length??0,ran=r.began?Math.floor((Date.now()-r.began)/1000):0,old=!text&&r.old?rowOf(r.old)?.texts[n]??rowOf(r.old)?.texts[0]:'';
-   const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,n,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':'']};}
+   const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,n,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':r.asks===asks()?'給改之前的設定':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':'']};}
   if(aheadHere()){const t=ahead.texts?.[n]??(n?'':ahead.text);return {kind:'ahead',text:t,says:'先寫好了'+(size==='line'?'':' · '+letters(t.length))};}
   if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.live?'先寫著…':'先寫著 · '+(farOf(ahead.state.state,0)||stateOf({...ahead.state,model:names(ahead.state.helper)},0))};
   if(m?.at===0)return {kind:'plain',text:asks(),says:'照你寫的畫'};
@@ -350,10 +366,10 @@ const noctqPaper=(()=>{
   const instead=!usesText()?'改':'畫',again=writesDetails()?'送出時會再寫一次':'送出時照原句'+instead;
   if(!v)return failed?{kind:'failed',text:'',says:failed.says,note:again}:m?.at?{kind:'coming',text:'',says:'讀取中…'}:null;
   const t=texts(v)[n]??'',mine=changed(),long=t.length+artLength()>limits.prompt,from=v.from?rowOf(v.from):null;
-  const drawn=varied()?countNow():Infinity,kept=!!p?.kept,out=n<drawn,stays=kept&&out&&!!p.texts[n]&&toldOf(v,n)!==avoids(),redo=kept&&out&&!p.texts[n]&&!!t,left=p&&t&&out&&!redo&&late(v,n)?unheard():'',stay=redo?p.texts.slice(0,drawn).flatMap((t,n)=>t?[n]:[]):[]; // out: this one goes out. There may be more texts than pictures now.
-  const other=(onlyAvoid(v)?'不要出現':'句子')+'改了，會',broke=p&&!failed&&!long&&!m.hand?.[n]?brokeOff(v):'';
-  const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):redo?'不要出現改了，這張會重寫':stays&&!long?'你改過的字照送':broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'||!usesText()&&own(v)[n]?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
-  return {kind:p&&!redo?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,kept,left,late:!!left||stays||redo,note:failed?p?left?'送出時照這一版'+instead+'，裡面沒有新的「不要出現」':'送出時照這一版'+instead:again:redo?'你改過的'+numbers(stay)+' 張照送':left?'新的「不要出現」'+(LOW.matches?'':'沒寫進去，')+(left==='none'?LOW.matches?'用不到':'這次用不到':'只有其他張會避開'):stays?'字是照之前的「不要出現」寫的':broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),...p&&t?madeParts(v,HELPERS[v.helper]):[]],failed:!!failed||!!broke};
+  const drawn=varied()?countNow():Infinity,kept=!!p?.kept,out=n<drawn,old=stale(m.made),which=old?'設定':'不要出現',behind=old&&wants(v),stays=kept&&out&&rewords()&&!!p.texts[n]&&toldOf(v,n)!==avoids(),redo=kept&&out&&!p.texts[n]&&!!t,left=p&&t&&out&&!redo&&late(v,n)?unheard():'',stay=redo?p.texts.slice(0,drawn).flatMap((t,n)=>t?[n]:[]):[]; // out: this one goes out. There may be more texts than pictures now.
+  const other=(onlyAvoid(v)?which:'句子')+'改了，會',broke=p&&!failed&&!long&&!m.hand?.[n]?brokeOff(v):'';
+  const says=failed?failed.says:!p?other+(writesDetails()?'重寫':'照原句'+instead):redo?which+'改了，這張會重寫':stays&&!long?'你改過的字照送':broke||(long?letters(t.length)+'，最多 '+limits.prompt.toLocaleString('en-US'):!t?'第 '+(n+1)+' 張還沒寫':mine||v.how==='hand'||!usesText()&&own(v)[n]?'你改過 · '+letters(t.length):v.how==='half'?'停在這裡 · '+letters(t.length):'寫好了 · '+letters(t.length));
+  return {kind:p&&!redo?'done':'old',v,text:t,old:from?.texts[n]??from?.texts[0],says,long,kept,behind,left,late:!!left||stays||redo,note:failed?p?left?'送出時照這一版'+instead+'，裡面沒有新的「不要出現」':'送出時照這一版'+instead:again:redo?'你改過的'+numbers(stay)+' 張照送':left?'新的「不要出現」'+(LOW.matches?'':'沒寫進去，')+(left==='none'?LOW.matches?'用不到':'這次用不到':'只有其他張會避開'):stays?'字是照之前的「不要出現」寫的':broke?v.texts.every(Boolean)?'舊的還在':'輪到時會再寫':[baseSaid(v),styleSaid(v),...p&&t?madeParts(v,HELPERS[v.helper]):[]],failed:!!failed||!!broke};
  }
  function draw(){
   if(!studio||drawing)return;drawing=true;
@@ -398,11 +414,14 @@ const noctqPaper=(()=>{
   if(foot.hidden&&(!LOW.matches||editing)){if(LOW.matches)pair.hidden=true;return;}
   const all=items(),at=where(all),n=all.length,going=!!run();
   const now=Number.isInteger(at)&&at<n?at+1:0;
-  const anew=x.kept||['old','failed'].includes(x.kind);by('paperTurn').hidden=n<2&&x.kind!=='old'&&x.kind!=='plain';label(by('paperNow'),(now||'–')+' / '+n);by('paperPrev').disabled=Math.ceil(at)-1<0;by('paperNext').disabled=Math.floor(at)+1>=n;by('paperNow').setAttribute('aria-expanded',String(list));by('paperNow').setAttribute('aria-label','版本 '+(now||'未選')+'，共 '+n+' 版。看全部');
+  const anew=afresh(x);
+  by('paperTurn').hidden=n<2&&x.kind!=='old'&&x.kind!=='plain';label(by('paperNow'),(now||'–')+' / '+n);by('paperPrev').disabled=Math.ceil(at)-1<0;by('paperNext').disabled=Math.floor(at)+1>=n;by('paperNow').setAttribute('aria-expanded',String(list));by('paperNow').setAttribute('aria-label','版本 '+(now||'未選')+'，共 '+n+' 版。看全部');
   const ready=fresh&&all.findIndex(i=>i.v?.id===fresh);by('paperFresh').hidden=!(ready>=0)||!fresh;if(fresh&&ready>=0)label(by('paperFresh'),(ready+1)+' 寫好了 ›');
   by('paperHint').hidden=going&&!live||list||!by('paperFresh').hidden&&!by('paperHint').value||x.kind==='plain'||anew;by('paperAgain').hidden=going&&!live||list;by('paperAgain').disabled=going||!can()||busy; // While it is written they keep their room, so nothing moves when it is done. See paper.css.
   const words=!by('paperHint').hidden&&x.kind!=='coming'&&by('paperHint').value.trim();icon(by('paperAgain'),words?'照這樣重寫':anew||x.failed?'再寫一次':'換一種寫法','M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4v5.400h-5.400');
  }
+ // Whether another writing starts from the sentence again, and no wish goes with it. behind: only settings are others, see view(), so he can still have these words changed.
+ const afresh=x=>!!x&&(x.kind==='failed'||!x.behind&&(!!x.kept||x.kind==='old'));
  const picture=v=>{const j=data.jobs.find(j=>j.options?.version===v.id&&j.result?.thumb_url&&!j.folder&&!j.archived_at);return j?.result.thumb_url??'';};
  function drawList(){
   const box=by('paperList');box.hidden=!list;if(!list)return;
@@ -422,7 +441,7 @@ const noctqPaper=(()=>{
  function resume(){
   if(written?.from&&!quietly)bring(); // An older release put the words into the box. They become the first version, and his own sentence stands there again.
   const m=mark();if(!m)return;void fetchSheet(m.sheet);
-  if(m.run&&!runs.has(m.sheet)){const g=m.going??{},r={id:m.run,sheet:m.sheet,asks:g.asks??asks(),avoid:g.avoid??avoids(),typed:g.typed??prompt.value.trim(),how:g.how??{},many:g.many??1,kind:g.kind??studio.kind(),state:{state:'wait'},texts:[],sure:[],watch:g.watch??true,at:Date.now(),last:Date.now(),old:m.at||null};runs.set(m.sheet,r);void follow(r);}
+  if(m.run&&!runs.has(m.sheet)){const g=m.going??{},r={id:m.run,sheet:m.sheet,asks:g.asks??asks(),avoid:g.avoid??avoids(),made:g.made,typed:g.typed??prompt.value.trim(),how:g.how??{},many:g.many??1,kind:g.kind??studio.kind(),state:{state:'wait'},texts:[],sure:[],watch:g.watch??true,at:Date.now(),last:Date.now(),old:m.at||null};runs.set(m.sheet,r);void follow(r);}
   if(runs.get(m.sheet)?.end)arrive();
   if(m.zero&&sheetOf(m.sheet).here){const {zero,...rest}=written;written={...rest,...(rows().length?{at:0}:{})};}
   if(m.of&&rowOf(m.at)){
@@ -436,7 +455,7 @@ const noctqPaper=(()=>{
  function bring(){
   if(!written?.from||!written.text||!reviewed()||composing())return;const {text,from,look,own,sheet}=written,now=prompt.value.trim(),hand=now!==text.trim(),as={whole:!own,...(look?{look:true}:{})};
   if(sheet&&!sheetOf(sheet).here)return void fetchSheet(sheet); // The words of a picture that came back may be a version there already.
-  written=sheet?{sheet}:null;prompt.value=from;const v=rows().find(v=>v.texts.length===1&&v.texts[0]===now)??(hand?add({...as,how:'hand',texts:[now],from:add({...as,how:'first',texts:[text]}).id}):add({...as,how:'first',texts:[now]}));set({at:v.id});after();
+  written=sheet?{sheet}:null;prompt.value=from;const v=rows().find(v=>v.texts.length===1&&v.texts[0]===now)??(hand?add({...as,how:'hand',texts:[now],from:add({...as,how:'first',texts:[text]}).id}):add({...as,how:'first',texts:[now]}));set({at:v.id,made:toldNow()});after();
  }
  const composing=()=>document.activeElement===prompt&&finger.matches;
  // A sheet that no sentence has any more goes after a minute. Until then a press brings the sentence back with all of its versions. The workbench keeps it as long as a picture or an open sentence names it.
@@ -504,12 +523,12 @@ const noctqPaper=(()=>{
   const sent=()=>{open=true;if(size==='line')size='some';by('paperSent').dataset.key='';draw();by('sentBody').scrollTop=0;if(!finger.matches)by('sentOpen').focus({preventScroll:true});};
   return {id:'paperMenu',label:'補寫的做法',groups:[
    [about&&[about,'M12 11v5M12 8h.01M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18',null]],
-   [['複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!!x.text],['接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),can()&&!!x.text&&!x.kept&&x.kind!=='plain'&&x.kind!=='old'],['實際送出的字','M4 12h13M12 6l6 6-6 6',sent,!['old','failed','coming'].includes(x.kind)]],
+   [['複製','M9 9h11v11H9zM15 9V4H4v11h5',()=>void copy(x.text,'已複製補寫的字。'),!!x.text],['接著寫長一點','M4 6h16M4 11h16M4 16h8M18 13v7M14.500 16.500h7',()=>void write({more:true}),can()&&!!x.text&&x.kind!=='plain'&&(x.behind||!x.kept&&x.kind!=='old')],['實際送出的字','M4 12h13M12 6l6 6-6 6',sent,!['old','failed','coming'].includes(x.kind)]],
    [['不補寫','M6 6l12 12M18 6L6 18',none]],
   ]};
  }
  // Where the words on the page are none that a wish could go on from, the wish stays in its field until they are there.
- const again=()=>{const x=view(),first=!!x?.kept||['old','failed'].includes(x?.kind),hint=!first&&x?.kind!=='coming'&&by('paperHint').value.trim();if(by('paperAgain').disabled)return;if(hint)by('paperHint').value='';if(finger.matches)by('paperHint').blur();void write(first?{}:hint?{hint}:{other:true});};
+ const again=()=>{const x=view(),first=afresh(x),hint=!first&&x?.kind!=='coming'&&by('paperHint').value.trim();if(by('paperAgain').disabled)return;if(hint)by('paperHint').value='';if(finger.matches)by('paperHint').blur();void write(first?{}:hint?{hint}:{other:true});};
  // The way back of a phone makes the card smaller before it leaves the place, so the text over the whole screen is a step of its own.
  let swallow=0;
  const plainState=()=>{const {paper,...state}=history.state??{};return state;};
@@ -545,5 +564,5 @@ const noctqPaper=(()=>{
   noctqShared.parts.push({rows:()=>[],news:(out,about)=>{if(out.words===undefined&&!about.moved)return;for(const id of about.moved?[...sheets.keys()]:out.words)if(sheets.has(id))sheets.get(id).asked=false;draw();},answered(){}});
   setInterval(()=>{const r=run();if(r&&r.watch&&!document.hidden)draw();if(job&&!job.end&&!document.hidden)tellJob();sweep();if(!data.writing&&r&&r.off)rested?.();},700);void pay();
  }
- return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,write,none,alone,anew,avoid,ahead:aheadLines,watch,heard,letters,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his,unheard});
+ return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,brought,renews,write,none,alone,anew,avoid,ahead:aheadLines,watch,heard,letters,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his,unheard});
 })();

@@ -107,6 +107,54 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.codes(redraw(edited(source), colour=(9, 1, -8)), source), ['colour'])
         self.assertEqual(self.codes(redraw(edited(source), move=5), source), ['moved'])
 
+    def test_a_picture_that_was_only_rendered_again_is_unchanged(self):
+        source = scene(6)
+        noise = np.random.default_rng(1).normal(0, 4, (SIZE[1], SIZE[0], 3))
+        same = {'identical': source, 'rendered': redraw(source),
+                'noise': Image.fromarray(np.clip(np.asarray(source, np.float32) + noise, 0, 255).astype(np.uint8)),
+                'sharpened': source.filter(ImageFilter.UnsharpMask(1.5, 60)), 'softened': redraw(source, blur=1.),
+                'tone': quality.shift_colour(source, (9, 1, -8)), 'brighter': source.point(lambda v: v * 1.05),
+                'half a pixel': source.transform(SIZE, Image.Transform.AFFINE, (1, 0, -.5, 0, 1, 0), Image.Resampling.BICUBIC),
+                'one pixel': redraw(source, move=1), 'two pixels': redraw(source, move=2)}
+        for name, image in same.items():
+            with self.subTest(name):
+                self.assertIn('unchanged', self.codes(image, source))
+
+    def test_a_small_real_change_is_a_change(self):
+        # Two eyes whose colour changes, then one of a few small added things. All of them are smaller than the blocks can see.
+        source = scene(6)
+        ImageDraw.Draw(source).rectangle((300, 150, 460, 230), fill=(205, 170, 150))
+
+        def eyes(colour, size):
+            image = source.copy()
+            for x in (340, 400):
+                ImageDraw.Draw(image).ellipse((x, 180, x + size, 180 + size), fill=colour)
+            return image
+
+        brown, blue = (90, 55, 35), (50, 100, 185)
+        for size in (6, 8, 10, 14):
+            with self.subTest('eye colour', size=size):
+                before = eyes(brown, size)
+                self.assertNotIn('unchanged', self.codes(redraw(eyes(blue, size)), before))
+                self.assertIn('unchanged', self.codes(redraw(before), before))
+        for colour in ((200, 30, 30), (20, 20, 20)):
+            for size in (8, 12, 20):
+                with self.subTest('added', colour=colour, size=size):
+                    self.assertNotIn('unchanged', self.codes(redraw(edited(source, (330, 170, 330 + size, 170 + size))), source))
+
+    def test_a_change_of_the_light_over_the_whole_picture_is_a_change(self):
+        source = scene(6)
+        for name, image in (('brighter', source.point(lambda v: v + 40)), ('warmer', quality.shift_colour(source, (35, 0, -35))),
+                            ('darker', source.point(lambda v: v * .7))):
+            with self.subTest(name):
+                self.assertNotIn('unchanged', self.codes(redraw(image), source))
+
+    def test_a_small_change_inside_a_selection_is_a_change(self):
+        source, area = scene(8), Image.new('L', SIZE, 0)
+        ImageDraw.Draw(area).rectangle((400, 200, 700, 450), fill=255)
+        self.assertNotIn('unchanged', self.codes(redraw(edited(source, (500, 300, 512, 312))), source, area))
+        self.assertIn('unchanged', self.codes(redraw(source), source, area))
+
     def test_an_overexposed_edit_is_reported(self):
         source = scene(5)
         burnt = source.point(lambda v: (v - 118) * 2.2 + 150)
