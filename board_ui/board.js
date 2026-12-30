@@ -3739,7 +3739,7 @@ function replacePrompt(text,message,mark=written,came=guests){
 // The settings that a diagnosis proposes, but for the writing, which needs the new words first. Gives what was changed, and what this workbench or this picture does not have.
 // chat: they come with a prompt of the conversation.
 function takeSettings(set,chat=false){
- const done=[],missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase();
+ const done=new Map(),missed=[],news=usesText(),plain=t=>setWords(t).replace(/[「」『』\s]/g,'').toLowerCase(),steps=pickedSteps(),bold=noctqWays.bold();
  const TAKE={
   steps:v=>{if(v==='turbo'&&!PAGE.turboLora)return false;if(v==='turbo'&&noctqWays.bold())noctqWays.usually();if(news){allSteps=v!=='turbo';fineSteps=v==='fine';}else editSteps=v;},
   way:v=>{noctqWays.take(v==='usual'?{}:{sampler:'er_sde',schedule:'simple'});},
@@ -3753,9 +3753,13 @@ function takeSettings(set,chat=false){
   avoid:v=>{const words=partsOfList(v),named=words.join('\n');bringGuests(words,false,chat?[]:partsOfList(ownList()).filter(w=>!onList(named,w)&&!(news&&onList(negativePrompt,w))));if(!news)writes.avoid=true;},
   write:()=>{},
  };
- const ORDER=['style','strength'],at=key=>ORDER.indexOf(key); // The strength is of the style that comes with it.
- for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))(TAKE[key]?.(value)===false||!TAKE[key]?missed:done).push(settingName(key,value));
- return {done,missed};
+ // The fast steps put the way back to the usual one, so a way that comes with them is taken after them. The strength is of the style that comes with it.
+ const ORDER=['way','style','strength'],at=key=>ORDER.indexOf(key);
+ for(const [key,value] of [...set].sort((a,b)=>at(a[0])-at(b[0])))if(TAKE[key]?.(value)===false||!TAKE[key])missed.push(settingName(key,value));else done.set(key,settingName(key,value));
+ // The way and the steps change each other, so both are told as they stand now.
+ if(done.has('steps')||pickedSteps()!==steps)done.set('steps',settingName('steps',pickedSteps()));
+ if(bold&&!noctqWays.bold()&&!done.has('way'))done.set('way',settingName('way','usual'));
+ return {done:[...done.values()],missed};
 }
 // The new words of a diagnosis go into the box with the picture that they are for, see diagnose.js. One press takes all of it back.
 // name, id, of, family: which picture. Without an id a new picture is drawn. set: the settings that go along, as [key, value] of settingsOf(). All others stay.

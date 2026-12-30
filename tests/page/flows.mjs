@@ -1101,9 +1101,20 @@ const flows = {
     for (const [from, named, word] of [['第 1 張', '敢改', '把檯燈打開'], ['無', '難動作', '一個人跳起來']]) {
       await ask('底圖：' + from + '\n設定：步數 完整、畫法 ' + named + '\n' + word); assert.deepEqual(await p.run(chips), ['步數 完整', '畫法 ' + named]);
       await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value===${JSON.stringify(word)}`); await p.until(`noctqWays.odd()===${JSON.stringify(named)}`, named + ' is chosen');
-      assert.equal(await p.run(`draftBody(prompt.value).then(b=>[b.sampler,b.schedule].join())`), 'er_sde,simple', 'and it is what is sent');
+      assert.deepEqual(await p.run(`(({sampler,schedule})=>[sampler,schedule])(noctqWays.add({}))`), ['er_sde', 'simple'], 'and it is what is sent');
       await p.click('#undoArchive'); await p.until(`noctqWays.odd()===''`, 'one press takes the way back too');
     }
+    // The bold way and the fast steps cannot both be had. In either order, and with the way alone, the card and the message tell the steps that are drawn.
+    const fast = `[pickedSteps(),noctqWays.odd()]`, both = ['步數 完整', '畫法 敢改'];
+    for (const [lines, shownChips, told] of [['畫法 敢改', ['畫法 敢改（不用加速步數）'], '畫法 敢改、步數 完整'], ['步數 加速、畫法 敢改', both, '步數 完整、畫法 敢改'], ['畫法 敢改、步數 加速', [...both].reverse(), '步數 完整、畫法 敢改']]) {
+      await p.run(`editSteps='turbo';noctqWays.put();controls(true)`); await ask('底圖：第 1 張\n設定：' + lines + '\n把檯燈打開'); assert.deepEqual(await p.run(chips), shownChips, lines);
+      await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈打開'`); assert.deepEqual(await p.run(fast), ['all', '敢改'], lines);
+      assert.ok((await p.run(text('#toastText'))).includes('設定改了：' + told + '。'), lines + ': ' + await p.run(text('#toastText')));
+      await p.click('#undoArchive'); await p.until(`noctqWays.odd()===''&&pickedSteps()==='turbo'`, 'one press gives both back');
+    }
+    // Whoever is given the fast steps while the bold way is chosen is told that the way is the usual one again.
+    await p.run(`noctqWays.take({sampler:'er_sde'},'edit');controls(true)`); await ask('底圖：第 1 張\n設定：步數 加速\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈打開'`);
+    assert.deepEqual(await p.run(fast), ['turbo', '']); assert.match(await p.run(text('#toastText')), /設定改了：步數 加速、畫法 標準。/); await p.click('#undoArchive'); await p.until(`noctqWays.odd()==='敢改'`); await p.run(`noctqWays.put();controls(true)`);
     for (const [w, h] of [[360, 640], [320, 568], [844, 390]]) { await p.phone(w, h); await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、補寫 關\n不要出現：杯子、文字、招牌、電線桿、路邊停著的腳踏車\n把檯燈打開'); await calm(`the card at ${w}x${h}`); await look(`card-${w}`); }
   },
   async choosing() {
