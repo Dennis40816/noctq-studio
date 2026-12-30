@@ -5,9 +5,10 @@ const noctqWays=(()=>{
  const by=id=>document.getElementById(id);
  // PURE
  // value: 'sampler/schedule'. '' is the usual way, which is another one for the fast steps than for all of them.
+ const BOLD='er_sde/simple'; // The usual way of the fast steps. Chosen by its name it asks for all steps, or it would change nothing.
  const WAYS={
-  new:[['','標準','平常用這個，比較快。'],['er_sde/simple','難動作','跳躍、樂器這類難畫的比較不會畫歪，時間約多一半。']],
-  edit:[['','標準','平常用這個。'],['er_sde/simple','敢改','每一步補一點新雜訊，變化較多，完整步數時約慢四成。']],
+  new:[['','標準','平常用這個，比較快。'],[BOLD,'難動作','跳躍、樂器這類難畫的比較不會畫歪，時間約多一半。不用加速步數。']],
+  edit:[['','標準','平常用這個。'],[BOLD,'敢改','每一步補一點新雜訊，變化較多。不用加速步數，因為加速時和標準一樣。']],
  };
  const OFTEN={samplers:['euler','er_sde','dpmpp_2m','res_multistep','uni_pc','euler_ancestral'],schedules:['simple','beta','sgm_uniform','karras']};
  // What the usual ones do, for whoever does not know the name.
@@ -17,7 +18,7 @@ const noctqWays=(()=>{
  const parted=value=>{const [sampler,schedule]=String(value).split('/');return {sampler,schedule};};
  const known=value=>value===''||typeof value==='string'&&/^\w{1,60}\/\w{1,60}$/.test(value);
  const clean=kept=>({new:known(kept?.new)?kept.new:'',edit:known(kept?.edit)?kept.edit:''});
- const fromJob=o=>o?.sampler||o?.schedule?(o.sampler||usual(!!o.turbo).sampler)+'/'+(o.schedule||'simple'):'';
+ const fromJob=o=>{const way=o?.sampler||o?.schedule?(o.sampler||usual(!!o.turbo).sampler)+'/'+(o.schedule||'simple'):'';return o?.turbo&&way===BOLD?'':way;}; // At the fast steps it was drawn in the usual way.
  const usual=turbo=>({sampler:turbo?'er_sde':'euler',schedule:'simple'});
  const named=(kind,value)=>WAYS[kind].find(w=>w[0]===value)?.[1]??'';
  // The ones that are used often come first, and what is chosen is always among them, also when the engine does not answer.
@@ -32,7 +33,7 @@ const noctqWays=(()=>{
  function set(next){touchDrawing();chosen={...chosen,[kind()]:next};controls(true);save();planAhead();}
  function pick(next){
   if(next!=='own'){open[kind()]=false;set(next);return;}
-  open[kind()]=true;ask();if(value())draw();else{const {sampler,schedule}=usual(turboNow());set(sampler+'/'+schedule);}
+  open[kind()]=true;ask();if(value()||turboNow())draw();else{const {sampler,schedule}=usual(false);set(sampler+'/'+schedule);} // At the fast steps the lists show the usual way and choose nothing.
  }
  function fill(id,often,every,now){
   const [top,rest]=listed(often,every,now),group=(label,names)=>{const g=document.createElement('optgroup');g.label=label;g.append(...names.map(n=>new Option(n,n)));return g;};
@@ -45,10 +46,12 @@ const noctqWays=(()=>{
   const {sampler,schedule}=now?parted(now):usual(turboNow()),says=mine?does(sampler,schedule):WAYS[kind()].find(w=>w[0]===now)?.[2]??'';by('waySays').textContent=says;by('waySays').hidden=!says;by('wayOwn').hidden=!mine;
   if(mine){ask();fill('waySampler',OFTEN.samplers,all.samplers,sampler);fill('waySchedule',OFTEN.schedules,all.schedules,schedule);}
  }
- document.addEventListener('DOMContentLoaded',()=>{for(const id of ['waySampler','waySchedule'])by(id).onchange=()=>set(by('waySampler').value+'/'+by('waySchedule').value);by('exampleMenu').addEventListener('toggle',()=>{if(by('exampleMenu').open&&own())ask();});},{once:true});
+ document.addEventListener('DOMContentLoaded',()=>{for(const id of ['waySampler','waySchedule'])by(id).onchange=()=>{const way=by('waySampler').value+'/'+by('waySchedule').value;set(way===BOLD&&turboNow()?'':way);};by('exampleMenu').addEventListener('toggle',()=>{if(by('exampleMenu').open&&own())ask();});},{once:true});
  return {draw,
   add:(body,which=kind())=>chosen[which]?{...body,...parted(chosen[which])}:body,
   odd:()=>value()?named(kind(),value())||value().replace('/',' · '):'',
+  bold:(which=kind())=>chosen[which]===BOLD, // 敢改 or 難動作, also when it was taken from the lists
+  usually(which=kind()){chosen={...chosen,[which]:''};},
   now:()=>({...chosen}),put(kept){chosen=clean(kept);open={new:false,edit:false};},
   take(options,which=kind()){open={...open,[which]:false};chosen={...chosen,[which]:fromJob(options)};},
   reset(){open[kind()]=false;set('');}};
