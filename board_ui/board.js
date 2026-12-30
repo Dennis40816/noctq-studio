@@ -2996,7 +2996,7 @@ el('form').onsubmit=async e=>{
   if(look)delete body.look;else if(paper?.look)body.look=true;
   if(details)body=withLength(withHelper({...body,expand:true}));
   if(wants)body.wants=wants;
-  if(given&&!(paper.look&&!look)){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;if(paper.meant)body.meant=paper.meant;}
+  if(given&&!(paper.look&&!look)){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;}
   if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}
   const first=each?exact:look&&paper?.texts?.[0];if(first){body.first=first;body.given=each?raw:first;}
   else if(asTyped)body.first=body.prompt;

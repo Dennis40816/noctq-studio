@@ -9,8 +9,8 @@ const source = fs.readFileSync(path.join(__dirname, '../board_ui/paper.js'), 'ut
 const pure = source.slice(source.indexOf('// BEGIN PURE'), source.indexOf('// END PURE'));
 const words = [...fs.readFileSync(path.join(__dirname, '../board_ui/board.js'), 'utf8').replaceAll('\r\n', '\n').matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).find(text => text.includes('const penName=')); // The words for what goes on, which the whole page shares.
 const page = new Function(words + '\nreturn {penName, writerDoes, doingOf};')();
-const paper = new Function(words + pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his, meant, byHand, toldOf, news};')();
-const plan = new Function(fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1] + 'return {request, wishes, measure};')();
+const paper = new Function(words + pure + '\nreturn {howOf, changes, differs, letters, stateOf, roundOf, madeOf, brokeOff, textsFor, his, byHand, toldOf, news};')();
+const plan = new Function(fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1] + 'return {request, wishes};')();
 
 test('the card and everything that shows a picture have the same words for the same state', () => {
   const {penName, writerDoes, doingOf} = page, plain = d => [d.says, d.short, d.of, d.pen, d.why];
@@ -94,41 +94,6 @@ test('what must not appear was told to the writer of a text or not', () => {
   const v = {avoid: '杯子、文字', older: {1: '杯子'}, texts: ['a', 'b']};
   assert.deepEqual([paper.toldOf(v, 0), paper.toldOf(v, 1), paper.toldOf({texts: ['a']}, 0)], ['杯子、文字', '杯子', '']);
   assert.deepEqual([paper.news('杯子、文字', '杯子'), paper.news('文字，杯子', '杯子、文字'), paper.news('杯子', '杯子、文字'), paper.news('', '杯子'), paper.news('blurry, Text, 傘', '', 'blurry, text'), paper.news('blurry, Text', '', 'blurry, text')], [true, false, false, false, true, false]);
-});
-test('the finished picture is compared with what he means, and not with a fact that he changed by hand', () => {
-  const SENTENCE = '小店招牌寫著「晨光」', CARD = '一家小店。招牌寫著「晨光」。門口有盆栽。', MINE = CARD.replace('晨光', '晨曦'), rows = [], add = v => (rows.push(v = {sentence: SENTENCE, ...v}), v);
-  const means = (v, n = 0) => paper.meant(v, n, id => rows.find(x => x.id === id), plan);
-  assert.equal(means(add({id: 'a', how: 'first', texts: [CARD, CARD]})), SENTENCE, 'the words of the writer are not his');
-  assert.equal(means(add({id: 'b', how: 'hand', from: 'a', texts: [MINE, CARD]})), MINE, 'something of the writer went, so all of it counts');
-  assert.equal(means(rows[1], 1), SENTENCE, 'the other picture of the set');
-  assert.equal(means(add({id: 'c', how: 'hand', from: 'a', texts: [CARD + '旁邊有一隻貓。', CARD]})), SENTENCE + '。旁邊有一隻貓。', 'what he put to it, and his sentence');
-  assert.equal(means(add({id: 'd', how: 'more', from: 'b', texts: [MINE + '天空很藍。', CARD]})), MINE, 'written on from his');
-  assert.equal(means(add({id: 'e', how: 'auto', from: 'b', texts: [MINE, '另一份。']})), MINE, 'the others were written again');
-  assert.equal(means(rows[4], 1), SENTENCE);
-  assert.equal(means(add({id: 'f', how: 'other', from: 'b', texts: ['全新的一份。', CARD]})), SENTENCE, 'written anew from the sentence');
-  assert.equal(means(add({id: 'g', how: 'hint', from: 'a', texts: ['招牌寫著「晨曦」的小店。', CARD]})), '招牌寫著「晨曦」的小店。', 'he asked for another one');
-  assert.equal(means({id: 'h', how: 'hand', from: 'gone', sentence: SENTENCE, texts: [MINE]}), MINE);
-  assert.equal(means({id: 'i', how: 'first', sentence: '原句和畫風', typed: '原句', texts: [CARD]}), '原句');
-});
-test('words that got to their place later are compared with what he changed by hand, not with the old sentence', () => {
-  const SENTENCE = '小店招牌寫著「晨光」', CARD = '一家小店。招牌寫著「晨光」。門口有盆栽。', MINE = CARD.replace('晨光', '晨曦'), rows = [], add = v => (rows.push(v = {sentence: SENTENCE, ...v}), v);
-  const means = (v, n) => paper.meant(v, n, id => rows.find(x => x.id === id), plan);
-  add({id: 'a', how: 'first', texts: [CARD]});
-  const hand = add({id: 'b', how: 'hand', from: 'a', texts: [MINE, '後來的第二份。', '後來的第三份。']}); // Its own places were filled by the pictures, see filled() in noctq_writing.py.
-  assert.deepEqual([means(hand, 1), means(hand, 2)], [MINE, MINE]);
-  assert.equal(means({...hand, texts: [MINE, null, null]}, 2), MINE, 'one that has none yet');
-  assert.equal(means(add({id: 'c', how: 'auto', from: 'b', texts: [MINE, null, '另一版的第三份。']}), 2), MINE, 'a version of their own');
-  assert.equal(means(add({id: 'd', how: 'hand', from: 'b', texts: [MINE, '後來的第二份。', '後來的第三份。改一句。']}), 2), MINE + '改一句。', 'and a change of one of them');
-});
-test('what he asked for and the writer left out is still compared after a change by hand', () => {
-  const measure = (sentence, card, now) => paper.meant({how: 'hand', from: 'a', sentence, texts: [now]}, 0, () => ({id: 'a', how: 'first', sentence, texts: [card]}), plan);
-  const SENTENCE = '小孩在湖邊放紅色風箏，旁邊有一隻黃狗', CARD = '一個小孩在湖邊放風箏。陽光從左邊照來。遠處有杉樹。', NOW = CARD.replace('左邊', '右邊');
-  assert.equal(measure(SENTENCE, CARD, NOW), NOW + '小孩在湖邊放紅色風箏，旁邊有一隻黃狗。');
-  // What he took out or replaced on the card is not asked for again, also in other words of the sentence.
-  assert.equal(measure('小店招牌寫著「晨光」', '一家小店。木招牌上寫著晨光兩個字。', '一家小店。木招牌上寫著晨曦兩個字。'), '一家小店。木招牌上寫著晨曦兩個字。');
-  assert.equal(measure('橘貓在窗邊，桌上有書', '一隻橙色的貓坐在窗邊。', '一隻黑色的貓坐在窗邊。'), '一隻黑色的貓坐在窗邊。桌上有書。');
-  assert.equal(measure('一個人拿紅傘', '一個人拿著紅色的傘站著。天很暗。', '天很暗。'), '天很暗。', 'he took the whole of it out');
-  assert.equal(measure('湖邊的船，一隻黃狗', '湖邊停著一艘船。天很暗。', '湖邊停著一艘船和木槳。天很暗。'), '湖邊停著一艘船和木槳。天很暗。湖邊的船，一隻黃狗。', 'he only put to it');
 });
 test('a set gets as many texts as pictures', () => {
   assert.deepEqual(paper.textsFor(['a', 'b'], 4, true, 0), ['a', 'b', null, null]);

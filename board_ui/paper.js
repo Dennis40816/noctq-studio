@@ -61,16 +61,6 @@ const noctqPaper=(()=>{
  // What must not appear, as whoever wrote this text was told, see filled() in noctq_writing.py. news: what came to that since. usual: what stands there every time.
  const toldOf=(v,n)=>v.older?.[n]??v.avoid??'',each=text=>text.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase()).filter(Boolean);
  const news=(now,told,usual='')=>{const had=new Set([...each(told),...each(usual)]);return each(now).some(w=>!had.has(w));};
- // What the person means by the words of picture n, for the check of the finished picture: his sentence with what he changed by hand in these words. When something of the writer went, all of the words, see measure() in plan.js.
- function meant(v,n,find,plan){
-  const from=v.from?find(v.from):null,text=v.texts[n],was=from?.texts[n],before=()=>from?meant(from,n,find,plan):v.typed??v.sentence;
-  // There was nothing to change in this place, so its words are none of his: they got here later, written from what he means by the one that he changed, see his() and filled() in noctq_writing.py.
-  if(v.how==='hand'&&from&&!was){const i=v.texts.findIndex((t,i)=>t&&from.texts[i]&&t!==from.texts[i]);return i<0?before():meant(v,i,find,plan);}
-  if(from&&text===was)return before();
-  if(v.how==='hand')return !from?text:plan.measure(before(),was,text);
-  if(v.how==='hint')return text; // He asked for something else, and nobody can tell which words of it that is.
-  return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&was&&text?.startsWith(was)?before():v.typed??v.sentence;
- }
  // END PURE
 
  const by=id=>document.getElementById(id),newId=()=>crypto.randomUUID().replaceAll('-',''),HEAD={'Content-Type':'application/json','X-NoctQ-Board':'1'},SILENT=16000,GONE=60000;
@@ -162,25 +152,16 @@ const noctqPaper=(()=>{
  // The workbench has to know a writing before the job that waits for it comes.
  const begun=id=>[...runs.values()].find(r=>r.id===id)?.begun;
  // What the pictures that get their words now are written from, see his(). ns: which ones they are. A writing that goes on from a version has what counts there, and the hint.
- function ownOf(p,ns,plan=noctqPlan){
-  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,plan,ns):'';if(!how?.hint)return own;
-  return writeKind()==='look'?[own,how.hint].filter(Boolean).join('，'):plan.request(own||prompt.value.trim(),'',how.hint);
- }
- // For the check of the finished picture, where he means other words than those that he typed: {words of a picture: what he means by them, '': the same for one that gets its words later}. sent: the words that go out. own: see ownOf(), with measure() of plan.js in the place of request().
- function meantOf(p,sent,own){
-  if(p.run)return own&&own!==prompt.value.trim()?{'':own}:undefined;
-  const v=p.v;if(!v||v.look)return;
-  const said=v.typed??v.sentence,later=sent.includes(null)&&!!own&&own!==said,all=later?{'':own}:{};
-  p.texts.forEach((t,n)=>{if(!t||!sent.includes(t))return;const is=v.texts[n]?meant(v,n,rowOf,noctqPlan):said;if(later||is!==said)all[t.trim()]=is;});
-  return Object.keys(all).length?all:undefined;
+ function ownOf(p,ns){
+  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,noctqPlan,ns):'';if(!how?.hint)return own;
+  return writeKind()==='look'?[own,how.hint].filter(Boolean).join('，'):noctqPlan.request(own||prompt.value.trim(),'',how.hint);
  }
  // What a job is sent with. Words that were changed by hand are a version from here on.
  function take(total){
   keepHand();const p=picked(),m=mark();if(!p)return usesText()||writesDetails()?{sheet:need()}:m?{sheet:m.sheet}:null;
   if(p.plain)return {plain:true,sheet:m.sheet};
   const texts=p.texts?textsFor(p.texts,total,varied(),nth()):[],out=p.texts?{texts,version:p.v.id,look:!!p.v.look}:{};
-  const later=texts.flatMap((t,n)=>t?[]:[n]),theirs=ownOf(p,later),check=meantOf(p,texts,ownOf(p,later,{request:noctqPlan.measure,wishes:noctqPlan.wishes}));
-  return {...out,sheet:m.sheet,own:theirs,...(check?{meant:check}:{}),...(p.run?{writing:p.run.id,look:false}:{})};
+  return {...out,sheet:m.sheet,own:ownOf(p,texts.flatMap((t,n)=>t?[]:[n])),...(p.run?{writing:p.run.id,look:false}:{})};
  }
  // A picture that is taken back brings its sheet. Which one of a set it was is known as soon as its versions are here.
  const markOf=j=>j?.options?.sheet&&j.options.version?{sheet:j.options.sheet,at:j.options.version,...(j.options.expanded||j.options.expand?{of:j.options.style_only&&j.options.style_details||j.prompt}:{})}:j?.options?.sheet&&!j.options.expanded&&!j.options.expand?{sheet:j.options.sheet,zero:true}:null; // zero: it was drawn from the sentence alone, which is a choice only when there are versions.
@@ -303,7 +284,7 @@ const noctqPaper=(()=>{
  let picksAt=null; // The letter that was pressed, so that the cursor stands there.
  function leave(){if(!editing)return;const top=by('paperHand').scrollTop;editing=false;keepHand();after();by('paperText').scrollTop=top;} // Every change that he ends is a version.
  // ---------- none, once or from now on ----------
- const alone=()=>{const r=run(),old=outdated(r);if(old||mark()?.at&&(usesText()||renews())){if(old)watches(r,false);keepHand();set({at:0});}},anew=()=>{if(mark()?.at===0)set({at:undefined});}; // anew: the sentence alone is not what he wants any more.
+ const alone=()=>{const r=run(),old=outdated(r);if(old||mark()?.at&&(usesText()||renews())){if(old){r.dropped={at:mark().at};watches(r,false);}keepHand();set({at:0});}},anew=()=>{if(mark()?.at!==0)return;const r=run(),was=r?.dropped;if(was){delete r.dropped;watches(r,true);}set({at:was?.at||undefined});}; // anew: the sentence alone is not what he wants any more. dropped: words on their way that he said no to, so they count again with what he had chosen then.
  function none(){
   const box=by('writeDetails'),was=written;keepHand();if(box.checked){box.checked=false;box.onchange();}if(mark()?.at)set({at:0});after();
   toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();if(was?.at&&mark())set({at:was.at});after();},'照常補寫');
@@ -583,5 +564,5 @@ const noctqPaper=(()=>{
   noctqShared.parts.push({rows:()=>[],news:(out,about)=>{if(out.words===undefined&&!about.moved)return;for(const id of about.moved?[...sheets.keys()]:out.words)if(sheets.has(id))sheets.get(id).asked=false;draw();},answered(){}});
   setInterval(()=>{const r=run();if(r&&r.watch&&!document.hidden)draw();if(job&&!job.end&&!document.hidden)tellJob();sweep();if(!data.writing&&r&&r.off)rested?.();},700);void pay();
  }
- return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,brought,renews,write,none,alone,anew,avoid,ahead:aheadLines,watch,heard,letters,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his,meant,unheard});
+ return Object.freeze({draw,wire,picked,settled,version,brings,longest,take,markOf,brought,renews,write,none,alone,anew,avoid,ahead:aheadLines,watch,heard,letters,going,show,halt,begun,smaller,stepped,sent:gone,changes,differs,howOf,stateOf,textsFor,his,unheard});
 })();

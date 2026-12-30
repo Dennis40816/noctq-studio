@@ -78,15 +78,6 @@ const noctqPlan=(()=>{
   const {put,gone}=changes(was,now);if(!from||gone)return now;if(!put.length)return from;
   const chinese=/[\u3400-\u9fff]/.test(from+put[0]);return from.replace(/[\s。．.，,；;]+$/,'')+(chinese?'。':'. ')+joined(put,now,chinese?'，':', ')+(chinese?'。':'.');
  }
- // For the check of the finished picture. As request(), but where something of the writer went and all of the words count, his clauses that these words never said are still asked for.
- // Not one that the change may have touched: it has a sign that he took out, or two that stand in a clause from which he took one. Better too few than a thing that he changed, for that would be drawn back in.
- function measure(from,was,now){
-  const whole=request(from,was,now),{gone,put}=changes(was,now);if(!from||!gone)return whole;
-  const signs=text=>[...text].filter(c=>/[\p{L}\p{N}]/u.test(c)),pairs=text=>signs(text).slice(1).map((c,i)=>signs(text)[i]+c),here=clausesOf(now),there=new Set(signs(put.join('')));
-  const lost=new Set,touched=new Set;for(const x of clausesOf(was).filter(x=>!here.includes(x))){const out=signs(x).filter(c=>!there.has(c));for(const c of out)lost.add(c);if(out.length)for(const p of pairs(x))touched.add(p);}
-  const unsaid=clausesOf(from).filter(x=>!was.includes(x)&&!now.includes(x)&&!signs(x).some(c=>lost.has(c))&&!pairs(x).some(p=>touched.has(p)));
-  return unsaid.length?request(now,'',joined(unsaid,from,'，')):whole;
- }
  // The same for the words of a look. There is no sentence, so only his own clauses go along. before: those from before the last writing. They count as long as they stand there.
  function wishes(before,was,now){
   const {put}=changes(was,now),here=clausesOf(now);return joined([...clausesOf(before??'').filter(x=>here.includes(x)&&!put.includes(x)),...put],now,'，');
@@ -114,5 +105,5 @@ const noctqPlan=(()=>{
  const word=what=>now(what)===undefined?'':heard().said[what].word;
  function tap(what){if(heard().said[what]&&!over[what]){over[what]=true;keepOver();}}
  const words=text=>text===prompt.value.trim()?without(text,heard().pieces.map(p=>({...p,from:p.from-lead(),to:p.to-lead()}))):text,lead=()=>prompt.value.length-prompt.value.trimStart().length;
- return Object.freeze({now,word,tap,words,read,without,letters,changes,request,measure,wishes});
+ return Object.freeze({now,word,tap,words,read,without,letters,changes,request,wishes});
 })();

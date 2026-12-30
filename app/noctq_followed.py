@@ -175,19 +175,11 @@ def level(points):
     return 'warn' if 'no' in said else 'unsure' if 'unsure' in said else 'ok'
 
 
-def meant(text, opts):
-    """What the person means by the words that a picture is drawn from, when that is no longer what they typed: they changed them by hand on the card. None otherwise.
-
-    The page says it with the job, {words: what is meant}, and '' for a picture that gets its words later. See meantOf() in board_ui/paper.js."""
-    known = opts.get('meant') or {}
-    return known.get(text.strip()) or known.get('')
-
-
 def wanted(prompt, opts):
     """What the user asked to see, in the user's own words. Empty when a picture cannot miss it."""
     if any(opts.get(k) for k in ('refine', 'extend_only', 'cutout_only')):
         return ''
-    words = '' if opts.get('style_only') else (meant(prompt, opts) or opts.get('typed') or prompt).strip()
+    words = '' if opts.get('style_only') else (opts.get('typed') or prompt).strip()
     name = (opts.get('style') or {}).get('name')
     if name in styles.NAMES and not opts.get('kept'):  # Only these names are sure to say how the picture looks. A style that stays is no change to look for.
         words += ('\n' if words else '') + f'整張圖的畫風是{name}。'

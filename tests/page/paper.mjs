@@ -410,7 +410,7 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // The conversation brings back the picture that a change was made from, with words for it.
       await p.run(`takeNext('加一頂帽子',{name:'底圖',id:data.jobs.find(j=>j.options.previous===${JSON.stringify(first)}).id,of:'reference'})`); await until(`prompt.value==='加一頂帽子'&&!!slots[0]?.file`); await p.run('prompt.blur()'); await engine({answer: FOG}); await p.click('#writeFirst'); await written(FOG); assert.deepEqual(await bases(), [first]);
     },
-    // A setting that changed after the words were written has them written anew. What he changed by hand, or turned back to, goes out as it is, and the picture is checked against it.
+    // A setting that changed after the words were written has them written anew. What he changed by hand, or turned back to, goes out as it is. The picture is checked against his sentence, as before.
     async stale() {
       const AGAIN = '設定改了，會重寫', anew = `${says}===${JSON.stringify(AGAIN)}`, run = code => p.run(`(()=>{${code}})()`), chats = async () => (await engine({})).chats, now = text('#paperNow');
       const taken = () => p.run(`noctqPaper.take(1)?.texts??null`), shape = as => run(`aspect.value='${as}';aspect.onchange()`), length = as => run(`lengths.new='${as}';lengthChanged()`), style = key => run(`setArt({key:'${key}',values:{}})`);
@@ -440,13 +440,13 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // After a reload it knows all this as before.
       await style('s:ink'); await until(anew); await p.click('#paperAgain'); await written(FOG); await sleep(900); await p.go(home); await until(`art.key==='s:ink'&&/^寫好了/.test(${says})`, 'the same after a reload'); await sleep(1500); assert.match(await p.run(says), /^寫好了/, 'also when everything has arrived');
       await style(''); await until(anew); await sleep(900); await p.go(home); await until(`${anew}&&art.key===''`, 'and old stays old');
-      // What he changed by hand stays his, whatever changes after it. The picture is checked against what he wrote there, not against the sentence.
+      // What he changed by hand stays his, whatever changes after it. The job carries no other words for the check of the picture than the sentence that he typed.
       const SIGN = '一家小店的門口，深色的木招牌寫著「晨光」。窗邊放著兩盆薄荷，陽光從左邊照進來，石板地上有淡淡的影子。', MINE = SIGN.replace('晨光', '晨曦');
       await p.click('#promptClear'); await engine({answer: SIGN}); await p.type('#prompt', '一家小店，招牌寫著「晨光」'); await p.run('prompt.blur()'); await p.click('#writeFirst'); await written(SIGN); await some();
       await p.run('paperEdit.click()'); await p.run(`paperHand.value=paperHand.value.replace('晨光','晨曦');paperHand.dispatchEvent(new Event('input'))`); await p.run('paperEdit.click()'); await until(`/^你改過/.test(${says})`);
       await shape('1:1'); await style('s:ink'); await sleep(300); assert.match(await p.run(says), /^你改過/); assert.deepEqual(await taken(), [MINE]);
-      const asked = await chats(); await p.click('#submit'); await until(finished(2)); const job = await p.run('({prompt:data.jobs[0].prompt,meant:data.jobs[0].options.meant,typed:data.jobs[0].options.typed})');
-      assert.deepEqual([job, await chats()], [{prompt: MINE, meant: {[MINE]: MINE}, typed: '一家小店，招牌寫著「晨光」'}, asked], 'drawn as he changed it, and checked against that');
+      const asked = await chats(); await p.click('#submit'); await until(finished(2)); const job = await p.run('({prompt:data.jobs[0].prompt,meant:data.jobs[0].options.meant??null,typed:data.jobs[0].options.typed})');
+      assert.deepEqual([job, await chats()], [{prompt: MINE, meant: null, typed: '一家小店，招牌寫著「晨光」'}, asked], 'drawn as he changed it, and checked against his sentence');
       // Its settings bring the words back, and they are current. Another setting makes them old.
       await p.run('restore(data.jobs[1])'); await until(`!restoring&&prompt.value==='湖邊的一艘小木船'&&noctqPaper.version()?.texts[0]===${JSON.stringify(NIGHT)}`, 'the first picture'); await some(); assert.match(await p.run(says), /^寫好了/); await shape('3:4'); await until(anew);
       // Of a set, only the ones that he changed stay as they are.
@@ -455,6 +455,7 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       await shape('16:9'); await until(`/^你改過/.test(${says})`); await p.click('#paperSet button:nth-child(1)'); await until(`${says}==='設定改了，這張會重寫'`, 'the others'); await every('paper-stale-set');
       await engine({answer: '另外寫的第<number>種：<scene>再說一次：<scene>'}); await p.click('#submit'); await until(finished(5), 'a set', 90000); const drawn = await p.run('data.jobs.slice(0,3).reverse().map(j=>j.prompt)');
       assert.equal(drawn[1], seen[1], 'his'); assert.ok([0, 2].every(n => drawn[n].startsWith('另外寫的')), 'the others are new: ' + drawn);
+      assert.deepEqual(await p.run('data.jobs.slice(0,3).map(j=>[j.options.meant??null,j.options.typed])'), Array(3).fill([null, '湖邊的三艘船']), 'one sentence is the measure of all of them');
       // A change of a picture is not written by itself. Words that he had written for it are not sent old either, until he says that nothing is to be written.
       await p.run(`quantity.value='1';quantity.oninput()`); await p.click('#canvasEdit'); await p.type('#prompt', '把船改成紅色'); await engine({answer: NIGHT}); await p.click('#writeFirst'); await written(NIGHT); await p.run('prompt.blur()'); await some(); assert.equal(await p.run('writes.edit'), false);
       await run(`lengths.edit='rich';lengthChanged()`); await until(anew); assert.equal(await p.run('writeDetails.checked'), true); await run('writeDetails.click()'); await until(`/^照你寫的畫/.test(${says})`, 'he wants none'); assert.equal(await p.run('writesDetails()'), false);
@@ -473,8 +474,12 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
       // What is to stay out is taken back: the words that were told of it are not for this any more, and he has writing off.
       await p.click('#canvasEdit'); await p.type('#prompt', sentence); await run('noctqPaper.avoid(true)'); await until(shown('#negativeText'), 'the field'); await p.type('#negativeText', '釣魚的人'); await run('negativeText.blur();noctqPaper.avoid(false)'); await engine({answer: NIGHT, pace: 0}); await p.click('#writeFirst'); await written(NIGHT); await p.run('prompt.blur()'); await run('negativeReset.click()'); await until(`${says_}==='不要出現改了，會重寫'`, 'it says so'); await engine({answer: FOG}); await drawn(3, FOG, 'written without it');
       await edit(); await run(`lengths.edit='rich';lengthChanged()`); await old(); await run('writeDetails.click()'); await until(`/^照你寫的畫/.test(${says_})`, 'none'); assert.equal(await p.run('writesDetails()'), false); await engine({pace: 0}); await sleep(1500); assert.match(await p.run(says_), /^照你寫的畫/, 'also when the words are there'); await drawn(4, '', 'as he wrote it'); await run(`lengths.edit='usual';lengthChanged()`);
+      // With something to stay out, he says no to the writing and then yes again: the words on the way count as before, and nothing is written twice.
+      await p.click('#canvasEdit'); await p.type('#prompt', sentence); await run('noctqPaper.avoid(true)'); await until(shown('#negativeText'), 'the field'); await p.type('#negativeText', '釣魚的人'); await run('negativeText.blur();noctqPaper.avoid(false)'); const had = (await engine({answer: NIGHT, pace: .08})).chats; await p.click('#writeFirst'); await live(); await p.run('prompt.blur()');
+      await run('writeDetails.click()'); await until(`/^照你寫的畫/.test(${says_})`, 'no'); await run('writeDetails.click()'); assert.equal(await p.run('!!noctqPaper.picked()?.run'), true, 'yes again'); await engine({pace: 0}); await drawn(5, NIGHT, 'the words that were on the way'); assert.equal((await engine({})).chats, had + 1);
+      await run('negativeReset.click()');
       // A new picture for which he has writing off, with the shape.
-      await p.click('#newPicture'); await p.run('writeDetails.click()'); assert.equal(await p.run('writes.new'), false); await p.type('#prompt', '一座燈塔'); await engine({answer: NIGHT, pace: .08}); await p.click('#writeFirst'); await live(); await p.run('prompt.blur()'); await run(`aspect.value='1:1';aspect.onchange()`); await old(); await engine({answer: FOG, pace: 0}); await p.click('#submit'); await until(finished(5)); assert.deepEqual(await p.run('[data.jobs[0].prompt,!!data.jobs[0].options.expanded]'), [FOG, true]);
+      await p.click('#newPicture'); await p.run('writeDetails.click()'); assert.equal(await p.run('writes.new'), false); await p.type('#prompt', '一座燈塔'); await engine({answer: NIGHT, pace: .08}); await p.click('#writeFirst'); await live(); await p.run('prompt.blur()'); await run(`aspect.value='1:1';aspect.onchange()`); await old(); await engine({answer: FOG, pace: 0}); await p.click('#submit'); await until(finished(6)); assert.deepEqual(await p.run('[data.jobs[0].prompt,!!data.jobs[0].options.expanded]'), [FOG, true]);
     },
     // Another base picture keeps the words, but not against a setting that changed. Another second picture is another thing that the writer saw.
     async seen() {
