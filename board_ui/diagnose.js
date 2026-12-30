@@ -58,7 +58,7 @@ function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
   turbo&&'- 步數：加速／完整／40 步。在「進階」裡。從一張圖改時，換動作或加東西用加速。只改顏色這類小地方，而加速動到了別處時，改用完整。圖完全沒有變時，換步數沒有用，換種子和寫法。不用底圖重新畫時用完整：加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不套用'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
   '- 不要出現：寫不要的東西。改圖時由補寫改成那裡應該是什麼樣子，所以補寫關著就沒有作用。','- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫好幾張時，每張種子不同。改圖平常還會每張換個說法，要改的事一樣，一種說法改不動時可以多畫幾張。畫新圖開著補寫時，每張補寫不同內容。',
-  '只有改圖時有：',turbo&&'- 畫法：標準／敢改。敢改每一步補一點新雜訊，變化較多。選它就不用加速步數，改用完整步數，時間較久；同樣是完整步數時，也比標準約慢四成。圖的資料裡寫「畫法 er_sde · simple」的就是它。','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 只改一部分：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
+  '只有改圖時有：',turbo&&'- 畫法：標準／敢改。敢改每一步補一點新雜訊，變化較多。選它就不用加速步數，改用完整步數，時間較久；同樣是完整步數時，花的時間也比標準約多一半。圖的資料裡寫「畫法 er_sde · simple」的就是它。','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 只改一部分：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
   '- 畫面範圍：原圖比例，或延伸到 '+list(ratios)+'。','- 拿來：改這張／學畫風／寫成文字。',
   '只有畫新圖時有：',turbo&&'- 畫法：標準／難動作。難動作用在跳躍、樂器這類難畫的，比較不會畫歪。選它就不用加速步數，改用完整步數，時間較久；同樣是完整步數時，也比標準約多一半。','- 形狀：'+list(ratios)+'。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
 }
@@ -330,7 +330,9 @@ function markNext(blocks,turn,ended){
 function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
  // A bold way that comes without steps of its own says what it does to them.
  const stepless=(key,value)=>key==='way'&&value!=='usual'&&!set.some(x=>x[0]==='steps')?'（不用加速步數）':'';
- const all=[...set,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)+stepless(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
+ // Both names are the same way of drawing; the page calls it 敢改 for an edit and 難動作 for a new picture.
+ const named=set.map(([key,value])=>[key,key==='way'&&value!=='usual'?name?'bold':'hard':value]);
+ const all=[...named,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)+stepless(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
  Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??''});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],
