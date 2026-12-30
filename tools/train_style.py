@@ -598,12 +598,12 @@ TILE, AT_A_SHEET = 512, 6  # Pixels of every enlarged place, and how many of the
 
 # A phrase about a place with a hand is about the hand when it begins with a part of it or with what a hand does. 杯子是白色陶瓷 and the eyes of a face in the same place are not.
 ADVERB = '(?:正在|正|輕輕地?|輕|微微|微|稍微?|緊緊地?|緊|半|自然地?)*'
-A_PART = '(?:[一二兩三四五幾各]根)?(?:(?:[大小]?拇|食|中|無名|小)?指(?![示標針])|掌(?!聲)|拳(?!擊)|虎口|關節)'
-A_DEED = ('握|拿|持|執|捏|攥|捧|抱(?!枕)|扶|按(?!鈕)|壓(?![紋花克])|托(?!盤)|撐|支(?=撐)|抓|搭|碰|觸|摸|撫|夾(?!克)|勾|扣(?!子)|提(?![袋包])|拎|舉|端(?=著|起)|拉(?![鍊鏈])|推(?!車)|插(?=[著入在進])|'
-          '下?垂|伸|放(?=在|著|開|鬆|到)|靠(?![墊背枕])|貼(?![紙布])|張開|攤|彎(?![道路])|比(?=出|著|讚)|抵|繞|環(?=繞|抱|住)|交(?=握|疊|叉|纏)|纏|揮|敲|敷|摀|遮|蓋住|[朝向](?=[上下內外前後左右])|做出|'
+A_PART = '(?:[一二兩三四五幾各]根)?(?:(?:[大小]?拇|食|中|無名|小)?指(?![示標針揮南])|掌(?![聲機])|拳(?!擊)|虎口|關節)'
+A_DEED = ('握(?!把(?!手))|拿(?!鐵)|持(?!續)|執|捏|攥|捧|抱(?!枕)|扶(?![手梯])|按(?!鈕)|壓(?![紋花克])|托(?!盤)|撐|支(?=撐)|抓|搭|碰|觸(?!控)|摸|撫|夾(?!克|子)|勾|扣(?!子|環)|提(?![袋包琴])|拎|舉|端(?=著|起)|拉(?![鍊鏈花麵環桿])|推(?!車)|插(?=[著入在進])|'
+          '下?垂|伸|放(?=在|著|開|鬆|到)|靠(?![墊背枕])|貼(?![紙布])|張開|攤|彎(?![道路])|比(?=出|著|讚)|抵|繞|環(?=繞|抱|住)|交(?=握|疊|叉|纏)|纏|揮|敲|敷|摀|遮(?!陽)|蓋住|[朝向](?=[上下內外前後左右])|做出|'
           '用(?=[^，]{0,3}[指掌])')
 OF_THE_PLACE = re.compile(f'{ADVERB}(?:{A_PART}|{A_DEED}|戴[著着有上]?[^，]{{0,8}}(?:戒|手套|手錶|錶|手環|手鍊|手鐲|護腕))')
-WORN_ON_A_HAND = re.compile('的?(?:指|掌|手套|戒|手錶|手環|手鍊|手鐲|護腕)')  # Behind a colour: 黑色指甲油.
+WORN_ON_A_HAND = re.compile('的?(?:指(?![示標針揮南])|掌|手套|戒|手錶|手環|手鍊|手鐲|護腕)')  # Behind a colour: 黑色指甲油.
 # 手機, 手套 and 手帕 are things, and no hand.
 NO_HAND = '(?![機錶套帕提杖寫工稿繪札冊電推帳])'
 OF_WHOM = '(?:(?:左邊的人|右邊的人|左起第.個人|人物|[他她])的?)?'
@@ -611,8 +611,9 @@ ITS_NAME = re.compile(f'^{OF_WHOM}(?:(?:畫面)?[左右][側侧]?的?|這[隻只
 
 HAND_AS_SUBJECT = re.compile(r"^(?:(?:the|this|a|one|her|his|their) )?(?:(?:left|right) )?hand(?: on the (?:left|right)(?: side)?(?: of the picture)?)?(?: of (?:the person on the (?:left|right)|person \d+ from the left))?(?= |$)", re.IGNORECASE)
 PART_AS_SUBJECT = re.compile(r"^(?:(?:the|her|his|its|their|with|this) )?(?:(?:(?:left|right) )?hand['’]s )?"
-                             r"((?:(?:one|two|three|four|five|all|and|slightly|gently|bent|curled|slender|extended|raised|index|middle|ring|little|pinky) )*(?:fingers?|fingertips?|fingernails?|thumbs?|palm|knuckles?|wrist|nails?))\b", re.IGNORECASE)
-DOES_A_HAND = re.compile(r'^(?:(?:is|gently|lightly|loosely|firmly|slightly|softly|tightly) )*'
+                             r"((?:(?:one|two|three|four|five|all|and|slightly|gently|bent|curled|slender|extended|raised|index|middle|ring|little|pinky) )*(?:fingers?|fingertips?|fingernails?|thumbs?|palm|knuckles?|wrist|nails?))\b"
+                             r"(?!-| (?:watch|watches|polish|art|rings?|strap|band|guard|brace|tattoo|puppet|trees?)\b)", re.IGNORECASE)
+DOES_A_HAND = re.compile(r'^(?!(?:playing cards?|wrapping paper)\b)(?:(?:is|gently|lightly|loosely|firmly|slightly|softly|tightly) )*'
                          r'(?:(?:hold|grip|grasp|rest|touch|support|wrap|clutch|pinch|press|reach|lift|pull|push|clasp|clench|hang|extend|tuck|squeez|strok|rais|plac|bend)(?:e?s|p?ing)|carr(?:ies|ying)|'
                          r'(?:curl|point|cover|hook|spread|lean|cupp|gestur|mak|wear|ly|brac|dangl|pick|hover|balanc|play|wav)ing|'
                          r'(?:placed|tucked|raised|held|lifted|rested|pressed|curled|wrapped|clenched|folded) (?=on|in|against|under|over|to|near|around|behind|beside|at|up|down))\b', re.IGNORECASE)
@@ -686,15 +687,19 @@ def closer(picture, heads, there, chosen):
             _, n, hand = some[int(m[1]) - 1]
             for phrase in phrases('，'.join(re.split('[｜|]', m[2]))):
                 said_english = english or not re.search('[\u4e00-\u9fff]', phrase)  # A wish may ask for English while the instructions are Chinese.
-                phrase = re.sub('[：:]', ' ' if said_english else '', phrase).strip(' 。')
+                if hand is None:  # 頭：短髮. Without its colon the label would run into the phrase.
+                    phrase = re.sub(rf'^(?:{re.escape(called(n, hand, said_english))}|頭部?|(?:the )?head)\s*[：:]', '', phrase, flags=re.IGNORECASE)
+                phrase = re.sub(r'\s*[：:]\s*', ' ' if said_english else '', phrase).strip(' 。')
                 if (not re.search(r'\w', phrase) or phrase.lower() in (called(n, hand, english).lower(), '頭', '手', '無', 'none') or ABSENCE.search(phrase)
-                        or MISSING.match(phrase) or DENIED.match(phrase) or UNSEEN.fullmatch(phrase) or refused(phrase)
+                        or DENIED.match(phrase) or refused(phrase)
                         or bare(phrase) in own or phrase in wish and ORDER.search(phrase)):  # A copy of the wish. The program puts the fixed words there itself.
                     continue
                 who = person(n, said_english)
                 if hand is not None:
                     phrase = of_the_hand(phrase, called(n, hand, said_english), said_english)
-                elif who and who not in phrase:
+                if MISSING.match(phrase) or UNSEEN.fullmatch(phrase):  # Behind the name of the hand: 無名指戴著戒指 and 遮住嘴巴 are things that it does.
+                    continue
+                if hand is None and who and who not in phrase:
                     phrase = f'{who}: {phrase}' if said_english else who + ('的' if OF_A_FACE.match(phrase) else '') + phrase
                 found.append(phrase)
     return [*dict.fromkeys(found)]
@@ -952,7 +957,7 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
         said += (more := fitting(said, new[:most], limit))
         lines.append('，'.join(more))
     # What the closer look found comes last, and only what is not told yet. In a draft that is merged later, the merge decides between phrases that cannot both be true.
-    if came := fitting(said, [p for p in close if not any(says(q, p) or alone and exclude(p, q) > 1 for q in said)], limit):
+    if came := fitting(said, [p for p in close if not any(tells(q, p) or alone and of_whom(p) == of_whom(q) and exclude(p, q) > 1 for q in said)], limit):
         if alone:  # It may tell once more in other words what stands there already.
             lead = max(2, len(told(next(filter(str.strip, lines), ''), seen=seen)))
             left = phrases(unrepeated(picture, '，'.join([*said, *came]) + '。', chosen, lead))
@@ -1646,6 +1651,19 @@ def exclude(a, b):
     return 0
 
 
+A_PERSON = re.compile(r'^(?:左邊的人|右邊的人|左起第.個人)的?|^(?:the person on the (?:left|right)|person \d+ from the left)(?![\w]):? *', re.IGNORECASE)
+
+
+def of_whom(phrase):
+    """The person that a phrase begins with, or ''."""
+    return m[0].rstrip('的: ').lower() if (m := A_PERSON.match(phrase)) else ''
+
+
+def tells(q, p):
+    """says() for phrases that both begin with the same person. That name is no likeness: 左邊的人戴著帽子 does not tell of 左邊的人戴著眼鏡."""
+    return says(A_PERSON.sub('', q), A_PERSON.sub('', p)) if of_whom(p) and of_whom(p) == of_whom(q) else says(q, p)
+
+
 def says(whole, part):
     """Whether one phrase tells all that the other one does, as far as the words show it."""
     a, b = marks(part), marks(whole)
@@ -1724,6 +1742,8 @@ def settled(picture, drafts, chosen, points, note, close=()):
 
     def apart(p, q):
         if any(p in some and q in some for some in together):  # One answer that tells both saw both.
+            return False
+        if of_whom(p) != of_whom(q) and small_parts & {''.join(marks(p)), ''.join(marks(q))}:  # The closer look at one person is no word against the other.
             return False
         sure = exclude(p, q)
         return sure > 1 or (sure or frozenset((p, q)) in pairs) and max(doubt.get(p, 1), doubt.get(q, 1)) > CERTAIN
