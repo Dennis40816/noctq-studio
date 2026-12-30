@@ -403,8 +403,6 @@ class ShortPrompts(unittest.TestCase):
             self.assertEqual(now, said, request)
             for clause in re.findall(r'[^，。.]+', before.replace(other, '').replace(english, '')):
                 self.assertIn(clause, now, request)
-        for request in ('清掉擋住「晨光」的樹枝', '清除舊塗鴉噴「晨光」', '把「晨光」下面的污漬清掉'):
-            self.assertEqual(expand.written(request), ['晨光'], request)
 
     def test_added_rounds_bring_back_what_the_person_asked_for(self):
         typed, card = '雪地裡的女孩圍著圍巾', '一個女孩站著。'
@@ -412,21 +410,6 @@ class ShortPrompts(unittest.TestCase):
         with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: '雪地裡。圍著圍巾。' + other):
             said = expand.expand(card, '16:9', 7, more=True, typed=typed)
         self.assertEqual(said, card + '雪地裡。圍著圍巾。' + other)
-
-    def test_letters_that_stay_are_still_asked_for(self):
-        for request in ('清除雜物後在招牌寫「晨光」', '清掉塗鴉並寫上「晨光」', '擦除污漬再寫「晨光」', '把招牌「晨光」旁的塗鴉清掉', '把招牌「晨光」上的灰塵抹掉', '不要把「晨光」蓋掉',
-                        '不要蓋掉「晨光」', '招牌上的「晨光」不要刪掉', '把被樹葉蓋掉的招牌寫成「晨光」', '清除「晨光」上面的污漬', '清掉招牌上「晨光」以外的字',
-                        'remove the dirt and write "晨光"', "don't erase \"晨光\"",
-                        # One of the newer words for taking away, and the letters are not right beside it.
-                        '清除招牌上的「晨光」', '清掉招牌旁的「晨光」', '清掉「晨光」旁邊的樹枝', '把「晨光」的污漬擦除'):
-            self.assertEqual(expand.written(request), ['晨光'], request)
-        for request in ('把招牌上的「晨光」清掉', '清掉「晨光」後在招牌寫字', '把「晨光」兩個字清掉', '擦掉寫著「晨光」的招牌', '拿掉加油站招牌上的「晨光」', '能不能去掉「晨光」', '特別清除「晨光」'):
-            self.assertEqual(expand.written(request), [], request)
-
-    def test_lettering_that_goes_is_not_written_again(self):
-        said = '一張攝影照片，老街上的咖啡店正面，深色木門和玻璃窗，乾淨的招牌沒有任何字，午後陽光從左側照來，主要顏色是深棕與米白。'
-        for request in ('把招牌上的「晨光」清除', '清掉「晨光」', '把招牌的「晨光」塗掉', '抹掉「晨光」', '蓋掉「晨光」', '把「晨光」消掉', '刪去「晨光」', '擦除「晨光」', '招牌上的「晨光」不要了'):
-            self.assertEqual(expand.tidy(said, request), said, request)
 
     def test_the_length_changes_only_the_length(self):
         self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))

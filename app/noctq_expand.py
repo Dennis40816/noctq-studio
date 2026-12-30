@@ -227,8 +227,9 @@ def is_short(text, pair=False):
 
 def _goes_away(word, request):
     """The request removes or replaces this text, so the picture must not show it."""
-    keeps, goes = _wishes(f'{OPEN}{re.escape(word)}{CLOSE}')  # patterns, see below
-    return not re.search(keeps, request, re.I) and re.search(goes, request, re.I)
+    w, near = re.escape(word), '[^，。；,.;「『“"]{0,8}'
+    return re.search(f'(?:去掉|去除|移除|刪除|刪掉|擦掉|拿掉|不要){near}{OPEN}{w}{CLOSE}|(?:remove|erase|delete|change|replace)[^,.;“"]{{0,30}}{OPEN}{w}{CLOSE}'
+                     f'|{OPEN}{w}{CLOSE}{near}(?:去掉|去除|移除|刪除|刪掉|擦掉|拿掉|消失|改|換|變成)', request, re.I)
 
 
 def written(request):
@@ -312,33 +313,6 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise
     except (OSError, ValueError, RuntimeError, asyncio.TimeoutError) as exc:  # The picture must not fail with its helper.
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
-
-
-def _wishes(quoted):
-    """(what keeps a text in quotation marks, what takes it away) as patterns for the request. quoted: the text with its marks."""
-    old = '去掉|去除|移除|刪除|刪掉|擦掉|拿掉'
-    # These count only where the text is directly their object: 清掉擋住「晨光」的樹枝 takes the branches away, not the letters.
-    new = '刪去|擦除|清除|清掉|塗掉|抹掉|蓋掉|消掉'
-    gone = f'{old}|{new}'
-    one ='[^，。；,.;「『“"]'  # one character of the same clause, outside of any quotation marks
-    near = one + '{0,8}'
-    # 不要蓋掉「晨光」 keeps the letters. 能不能去掉 and 特別 are no such wish.
-    no = r'(?:不要|(?<!能)不能|(?<!可)不可以?|不准|(?<![特區分類性個差識告送])別)'
-    keeps = (f'{no}(?:把|將)?{near}(?:(?:{gone}){near}{quoted}|{quoted}{near}(?:{gone}))|{quoted}{near}{no}(?:被)?(?:{gone})'
-             f'|(?:don[\'’]t|do not|never) (?:remove|erase|delete|change|replace)[^,.;“"]{{0,30}}{quoted}')
-    # Between the verb and the text stands no word for writing something: 清除污漬後在招牌寫「晨光」 asks for the letters.
-    between = (f'(?:(?!寫(?![著的了過有])|(?:印|刻|繡|漆|標|貼|掛)上(?!的)|加上(?!的)|改成|改為|換成|換上|保留|留下|顯示|出現|並|再|然後){one}){{0,8}}')
-    # And what goes is the text itself, not what is beside it or on top of it, or everything but it.
-    beside = '旁|以外|之外|(?:上面|上|下|裡|邊|周圍|附近)的'
-    # After such a text, or after the verb that follows it, the clause ends or he goes on to another deed.
-    word = r'(?:的?(?:這|那)?(?:[一二兩三四五幾]個?)?(?:大)?(?:字樣|文字|字))?'
-    ends = r'(?:了|吧|啊|喔|哦|嗎|好嗎|就好|就行|即可)*\s*(?=$|[，,。.；;！!？?\n]|並|再|然後|之?後(?![面方邊])|改成|改為|換成)'
-    goes = (f'(?:{old}|不要){between}{quoted}(?!{one}{{0,4}}(?:{beside}))'
-            f'|(?:remove|erase|delete|change|replace)(?:(?!\\b(?:write|add|keep)\\b)[^,.;“"]){{0,30}}{quoted}'
-            f'|{quoted}(?:(?!{beside}|不要(?!了)|保留){one}){{0,8}}(?:{old}|消失|改|換|變成)'
-            f'|(?:{new})(?:掉|了)?\\s*{quoted}{word}{ends}'
-            f'|{quoted}{word}\\s*(?:給我|幫我|請|給|都|也|全部|整個)*(?:{new}|不要了){ends}')
-    return keeps, goes
 
 
 # A subject that is cut out has no place around it, and a pattern has no subject and no camera. Their rounds look at other things.
