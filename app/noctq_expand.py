@@ -578,7 +578,12 @@ WENT = re.compile(r'原|不再|已經|消失|移除|畫面外|鏡頭外|不見')
 ADDS = re.compile(r'放(?![下鬆])|加|戴|掛|擺|擱|插|穿|改|換|添')
 SWAPS = re.compile(r'換成|換上|改放|改擺|改掛|改戴')
 # Characters that stand with any thing, so two texts that share only these do not name the same thing.
-PLAIN = re.compile(r'[的之一二兩三幾個隻本朵頂副件條張枝支塊把被給讓請幫我你在到上下中裡旁邊前後左右這那些了著過並再又也和與跟及等子兒色全部都現就]')
+PLAIN = re.compile(r'[的之其將使一二兩三幾個隻本朵頂副件條張枝支塊把被給讓請幫我你在到上下中裡旁邊前後左右這那些了著過並再又也和與跟及等子兒色全部都現就]')
+# 她頭上的帽子 and 他手上拿著的杯子 name their thing. The pronoun only says whose it is and where.
+OWNED = re.compile(r'[他她它牠](?:們)?(?:(?:頭髮|頭|手|身|臉|腳|脖子|頸|耳|肩|腰|背|胸|嘴|眼|鼻|腿|懷)[頂上裡中邊旁前後下]{0,2}(?:[拿戴握抱提穿掛別插]著?)?)?的')
+# A clause with one of these asks that something stays as it is. It brings nothing new.
+AS_IT_IS = re.compile(r'不要|保持|保留')
+
 
 def _characters(words):
     return set(PLAIN.sub('', ''.join(WIDE.findall(words))))
@@ -593,15 +598,16 @@ def _about_the_new(request, part):
     if not verb or WENT.search(part):
         return False
     removed, added = set(), ''
-    for piece in re.split(r'[，。；,.;！？!?\n]+|然後|並且|並|再', request):
+    for piece in re.split(r'[，。；,.;！？!?\n]+|然後|並且|並|(?<!不要)再', request):
+        brings = not AS_IT_IS.search(piece)
         if GONE.search(piece):
             joined = SWAPS.search(piece)
-            thing = re.sub(r'[他她它牠]的', '', GONE.sub('', piece[:joined.start()] if joined else piece))
+            thing = OWNED.sub('', GONE.sub('', piece[:joined.start()] if joined else piece))
             if re.search(r'[他她它牠]|這個|那個|這些|那些', thing) or not _characters(thing):
                 return False
             removed |= _characters(thing)
-            added += piece[joined.end():] if joined else ''
-        elif removed and ADDS.search(piece):
+            added += piece[joined.end():] if joined and brings else ''
+        elif removed and brings and ADDS.search(piece):
             added += piece
     subject = _characters(part[:verb.start()])
     return bool(subject & _characters(added)) and not subject & removed

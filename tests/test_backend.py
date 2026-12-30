@@ -415,7 +415,8 @@ class ShortPrompts(unittest.TestCase):
         for said, written in (('去掉帽子，把花放在她耳邊', '帽子移除。一朵白色小花放在她右耳上方。'),
                               ('把桌上的杯子拿掉，改放一本紅色的書', '杯子移除。一本紅色的書平放在桌面中央。'),
                               ('把帽子拿掉換成一朵花', '帽子移除。一朵花放在頭髮裡。'),
-                              ('拿掉帽子，加上一條項鍊', '帽子移除。項鍊掛在頸間。')):
+                              ('拿掉帽子，加上一條項鍊', '帽子移除。項鍊掛在頸間。'),
+                              ('把她頭上的帽子拿掉，改戴一朵花', '帽子移除。一朵花放在頭髮裡。')):
             self.assertEqual(expand._no_trace(said, written), written, said)
         # The clause about the removed thing is cut when something else says what became of it.
         written = '眼鏡移至他左手掌心，鏡框清晰可見。原處露出眼睛。他的手不動。'
@@ -432,6 +433,20 @@ class ShortPrompts(unittest.TestCase):
         # Only what is about a thing that the request names is cut. A second thing with no verb of its own is not one.
         for said in ('去掉帽子，圍巾也是', '去掉帽子，圍巾也不要', '去掉帽子，還有圍巾'):
             self.assertEqual(expand._no_trace(said, '帽子移至桌上。圍巾移至桌上。原處露出頭髮。'), '圍巾移至桌上。原處露出頭髮。', said)
+
+    def test_what_counts_as_the_new_thing(self):
+        for request, part in (('把她頭上的帽子拿掉，改戴一朵花', '一朵花放在頭髮裡。'), ('把他手上的杯子拿掉，放一本書', '一本書放在桌上。'),
+                              ('把她手上拿著的雨傘拿掉，加上一束花', '一束花握在手裡。'), ('將帽子拿掉，把花放在她耳邊', '一朵小花將放在她耳邊。')):
+            self.assertTrue(expand._about_the_new(request, part), (request, part))
+        for request, part in (
+                # A pronoun alone names nothing.
+                ('把它拿掉，加上一朵花', '一朵花放在桌上。'), ('把她的那個拿掉，加上一朵花', '一朵花放在桌上。'),
+                # What he asks to leave as it is, is not new.
+                ('把帽子拿掉，保持她戴著的耳環', '耳環掛在耳垂上。'), ('把帽子拿掉，保留她戴著的耳環', '耳環掛在耳垂上。'),
+                ('把帽子拿掉，不要戴上圍巾', '圍巾掛在頸間。'), ('把帽子拿掉，不要再加上圍巾', '圍巾掛在頸間。'),
+                # 其, 將 and 使 name no thing.
+                ('拿掉帽子，將花放在她耳邊', '緞帶將放在桌上。'), ('拿掉帽子，使花放在她耳邊', '緞帶使人放在桌上。'), ('拿掉帽子，其上加一朵花', '緞帶其實放在桌上。')):
+            self.assertFalse(expand._about_the_new(request, part), (request, part))
 
     def test_the_length_changes_only_the_length(self):
         self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))
