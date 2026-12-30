@@ -227,9 +227,9 @@ def is_short(text, pair=False):
 
 def _goes_away(word, request):
     """The request removes or replaces this text, so the picture must not show it."""
-    w, near = re.escape(word), '[^，。；,.;「『“"]{0,8}'
-    return re.search(f'(?:去掉|去除|移除|刪除|刪掉|擦掉|拿掉|不要){near}{OPEN}{w}{CLOSE}|(?:remove|erase|delete|change|replace)[^,.;“"]{{0,30}}{OPEN}{w}{CLOSE}'
-                     f'|{OPEN}{w}{CLOSE}{near}(?:去掉|去除|移除|刪除|刪掉|擦掉|拿掉|消失|改|換|變成)', request, re.I)
+    w, near, gone = re.escape(word), '[^，。；,.;「『“"]{0,8}', '去掉|去除|移除|刪除|刪掉|刪去|擦掉|擦除|拿掉|清除|清掉|塗掉|抹掉|蓋掉|消掉'
+    return re.search(f'(?:{gone}|不要){near}{OPEN}{w}{CLOSE}|(?:remove|erase|delete|change|replace)[^,.;“"]{{0,30}}{OPEN}{w}{CLOSE}'
+                     f'|{OPEN}{w}{CLOSE}{near}(?:{gone}|不要了|消失|改|換|變成)', request, re.I)
 
 
 def written(request):
@@ -394,51 +394,130 @@ def _one_pose(text, answer):
 
 
 GONE = re.compile(r'拿掉|拿走|移除|去掉|去除|刪掉|刪除|\b(?:remove|erase|delete|take away|get rid of)\b', re.I)
-TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*[把柄架]|(?:扶|握|抓)[^，。；]*[把柄架][^，。；]*(?:維持|保持|不變|依舊)'
+# A bare 把 is a handle. 一把雨傘 and 這把傘 only count them.
+HANDLE = r'(?:(?<![一二兩三四五六七八九十幾這那每整半])把|柄|架)'
+TRACE = re.compile(r'(?:仍|維持|保持|繼續)[^，。；]{0,4}(?:扶|握|抓)[^，。；]*' + HANDLE + r'|(?:扶|握|抓)[^，。；]*' + HANDLE + r'[^，。；]*(?:維持|保持|不變|依舊)'
                    r'|(?:扶|握|抓)[^，。；]*(?:不存在|消失|空氣|空無)|^(?![^，。；]*(?:原|不再|放開|鬆開|移開))[^，。；]*(?:扶|握|抓)著[^，。；]*(?:車把|把手|握把|柄)'
                    r'|手[^，。；]*(?:維持|保持)原?[^，。；]*(?:空無|空著|空的|空握)|[僅只][^，。；]{0,3}[見剩餘][^，。；]*(?:把手|車把|握把|把套|柄|末端|殘影|殘留|印痕|爪印)'
                    r'|\bstill (?:holds?|grips?|holding|gripping)\b[^,.;]*\b(?:handle|handlebars?|grip)\b', re.I)
+# The hand holds nothing, or only what is left over.
+NOTHING = re.compile(r'不存在|消失|空氣|空無|空著|空的|空握|殘影|殘留')
+# A handle that nobody else owns. 門把手 and the handlebar of the bike belong to a thing that is named.
+BARE = re.compile(r'(?:扶|握|抓)(?:著|住)?(?:它的|其|那個|原本的|原來的|銀色的?|黑色的?|金屬的?)?(?:車把|把手|握把|把套)'
+                  r'|\b(?:holds?|grips?|holding|gripping) (?:the |its |a |an )?(?:handle|handlebars?|grip)\b(?! of)', re.I)
 
 
-FROZEN = re.compile(r'(?:手|臂)[^，。；]*(?:維持|保持)[^，。；]*(?:姿勢|姿態|動作|位置|不變)')
 WHEELS = re.compile(r'車|\b(?:bike|bicycle|scooter|cart)', re.I)
-HELD = re.compile(r'扶|握|抓|把手|車把|空無|空著|空的|空握|\b(?:holds?|holding|grips?|gripping)\b', re.I)
+FROZEN = re.compile(r'(?:手|臂)[^，。；]*(?:維持|保持)[^，。；]*(?:姿勢|姿態|動作|位置|不變)')
+HELD = re.compile(r'扶|握|抓|(?<![把扶])手(?![把提])|空無|空著|空的|空握|\b(?:holds?|holding|grips?|gripping)\b', re.I)
 # The thing itself is put somewhere else. A hand, a leg or a person in front of the verb is what moves there, and that is right.
-PLACED = re.compile(r'^[^手臂腳腿身頭他她人男女]*(?:移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在)')
+PUT = r'(?:移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在)'
+PLACED = re.compile(r'^[^手臂腳腿身頭他她人男女]*?(' + PUT + ')')
+BEGINS = re.compile(r'^(?:並且|並|且|被|它|改為|改|另外|再|然後|接著|自然|輕輕|輕)*' + PUT)  # It says no subject of its own.
+FOLLOWS = re.compile(r'清晰|清楚|完整|可見|並|且|呈|整齊|平整')  # It goes on about the thing of the clause before it.
+# The person says where the thing goes. 掛在牆上的時鐘 only says which one is meant.
+ASKS_PLACE = re.compile(r'(?:移[至到往]|放[置在到進回]|擱[在到]|掛[在到]|拿在|握在)(?![^，。；,.]*的)')
 ALONG = re.compile(r'(?:一同|一起|一併|隨之|跟著)消失')
 TOTAL = re.compile(r'全身只有兩條手臂、兩隻手|two arms and two hands in total', re.I)
 FREE = re.compile(r'鬆開|放開|張開|微張|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
+# What takes a thing out of the picture. The name of the thing stands beside it.
+TAKES = re.compile(GONE.pattern + r'|清除|清掉|擦掉|擦除|塗掉|抹掉|蓋掉|消掉|刪去|移走|消失|不見|\b(?:disappears?|vanish(?:es)?)\b', re.I)
+# Also when another thing takes its place, or with a word that only maybe means it.
+LEAVES = re.compile(TAKES.pattern + r'|不要|換掉|換成|取代|\b(?:replace|clear|wipe)\b', re.I)
+# A clause with one of these says itself that the thing goes. It is never cut for where it puts the thing.
+TELLS = re.compile(r'移除|拿掉|拿走|移走|取下|摘下|脫下|去掉|去除|刪除|刪掉|刪去|清除|清掉|擦掉|擦除|塗掉|抹掉|蓋掉|消掉|消失|不見|換成|換上|換掉|'
+                   r'\b(?:removed?|erased?|deleted?|gone|disappear\w*|vanish\w*|replaced?|taken away)\b', re.I)
+CHANGED = re.compile(TELLS.pattern + r'|離開|原處|只見|僅見|只看到|露出', re.I)  # One of these still says what became of it.
+ARM = re.compile(r'(?<![把扶])手(?![把提])|臂|\b(?:hands?|arms?)\b', re.I)
+# Somebody has it in a hand. 把手 is a handle, 扶手 an armrest and 抱枕 a cushion.
+HOLDS = re.compile(r'拿著|拿在|握(?!把)|扶(?!手)|抓|抱(?!枕)|提著|捧|舉著|端著|撐著|手持|持著|牽|臂|(?<![扶助水歌選把])手(?![把提機錶表套帕冊寫工繪札術])|(?<=把)手(?=[上裡中])|'
+                   r'\b(?:hands?|arms?|hold(?:s|ing)?|held|grips?|gripping|carr(?:y|ies|ied|ying))\b', re.I)
 
 
-def _is_trace(text, part):
+def _named(request):
+    """What the request calls the things that it takes away, each as a pattern of one short word: 把牆上的時鐘拿掉 gives 鐘. Nothing when it names none."""
+    found = []
+    for clause in re.split(r'[，,。；;！!？?\n]|\.(?!\d)', request):
+        verb = TAKES.search(clause)
+        if not verb:
+            continue
+        before, after = clause[:verb.start()], re.sub(r'請|幫我|幫忙|給我|一下|整個|全部|掉|了|吧|啊|喔|都|也', '', clause[verb.end():])
+        named = re.split('[把將讓]', before)[-1] if re.search('[把將讓]', before) else re.split('讓|並|然後|再', after)[0].strip() or before
+        for piece in re.split(r'[和與跟及、]|還有|\band\b', named):
+            if not WIDE.search(piece):
+                words = re.findall(r'[a-z]+', re.split(r'\b(?:from|on|in|at|of|near|behind|beside|next|with|under|over|so|then)\b', piece.lower())[0])
+                words = [w for w in words if w not in ('the', 'a', 'an', 'his', 'her', 'their', 'its', 'that', 'this', 'those', 'these', 'all', 'my', 'your', 'please', 'it', 'them')]
+                if words:
+                    word = words[-1]
+                    found.append(rf'\b(?:{word}(?:e?s)?' + (f'|{word[:-1]}' if word.endswith('s') else '') + r')\b')
+                continue
+            piece = re.sub(r'^(?:[這那哪]|[一二兩三四五六七八九十幾]+(?=[個隻只把本張條件支輛台臺座棵朵顆位名片塊面幅扇頂雙副杯盆瓶]))[一二兩三四五六七八九十幾]*[個隻只把本張條件支輛台臺座棵朵顆位名片塊面幅扇頂雙副杯盆瓶]?', '',
+                           piece.split('的')[-1].strip())
+            core = re.sub(r'(?<=.)[子兒們本頭]$', '', piece)
+            if core and core not in ('它', '他', '她', '東西'):
+                found.append(re.escape(core if core[-1] in '人物品西東件' else core[-1]))
+    return found
+
+
+def _about(names, part):
+    return any(re.search(name, part, re.I) for name in names)
+
+
+def _moved(names, parts, n, rest):
+    """This clause puts the thing that goes somewhere else, and the rest of the answer still says what became of it."""
+    found = PLACED.search(parts[n])
+    if not found or TELLS.search(parts[n]) or not CHANGED.search(rest):
+        return False
+    if n and parts[n].startswith(('移', '放', '擱', '自然', '輕', '垂', '並', '分別')) and re.search(r'(?<![把扶])手(?![把提])|臂|腿|腳', parts[n - 1]):
+        return False  # The hand moves, not the thing.
+    subject = parts[n][:found.start(1)]
+    for name in names:  # 花瓶原本的位置 and 桌上 are places, not the thing.
+        subject = re.sub(rf'(?:{name})(?:[^，。；]{{0,3}}(?:位置|地方|原處|原位|所在)|子?[上下裡旁中])', '', subject)
+    return _about(names, subject) or bool(n and BEGINS.match(parts[n]) and _about(names, parts[n - 1]))
+
+
+def _is_trace(text, names, part):
     """The flowerpot goes away and the hand still holds the bicycle: that is another thing, and it stays."""
-    return bool(TRACE.search(part)) and bool(WHEELS.search(text) or not WHEELS.search(part))
+    if not TRACE.search(part) or WHEELS.search(part) and not WHEELS.search(text):
+        return False
+    return bool(_about(names, part) or NOTHING.search(part) or BARE.search(part))
 
 
 def _no_trace(text, answer):
     """Take away the bicycle, and the writer lets the hand still hold its handlebar. A picture with that text shows a piece of it.
-    Without those words the arm would stay in the air, so the text says where it goes."""
+    Without those words the arm would stay in the air, so the text says where it goes. Only what is about the thing that the request names is cut."""
     if not GONE.search(text):
-        # The writer sends the bicycle away together with the hand that held it.
-        return answer if ALONG.search(text) else re.sub(r'，?[^，。；]*' + ALONG.pattern + r'[^，。；]*', '', answer).lstrip('，。；') or answer
-    kept = []
+        if LEAVES.search(text) or ALONG.search(text):
+            return answer
+        # Nobody asked for anything to go, and the writer sends the bicycle away together with the hand that held it.
+        asked = {p for p in _pairs(text) if not set(p) & set('的了在和與讓把他她它這那個一')}
+        return re.sub(r'，?[^，。；]*' + ALONG.pattern + r'[^，。；]*', lambda m: m[0] if asked & set(_pairs(m[0])) else '', answer).lstrip('，。；') or answer
+    names, kept = _named(text), []
+    asks_place = ASKS_PLACE.search(text)
     for sentence in re.findall(r'[^。；]+[。；]?', answer):
         parts = re.split(r'(?<=[，,])', sentence)
         for n, part in enumerate(parts):
-            if PLACED.search(part) and not (n and part.startswith(('移', '放', '擱', '自然', '輕', '垂', '並', '分別')) and re.search(r'(?<![把扶])手(?![把提])|臂|腿|腳', parts[n - 1])):
-                parts = parts[:n] + (['。'] if n else [])  # What follows describes the thing at its new place.
-                if n:
-                    parts = parts[:-2] + [parts[-2].rstrip('，,') + sentence[-1]]
+            if not asks_place and _moved(names, parts, n, answer.replace(part, '', 1)):
+                end = n + 1  # What goes on about the thing at its new place goes with it.
+                while end < len(parts) and not TELLS.search(parts[end]) and (_about(names, parts[end]) or FOLLOWS.match(parts[end])):
+                    end += 1
+                last = end == len(parts)
+                parts = parts[:n] + parts[end:]
+                if parts and last:
+                    parts[-1] = parts[-1].rstrip('，,') + (sentence[-1] if sentence[-1] in '。；' else '')
                 break
-        left = [p for p in parts if not _is_trace(text, p)]
-        if len(left) < len(parts):
+        # A clause that alone says that the thing goes stays.
+        traces = [p for p in parts if _is_trace(text, names, p) and not (TELLS.search(p) and not TELLS.search(answer.replace(p, '', 1)))]
+        left = [p for p in parts if p not in traces]
+        if traces:
             left = [p for p in left if not FROZEN.search(p)]
             if left:
                 left[-1] = left[-1].rstrip('，,。；') + sentence[-1]
-            if any(HELD.search(p) for p in parts if _is_trace(text, p)) and not FREE.search(''.join(kept + left)):
+            if any(HELD.search(p) for p in traces) and not FREE.search(''.join(kept + left)):
                 left.append('原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。' if WIDE.search(answer) else ' The hand that held it is open and empty now, and this arm hangs down.')
         kept += left
-    if not re.search(r'(?<![把扶])手(?![把提])|臂|\b(?:hands?|arms?)\b', TOTAL.sub('', answer), re.I):
+    handled = HOLDS.search(text) or TOTAL.search(answer) or any(HOLDS.search(c) and (_about(names, c) or re.search(r'它|\bit\b', c, re.I)) for c in re.split(r'(?<=[，,。；.;])', answer))
+    if handled and not ARM.search(TOTAL.sub('', ''.join(kept))):
         kept.append('如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。' if WIDE.search(answer) else ' If a hand held it, that hand has come down. Any other hand stays as it is.')
     return ''.join(kept) or answer
 
