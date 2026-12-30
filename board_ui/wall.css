@@ -628,7 +628,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall .tile-slot>.tile-drop,.wall #canvasSurface>#bigDrop{display:grid;right:var(--s2);bottom:var(--s2);width:44px;height:44px;border-radius:0;opacity:1;pointer-events:auto;background:radial-gradient(circle at 24px 24px,#0c0c0d73 0 12.5px,transparent 13.5px);color:#ffffffd9;padding:var(--s1) 0 0 var(--s1)}
  .wall .tile-slot>.tile-drop svg,.wall #canvasSurface>#bigDrop svg{width:14px;height:14px}
  .wall :is(.tile-drop,#bigDrop)[hidden]{display:none!important}
- #settingsDialog .prompt-option:has(>[type=checkbox]){min-height:44px}
  .batch-strip>.icon{width:44px;height:44px}
  .batch-strip .text-action{min-height:44px}
  #canvasNext>*{min-height:var(--control)}

@@ -427,7 +427,6 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
 @media(max-width:345px){#talkForm .effort>.text-action{white-space:normal;max-width:4.5em;font-size:13px;line-height:1.25}}
 #diagnoseWay{min-width:0;max-width:100%}
 #diagnoseWay button{white-space:normal;min-width:0}
-#drawBox .with-tip.under{flex-wrap:wrap}
 #modelTraining,.fold[open]::details-content{grid-template-columns:minmax(0,1fr)}
 #modelFresh{overflow-wrap:anywhere}
 @container(max-width:400px){.way-uses .c{grid-area:3/1/4/-1;justify-self:start;flex-wrap:wrap}}

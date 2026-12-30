@@ -645,13 +645,13 @@
  <section id="drawBox" class="layer" aria-labelledby="drawBoxTitle">
   <h3 id="drawBoxTitle" class="layer-name">自動做的事</h3>
   <div class="layer-part" role="group" aria-labelledby="afterTitle"><h4 id="afterTitle" class="layer-title">畫完之後</h4>
-   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="followCheck" checked> 畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div>
-   <div class="with-tip under"><label class="prompt-option"><input type="checkbox" id="redrawCheck" checked> 沒畫到就再畫一張</label><select id="redrawTimes" class="plain-select" aria-label="最多再畫幾次"><option value="1">1 次</option><option value="2">2 次</option><option value="all">直到都畫到</option></select><button type="button" class="tip" aria-label="說明：比較好的那張放在前面，每張都會留著。&#10;一次畫多張時不再畫。&#10;有些要求模型畫不出來。選「直到都畫到」時，要自己按「不用了」。"></button></div>
-   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="mendCheck" checked> 壞掉的圖馬上重畫</label><button type="button" class="tip" aria-label="說明：全黑、只有一片單色、像雜訊，或改了卻完全沒變的圖，會換種子再畫一次。&#10;第一張會留著。"></button></div>
+   <div class="on-off"><div><label for="followCheck">畫完後看圖核對</label><button type="button" class="tip" aria-label="說明：列出沒有照指令做的地方。每張多花幾秒。"></button></div><input type="checkbox" role="switch" class="toggle" id="followCheck" checked></div>
+   <div class="on-off under"><div><label for="redrawCheck">沒畫到就再畫一張</label><select id="redrawTimes" class="plain-select" aria-label="最多再畫幾次"><option value="1">1 次</option><option value="2">2 次</option><option value="all">直到都畫到</option></select><button type="button" class="tip" aria-label="說明：比較好的那張放在前面，每張都會留著。&#10;一次畫多張時不再畫。&#10;有些要求模型畫不出來。選「直到都畫到」時，要自己按「不用了」。"></button></div><input type="checkbox" role="switch" class="toggle" id="redrawCheck" checked></div>
+   <div class="on-off"><div><label for="mendCheck">壞掉的圖馬上重畫</label><button type="button" class="tip" aria-label="說明：全黑、只有一片單色、像雜訊，或改了卻完全沒變的圖，會換種子再畫一次。&#10;第一張會留著。"></button></div><input type="checkbox" role="switch" class="toggle" id="mendCheck" checked></div>
   </div>
   <div class="layer-part" role="group" aria-labelledby="typingTitle"><h4 id="typingTitle" class="layer-title">打字的時候</h4>
-   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="aheadCheck" checked> 打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒，一次畫兩張就先寫好兩份。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div>
-   <div class="with-tip"><label class="prompt-option"><input type="checkbox" id="promptToggle"> 顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div>
+   <div class="on-off"><div><label for="aheadCheck">打字停下來就先補寫</label><button type="button" class="tip" aria-label="說明：送出後少等幾秒，一次畫兩張就先寫好兩份。&#10;只在顯示卡空著時做，還沒送出就不會畫圖。"></button></div><input type="checkbox" role="switch" class="toggle" id="aheadCheck" checked></div>
+   <div class="on-off"><div><label for="promptToggle">顯示中英對照</label><button type="button" class="tip" aria-label="說明：把提示詞翻成中文和英文給你核對。不會送出生圖。"></button></div><input type="checkbox" role="switch" class="toggle" id="promptToggle"></div>
   </div>
  </section>
  <section id="modelBox" class="layer" aria-labelledby="modelBoxTitle" hidden>
@@ -694,7 +694,7 @@
   </div>
   <div class="folds">
    <details class="fold" id="backupMore"><summary><span>要備份什麼、什麼時候</span><small id="backupMoreNow"></small></summary>
-    <div class="backup-row"><label class="prompt-option"><input type="checkbox" id="backupDaily"> 每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div>
+    <div class="on-off"><div><label for="backupDaily">每天自動備份</label><input type="time" id="backupAt" aria-label="每天備份的時間"></div><input type="checkbox" role="switch" class="toggle" id="backupDaily"></div>
     <p class="quiet">工作台那時沒開，下次打開會補做。每次訓練結束也會多做一次。</p>
     <div id="backupItems"></div>
     <p id="backupItemsLock" class="quiet"></p>
@@ -710,7 +710,7 @@
     <p class="quiet"><strong>忘記密碼就救不回來，請存進密碼管理器。</strong>自己想的短密碼容易被猜到，建議用產生的。</p>
     <p id="backupNamesSay" class="quiet"></p>
     <div id="backupNames"></div>
-    <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起勾起來。不是私人的，再自己取消。</p>
+    <p class="quiet">和它共用 LoRA 或圖片的畫風和訓練，也會一起打開。不是私人的，再自己關掉。</p>
    </details>
    <details class="fold" id="backupBack"><summary><span>還原</span><small id="backupBackNow"></small></summary>
     <div class="backup-date"><label for="backupDate">日期</label><select id="backupDate"></select><button type="button" class="ghost danger-outline" id="backupDateTrash" hidden></button></div>
@@ -736,7 +736,7 @@
  <section id="phoneBox" class="layer" aria-labelledby="phoneTitle" hidden>
   <div class="with-tip"><h3 id="phoneTitle" class="layer-name">從手機連線</h3><button type="button" class="tip" aria-label="說明：用手機的瀏覽器操作這個工作台，不在家也可以。&#10;連線走 Tailscale 的私人網路，網際網路上的人打不開。&#10;電腦要開著，畫圖還是在電腦上。"></button></div>
   <div class="layer-part">
-   <div class="phone-switch" id="phoneRow" hidden><label for="phoneOn">讓我的手機連進來</label><input type="checkbox" role="switch" class="toggle" id="phoneOn" aria-describedby="phoneState"></div>
+   <div class="on-off" id="phoneRow" hidden><label for="phoneOn">讓我的手機連進來</label><input type="checkbox" role="switch" class="toggle" id="phoneOn" aria-describedby="phoneState"></div>
    <p id="phoneState" role="status"></p>
    <p id="phoneSaid" class="quiet" hidden></p>
    <div class="backup-deeds"><a id="phoneGo" class="button" target="_blank" rel="noopener noreferrer" hidden></a><button type="button" class="button" id="phoneAgain" hidden>再試一次</button></div>
@@ -745,7 +745,7 @@
    <p id="phoneHere" class="quiet" hidden>關掉之後，要到電腦上用原本的網址才能再打開。</p>
   </div>
   <div class="layer-part" id="alongPart" hidden>
-   <div class="phone-switch"><label for="alongOn">啟動時一起打開測試版</label><input type="checkbox" role="switch" class="toggle" id="alongOn" aria-describedby="alongState"></div>
+   <div class="on-off"><label for="alongOn">啟動時一起打開測試版</label><input type="checkbox" role="switch" class="toggle" id="alongOn" aria-describedby="alongState"></div>
    <p id="alongState" class="quiet" role="status"></p>
   </div>
   <div class="folds">
@@ -761,7 +761,7 @@
  <section id="settingsMore" class="layer" aria-labelledby="settingsMoreTitle" hidden>
   <h3 id="settingsMoreTitle" class="layer-name">其他</h3>
   <div class="layer-part" role="group" aria-labelledby="motionTitle"><h4 id="motionTitle" class="layer-title">畫面</h4>
-   <label class="prompt-option"><input type="checkbox" id="motionOff"> 減少動畫</label>
+   <div class="on-off"><label for="motionOff">減少動畫</label><input type="checkbox" role="switch" class="toggle" id="motionOff"></div>
   </div>
   <div class="folds">
    <details class="fold"><summary><span>開發用：檢查回放封裝</span><small>核對一個 ZIP</small></summary><p class="quiet">僅在瀏覽器核對檔案和圖檔雜湊，不上傳。CPU 回放用已存結果重建，不會重新推論。</p><input id="checkZip" aria-label="選擇回放 ZIP" type="file" accept=".zip"><p id="zipStatus" role="status"></p><code>python noctq_roi_replay.py replay --package input.zip --output rebuilt.png</code></details>

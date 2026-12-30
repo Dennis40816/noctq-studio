@@ -766,7 +766,7 @@ dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
 #draftsList .dropped{grid-template-columns:minmax(0,1fr) auto}
 #draftsList .dropped .draft-use{opacity:.55;background:none}
 #draftsList .dropped .text-action{min-width:56px;min-height:var(--control)}
-#settingsDialog{width:min(880px,calc(100vw - 2*var(--s2)));height:min(680px,calc(100dvh - 2*var(--s2)));overflow:hidden} /* It keeps its size, whatever a group holds and whatever arrives a moment later. */
+#settingsDialog{width:min(760px,calc(100vw - 2*var(--s2)));height:min(680px,calc(100dvh - 2*var(--s2)));overflow:hidden} /* It keeps its size, whatever a group holds and whatever arrives a moment later. */
 dialog>form:where(:not(.diagnose-top,.words-top)),:where(dialog)[open]:is(#styleDialog,#drawDialog,#trainDialog){display:grid;gap:var(--s4)}
 dialog label:has(>select){display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
 dialog label:has(>select) select{width:auto}
@@ -794,6 +794,15 @@ dialog label:has(>select) select{width:auto}
 .layer :is(p,small,.quiet){font-size:14px}
 .layer .under{padding-left:var(--s5)}
 .layer .with-tip>.prompt-option:has(>select){flex:1}
+/* One line for what is on or off: its name at the left, the switch at the right, and the whole line can be pressed.
+   What else can be pressed there lies on the line. */
+.on-off{position:relative;display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--control);font-weight:600;overflow-wrap:anywhere;cursor:pointer}
+.on-off>:first-child{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0}
+.on-off label{min-height:var(--control);align-content:center;cursor:pointer}
+.on-off label::after{content:"";position:absolute;inset:0}
+.on-off>div>:not(label){position:relative}
+.on-off>span>span{flex:1 1 8em}
+.on-off small{max-width:100%;font-weight:450;color:var(--dim)}
 .layer .prompt-option>select{flex:0 1 300px;min-width:0;text-overflow:ellipsis;min-height:var(--control)}
 /* One line for one choice of a model: what it is for, the model, how much it thinks, and the words that explain it. */
 .choice{display:grid;grid-template-columns:var(--purpose) minmax(0,1fr) 164px 28px;align-items:center;gap:var(--s2)}
@@ -840,6 +849,7 @@ dialog label:has(>select) select{width:auto}
 #backupBox input:is([type=time],[type=password]){background:#0000003d;border:1px solid var(--hair);border-radius:10px;padding:var(--s1) var(--in);min-height:var(--control)}
 .backup-deeds{display:flex;flex-wrap:wrap;gap:var(--s2)}
 #backupBox .pack-row small{flex:none;color:var(--dim)}
+:is(#backupItems,#backupNames){display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .backup-date{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s2)}
 #backupDate{min-width:0;width:100%}
 #backupGone{max-height:25dvh;overflow:auto;scrollbar-width:thin;touch-action:pan-y pinch-zoom}
@@ -874,8 +884,6 @@ dialog label:has(>select) select{width:auto}
  .backup-date{grid-template-columns:minmax(0,1fr) auto}
  .backup-date label{grid-column:1/-1}
 }
-.phone-switch{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:40px;font-weight:600}
-.phone-switch label{flex:1;cursor:pointer}
 #phoneBox p{overflow-wrap:anywhere}
 #phoneState.warn{color:var(--warn)}
 #phoneSaid{padding:var(--s4);border-radius:10px;background:var(--hover);white-space:pre-line}
