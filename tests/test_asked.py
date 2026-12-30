@@ -392,7 +392,7 @@ class Run(unittest.TestCase):
         with mock.patch.multiple(tool, extra=mock.Mock(side_effect=lambda *of, **more: ask_now() or ''), listen=mock.DEFAULT):
             tool.hands(PNG, self.chosen)
             tool.listed_once(training.HOME / 'style', self.chosen)
-        names = {tool.hands: '找手', tool.listed_once: '清單', tool.settled: '合成 · 對照圖片', tool.composed: '合成 · 重寫成一份', tool.proven: '合成 · 核對', tool.merged: '合成 · 照你的要求', tool.compare: '檢查', tool.correct: '修正', tool.write_out: '寫描述'}
+        names = {tool.hands: '找手', tool.closer: '細看', tool.listed_once: '清單', tool.settled: '合成 · 對照圖片', tool.composed: '合成 · 重寫成一份', tool.proven: '合成 · 核對', tool.merged: '合成 · 照你的要求', tool.compare: '檢查', tool.correct: '修正', tool.write_out: '寫描述'}
         self.assertEqual([r['stage'] for r in self.rows()], ['找手'])
         self.assertEqual([r['stage'] for r in self.rows(asked.FOLDER)], ['清單'])
         for step, name in names.items():

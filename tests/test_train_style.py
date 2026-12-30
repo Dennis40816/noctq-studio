@@ -49,6 +49,7 @@ import training_progress
 from lab import Environment, Service, _open, free_port, picture, png
 
 REAL_LONGER = tool.longer
+REAL_SPEAK = noctq_harness.speak
 TINY = base64.b64decode(png(picture((640, 640))))
 
 
@@ -2917,19 +2918,23 @@ class TrainStyle(unittest.TestCase):
         for boxes, told, left, words in ((one, '已經確認看得到的手：畫面右側一隻。只有這一隻，不要寫成雙手。\n', False, '一位少年，坐著'),
                                          (two, '已經確認看得到的手：畫面左側一隻，畫面右側一隻。沒有別的手。\n', True, '一位少年，雙手抱著膝蓋，坐著'),
                                          ('看不到人物', '', True, '一位少年，雙手抱著膝蓋，坐著')):
-            asked = []
+            asked, closer = [], []
 
             async def answer(system, request, **how):
                 if system == tool.POINT:
                     return boxes, True
                 if system == tool.WHOSE:
                     return '1｜本人', True
+                if system == tool.CLOSE:
+                    closer.append(request)
+                    return '1｜無', True
                 if system != tool.JUDGE:
                     asked.append((system, request))
                 return '人物：一位少年\n姿勢：雙手抱著膝蓋，坐著', True
             with self.subTest(boxes=boxes), mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
                 tool.run('我的', 'describe', training.ALL)
                 self.assertTrue(all(request.startswith(told) for _, request in asked), asked[0][1])
+                self.assertEqual(len(closer), 1 if told else 0, 'one question for all that is small, and none without boxes')
                 self.assertEqual('畫面左側的手：' in asked[0][0], left, 'a side without a hand is not asked about')
                 self.assertEqual(training.words_of(self.folder / 'a.png'), words + '。')
 
@@ -2945,6 +2950,122 @@ class TrainStyle(unittest.TestCase):
             return boxes if system == tool.POINT else answers.pop(0), True
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
             return tool.hands(TINY, {**self.LARGE, **chosen}, bones), asked
+
+    # ---------- the closer look at what is small ----------
+    SMALL_AND_LARGE = [('頭', 500, 200), ('手', 300, 600), ('手', 700, 600)]  # Boxes of 80 in 1000, and the picture is 640 pixels.
+
+    def looked_at(self, there, said, picture=TINY, size=80, **chosen):
+        """What looked() makes of these boxes, [(label, x, y)], and of this answer about what is small. Also the questions."""
+        asked = []
+        boxes = json.dumps([{'label': name, 'bbox_2d': [x - size // 2, y - size // 2, x + size // 2, y + size // 2]} for name, x, y in there], ensure_ascii=False)
+
+        async def answer(system, request, **how):
+            asked.append((system, request, how))
+            if system == tool.POINT:
+                return boxes, True
+            if system == tool.WHOSE:
+                return '\n'.join(f'{n}｜{"別人" if x > 800 else "本人"}' for n, (name, x, _) in enumerate(sorted((b for b in there if b[0] == '手'), key=lambda b: b[1]), 1)), True
+            return (said if system == tool.CLOSE else '看得到'), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
+            seen = tool.looked(picture, {**self.LARGE, **chosen})
+        return seen, [one for one in asked if one[0] == tool.CLOSE]
+
+    def test_small_heads_and_hands_are_enlarged_side_by_side_for_one_question(self):
+        seen, asked = self.looked_at(self.SMALL_AND_LARGE, '1｜棕色眼睛看著畫面左下方，戴著銀色耳環\n2｜畫面左側的手握著白色杯子\n3｜手指微彎，拿著一支筆\n9｜沒有這一格')
+        self.assertEqual(seen['細看'], ['棕色眼睛看著畫面左下方', '戴著銀色耳環', '畫面左側的手握著白色杯子', '畫面右側的手指微彎', '畫面右側的手拿著一支筆'])
+        self.assertEqual((seen['左'], seen['右'], len(asked)), (1, 1, 1))
+        self.assertEqual(asked[0][1].split('\n')[:3], ['1. 頭', '2. 畫面左側的手', '3. 畫面右側的手'])
+        with Image.open(io.BytesIO(asked[0][2]['png'])) as sheet:  # Two across and two down, as the model gets it: at most 1.5 million pixels.
+            self.assertEqual(sheet.width > sheet.height - 100, True)
+            self.assertGreater(sheet.width, 800, 'the places of 51 pixels are shown much larger')
+
+    def test_the_edge_of_a_cut_out_is_no_edge_of_the_picture(self):
+        said = ('1｜頭頂被裁掉，沒有戴眼鏡，看不清楚嘴巴，格子邊緣的藍色，畫面放大後很模糊，黑色短髮\n'
+                '2｜手指不完整，未露出手腕，無法看到掌心，並非握拳，無，手，扶著椅背')
+        seen, _ = self.looked_at(self.SMALL_AND_LARGE[:2], said)
+        self.assertEqual(seen['細看'], ['黑色短髮', '畫面左側的手扶著椅背'])
+        self.assertNotIn('細看', self.looked_at(self.SMALL_AND_LARGE[:2], '1｜被切掉\n2｜看不到')[0])
+
+    def test_what_is_large_or_switched_off_is_not_asked_about(self):
+        for why, more in (('large in the picture', {'size': 200}), ('switched off', {'細看': False}), ('the person wants it short', {'描述方向': '寫短一點'}), ('no hands are looked for', {'略過的指示': ['找手']})):
+            seen, asked = self.looked_at(self.SMALL_AND_LARGE, '1｜黑色短髮', **more)
+            self.assertEqual((asked, (seen or {}).get('細看')), ([], None), why)
+        with mock.patch.object(tool, 'ask', side_effect=AssertionError('the small built-in model gives no boxes')), mock.patch.object(tool, 'looked') as looked, mock.patch.object(tool, 'answered', return_value='人物：一位少年'):
+            tool.described(TINY, {**self.LARGE, '描述模型': 'builtin'})
+        looked.assert_not_called()
+
+    def test_the_hand_of_somebody_else_stays_theirs_and_many_places_take_two_questions(self):
+        seen, _ = self.looked_at([('頭', 500, 200), ('手', 900, 600)], '1｜黑色短髮\n2｜拉著紅色圍巾，畫面右側的手指張開')
+        self.assertEqual(seen['別人'], {'左': 0, '右': 1})
+        self.assertEqual(seen['細看'], ['黑色短髮', '別人的手拉著紅色圍巾', '別人的手指張開'])
+        there = [('頭', 200, 100), ('頭', 700, 100), *(('手', x, 600) for x in (80, 220, 360, 500, 640, 780))]
+        seen, asked = self.looked_at(there, '1｜黑色短髮', size=60)
+        self.assertEqual([len(re.findall(r'(?m)^\d\. ', request)) for _, request, _ in asked], [6, 2], 'six places for each question')
+        self.assertIn('左邊的人的黑色短髮', seen['細看'])
+
+    def test_the_names_of_the_places_are_in_english_with_english_descriptions(self):
+        boxes = json.dumps([{'label': 'head', 'bbox_2d': [460, 160, 540, 240]}, {'label': 'hand', 'bbox_2d': [260, 560, 340, 640]}])
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append((system, request))
+            if 'Find the head' in system:
+                return boxes, True
+            return ('1｜own' if 'hands are' in system else '1｜short black hair, cut off at the top\n2｜holding a white cup'), True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(noctq_harness, 'speak', REAL_SPEAK):
+            seen = tool.looked(TINY, {**self.LARGE, '指示語言': '英文'})
+        self.assertEqual(seen['細看'], ['short black hair', 'the hand on the left side of the picture holding a white cup'])
+        self.assertIn('1. the head\n2. the hand on the left side of the picture\n', asked[-1][1])
+
+    def test_what_the_closer_look_adds_is_checked_like_every_other_phrase(self):
+        self.add()
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'rich', '寫幾份': 1, '自動修正': True, '必寫項目': ''})
+        judged = []
+
+        async def answer(system, request, **how):
+            if system == tool.POINT:
+                return '[{"label":"頭","bbox_2d":[460,160,540,240]}]', True
+            if system == tool.CLOSE:
+                return '1｜藍色眼睛看著鏡頭，戴著金色耳環', True
+            if system == tool.JUDGE:
+                lines = re.findall(r'(?m)^(\d+)\. (.+)$', request)
+                judged.extend(phrase for _, phrase in lines)
+                return '\n'.join(f'{n}｜{"錯" if "耳環" in phrase else "對"}' for n, phrase in lines), True
+            if system == tool.INSTEAD:
+                return '1｜看不到', True
+            if system.startswith(tool.LOOKS[0][:200]):
+                return '人物：一位少年，坐在木椅上', True
+            return '無', True
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(tool, 'ENOUGH', 1):
+            tool.run('我的', 'describe', training.ALL)
+        self.assertIn('戴著金色耳環', judged, 'the check of the whole picture sees what came from the enlarged place')
+        words = training.words_of(self.folder / 'a.png')
+        self.assertIn('藍色眼睛看著鏡頭', words)
+        self.assertNotIn('耳環', words, 'and what it finds wrong goes')
+
+    def test_of_several_drafts_only_one_tells_what_the_closer_look_found(self):
+        self.add()
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'rich', '寫幾份': 3})
+        closer = []
+
+        async def answer(system, request, **how):
+            if system == tool.POINT:
+                return '[{"label":"頭","bbox_2d":[460,160,540,240]}]', True
+            if system == tool.CLOSE:
+                closer.append(request)
+                return '1｜戴著金色耳環', True
+            return '人物：一位少年，坐在木椅上', True
+        path = self.folder / 'a.png'
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(tool, 'ENOUGH', 1):
+            chosen = training.settings(self.folder)
+            tool.drafted(path, tool.shown(path), chosen, '')
+        kept = training.drafts(path)
+        self.assertEqual(([('耳環' in draft) for draft in kept['words']], len(closer)), ([True, False, False], 1))
+        self.assertEqual(kept['seen']['細看'], ['戴著金色耳環'], 'kept with the drafts for a run that goes on')
+        training.change(self.folder, {'細看': False})
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(tool, 'ENOUGH', 1):
+            tool.drafted(path, tool.shown(path), training.settings(self.folder), '')
+        self.assertEqual((['耳環' in draft for draft in training.drafts(path)['words']], len(closer)), ([False] * 3, 1), 'switched off, the drafts are written anew without it')
 
     def test_graphics_memory_is_given_back_and_told_while_it_learns(self):
         given, said = [], []
@@ -3462,7 +3583,7 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(made['圖片'], [{'檔名': '船.png', '描述': '一艘船', '訓練大小': [1216, 928], '只學主體': False}])
         self.assertEqual((made['考題'], made['訓練']['步數'], made['環境']['ComfyUI'], made['環境']['顯示卡']), (['考.png'], 700, '0.49.0', 'Card'))
         self.assertEqual(made['模型']['生圖'], {'檔名': tool.CONFIG.unet, 'bytes': 7, 'sha256': 'abc', '下載': 'https://huggingface.co/owner/model/resolve/main/files/model.safetensors'})
-        self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '檢查模型': 'builtin', '描述長度': 'usual', '描述方向': '', '自動修正': False, '必寫項目': ''})
+        self.assertEqual(made['寫描述'], {'描述模型': 'builtin', '檢查模型': 'builtin', '描述長度': 'usual', '描述方向': '', '自動修正': False, '細看': True, '必寫項目': ''})
         self.assertEqual(made['模型']['VAE'], {'檔名': tool.CONFIG.vae, 'bytes': 7}, 'a model that the catalog does not know')
         self.assertIn('我的-v2-700.safetensors', json.dumps(made['試畫的 ComfyUI 工作流'], ensure_ascii=False))
         self.assertNotIn(self.root.name, json.dumps(made), 'no path of this computer')
@@ -4370,7 +4491,7 @@ class Harness(unittest.TestCase):
 
     CHINESE = {**training.DEFAULTS, '指示語言': '中文'}
     FORMAT = {'JSON', 'label', 'bbox'}  # the names that the answer about the hands is read by
-    KINDS = 'ONE_PICTURE POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
+    KINDS = 'ONE_PICTURE POINT THERE CLOSE WHOSE BODY LIMBS OTHERS MIXED SAME DESCRIBE ALSO RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split()
 
     def test_the_questions_are_in_one_language(self):
         for kind in self.KINDS:
@@ -4475,7 +4596,7 @@ class English(unittest.TestCase):
         self.enterContext(mock.patch.object(tool, 'ask', ask))
 
     def test_nothing_chinese_is_asked_but_the_two_words_of_the_check(self):
-        for kind in 'ONE_PICTURE SIDES POINT THERE WHOSE BODY LIMBS OTHERS MIXED SAME EDGE DESCRIBE RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
+        for kind in 'ONE_PICTURE SIDES POINT THERE CLOSE WHOSE BODY LIMBS OTHERS MIXED SAME EDGE DESCRIBE ALSO RICH MORE REVISE WISH ANYWHERE LATER OBEY INSTEAD LIST ABSENT SUPPLY'.split():
             said = noctq_harness.speak(getattr(noctq_harness, kind), {'指示語言': '英文'})
             self.assertEqual((self.HAN.findall(said), 'Chinese' in said, '：' in said), ([], False, False), (kind, said))
         for look in tool.LOOKS:

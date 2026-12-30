@@ -15,7 +15,7 @@ import noctq_harness as harness
 import noctq_training as training
 import train_style as tool
 
-KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT WHOSE MIXED CLASH FINAL LOST SAME MORE'.split()  # Everything else writes a draft.
+KINDS = 'JUDGE INSTEAD OBEY REVISE LIST ABSENT SUPPLY POINT CLOSE WHOSE MIXED CLASH FINAL LOST SAME MORE'.split()  # Everything else writes a draft.
 
 
 def lines(request):
@@ -65,7 +65,7 @@ class Several(unittest.TestCase):
 
     def model(self, **answers):
         """answers: by the kind of question, an answer, a list of them, or what makes one from the request. LIST and ABSENT find nothing unless they are given."""
-        answers = {'JUDGE': doubting(), 'CLASH': '無', 'LOST': '無', 'ABSENT': '無', 'LIST': '無', 'POINT': '', 'WHOSE': '1｜本人\n2｜本人', 'MIXED': '無', 'SAME': '無', 'MORE': '無', 'OBEY': '1｜有', **answers}
+        answers = {'JUDGE': doubting(), 'CLASH': '無', 'LOST': '無', 'ABSENT': '無', 'LIST': '無', 'POINT': '', 'CLOSE': '1｜無', 'WHOSE': '1｜本人\n2｜本人', 'MIXED': '無', 'SAME': '無', 'MORE': '無', 'OBEY': '1｜有', **answers}
         self.asked, self.requests = [], []
 
         async def ask(system, request, **how):
@@ -221,7 +221,7 @@ class Several(unittest.TestCase):
         self.settle(指示語言='英文', 描述長度='rich', 必寫項目='hair, light')
         self.language = '英文'
         person, place = 'Person: a boy, sitting\nHair: short black hair\nHand on the left: the hand on the left side holds a cup\nClothes: blue jacket', 'Background: a cafe\nLight: light from the left side'
-        self.model(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]}]}', WRITE=[person, place] * 3, MORE='none', CLASH='none', LOST='none', ABSENT='none', FINAL=person + '\n' + place)
+        self.model(POINT='{"boxes":[{"label":"hand","bbox_2d":[100,1,200,2]}]}', WRITE=[person, place] * 3, MORE='none', CLASH='none', LOST='none', ABSENT='none', CLOSE='1｜none', FINAL=person + '\n' + place)
         tool.run('我的', 'describe')
         self.assertEqual(training.words_of(self.folder / 'a.png').splitlines(), ['a boy, sitting', 'short black hair', 'the hand on the left side holds a cup', 'blue jacket', 'a cafe', 'light from the left side'])
         self.assertEqual(self.row()['merged'], {'of': 3, 'whole': True, 'waits': False})
