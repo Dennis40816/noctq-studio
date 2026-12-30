@@ -175,11 +175,9 @@ def sampling_of(a):
 
 
 def graph_of(a, prompt, *, uploads, sent_sizes, side, seed, prefix):
-    """The graph of one edit. a: the arguments of edit(). a['lead']: the words draw the first steps alone, which only works at guidance 1."""
-    sampling = sampling_of(a)
-    lead = (prompt, sizes.lead_steps(sampling['steps'])) if a.get('lead') and sampling['cfg'] == 1 else None
+    """The graph of one edit. a: the arguments of edit()."""
     return edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(s, side) for s in sent_sizes], side=side, seed=seed, prefix=prefix,
-                      alpha=bool(a.get('cutout')), lead=lead, **sampling)
+                      alpha=bool(a.get('cutout')), **sampling_of(a))
 
 
 def edit(a, rewrite=None, staged=None):
@@ -189,7 +187,7 @@ def edit(a, rewrite=None, staged=None):
     kept: the picture is in this style already, so it is not redrawn for it.
     helpers: the pictures that help, as noctq_beside.of() gives them. helper_size: see edit_side() in noctq_sizes.py.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept', 'helpers', 'helper_size', 'guidance', 'lead'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept', 'helpers', 'helper_size', 'guidance'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):

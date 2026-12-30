@@ -5554,16 +5554,16 @@ const flows = {
     for (const [w, h] of [[320, 568], [412, 836]]) { await p.phone(w, h); await sleep(120); assert.equal(await p.run(`(([s,b])=>{const a=s.getBoundingClientRect(),c=b.getBoundingClientRect();return s.scrollWidth<=s.clientWidth+1&&(a.right<=c.left+1||a.bottom<=c.top+1||c.bottom<=a.top+1);})([document.querySelector('#repairSays'),document.querySelector('#canvasRedraw')])`), true, 'the words do not run under the button ' + w); await look('another-way-' + w); }
     await p.click('#canvasRedraw'); await control({steps_delay: .01}); await p.until(`!data.active&&!data.line.length&&!data.looking`, 'it ends'); assert.equal(await p.run(`${tries}.length`), 0);
     // To the end: every way is used, none of the tries stands as the answer, and the line says so.
-    await send('make it green'); await p.until(`${tries}.length===4&&!data.active&&!data.line.length&&!data.looking`, 'every way was used', 90000);
-    await p.until(`${line}==='試了 4 種做法，都看不出有改動'&&${text('#canvasRedraw')}==='重畫修正'`, 'it says that nothing came of it');
+    await send('make it green'); await p.until(`${tries}.length===3&&!data.active&&!data.line.length&&!data.looking`, 'every way was used', 90000);
+    await p.until(`${line}==='試了 3 種做法，都看不出有改動'&&${text('#canvasRedraw')}==='重畫修正'`, 'it says that nothing came of it');
     assert.deepEqual(await p.run(`[${tries}.every(j=>j.result.behind),data.jobs.find(j=>j.id===studio.current()).options.ladder??null]`), [true, null]);
     for (const [w, h] of [[320, 568], [412, 836], [844, 390], [1366, 768]]) { if (w < 1000) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await sleep(150); await p.run(`document.querySelector('#canvasRedraw').scrollIntoView({block:'nearest'})`); await tidy('nothing came of it ' + w); await look(`spent-${w}x${h}`); }
     // Switched off since: one more by hand is one picture, although the older one was sent with the switch on.
     await p.phone(412, 836); const made = await p.run('data.jobs.length'); await p.run(`{const x=document.querySelector('#mendCheck');x.checked=false;x.onchange();}`); await p.click('#canvasRedraw');
     await p.until(`data.jobs.length===${made + 1}&&!data.active&&!data.line.length&&!data.looking`, 'one more by hand'); await sleep(600);
     assert.deepEqual(await p.run('[data.jobs.length,data.jobs[0].options.mend??null]'), [made + 1, null]); await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`);
-    await p.phone(412, 836); await control({mode: 'same but led'}); await p.run('studio.show(data.jobs.at(-1))'); await p.click('#canvasEdit'); await send('make it black'); // The fox: what the fake engine draws for a change differs from it.
-     await p.until(`data.jobs.find(j=>j.id===studio.current())?.options.ladder?.way==='words_first'&&!data.active`, 'the try that changed it takes over', 90000); assert.equal(await p.run(shown('#canvasRedraw')), false); await control({mode: 'ok'});
+    await p.phone(412, 836); await control({mode: 'same but guided'}); await p.run('studio.show(data.jobs.at(-1))'); await p.click('#canvasEdit'); await send('make it black'); // The fox: what the fake engine draws for a change differs from it.
+     await p.until(`data.jobs.find(j=>j.id===studio.current())?.options.ladder?.way==='guidance'&&!data.active`, 'the try that changed it takes over', 90000); assert.equal(await p.run(shown('#canvasRedraw')), false); await control({mode: 'ok'});
   },
   // All conversations at once, and back.
   async cleared() {

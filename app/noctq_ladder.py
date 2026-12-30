@@ -3,7 +3,9 @@
 The order is that of WAYS: move a line to change it. Each way changes the options of a copy of the job, and returns what the page
 calls it, or None when it would change nothing. Every way starts from the job as it was sent, not from the try before it.
 
-How often each way helps has not been measured with a real model. The script that measures it takes this same list.
+A fourth way, the first steps from the words alone, was taken out: measured with a real model, it drew another picture that has
+nothing to do with the original, and that counted as changed. A try of it that still waits after a restart is drawn as a plain
+edit with a new seed.
 """
 from noctq_config import CONFIG
 
@@ -39,28 +41,17 @@ def other_sampling(opts, typed):
 
 
 def stronger(opts, typed):
-    if opts.get('guidance') or opts.get('refine'):  # refine() reads neither this nor the lead.
+    if opts.get('guidance') or opts.get('refine'):  # refine() does not read this.
         return None
-    for key in ('turbo', 'lead'):
-        opts.pop(key, None)
+    opts.pop('turbo', None)
     opts['guidance'] = GUIDANCE
     return '加強指令'
-
-
-def words_first(opts, typed):
-    """The first steps see only the words, see the lead of edit_graph(). It surely differs and can lose the original picture, so it is last."""
-    if opts.get('lead') or opts.get('refine'):
-        return None
-    opts.pop('guidance', None)  # Those first steps work at guidance 1 only.
-    opts['lead'] = True
-    return '前幾步只看字'
 
 
 WAYS = (
     ('written', written_out),
     ('sampling', other_sampling),
     ('guidance', stronger),
-    ('words_first', words_first),
 )
 
 

@@ -1060,7 +1060,7 @@ async def process(jid, opts, reference, prompt):
         helpers = beside.of(opts)
         sizes.fine.set(bool(opts.get('fine')))  # The threads that draw get a copy of it.
         sizes.chosen.set((opts.get('sampler'), opts.get('schedule')))
-        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) or reference and opts.get('lead') else 0
+        steps = sizes.edit_sampling(opts['preset'], bool(opts.get('turbo')))['steps'] if from_pictures(opts, reference) else 0
         monitor = asyncio.create_task(watch_events(jid, clock, steps))
         try:
             seed = opts['seed']
@@ -1091,7 +1091,8 @@ async def process(jid, opts, reference, prompt):
                     args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
-                args.update({key: opts[key] for key in ('guidance', 'lead') if opts.get(key)})
+                if opts.get('guidance'):
+                    args['guidance'] = opts['guidance']
                 res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
             elif from_pictures(opts, reference):
                 like = [opts[key] for key in STYLE_FILES if opts.get(key)]

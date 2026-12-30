@@ -141,7 +141,7 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
     if opts.get('backdrop'):
         add('way', '背景', '透明' if opts['backdrop'] == 'none' else '無縫圖樣', '你選的')
     if sent.get('lead'):
-        add('way', '參考圖', f"前 {sent['lead']['steps']} 步只看字，之後才看圖", '上一張看不出有改動，讓字先決定畫面' if (opts.get('ladder') or {}).get('way') == 'words_first' else '這些圖只說怎麼畫，不決定畫什麼')
+        add('way', '參考圖', f"前 {sent['lead']['steps']} 步只看字，之後才看圖", '這些圖只說怎麼畫，不決定畫什麼')
     elif sent['pictures'] > (1 if edit else 0):
         add('way', '參考圖', f"{sent['pictures']} 張一起看", '第一張是底圖，其他的幫忙' if edit else '你附的圖裡有要畫的東西')
     if avoid := _avoid(opts, sent, edit, written):

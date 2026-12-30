@@ -6,7 +6,7 @@ code. leaves ends it too, with the first question after that many pictures were 
 from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
 finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
 refuses to describe its nodes. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut,
-same once (then ok), same but led (only a graph whose words draw the first steps alone changes the picture).
+same once (then ok), same but guided (only a graph with a guidance above 1 changes the picture).
 It answers with "loaded_at", a list of [when, the files of the models that a graph had to load]. loading is how many seconds that takes.
 """
 import asyncio
@@ -113,7 +113,8 @@ async def show(client, step, graph=None):
 
 def draw(graph):
     """The real model always writes an alpha channel, near 252 in a solid picture. Node 25 drops it."""
-    same = state['mode'] in ('same', 'same once') or state['mode'] == 'same but led' and '39' not in graph
+    guided = any(n['inputs'].get('cfg', 1) > 1 for n in graph.values())
+    same = state['mode'] in ('same', 'same once') or state['mode'] == 'same but guided' and not guided
     image = scene(graph, same)
     if state['mode'] == 'same once':
         state['mode'] = 'ok'

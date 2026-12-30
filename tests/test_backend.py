@@ -191,22 +191,22 @@ class FollowedRequests(unittest.TestCase):
                     found.append(({k: v for k, v in taken[1].items() if k not in ('preset', 'mend')}, taken[2]))
             self.assertEqual(used, [key for key, _ in ladder.WAYS if key in used])
             return found
-        words = ({'guidance': ladder.GUIDANCE}, '加強指令'), ({'lead': True}, '前幾步只看字')
-        self.assertEqual(ways(True), [({'expand': True}, '把指令寫清楚'), (ladder.DARING, '改用敢改取樣'), *words])
+        self.assertEqual(ways(True), [({'expand': True}, '把指令寫清楚'), (ladder.DARING, '改用敢改取樣'), ({'guidance': ladder.GUIDANCE}, '加強指令')])
         self.assertEqual(ways(False, expanded=True), [({'expanded': True}, '換一個種子'), ({'expanded': True, **ladder.DARING}, '改用敢改取樣'),
-                                                      ({'expanded': True, 'guidance': ladder.GUIDANCE}, '加強指令'), ({'expanded': True, 'lead': True}, '前幾步只看字')])
+                                                      ({'expanded': True, 'guidance': ladder.GUIDANCE}, '加強指令')])
         self.assertEqual(ways(True, **ladder.DARING)[1], ({}, '改用標準取樣'), '敢改 was tried already')
         self.assertEqual(ways(True, turbo_lora='few.safetensors')[1], ({'turbo': True}, '改用加速步數'))
         self.assertEqual(ways(True, turbo=True)[1], ({}, '改用完整步數'))
         self.assertEqual(ways(True, turbo=True)[0], ({'turbo': True, 'expand': True}, '把指令寫清楚'))
         # A way that the job has already is left out, so the ladder always ends.
-        self.assertEqual([name for _, name in ways(False, expanded=True, guidance=3.0)], ['換一個種子', '改用敢改取樣', '前幾步只看字'])
-        self.assertEqual([name for _, name in ways(False, expanded=True, lead=True)][-1], '加強指令')
+        self.assertEqual([name for _, name in ways(False, expanded=True, guidance=3.0)], ['換一個種子', '改用敢改取樣'])
         # The words are written out by the first way only. The others send what was typed.
-        self.assertEqual([('expand' in o) for o, _ in ways(True, expand=True)], [True, False, False, False])
-        # Making a picture larger reads no sampler, no guidance and no lead, so no way may claim that it changes one of them.
+        self.assertEqual([('expand' in o) for o, _ in ways(True, expand=True)], [True, False, False])
+        # Making a picture larger reads no sampler and no guidance, so no way may claim that it changes one of them.
         self.assertEqual([name for _, name in ways(False, refine=True)], ['換一個種子'])
         self.assertEqual([name for _, name in ways(False, refine=True, turbo=True)], ['換一個種子', '改用完整步數'])
+        # A count that still names a way which was taken out has nothing left to take.
+        self.assertIsNone(ladder.pick({'preset': 'quality'}, True, ['written', 'sampling', 'guidance', 'words_first']))
         kept = redraw.again({'id': 'a', 'reference': 'a.png', 'prompt': 'red', 'options': json.dumps({'mend': True, 'ladder': {'used': ['written']}})}, [])[1]
         self.assertEqual((kept['mend'], 'ladder' in kept), (True, False), 'the next try may be drawn again, and it starts a count of its own')
 
