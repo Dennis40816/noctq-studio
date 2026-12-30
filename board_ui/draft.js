@@ -51,7 +51,7 @@ draftBox=(()=>{
   return {
    key:kind==='new'?'new':shot(d.slots[0])?'photo':d.previous?.id??d.wants?.id??'new',
    body:{prompt:d.text,intent:d.intent,adoptedStyle:d.adoptedStyle,negative:c.negative,art:c.art,pictures:lost?lost.pictures??[null,null]:[shot(d.slots[0]),shot(d.slots[1])],area:area?.mask?{mask:area.mask,pose:area.pose??null}:null,
-    settings:{...c.settings,size:d.size,backdrop:d.backdrop,pin:d.pin,written:d.written,guests:d.guests&&d.guests!==NO_GUESTS?d.guests:null,...(live()?{expand:writesNow()}:{}),reach:d.reach,role:d.role}},
+    settings:{...c.settings,size:d.size,backdrop:d.backdrop,pin:d.pin,written:d.written,guests:d.guests&&d.guests!==NO_GUESTS?d.guests:null,...(live()?{expand:writesSet()}:{}),reach:d.reach,role:d.role}},
   };
  }
  const material=({body:b})=>({prompt:b.prompt,pictures:b.pictures,area:b.area,adoptedStyle:b.adoptedStyle,size:b.settings.size});
@@ -149,7 +149,7 @@ draftBox=(()=>{
   if(typeof s.preset==='string')wantedPreset=s.preset;if(typeof s.aspect==='string')wantedAspect=s.aspect;renderChoices();
   if([...size.options].some(o=>o.value===s.size))size.value=s.size;if(has('backdrop'))backdrop=s.backdrop??'';if(has('allSteps'))allSteps=s.allSteps===true;if(has('fineSteps'))fineSteps=s.fineSteps===true;if(STEP_KINDS.includes(s.editSteps))editSteps=s.editSteps;if(has('sampling'))noctqWays.put(s.sampling);if(has('places'))noctqPlaces.put(s.places);
   if(has('pin'))pin=s.pin??null;if(has('written'))written=s.written??null;guests=guestsFrom(s.guests);if(typeof s.avoid==='string')wantedAvoid=s.avoid;if(s.lengths)lengths={...lengths,...s.lengths};if(s.writes)writes={...writes,...s.writes};
-  if(typeof s.expand==='boolean'&&writesNow()!==s.expand&&(usesText()||slots[0]))bringWrites(s.expand);
+  if(typeof s.expand==='boolean'&&writesSet()!==s.expand&&(usesText()||slots[0]))bringWrites(s.expand);
   if(has('vary'))varyWords.checked=s.vary!==false;more(s);
  }
  // What the page keeps only here.
