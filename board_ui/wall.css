@@ -26,6 +26,7 @@
 @keyframes late{from{opacity:0}}
 #canvasWaiting,#canvasSurface>.blank{grid-area:1/1}
 #canvasToolbar{grid-area:2/2;justify-self:end;align-self:start;z-index:2;display:flex;align-items:center;gap:var(--s2);padding-top:var(--s2)}
+@media(min-width:821px) and (min-height:501px){#desktop:not(.wall,.column,[data-view=home]) #canvasToolbar:has(>#toWall:not([hidden])):not(:has(>.canvas-tools>.pop[open])){z-index:19}} /* Above the fade at the top, which lay over the way back. */
 /* The picture tools share the second grid track with the description on a tablet. */
 #about{grid-area:2/2;min-width:0;padding:var(--s4) calc(6*(var(--tool-size) + var(--s2)) + 4em) 0 0}
 #said,#lost{grid-area:3/2;min-width:0}
@@ -183,6 +184,7 @@ button.cell{cursor:pointer}
 .shelf svg{width:19px;height:19px;stroke-width:1.5}
 .shelf.lost{color:var(--error)}
 .shelf-signs{position:sticky;right:0;display:flex;flex:none;gap:var(--s2);margin-left:auto;background:var(--night)}
+.wall>#folderRow .shelf-signs{box-shadow:var(--side) 0 var(--night)} /* What scrolls past them does not show at the edge. */
 .shelf-signs>.shelf{justify-content:center;width:44px;padding:0}
 .stack-switch[aria-pressed=true]{color:var(--text);background:var(--hover)}
 .stack-switch[aria-pressed=false]{color:var(--dim);background:none}
@@ -360,7 +362,10 @@ button.cell{cursor:pointer}
 #setBox .sheet-back{width:var(--control);height:var(--control);border-radius:12px}
 #setBox .art-head{flex-wrap:wrap} /* The sheet is as narrow as the column here, so what it says about the style has a line of its own. */
 #setBox .art-head #artNote{order:3;flex-basis:100%}
+.art-head>#styleOpen{margin-left:auto}
+@media(max-width:380px){.art-head>.text-action.button{padding:0 var(--s2)}}
 #desktop:not([data-view=home]) #setBox .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(min-width:700px) and (max-height:500px){[data-view=home] #setBox .looks{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
@@ -402,6 +407,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column .version{min-height:56px}
 .column .version>span{-webkit-line-clamp:2}
 .column #toWall{top:var(--s4);left:auto;right:calc(var(--edge) + var(--col));translate:100%;background:var(--night)}
+#desktop.column:has(>:is(#talk,#styleAnswer):not([hidden])) #toWall{right:auto;left:var(--side);translate:none}
 .column #canvasToolbar{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;place-self:stretch;width:var(--col);height:var(--row);padding:0 0 var(--s2)}
 .column .canvas-tools{flex:1}
 .column .canvas-tools .ghost{min-width:36px}
@@ -412,7 +418,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column:not(.making)>.composer>.said{margin-bottom:var(--row)}
 .column #form{max-height:calc(100dvh - 88px)}
 .column.making>#about{visibility:visible}
-.column.making>.composer::before{height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
+.column.making>.composer::before{left:calc(-1*var(--s1));right:calc(-1*var(--s1));height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
 /* The panel about the picture takes the place of the column, so the picture stays where it is. */
 /* The column is as narrow as a phone. */
 /* What opens in the box is as wide as the box, and the button to start stays below it. */

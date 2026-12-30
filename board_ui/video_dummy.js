@@ -28,8 +28,8 @@ window.videoDummy=(()=>{
   by('dummyClock').textContent=Number(time.toFixed(2))+' 秒';by('dummySeek').value=time;
  }
  function strip(){
-  by('dummyPoses').replaceChildren(...draft.poses.map((p,i)=>{const b=document.createElement('button'),c=document.createElement('canvas'),s=document.createElement('span');b.type='button';b.setAttribute('aria-pressed',String(i===at));b.title=b.ariaLabel='第 '+(i+1)+' 個姿勢，'+Number(p.time.toFixed(3))+' 秒';c.width=Math.round(96*draft.ratio);c.height=96;c.ariaHidden='true';P.draw(c,p.joints);s.textContent=Number(p.time.toFixed(3))+' 秒';b.append(c,s);b.onclick=()=>{stop();at=i;time=p.time;strip();render();};return b;}));
-  by('dummyWish').placeholder=draft.poses.some(p=>p.said)?'要改哪裡？例如：手舉高一點':'說一個動作，例如：揮三下手';
+  by('dummyPoses').replaceChildren(...draft.poses.map((p,i)=>{const b=document.createElement('button'),c=document.createElement('canvas'),s=document.createElement('span');b.type='button';b.setAttribute('aria-pressed',String(i===at));b.title=b.ariaLabel='第 '+(i+1)+' 個姿勢，'+Number(p.time.toFixed(3))+' 秒';c.width=Math.round(96*draft.ratio);c.height=96;c.ariaHidden='true';P.draw(c,p.joints,{weight:3});s.textContent=Number(p.time.toFixed(3))+' 秒';b.append(c,s);b.onclick=()=>{stop();at=i;time=p.time;strip();render();};return b;}));
+  by('dummyWish').placeholder=draft.poses.some(p=>p.said)?'例如：手舉高一點':'例如：揮三下手';
   by('dummyTime').value=draft.poses[at].time;by('dummyTime').disabled=at===0;by('dummyUndo').disabled=!history.length;
  }
  function changed(){by('dummyError').hidden=true;save();strip();render();}

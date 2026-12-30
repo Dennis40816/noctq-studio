@@ -23,7 +23,7 @@
 .shape:hover:not(:disabled){background:var(--hover)}
 .shape[aria-pressed=true]{background:var(--press);color:var(--text)}
 .shape:disabled{opacity:.35}
-#setBox :is(.shape,.switch>button)[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--text)} /* what is chosen shows at one look, also beside its neighbours */
+#setBox :is(.shape,.switch>button)[aria-pressed=true],#setBox .switch input:checked+span{box-shadow:inset 0 0 0 1.5px var(--text)} /* what is chosen shows at one look, also beside its neighbours */
 .own-size input{width:84px!important;height:40px}
 #countMenu{grid-template-columns:repeat(5,minmax(0,1fr))}
 #countMenu>.with-tip,#countMenu>.on-off{grid-column:1/-1}

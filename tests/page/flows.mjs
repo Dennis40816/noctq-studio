@@ -2432,7 +2432,7 @@ const flows = {
     p.problems.splice(0,p.problems.length,...p.problems.filter(x=>!/status of 400/.test(x))); // The helper that would not pose.
     await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'beside head')]})});
     await p.click('#dummyPut');await p.until(`videoDummy.get().length===3`);assert.equal(await get(`document.querySelector('#dummyPlay').title`),'停止','it plays at once');
-    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/要改哪裡/);
+    assert.equal(await get(`document.querySelector('#words').value`),'揮手','the video gets the sentence as well');assert.match(await get(`document.querySelector('#dummyWish').placeholder`),/手舉高一點/);
     const posed=await poses();await control({dummy:JSON.stringify({poses:[pose(0,'down'),pose(1,'up out'),pose(2,'up')]})});
     await p.type('#dummyWish','最後手舉直');await p.click('#dummyPut');await p.until(`videoDummy.get()[2].said.right_hand==='up'`);const changed=await poses();assert.deepEqual(changed.slice(0,2),posed.slice(0,2));assert.notDeepEqual(changed[2].joints,posed[2].joints);await shot('posed');
     await p.click('#dummyUndo');assert.deepEqual(await poses(),posed);
