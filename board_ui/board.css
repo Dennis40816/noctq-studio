@@ -1800,3 +1800,5 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
  :is(dialog,.sheet,.history)::-webkit-scrollbar-track{margin-block:var(--s5)}
  :is(dialog,.sheet,.history)::-webkit-scrollbar-button{display:none}
 }}
+/* A picture that did not arrive shows its empty place and not the broken sign of the browser. */
+img[data-lost]{visibility:hidden}
