@@ -2321,6 +2321,21 @@ class Followed(unittest.TestCase):
         winner = next(j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('redraw_of') == first and not j['result']['behind'])
         self.assertEqual((done['options']['previous'], winner['options']['ladder']['name']), (winner['id'], '加強指令'))
 
+    def test_a_change_sent_after_a_try_that_changed_nothing_begins_with_the_one_that_did(self):
+        self.addCleanup(self.main.control, mode='ok', steps_delay=.01)
+        self.main.control(mode='same but guided', steps_delay=.1)
+        first = self.change()
+        until, tried = time.monotonic() + 40, None
+        while time.monotonic() < until and not tried:
+            tried = next((j['id'] for j in self.main.call('/api/jobs')[1]['line'] if (j.get('again') or {}).get('of') == first), None)
+            time.sleep(.02)
+        # The page may name a try that still waits, because it goes on from the same picture.
+        later = self.main.submit(prompt='make it red', previous=first, after=tried, mend=False)
+        done = self.main.wait(later, seconds=90)
+        winner = next(j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('redraw_of') == first and not j['result']['behind'])
+        self.assertNotEqual(tried, winner['id'])
+        self.assertEqual(done['options']['previous'], winner['id'])
+
     def test_wider_cut_out_and_enlarged_pictures_are_not_counted_as_unchanged(self):
         self.addCleanup(self.main.control, mode='ok')
         first = self.main.wait(self.main.submit())
@@ -2537,6 +2552,33 @@ class Line(unittest.TestCase):
             env.comfy.start()
             self.assertEqual(env.wait(second)['status'], 'done')
             self.assertIsNone(env.call('/api/jobs')[1]['line_note'])
+
+    def test_a_stop_after_a_restart_ends_the_further_tries_of_the_whole_batch(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            env = Environment(folder)
+            self.addCleanup(env.stop)
+            env.start()
+            env.control(mode='same', steps_delay=.15)
+            env.submit(prompt='make it blue', upload=png(picture()), mend=True, seed=5, count=3)
+            listing = lambda: env.call('/api/jobs')[1]
+            further = lambda: [j for j in listing()['line'] if j.get('again')]
+
+            def until(true):
+                end = time.monotonic() + 60
+                while time.monotonic() < end:
+                    if found := true():
+                        return found
+                    time.sleep(.02)
+                self.fail(listing())
+
+            until(lambda: (now := listing()).get('batch') and len(now['batch']['ids']) == 2 and any(j.get('again') for j in now['line']))
+            env.board.kill()
+            env.control(mode='same', steps_delay=.3)
+            env.board.start()
+            batch = until(lambda: (now := listing()).get('batch') and now['batch']['left'] == 0 and now['active']
+                          and now['batch']['current'] == now['batch']['ids'][-1] and any(j.get('again') for j in now['line']) and now['batch'])
+            self.assertEqual(env.call('/api/stop', {'key': batch['current']})[0], 202)
+            self.assertEqual(further(), [])
 
     def test_a_restart_keeps_the_line(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

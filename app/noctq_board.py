@@ -1313,7 +1313,13 @@ def redraw_missed():
 
 def set_of(jid, opts):
     """What one press asked for: the first picture of its batch, or the picture itself. A stop ends the further tries of all of it."""
-    return (opts.get('ladder') or {}).get('set') or opts.get('series') or jid
+    if group := (opts.get('ladder') or {}).get('set'):
+        return group
+    first, seen = opts.get('series') or jid, set()
+    while first not in seen and (before := (stored_options(first) or {}).get('series')):  # A restart began the rest of a batch anew.
+        seen.add(first)
+        first = before
+    return first
 
 
 def called_off(jid):
@@ -1643,6 +1649,13 @@ async def free_now(key=None):
 async def build_on(jid, prompt, opts, fixed=False):
     """The picture that this change was sent after is there now, or it never came. See noctq_onward.py."""
     def shows(j):
+        # A further try stands for the picture that it was drawn for. The page may name a try that changed nothing.
+        root = ((stored_options(j) or {}).get('ladder') or {}).get('root')
+        if root and root != j:
+            if (front := better_of(root)) != root:
+                return front
+            if (row := get(root)) and not row['archived_at'] and result_file(row):
+                j = root
         newest = onward.newest_of(db, lambda i: result_file(get(i)), j, stored_options(j))
         return newest and better_of(newest)
     found, skipped = await asyncio.to_thread(onward.source, opts['after'], stored_options, shows)
@@ -2370,7 +2383,7 @@ async def stop_work(req):
         if not batch:
             return error(409, '目前沒有等待中的批次圖片。')
         batch.update(total=batch['total'] - batch['left'], left=0, enough=True)
-        drop_further(batch['id'])
+        drop_further(set_of(batch['id'], stored_options(batch['id']) or {}))
         bump()
         await asyncio.to_thread(keep_note, current['key'])
         return reply({'requested': True}, 202)
