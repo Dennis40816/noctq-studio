@@ -13,6 +13,13 @@ POINT = ('找出圖中人物的頭，以及每一隻看得到手掌或手指的�
          '[{"label":"頭","bbox_2d":[x1,y1,x2,y2]},{"label":"手","bbox_2d":[x1,y1,x2,y2]}]')
 # It points at the elbow of an arm that is held behind the back, and at the wrist above a pocket. Shown that place alone, it knows that there is no hand.
 THERE = '這是從一張圖裁出來的一小塊。裡面看得到人手的手掌或手指嗎？衣服的皺摺、手臂和手肘都不算。只回答一個詞：看得到、看不到。'
+# Heads and hands that are small in the picture are cut out, enlarged and put side by side, and one question is asked about all of them.
+CLOSE = ('The picture of this question holds small places that were cut out of one picture and enlarged. Each has a number, and the request says by number what it is. '
+         'Answer in Traditional Chinese as used in Taiwan, with one line for each number: its number, ｜, and short phrases with ， between them about what can clearly be seen there: '
+         'of a head the eyes, the eyebrows, the mouth and what is worn, of a hand what it holds, touches or supports and how the fingers bend. '
+         'Every phrase is clear by itself. A phrase about a hand begins with what the request calls it, such as 畫面左側的手握著杯把. '
+         'The edge of a place is only where it was cut out, so never tell that something is cut off or missing, and never guess. '
+         + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
 # A description gave the sleeve of a hand that reached in from outside to the person, and the check found nothing wrong: the sleeve is there. Asked hand by hand, the model knows.
 # The answers stand at the end of the request. With all of them in here, it took the hands of a viewer for those of the person, and it did not tell two persons apart.
 WHOSE = ('圖中有幾隻手，位置在問題裡，由左到右編號，座標是 0 到 1000 的相對座標。每一隻都沿著手腕、前臂往回看，它接在誰的身上？\n'
@@ -42,21 +49,27 @@ DESCRIBE = ('You look closely at one picture for the training of an image model.
             '背景：place, objects and colours\n'
             '光線：time of day, and where the light comes from\n'
             + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work, shading or texture. No names, no age in numbers.')
+# What every detailed description is to tell of, besides what its lines ask for.
+ALSO = ('Of each main thing tell the colour, shape and material, where it is and what it touches. '
+        'Tell the state that persons and things are in as it can be seen, such as open or shut, full or empty, dry or wet, standing or fallen, still or moving. '
+        'Where two things overlap, tell which of them is in front. Where there are several of one kind, tell how many. '
+        'A thing that you cannot name is told by the colour and shape that it seems to have, such as 深色的長條物. ')
 RICH = ('You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with the lines below: a label, ：, and four to seven short phrases with ， between them. '
         'The phrases are joined without their labels later, so each one must be clear by itself, such as 額前的黑色短髮分成幾束 or 棕色眼睛看著畫面左下方. '
         'Every phrase adds one more detail that can be seen, with its colour, shape, size or place, and none of them says the same thing twice. '
+        + ALSO +
         'Write fewer when there is nothing more to see. Never guess, and never tell what is missing or hidden: no 無眼鏡, no 沒有雲 and no 看不到左手. '
         'A line with nothing to see gets the single word 無.\n%s'
         + SIDES + 'Never mention that it is a drawing, its style, its quality, brush work or shading. No names, no age in numbers.')
 # One question for all of it gets short answers. The person comes first, and then what is worn and what is around.
 LOOKS = (RICH % ('人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, the build, and what they are doing\n'
-                 '景別：how close the view is, from which side and height, and where in the picture the person is\n'
+                 '景別：how close the view is, from which side and height, and where in the picture every person is\n'
                  '頭髮：colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n'
                  '眼睛：colour, shape, how far they are open, and where they look\n'
                  '表情：eyebrows, mouth and cheeks, and the mood that they show\n'
-                 '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n'
-                 '畫面左側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'
-                 '畫面右側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n'),
+                 '姿勢：how body, shoulders, neck and head of every person are turned, to which side of the picture the body faces, and what their weight rests on or what they lean on\n'
+                 '畫面左側的手：only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend\n'
+                 '畫面右側的手：only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend\n'),
          RICH % ('衣服：every piece with its colour, material and pattern\n'
                  '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n'
                  '配件：glasses, jewellery, hats, bags and what else is worn\n'
@@ -155,6 +168,19 @@ CHINESE = {
     WISH: '\n問題的開頭是這個人對每一段描述的要求。請照做。和上面的規則不同時，以這個人的要求為準。',
     ANYWHERE: '放不進任何一行的內容，寫在最後多出來的一行「補充：」。',
     LATER: '放不進任何一行的內容會另外再問，這裡先不要寫。',
+    ALSO: '每樣主要的東西都寫出顏色、形狀和材質，放在哪裡，和什麼接觸。人和東西看得出的現在狀態也要寫，例如打開或合上、裝滿或空著、乾或濕、站立或倒下、靜止或移動中。'
+          '前後重疊的兩樣東西，寫清楚哪一樣在前面。同一種東西有好幾個時寫出數量。認不出是什麼的東西，照看起來的顏色和形狀寫，例如「深色的長條物」。',
+    # CLOSE
+    'The picture of this question holds small places that were cut out of one picture and enlarged. Each has a number, and the request says by number what it is. ':
+        '這一題的圖，是從同一張圖裁出來、放大的幾個小地方。每一格有一個編號，問題裡寫了每個編號是什麼。',
+    'Answer in Traditional Chinese as used in Taiwan, with one line for each number: its number, ｜, and short phrases with ， between them about what can clearly be seen there: ':
+        '請用台灣的繁體中文回答，每個編號一行：編號、「｜」，再寫幾句短句，短句之間用「，」隔開，只寫那裡清楚看得到的：',
+    'of a head the eyes, the eyebrows, the mouth and what is worn, of a hand what it holds, touches or supports and how the fingers bend. ':
+        '頭寫眼睛、眉毛、嘴巴和戴著的東西，手寫拿著、碰到或撐著什麼，手指怎麼彎。',
+    'Every phrase is clear by itself. A phrase about a hand begins with what the request calls it, such as 畫面左側的手握著杯把. ':
+        '每一句單獨看都要清楚。寫手的短句用問題裡給它的名稱開頭，例如「畫面左側的手握著杯把」。',
+    'The edge of a place is only where it was cut out, so never tell that something is cut off or missing, and never guess. ':
+        '格子的邊緣只是裁切的地方，不要寫東西被切掉或缺少，也不要猜。',
     # DESCRIBE and RICH
     'You look closely at one picture for the training of an image model. Answer in Traditional Chinese as used in Taiwan, with these nine lines: a label, ：, and one short phrase. ':
         '你要仔細看一張圖片，它會用來訓練生圖模型。請用台灣的繁體中文回答下面九行，每行是標籤、「：」和一句短句。',
@@ -179,11 +205,11 @@ CHINESE = {
     '背景：place, objects and colours\n': '背景：地點、東西和顏色\n',
     '光線：time of day, and where the light comes from\n': '光線：什麼時段，光從哪裡來\n',
     '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, the build, and what they are doing\n': '人物：是誰，例如「一位少年」、「一位年輕女性」或「兩位老人」，體型，正在做什麼\n',
-    '景別：how close the view is, from which side and height, and where in the picture the person is\n': '景別：鏡頭多近，從哪一側、哪個高度看，人物在畫面的哪裡\n',
+    '景別：how close the view is, from which side and height, and where in the picture every person is\n': '景別：鏡頭多近，從哪一側、哪個高度看，每個人在畫面的哪裡\n',
     '頭髮：colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n': '頭髮：顏色、長度、形狀、怎麼分邊，額頭、耳邊和頸部的髮束怎麼垂\n',
     '眼睛：colour, shape, how far they are open, and where they look\n': '眼睛：顏色、形狀、睜開多少，看著哪裡\n',
-    '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n': '姿勢：身體、肩膀、頸部和頭轉向哪裡，靠著什麼\n',
-    '的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n': '的手：那一側看得到手才寫：在做什麼、碰到或拿著什麼，手指怎麼放\n',
+    '姿勢：how body, shoulders, neck and head of every person are turned, to which side of the picture the body faces, and what their weight rests on or what they lean on\n': '姿勢：每個人的身體、肩膀、頸部和頭轉向哪裡，身體朝向畫面哪一側，重心放在什麼上面、靠著什麼\n',
+    '的手：only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend\n': '的手：那一側看得到手才寫：在做什麼，碰到、拿著或撐著什麼，手指怎麼放、怎麼彎\n',
     '衣服：every piece with its colour, material and pattern\n': '衣服：每一件的顏色、材質和花紋\n',
     '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n': '細節：衣服的領子、鈕扣、縫線、袖口、印花和皺褶\n',
     '配件：glasses, jewellery, hats, bags and what else is worn\n': '配件：眼鏡、首飾、帽子、包包和其他戴在身上的東西\n',
@@ -305,7 +331,7 @@ def speak(text, chosen):
 # (key, name, when it is asked, whether it can be left out, its questions, or what makes them)
 HERE = '（你在「每張都要照做的要求」寫的話會接在這裡）'
 STEPS = (
-    ('找手', '找出頭和手', '先數清楚看得到幾隻手，寫的時候才不會多一隻。找到的位置比頭小很多時，把那裡放大再確認一次。只有大模型會做。', True, (POINT, THERE)),
+    ('找手', '找出頭和手', '先數清楚看得到幾隻手，寫的時候才不會多一隻。找到的位置比頭小很多時，把那裡放大再確認一次。畫面裡很小的頭和手，會剪下來放大看細節。只有大模型會做。', True, (POINT, THERE, CLOSE)),
     ('骨架', '量出手腳的方向', '寫之前先用 SDPose 量出頭、身體、手臂、腿和足部朝哪裡，連同圖片一起給模型。只有一個人、看得到手腳，而且用大模型時才做。', True, (BODY,)),
     ('認手', '認出每隻手是誰的', '找到手以後才問：是圖中人物的，還是從畫面外伸進來的。問兩次，答案不同就再問一次。圖裡有別人的手時，寫好的句子會再核對一次，把別人的手和袖子寫成人物的就拿掉。', True, (WHOSE, MIXED)),
     ('寫描述', '寫描述', '看圖寫出每一行。「詳細」分兩次問，「一般」問一次。', False, None),

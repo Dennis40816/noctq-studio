@@ -50,16 +50,16 @@ ENGLISH = {
         'Light: time of day, and where the light comes from\n',
     '人物：who it is, such as 一位少年, 一位年輕女性 or 兩位老人, the build, and what they are doing\n':
         'Person: who it is, such as a boy, a young woman or two old men, the build, and what they are doing\n',
-    '景別：how close the view is, from which side and height, and where in the picture the person is\n':
-        'Framing: how close the view is, from which side and height, and where in the picture the person is\n',
+    '景別：how close the view is, from which side and height, and where in the picture every person is\n':
+        'Framing: how close the view is, from which side and height, and where in the picture every person is\n',
     '頭髮：colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n':
         'Hair: colour, length, shape, how it parts, and how the strands at the forehead, ears and neck lie\n',
     '眼睛：colour, shape, how far they are open, and where they look\n':
         'Eyes: colour, shape, how far they are open, and where they look\n',
-    '姿勢：how body, shoulders, neck and head are turned, and what they lean on\n':
-        'Pose: how body, shoulders, neck and head are turned, and what they lean on\n',
-    '的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n':
-        ' hand: only when a hand can be seen there: what it does, touches or holds, and how the fingers lie\n',
+    '姿勢：how body, shoulders, neck and head of every person are turned, to which side of the picture the body faces, and what their weight rests on or what they lean on\n':
+        'Pose: how body, shoulders, neck and head of every person are turned, to which side of the picture the body faces, and what their weight rests on or what they lean on\n',
+    '的手：only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend\n':
+        ' hand: only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend\n',
     '衣服：every piece with its colour, material and pattern\n':
         'Clothes: every piece with its colour, material and pattern\n',
     '細節：collar, buttons, seams, cuffs, prints and folds of the clothes\n':
@@ -109,6 +109,12 @@ ENGLISH = {
         'Answer in English only, with the lines below: a label, a colon, and one or two short phrases with commas between them. ',
     'Answer with one line: their numbers with ， between them. When the description tells all of them answer only 無.':
         'Answer with one line: their numbers with commas between them. When the description tells all of them answer only none.',
+    'A thing that you cannot name is told by the colour and shape that it seems to have, such as 深色的長條物. ':
+        'A thing that you cannot name is told by the colour and shape that it seems to have, such as a long dark thing. ',
+    'Answer in Traditional Chinese as used in Taiwan, with one line for each number: its number, ｜, and short phrases with ， between them about what can clearly be seen there: ':
+        'Answer in English only, with one line for each number: its number, ｜, and short phrases with commas between them about what can clearly be seen there: ',
+    'Every phrase is clear by itself. A phrase about a hand begins with what the request calls it, such as 畫面左側的手握著杯把. ':
+        'Every phrase is clear by itself. A phrase about a hand begins with what the request calls it, such as the hand on the left side holds the cup by its handle. ',
     # What the program itself says in a request.
     '事實：\n': 'Facts:\n',
     '每一張圖的描述都要照這個要求寫：': 'Every description has to follow this wish: ',
@@ -139,7 +145,7 @@ BODY = ('A program measured the pose of this person. Left and right are the side
 BOXES = {'head': '頭', 'hand': '手', 'animal paw': '動物的腳'}
 ANSWERS = 'Look closely at the picture and answer everything in English.', 'Answer in English only, without a single Chinese character. Look closely at the picture and answer everything.'
 CHANGED_SO = 'Look closely at the picture, change what this person wants changed, and write the whole description in English.', 'In English only, without a single Chinese character: change what this person wants changed, and write the whole description.'
-ENGLISH |= {f'畫面{here}側的手：only when a hand can be seen there: what it does, touches or holds, and how the fingers lie': f'Hand on the {there}: only when a hand can be seen there: what it does, touches or holds, and how the fingers lie'
+ENGLISH |= {f'畫面{here}側的手：only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend': f'Hand on the {there}: only when a hand can be seen there: what it does, touches, holds or supports, and how the fingers lie and bend'
             for here, there in (('左', 'left'), ('右', 'right'))}  # The whole line, or a shorter entry changes a part of it first.
 LABELS = {'limbs': '手腳', 'person': '人物', 'people': '人物', 'framing': '景別', 'hair': '頭髮', 'eyes': '眼睛', 'expression': '表情', 'pose': '姿勢', 'hand on the left': '畫面左側的手', 'hand on the right': '畫面右側的手',
           "somebody else's hand": '別人的手', 'somebody else’s hand': '別人的手', 'left hand': '畫面左側的手', 'right hand': '畫面右側的手', 'clothes': '衣服', 'clothing': '衣服', 'details': '細節', 'accessories': '配件', 'background': '背景', 'near': '近處', 'far': '遠處',
