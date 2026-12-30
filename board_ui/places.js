@@ -28,7 +28,6 @@ const noctqPlaces=(()=>{
  };
  // One thing comes one step nearer. How much is hidden was said of the place behind another, so it stays with the place, and what can be seen of the two is not known any more.
  const nearer=(things,n)=>{const next=things.map(t=>({...t}));if(!(n>0&&n<next.length))return next;[next[n-1].name,next[n].name]=[next[n].name,next[n-1].name];next[n-1].seen=next[n].seen='';if(next[n+1])next[n+1].seen='';return next;};
- const mark=n=>n<20?String.fromCharCode(0x2460+n):String(n+1);
  // END PURE
  let rows=[],finding=null;
  const now=()=>read(rows),many=()=>whole(rows).length;
@@ -39,7 +38,7 @@ const noctqPlaces=(()=>{
  function change(next,list=true){touchComposer();rows=next;say();if(list)fill();count();save();planAhead();}
  const sent=text=>usesText()&&intent!=='style'?withLines(text,rows):text;
  function say(){
-  const n=many();el('placesSay').textContent=n?'排好 '+n+' 處':'誰在前面，沒有排';el('placesOpen').classList.toggle('chosen',!!n);
+  const n=many();sayRow(el('placesSay'),n?'排好 '+n+' 處':'沒有排',!n);
   el('placesRow').hidden=!usesText()||intent==='style';
   const said=lines(rows);el('placesWords').hidden=!said;el('placesText').textContent=said;el('placesClear').hidden=!rows.length;
   el('placesHint').textContent=finding?'':rows.length?'每一處由前到後排。按 ↑ 往前移。':'東西疊在一起時，先說好誰在前面，畫出來比較準。';
@@ -55,17 +54,16 @@ const noctqPlaces=(()=>{
   li.append(where,field(t.name,which+'的名稱',!n?'例：花瓶':'例：檸檬',v=>{t.name=v;change(rows,false);}));
   if(!n)return li;
   const up=btn('',()=>{r.things=nearer(r.things,n);change(rows);},'button place-up');setIcon(up,which+'往前移','M12 19V5M6 11l6-6 6 6');li.append(up);
-  const how=document.createElement('select');how.setAttribute('aria-label',which+'被前一件擋住多少');how.append(...SAYS.map(([key,says])=>new Option(says,key)));how.value=t.how;how.onchange=()=>{t.how=how.value;change(rows);};
+  const how=document.createElement('select');how.className='plain-select';how.setAttribute('aria-label',which+'被前一件擋住多少');how.append(...SAYS.map(([key,says])=>new Option(says,key)));how.value=t.how;how.onchange=()=>{t.how=how.value;change(rows);};
   li.append(how);
   if(t.how!=='all')li.append(field(t.seen,which+'還看得到什麼','看得到哪裡，可不寫',v=>{t.seen=v;change(rows,false);}));
   return li;
  }
  function card(r,n){
-  const li=document.createElement('li'),head=document.createElement('div'),number=document.createElement('b'),at='第 '+(n+1)+' 處',drop=btn('×',()=>change(rows.filter(x=>x!==r)),'icon'),things=document.createElement('ol');
-  number.textContent=mark(n);number.setAttribute('aria-label',at);drop.setAttribute('aria-label','拿掉'+at);
-  head.className='place-head';head.append(number,drop);things.className='place-things';things.append(...r.things.map((t,k)=>thing(r,t,k,at)));
-  const more=btn('再加一件',()=>{r.things.push(empty());change(rows);if(caret())el('placesList').children[n].querySelector('.place-things>li:last-child>input').focus();},'text-action place-more');
-  li.append(head,things,more);return li;
+  const li=document.createElement('li'),at='第 '+(n+1)+' 處',drop=btn('×',()=>{const before=now();change(rows.filter(x=>x!==r));toast('已拿掉'+at+'。',()=>change(before));},'icon'),things=document.createElement('ol');
+  drop.setAttribute('aria-label','拿掉'+at);things.className='place-things';things.append(...r.things.map((t,k)=>thing(r,t,k,at)));things.firstElementChild.append(drop); // Where the other lines have their way up.
+  const more=btn('再加一件',()=>{r.things.push(empty());change(rows);if(caret())el('placesList').children[n].querySelector('.place-things>li:last-child>input').focus();},'button place-more');
+  li.append(things,more);return li;
  }
  function fill(){el('placesList').replaceChildren(...rows.map(card));}
  function draw(){say();if(el('placesDialog').open)fill();}

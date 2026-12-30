@@ -20,14 +20,22 @@ function fitNames(menu,most=60){
  const probe=document.createElement('span');probe.setAttribute('aria-hidden','true');probe.className='name-probe';
  const fit=()=>{
   if(!menu.clientWidth)return;
-  const css=getComputedStyle(menu),arrow=menu.classList.contains('plain-select')?16:24,room=menu.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow,names=[...menu.options];
+  // Some menus are as wide as their name. There a short name must not decide how much room there is, so the whole ones are measured.
+  const cut=new Set([...menu.options].filter(o=>o.hasAttribute('label')));for(const o of cut)o.removeAttribute('label');
+  const css=getComputedStyle(menu),every=css.fieldSizing!=='content',names=[...menu.options],at=menu.selectedIndex; // every: the menu is as wide as its longest name, not as the chosen one.
   probe.replaceChildren(...names.map(o=>{const one=document.createElement('bdi');one.textContent=o.textContent;return one;}));
   menu.after(probe);probe.style.font=css.font;const wide=[...probe.children].map(one=>one.getBoundingClientRect().width);probe.remove();
+  // A menu in the look of the page is only as wide as the chosen name. So the longest one is chosen while the room is measured.
+  if(every&&wide.length)menu.selectedIndex=wide.indexOf(Math.max(...wide));
+  const width=menu.clientWidth,own=menu.style.cssText;
+  menu.style.cssText+=';position:absolute;flex:none;width:max-content;max-width:none';const whole=menu.clientWidth<=width+1;menu.style.cssText=own;menu.selectedIndex=at;
+  if(!width){for(const o of cut)o.label=o.dataset.short;return;}
+  const arrow=menu.classList.contains('plain-select')?16:24,room=width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-arrow;
   // A name that has the room stays whole. Of another one as many letters as its own width allows are left, a narrow one counted as half of a wide one.
   const count=(name,i)=>wide[i]<=room?most:Math.max(8,Math.min(most,Math.floor([...name].reduce((n,c)=>n+(c.charCodeAt(0)>0x2e7f?2:1),0)*room/wide[i])));
-  names.forEach((o,i)=>{const short=nameOption(o.textContent,'',count(o.textContent,i)).dataset.short;if(short===o.dataset.short)return;if(short)o.dataset.short=o.label=short;else{delete o.dataset.short;o.removeAttribute('label');}});
+  names.forEach((o,i)=>{const short=whole&&(every||o.selected)?undefined:nameOption(o.textContent,'',count(o.textContent,i)).dataset.short;if(short)o.dataset.short=o.label=short;else delete o.dataset.short;});
  };
- new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});
+ new ResizeObserver(fit).observe(menu);new MutationObserver(fit).observe(menu,{childList:true,subtree:true});menu.addEventListener('change',fit);
 }
 {const wholeNames=(menu,whole)=>{for(const o of menu.options)if(o.dataset.short){if(whole)o.removeAttribute('label');else o.label=o.dataset.short;}},menuOf=e=>e.target?.tagName==='SELECT'?e.target:e.target?.closest?.('select');
  for(const kind of ['pointerdown','keydown'])document.addEventListener(kind,e=>{const menu=menuOf(e);if(menu)wholeNames(menu,true);},true);

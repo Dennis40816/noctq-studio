@@ -158,7 +158,7 @@ function usesHTML({uses:rows,on},{name,keep}){
   const [near,far]=special?[special,special]:swap?['要換模型','要離開']:!cost?keep?['不用換','留著']:['不用多載','不用多載']:['draw','edit'].includes(r.key)?['每次載入','每次載入']:['多載入',r.back?'要載回來':'留著'];
   return `<details data-key="${r.key}"><summary>${sign(STEPS[r.key][1])}<span class="n">${TASKS[r.key]}</span><span class="u">${safe([...new Set(r.ids.map(name))].join('、'))}</span><span class="c${swap?' swap':''}">${swap?sign('swap'):''}<span class="leave"><span class="near">${near}</span><span class="far">${far}</span></span><span class="cost">${cost}</span></span></summary><div class="open">${r.way?lineHTML(r.way,{tag:'div'}):''}<p>${sayUse(r,keep)}</p>${other?`<button type="button" class="way-do" data-set="${safe(other[1])}">${other[0]}</button>`:''}</div></details>`;
  };
- return `<div class="way-uses">${seats}${GROUPS.map(([title,keys],n)=>`<h5>${title}</h5>${n?'':'<div class="cols" aria-hidden="true"><span></span><span>事情</span><span>模型</span><span>生圖模型</span><span>多花</span></div>'}${rows.filter(r=>keys.includes(r.key)).map(row).join('')}`).join('')}</div>`;
+ return `<div class="way-uses">${seats}${GROUPS.map(([title,keys],n)=>`<h5>${title}</h5><div class="rows">${n?'':'<div class="cols" aria-hidden="true"><span></span><span>事情</span><span>模型</span><span>生圖模型</span><span>多花</span></div>'}${rows.filter(r=>keys.includes(r.key)).map(row).join('')}</div>`).join('')}</div>`;
 }
 // END PURE
 

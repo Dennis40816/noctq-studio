@@ -8,7 +8,7 @@
 
 /* ---- the page */
 #desktop{--row:0px;--tool-size:44px;--round-size:56px;--talk:clamp(480px,34vw,640px);--right:0px;--gutter:var(--side);--under:196px;
- --pic-h:max(240px,min(100dvh - var(--top) - var(--under),(100vw - var(--right) - 14px)/var(--shape)));
+ --pic-h:max(240px,min(100dvh - var(--top) - var(--under),(100vw - var(--right) - 10px - 2*var(--s2))/var(--shape)));
  --line:min(100% - 2*var(--gutter),max(660px,var(--pic-h)*var(--shape)));
  position:fixed;inset:0 var(--right) 0 0;overflow:hidden auto;scrollbar-width:thin;scrollbar-gutter:stable;overscroll-behavior:contain;
  display:grid;align-content:start;grid-template-columns:minmax(var(--gutter),1fr) minmax(0,var(--line)) minmax(var(--gutter),1fr);grid-template-rows:var(--pic-h);grid-auto-rows:max-content;
@@ -18,14 +18,15 @@
 /* The island has the top line of the page for itself, so nothing moves when work begins or ends, and it lies on no picture. What scrolls goes away below it. */
 #desktop::before{content:"";position:fixed;z-index:18;inset:0 var(--right) auto 0;height:var(--isle-room);background:linear-gradient(var(--night) calc(100% - 8px),transparent);pointer-events:none}
 #stage{display:contents}
-#canvasSurface{grid-area:1/1/2/-1;position:relative;min-width:0;container-type:size;display:grid;place-items:center}
+#canvasSurface{grid-area:1/1/2/-1;position:relative;min-width:0;margin-inline:var(--s2);container-type:size;display:grid;place-items:center} /* A picture as wide as the page keeps away from its scroll bar. */
 #canvasFrame{border-radius:0}
 /* All of it is not on the screen: one finger on the picture moves the page along, as it does beside it. */
-#desktop.goes-on:not(.wall,.making) :is(#canvasFrame[data-fit],#canvasFrame[data-fit] img){touch-action:pan-y}
+#desktop.goes-on:not(.wall,.making) :is(#canvasFrame[data-fit],#canvasFrame[data-fit] img,#canvasFrame[data-fit] .curtain-knob){touch-action:pan-y}
 #firstWait{position:absolute;inset:38dvh 0 auto;text-align:center;color:var(--dim);animation:late .2s .5s both} /* Nobody sees it on a line that is quick. */
 @keyframes late{from{opacity:0}}
 #canvasWaiting,#canvasSurface>.blank{grid-area:1/1}
 #canvasToolbar{grid-area:2/2;justify-self:end;align-self:start;z-index:2;display:flex;align-items:center;gap:var(--s2);padding-top:var(--s2)}
+@media(min-width:821px) and (min-height:501px){#desktop:not(.wall,.column,[data-view=home]) #canvasToolbar:has(>#toWall:not([hidden])):not(:has(>.canvas-tools>.pop[open])){z-index:19}} /* Above the fade at the top, which lay over the way back. */
 /* The picture tools share the second grid track with the description on a tablet. */
 #about{grid-area:2/2;min-width:0;padding:var(--s4) calc(6*(var(--tool-size) + var(--s2)) + 4em) 0 0}
 #said,#lost{grid-area:3/2;min-width:0}
@@ -154,7 +155,7 @@ button.cell{cursor:pointer}
 /* ---- the wall: the newest picture is large, and the others fill the rows beside and below it. wall.js says where. */
 .wall#desktop{--top:calc(var(--isle-top) + var(--tool-size) + var(--s2))} /* On a computer the way home is higher than the island, and the pictures begin below it. */
 .wall#desktop{--caption:68px;--actions:calc(2*(var(--tool-size) + var(--s2)));--big-w:60%;--big-h:480px;grid-template-columns:var(--gutter) var(--big-w) minmax(0,1fr) var(--gutter);grid-template-rows:var(--big-h) max-content max-content 1fr max-content}
-.wall #canvasSurface{grid-area:1/2}
+.wall #canvasSurface{grid-area:1/2;margin:0}
 .wall>#about{grid-area:2/2;padding:var(--s2) calc(var(--actions) + var(--s2)) 0 0;height:var(--caption);overflow:hidden}
 .wall>#about #aboutWords{--lines:2;font-size:15px;line-height:1.45}
 .wall>#about :is(#aboutMore.complete,#aboutBefore,#aboutAfter,#aboutMates,.now>img,#aboutPlace,#aboutFacts){display:none}
@@ -183,6 +184,7 @@ button.cell{cursor:pointer}
 .shelf svg{width:19px;height:19px;stroke-width:1.5}
 .shelf.lost{color:var(--error)}
 .shelf-signs{position:sticky;right:0;display:flex;flex:none;gap:var(--s2);margin-left:auto;background:var(--night)}
+.wall>#folderRow .shelf-signs{box-shadow:var(--side) 0 var(--night)} /* What scrolls past them does not show at the edge. */
 .shelf-signs>.shelf{justify-content:center;width:44px;padding:0}
 .stack-switch[aria-pressed=true]{color:var(--text);background:var(--hover)}
 .stack-switch[aria-pressed=false]{color:var(--dim);background:none}
@@ -355,54 +357,16 @@ button.cell{cursor:pointer}
 .tools .chip{min-height:36px;margin:0}
 /* How it is drawn. The words make room for it. */
 #form:has(#setBox:not([hidden])) #prompt{max-height:5lh}
-#setBox{--label:minmax(88px,max-content);--setting:var(--label) minmax(0,1fr);flex:0 1 auto;min-height:0;padding:var(--s4);border-radius:18px;background:#ffffff0a}
-#setBox>*{display:grid;grid-template-columns:var(--setting);align-items:center;gap:var(--s2)}
-#setBox>details.pop{display:block}
-#setBox>[hidden]{display:none}
-#setBox>section>.with-tip>strong,#setBox>details>summary>strong{font-weight:450;color:var(--dim);font-size:14px}
-#shapes{display:flex;flex-wrap:wrap;gap:var(--s2)}
-.shape{display:grid;justify-items:center;align-content:end;gap:var(--s1);min-width:48px;min-height:54px;padding:var(--s1);border:0;border-radius:12px;background:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.shape i{border:1.6px solid currentColor;border-radius:3px}
-.shape:hover:not(:disabled){background:var(--hover)}
-.shape[aria-pressed=true]{background:var(--press);color:var(--text)}
-#setBox :is(.shape,.switch>button)[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--text)} /* what is chosen shows at one look, also beside its neighbours */
 #error>.text-action{min-height:44px;margin-left:var(--s4);color:var(--text)}
-.shape:disabled{opacity:.35}
-#shapeBox>:is(#aspectRow,#sizeRow){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#shapeBox>#ownRow{grid-column:2}
-.own-size input{width:84px!important;height:40px}
-/* Each number and the field have a separate column, even on a narrow phone. */
-#setBox>#countMenu{grid-template-columns:var(--label) repeat(5,minmax(0,1fr))}
-#countMenu .switch{display:grid;grid-template-columns:subgrid;grid-column:2/6;gap:var(--s2);padding:0;background:none}
-#countMenu .switch>button{padding-inline:0;min-width:0;min-height:var(--control);border-radius:12px}
-#countMenu>#varyRow{grid-column:2/-1}
-#countMenu>label{display:flex;grid-column:6;align-items:center;gap:var(--s2);font-size:14px;color:var(--dim)}
-#countMenu>label input{width:100%;height:var(--control);padding-inline:var(--s1);text-align:center}
-#countMenu>label>span{position:absolute;clip-path:inset(50%)}
-@media(min-width:821px) and (min-height:501px),(min-width:961px){
- #desktop:not(.column,[data-view=home]) #countMenu{grid-template-columns:var(--label) repeat(4,minmax(0,1fr)) auto}
- #desktop:not(.column,[data-view=home]) #countMenu .switch{background:var(--hover);gap:var(--join);padding:var(--join)}
- #desktop:not(.column,[data-view=home]) #countMenu .switch>button{min-height:calc(var(--control) - 2*var(--join))}
- #desktop:not(.column,[data-view=home]) #countMenu>label>span{position:static;clip-path:none}
- #desktop:not(.column,[data-view=home]) #countMenu>label input{width:78px}
-}
-/* One of the four is chosen: then the field beside them only offers another number, and does not say the same one again. */
-#countMenu:has(.switch>[aria-pressed=true])>label:has(#candidateCount):not(:focus-within){position:relative}
-#countMenu:has(.switch>[aria-pressed=true])>label:not(:focus-within)>#candidateCount{color:transparent}
-#countMenu:has(.switch>[aria-pressed=true])>label:has(#candidateCount):not(:focus-within)::after{content:"自訂";position:absolute;right:0;width:min(100%,78px);text-align:center;font-size:13px;color:var(--dim);pointer-events:none}
-#varyRow .opt{gap:var(--s2);font-size:14px}
-#varyRow input{width:17px;min-width:17px;flex:none}
-#setBox .pop{position:static;padding:0}
-#setBox .pop>summary{grid-column:1/-1;display:grid;grid-template-columns:var(--setting) 18px;align-items:center;gap:var(--s2);width:100%;height:auto;min-height:var(--control);padding:0;border-radius:12px;cursor:pointer;list-style:none;text-align:left;white-space:nowrap}
-#setBox .pop>summary::after{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
-#setBox .pop>summary:hover{background:var(--hover)}
-#setBox .pop>summary>span{overflow:hidden;text-overflow:ellipsis}
 #setBox .pop>.sheet{position:absolute;inset:auto var(--s4) calc(2*var(--s4) + var(--control));width:auto;max-height:min(var(--menu),calc(100dvh - var(--top) - 86px));border-radius:18px;background:var(--raised2)} /* the button to start stays below it */
 #setBox .sheet-back{width:var(--control);height:var(--control);border-radius:12px}
+#setBox .art-head{flex-wrap:wrap} /* The sheet is as narrow as the column here, so what it says about the style has a line of its own. */
+#setBox .art-head #artNote{order:3;flex-basis:100%}
+.art-head>#styleOpen{margin-left:auto}
+@media(max-width:380px){.art-head>.text-action.button{padding:0 var(--s2)}}
+#desktop:not([data-view=home]) #setBox .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(min-width:700px) and (max-height:500px){[data-view=home] #setBox .looks{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}}
 #exampleMenu .extras>section:first-of-type{display:flex;gap:var(--s2)}
-#exampleMenu.changed #moreLabel::after{content:"";display:inline-block;width:7px;height:7px;margin-left:var(--s1);border-radius:50%;background:var(--hue)}
-#exampleMenu.changed>summary::before{content:none}
-#setBox>.foot{display:flex;flex:none;flex-wrap:wrap;gap:var(--s2);font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
 .foot span:empty{display:none}
 #writeBox>#shortText:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:0;font-size:14px}
 #writeBox>#shortText>:is(#shortTextNote,#lengthPick,#writerPick){grid-column:1/-1}
@@ -443,6 +407,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column .version{min-height:56px}
 .column .version>span{-webkit-line-clamp:2}
 .column #toWall{top:var(--s4);left:auto;right:calc(var(--edge) + var(--col));translate:100%;background:var(--night)}
+#desktop.column:has(>:is(#talk,#styleAnswer):not([hidden])) #toWall{right:auto;left:var(--side);translate:none}
 .column #canvasToolbar{position:fixed;z-index:21;inset:auto var(--edge) var(--foot) auto;place-self:stretch;width:var(--col);height:var(--row);padding:0 0 var(--s2)}
 .column .canvas-tools{flex:1}
 .column .canvas-tools .ghost{min-width:36px}
@@ -453,7 +418,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column:not(.making)>.composer>.said{margin-bottom:var(--row)}
 .column #form{max-height:calc(100dvh - 88px)}
 .column.making>#about{visibility:visible}
-.column.making>.composer::before{height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
+.column.making>.composer::before{left:calc(-1*var(--s1));right:calc(-1*var(--s1));height:calc(100% + 16px);background:linear-gradient(transparent,var(--night) 16px)}
 /* The panel about the picture takes the place of the column, so the picture stays where it is. */
 /* The column is as narrow as a phone. */
 /* What opens in the box is as wide as the box, and the button to start stays below it. */
@@ -462,9 +427,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
 .column #modeSwitch>button{padding-inline:var(--s2)}
 .column #panelHead .ghost{min-width:38px;padding:0 var(--s1)}
 .column #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
-.column #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.column #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
-.column .shape{min-width:0;padding-inline:0}
 .column .tools>#submit{padding-inline:var(--in)}
 .column #circleOpen{padding-inline:var(--s2)}
 
@@ -473,6 +435,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  :root{--foot:76px}
  #desktop{--gutter:0px;--pic-h:min(100vw/var(--shape),max(50dvh,100dvh - var(--top) - var(--foot) - var(--row) - 108px));--line:100%;scrollbar-width:none;scrollbar-gutter:auto;grid-template-columns:0 minmax(0,1fr) 0;grid-template-rows:var(--pic-h);inset:0}
  #desktop:has(>:is(#styleAnswer,#talk):not([hidden])){--right:0px}
+ #canvasSurface{margin:0} /* No scroll bar is seen here, and the picture goes from edge to edge. */
  /* What can be done with the picture stands above the bar, at the same place whatever the shape of the picture. */
  #desktop:not(.wall,[data-view=home],.making){--row:52px;padding-bottom:calc(var(--low,var(--foot)) + var(--row) + var(--s4));scroll-padding-bottom:calc(var(--low,var(--foot)) + var(--row) + var(--s4))}
  #desktop:not(.wall,[data-view=home]) #canvasToolbar{position:fixed;z-index:21;inset:auto 0 var(--foot);place-self:stretch;height:var(--row);padding:0 var(--side) var(--s2)}
@@ -525,11 +488,7 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  #panelHead .ghost{flex:none;padding:0}
  #panelHead:has(#promptBack:not([hidden])) #counter{display:none}
  #panelHead :is(#promptClear,#promptBack)>span{position:absolute;clip-path:inset(50%)}
- #shapeBox>:has(>#shapeTitle),#shapeBox>#shapeTitle{align-self:start;min-height:var(--control)}
  #setBox .pop>.sheet{max-height:min(var(--menu),calc(100dvh - 124px))}
- #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
- #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
- .shape{min-width:0;padding-inline:0}
  #circleOpen{padding-inline:var(--s2)}
  #desktop.few:not(.making)>#folderRow:not([hidden]){grid-row:7;padding-inline:var(--side)}
  #desktop.few:not(.making)>#reel:not([hidden]){grid-row:6;padding-inline:var(--side)}
@@ -629,7 +588,6 @@ body>#toast .text-action{min-height:36px;padding:0 var(--s2);font-weight:600;col
  .wall .tile-slot>.tile-drop,.wall #canvasSurface>#bigDrop{display:grid;right:var(--s2);bottom:var(--s2);width:44px;height:44px;border-radius:0;opacity:1;pointer-events:auto;background:radial-gradient(circle at 24px 24px,#0c0c0d73 0 12.5px,transparent 13.5px);color:#ffffffd9;padding:var(--s1) 0 0 var(--s1)}
  .wall .tile-slot>.tile-drop svg,.wall #canvasSurface>#bigDrop svg{width:14px;height:14px}
  .wall :is(.tile-drop,#bigDrop)[hidden]{display:none!important}
- #settingsDialog .prompt-option:has(>[type=checkbox]){min-height:44px}
  .batch-strip>.icon{width:44px;height:44px}
  .batch-strip .text-action{min-height:44px}
  #canvasNext>*{min-height:var(--control)}

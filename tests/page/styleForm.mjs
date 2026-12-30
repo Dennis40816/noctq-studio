@@ -119,8 +119,8 @@ export async function styleForm({p, control, ollama, folder, home, shown, text, 
 
   // Chosen with the keys and back again: the versions of the first style are there, and what was typed.
   await p.pick('#styleChoice', 'new'); await p.type('#recipeSource', spoken); await answer(result); await p.click(go); await p.until(`${field}===${JSON.stringify(formed)}`); await p.type('#recipeSource', formed + '金粉');
-  await p.run(`document.querySelector('#styleChoice').focus()`); await p.key('ArrowDown', 40); await p.until(`document.querySelector('#styleChoice').value!=='new'`); assert.equal(await p.run(shown('#formChoice')), false); assert.ok(!(await p.run(field)).includes('金粉'));
-  await p.key('ArrowUp', 38); await p.until(`document.querySelector('#styleChoice').value==='new'`); assert.equal(await p.run(field), formed + '金粉'); await version('old'); assert.equal(await p.run(field), spoken); await version('new'); assert.equal(await p.run(field), formed + '金粉'); await version('old');
+  await p.run(`document.querySelector('#styleChoice').focus()`); await p.key('ArrowDown', 40); await p.until(`document.querySelector('#styleChoice').matches(':open')`); await p.key('ArrowDown', 40); await p.key('Enter', 13); await p.until(`document.querySelector('#styleChoice').value!=='new'`); assert.equal(await p.run(shown('#formChoice')), false); assert.ok(!(await p.run(field)).includes('金粉'));
+  await p.key('ArrowUp', 38); await p.until(`document.querySelector('#styleChoice').matches(':open')`); await p.key('ArrowUp', 38); await p.key('Enter', 13); await p.until(`document.querySelector('#styleChoice').value==='new'`); assert.equal(await p.run(field), formed + '金粉'); await version('old'); assert.equal(await p.run(field), spoken); await version('new'); assert.equal(await p.run(field), formed + '金粉'); await version('old');
 
   // A file without words of its own shows the same text, so both versions stay.
   const file = (name, about) => { const head = JSON.stringify({__metadata__: about}), size = Buffer.alloc(8), at = path.join(folder, name); size.writeUInt32LE(Buffer.byteLength(head)); fs.writeFileSync(at, Buffer.concat([size, Buffer.from(head)])); return at; };
