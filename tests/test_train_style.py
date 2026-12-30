@@ -3071,6 +3071,49 @@ class TrainStyle(unittest.TestCase):
         self.assertIn('畫面左側一隻', tool.known(seen))
         self.assertIn('畫面左側的手', ''.join(self.looked_at(there, '3｜握著筆', 略過的指示=['認手'])[0]['細看']))
 
+    def closer_and_the_rest(self, words, close, alone, **more):
+        """described() where the whole picture gives these words and the closer look these. And the questions."""
+        asked = []
+
+        async def answer(system, request, **how):
+            asked.append((system, request))
+            if system == tool.MIXED:
+                return '、'.join(n for n, p in re.findall(r'(?m)^(\d+)\. (.+)$', request) if '袖' in p), True
+            if system == tool.SAME:
+                numbers = dict((p, n) for n, p in re.findall(r'(?m)^(\d+)\. (.+)$', request))
+                return f"{numbers['嘴唇緊閉']}，{numbers['嘴巴閉著']}", True
+            return f'人物：{words}', True
+        seen = {'左': 1, '右': 0, '細看': close, **more}
+        with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(tool, 'ENOUGH', 1):
+            return tool.phrases(tool.described(TINY, {**training.DEFAULTS, **self.LARGE, '描述長度': 'usual'}, seen=seen, alone=alone)), asked
+
+    def test_what_the_closer_look_says_of_the_sleeve_of_somebody_else_goes_too(self):
+        words, asked = self.closer_and_the_rest('一位少年，坐著，黑色短髮', ['畫面右側的黑色袖子', '藍色眼睛'], True, 別人={'左': 0, '右': 1})
+        self.assertEqual(words, ['一位少年', '坐著', '黑色短髮', '藍色眼睛'])
+        self.assertEqual(sum(system == tool.MIXED for system, _ in asked), 1)
+
+    def test_a_single_description_takes_no_contradiction_and_no_repetition_from_the_closer_look(self):
+        said = '一位少年，坐在木椅上，黑色短髮，白色襯衫，藍色長褲，棕色鞋子，木頭地板，米色牆面，右邊有窗戶，眼睛看著畫面左側，嘴唇緊閉'
+        close = ['眼睛看著畫面右側', '嘴巴閉著', '戴著金色耳環']
+        words, asked = self.closer_and_the_rest(said, close, True)
+        self.assertEqual([p for p in ('眼睛看著畫面左側', '眼睛看著畫面右側', '嘴唇緊閉', '嘴巴閉著', '戴著金色耳環') if p in words], ['眼睛看著畫面左側', '嘴唇緊閉', '戴著金色耳環'])
+        words, asked = self.closer_and_the_rest(said, close, False)
+        self.assertEqual([p for p in close if p in words], close, 'in a draft the merge decides')
+        self.assertNotIn(tool.SAME, [system for system, _ in asked])
+
+    def test_the_merge_weighs_the_closer_look_against_the_draft_that_holds_it(self):
+        drafts = ['一位少年，眼睛看著畫面左側，眼睛看著畫面右側', '一位少年，眼睛看著畫面左側', '一位少年，眼睛看著畫面左側']
+        with mock.patch.object(tool, 'weighed', lambda picture, said, chosen: {p: .5 if '右側' in p else .05 for p in said}), mock.patch.object(tool, 'named_apart', return_value=set()), \
+                mock.patch.object(tool, 'corrected', lambda picture, words, *of: (tool.phrases(words), [], [])):
+            facts, _ = tool.settled(TINY, drafts, training.DEFAULTS, (), {}, ['眼睛看著畫面右側'])
+            self.assertEqual(facts, ['一位少年', '眼睛看著畫面左側'])
+            facts, _ = tool.settled(TINY, drafts, training.DEFAULTS, (), {})
+            self.assertIn('眼睛看著畫面右側', facts, 'one answer that tells both saw both')
+        given = []
+        with mock.patch.object(tool, 'settled', lambda *of: given.append(of[5]) or ([], {})), self.assertRaises(tool.Unclear):
+            tool.merged(TINY, drafts, training.DEFAULTS, seen={'左': 0, '右': 0, '細看': ['眼睛看著畫面右側']})
+        self.assertEqual(given, [['眼睛看著畫面右側']])
+
     def test_what_the_closer_look_adds_is_checked_like_every_other_phrase(self):
         self.add()
         training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama', '描述長度': 'rich', '寫幾份': 1, '自動修正': True, '必寫項目': ''})

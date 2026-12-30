@@ -918,11 +918,17 @@ def laid(words, lines):
     return out.strip()
 
 
-def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=True, aside=''):
+def enlarged(seen, said=()):
+    """The phrases of the closer look as they join these ones, behind them."""
+    close = (seen or {}).get('細看')
+    return told('補充：' + '，'.join(close), said, seen)[len(said):] if close else []
+
+
+def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=True, aside='', alone=True):
     """What is in a picture, in one line. Asked again it is another answer every time, so that the person can choose. Unclear when it is no description.
 
     lines: a list that gets the lines of the model, for laid(). seen: the answer of looked(), when it was asked before. more: whether a short one is asked for more details.
-    aside: something to read beside the wish."""
+    aside: something to read beside the wish. alone: this is the whole description, and no draft that is merged with others afterwards."""
     lines = [] if lines is None else lines
     lines.clear()
     how, wish = {'seed': random.randrange(1 << 32), 'temperature': .7} if again else {}, '\n'.join(filter(None, (chosen['描述方向'].strip(), hint)))
@@ -935,14 +941,15 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
         answer += answered(strict(lines_for(look, seen)) + (WISH + (ANYWHERE if last else LATER) if wish else ''), picture, chosen,
                            wished + aside + (posture(seen, chosen) if '姿勢：' in look else '') + known(seen, noctq_harness.in_english(chosen)), tokens=1100 if len(looks) > 1 else 600, **how) + '\n'
     said = told(answer, seen=seen, wish=wish)
-    if gone := mixed(picture, said, seen, chosen):
-        said = [p for p in said if p not in gone]
+    close = enlarged(seen, said)
+    if gone := mixed(picture, [*said, *close], seen, chosen):  # One question for both.
+        said, close = ([p for p in some if p not in gone] for some in (said, close))
     words = ' '.join(answer.split())
     lines += answer.splitlines()
     if len(said) < 3 and any(map(refused, phrases(words))) or not (WRITTEN if noctq_harness.in_english(chosen) or re.search('英文|english', wish, re.IGNORECASE) else HAN).search(words):
         if again:
             raise Unclear(words)
-        return described(picture, chosen, True, hint, lines, seen, more, aside)
+        return described(picture, chosen, True, hint, lines, seen, more, aside, alone)
     if not said:
         return '，'.join(placed(phrases(words), chosen['描述方向'])) + '。' if any(fixed(chosen['描述方向'])) else words  # Some models write one paragraph without the labels. It does as well.
     (look, most), limit = details(chosen), longest(wish)
@@ -953,11 +960,14 @@ def described(picture, chosen, again=False, hint='', lines=None, seen=..., more=
         new = told(extra(strict(look) + (WISH if wish else ''), picture, chosen, f'{wished}{known(seen, noctq_harness.in_english(chosen))}已經寫好的描述：{words}\n', tokens=max(700, 30 * most), **how), said, seen)[len(said):]
         said += (more := fitting(said, new[:most], limit))
         lines.append('，'.join(more))
-    if close := (seen or {}).get('細看'):  # What the closer look found comes last, and only what is not told yet.
-        new = [p for p in told('補充：' + '，'.join(close), said, seen)[len(said):] if not any(says(q, p) for q in said)]
-        if came := fitting(said, new, limit):
-            said += came
-            lines.append('，'.join(came))
+    # What the closer look found comes last, and only what is not told yet. In a draft that is merged later, the merge decides between phrases that cannot both be true.
+    if came := fitting(said, [p for p in close if not any(says(q, p) or alone and exclude(p, q) > 1 for q in said)], limit):
+        if alone:  # It may tell once more in other words what stands there already.
+            lead = max(2, len(told(next(filter(str.strip, lines), ''), seen=seen)))
+            left = phrases(unrepeated(picture, '，'.join([*said, *came]) + '。', chosen, lead))
+            said, came = ([p for p in some if p in left] for some in (said, came))
+        said += came
+        lines.append('，'.join(came))
     return '，'.join(placed(said, chosen['描述方向'])) + '。'  # The words of a hint are the business of the model: 開頭的代號拿掉 gives no opening.
 
 
@@ -1706,8 +1716,8 @@ def named_apart(picture, said, chosen, most):
 
 
 @noctq_asked.during('合成 · 對照圖片')
-def settled(picture, drafts, chosen, points, note):
-    """(the facts that these drafts give, {fact: how many of them tell it}). No facts when the check had too little to say.
+def settled(picture, drafts, chosen, points, note, close=()):
+    """(the facts that these drafts give, {fact: how many of them tell it}). No facts when the check had too little to say. close: the phrases of the closer look.
 
     What only one draft tells is not dropped for that: it is right as often as the check finds it right. Between phrases that exclude one another it goes by the likelihood and by how many drafts say so."""
     lists, said, votes = gathered(drafts, sum(fixed(chosen['描述方向']), []))
@@ -1717,9 +1727,12 @@ def settled(picture, drafts, chosen, points, note):
     said = [p for p in said if p in doubt or votes[p] > 1]  # Nobody looked at the others.
     pairs = named_apart(picture, said, chosen, max(4, 2 * len(drafts)))
     trust, english = own_words(chosen), noctq_harness.in_english(chosen)
+    # The closer look was a question of its own. What a draft holds of it was not seen together with the rest of that draft.
+    small_parts = {''.join(marks(p)) for p in close}
+    together = [[p for p in some if (''.join(marks(p)) in small_parts) == part] for some in lists for part in (True, False)]
 
     def apart(p, q):
-        if any(p in some and q in some for some in lists):  # One draft that tells both saw both.
+        if any(p in some and q in some for some in together):  # One answer that tells both saw both.
             return False
         sure = exclude(p, q)
         return sure > 1 or (sure or frozenset((p, q)) in pairs) and max(doubt.get(p, 1), doubt.get(q, 1)) > CERTAIN
@@ -1979,7 +1992,7 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     def done(step):
         note.setdefault('took', {})[step] = round(time.monotonic() - since[0], 1)
         since[0] = time.monotonic()
-    facts, votes = settled(picture, drafts, chosen, points, note)
+    facts, votes = settled(picture, drafts, chosen, points, note, enlarged(seen))
     done('facts')
     if not facts:
         raise Unclear('沒有足夠的句子對照過圖片')
@@ -2034,7 +2047,7 @@ def drafted(path, picture, chosen, before, hint=''):
             seen = kept['seen']
             if seen and kept['words']:  # One draft tells what the closer look found. In every one of them it would count as seen that often.
                 seen = {key: value for key, value in seen.items() if key != '細看'}
-            words = described(picture, chosen, bool(before or n), hint, lines, seen, not kept['words'] and not longest(chosen['描述方向']), BESIDE.format(mine) if mine and n == count - 1 else '')
+            words = described(picture, chosen, bool(before or n), hint, lines, seen, not kept['words'] and not longest(chosen['描述方向']), BESIDE.format(mine) if mine and n == count - 1 else '', False)
         except Unclear as exc:
             why = why or str(exc)
             say(path.name, f'第 {n + 1} 份不是描述：{exc}')
