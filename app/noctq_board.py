@@ -1130,6 +1130,8 @@ async def process(jid, opts, reference, prompt):
             kept = pathlib.Path(res['image_path']) if res else None
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
+            if opts.get('mend') and opts.get('ladder'):
+                await further(jid, None, opts, reference)
     finally:
         stopped = generation.stopping() or generation.dispatched or noctq_stop.closing.is_set()
         if generation.stopping() and not reason:
@@ -1259,6 +1261,7 @@ def weigh(jid):
     if not tries:
         return None, []
     best = redraw.front([(row['id'], json.loads(row['result'])) for row in tries])
+    take_place([row['id'] for row in tries], best)
     for row in tries:
         behind, known = row['id'] != best, json.loads(row['result'])
         # One that changed nothing never stands in front of one that did something.
@@ -1267,6 +1270,13 @@ def weigh(jid):
     if len(tries) > 1 and best != tries[0]['id'] and json.loads(tries[0]['result']).get('redrawn') != best:
         add_result(tries[0]['id'], redrawn=best)
     return next(row for row in tries if row['id'] == best), tries
+
+
+def take_place(tries, best):
+    """The pictures of the batch that just ended are those that stand in front now, not the ones that they were drawn again for."""
+    if last_batch and (now := [best if jid in tries else jid for jid in last_batch['ids']]) != last_batch['ids']:
+        last_batch['ids'] = now
+        bump()
 
 
 def told(jid, found):
@@ -1298,18 +1308,24 @@ def set_of(jid, opts):
     return (opts.get('ladder') or {}).get('set') or opts.get('series') or jid
 
 
+def called_off(jid):
+    """Whether the person has ended the picture that is drawn, or everything that would come behind it."""
+    return bool(generation and generation.jid == jid and generation.stopping() or batch and batch['current'] == jid and batch.get('enough'))
+
+
 async def further(jid, res, opts, reference):
     """A picture that came out broken is drawn once more. An edit takes the next way of noctq_ladder, until one changes it or none is left.
 
-    The first one stays. The try waits in the line right behind, in front of what else waits. Returns True when this picture needs no other look."""
-    code = redraw.broken_as(res)
-    if not code or generation and generation.jid == jid and generation.stopping() or batch and batch['current'] == jid and batch.get('enough'):
+    The first one stays. The try waits in the line right behind, in front of what else waits. Returns True when this picture needs no other look.
+    res: None for a try that failed. A way that did not work at all says nothing about the next one."""
+    code = redraw.broken_as(res) if res else opts.get('broken')
+    if not code or called_off(jid):
         return False
     if not reference and 'round' in opts:  # A new picture has no other way than another seed, and that one time.
         return False
     state = opts.get('ladder') or {'from': jid, 'root': opts['redraw_of'] if 'round' in opts else jid, 'set': set_of(jid, opts), 'used': []}
     row, base = get(jid), get(state['from'])
-    if not row or row['archived_at'] or not result_file(base) or base['archived_at']:
+    if not row or row['archived_at'] or not result_file(base):  # The first one may lie in the trash by now. It still has its own copies.
         return False
     drawn, used = redraw.again(base, [])[1], state['used']
     more = {'redraw_of': state['root'], 'round': 0, 'broken': code, **({'redraw': opts['redraw']} if opts.get('redraw') else {})}
@@ -1329,6 +1345,8 @@ async def further(jid, res, opts, reference):
         await repeat(base, uuid.uuid4().hex, [], waits=True, by_itself=more, drawn=drawn, at=at, after_picture=jid)
     except (ValueError, KeyError, sqlite3.Error):
         return False  # repeat() has said why.
+    if called_off(jid):  # The press came while the copies of the pictures were written, before there was anything to take out.
+        drop_further(more['ladder']['set'])
     return True
 
 
@@ -1386,10 +1404,11 @@ def keep_order(jid, behind, c):
         c.execute('UPDATE jobs SET created=? WHERE id=?', ((anchor + datetime.timedelta(microseconds=n)).isoformat(), later))
 
 
-async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None, drawn=None, at=None, after_picture=None):
+async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None, drawn=None, at=None, after_picture=None, mends=None):
     """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed. by_itself: options of one that nobody asked for.
 
-    drawn: its options, when another way was chosen for it. at: its place in the line, else the end. after_picture: the one that it follows, for the record."""
+    drawn: its options, when another way was chosen for it. at: its place in the line, else the end. after_picture: the one that it follows, for the record.
+    mends: whether 壞掉的圖馬上重畫 is on now, or None to keep what the older job had."""
     global active, redrawing
     made = []
     try:
@@ -1402,6 +1421,10 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
                 opts.pop('first', None)  # This is not the one that is drawn from the words in the box.
         plan = opts.pop('line', None) or {}
         count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
+        if mends is not None:
+            opts.pop('mend', None)
+            if mends and (row['reference'] or opts.get('needs') or count == 1):  # As in check_request().
+                opts['mend'] = True
         if not fixed:
             opts['seed'] = clear_of(secrets.randbelow(2**32), {*opts.get('base_seeds', ()), opts.get('seed'), *(seed for _, seed in of_brothers(row['id']))})
         reference = row['reference'] and reference_names(token)['reference']
@@ -3351,6 +3374,7 @@ async def draw_again(req):
     try:
         b = await body(req)
         jid, instead = b.get('id'), b.get('instead') is True
+        mends = b['mend'] if isinstance(b.get('mend'), bool) else None
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
@@ -3369,7 +3393,7 @@ async def draw_again(req):
     waits = bool((stored_options(jid) or {}).get('needs')) or not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token, points, waits, instead and row['status'] == 'failed')
+        await repeat(row, token, points, waits, instead and row['status'] == 'failed', mends=mends)
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)

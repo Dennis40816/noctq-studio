@@ -30,6 +30,8 @@ def other_sampling(opts, typed):
             opts.pop(key, None)
         opts['turbo'] = True
         return '改用加速步數'
+    if opts.get('refine'):  # Making a picture larger has no choice of sampler.
+        return None
     if chosen == DARING['sampler']:
         return '改用標準取樣'
     opts.update(DARING)
@@ -37,7 +39,7 @@ def other_sampling(opts, typed):
 
 
 def stronger(opts, typed):
-    if opts.get('guidance'):
+    if opts.get('guidance') or opts.get('refine'):  # refine() reads neither this nor the lead.
         return None
     for key in ('turbo', 'lead'):
         opts.pop(key, None)
@@ -47,7 +49,7 @@ def stronger(opts, typed):
 
 def words_first(opts, typed):
     """The first steps see only the words, see the lead of edit_graph(). It surely differs and can lose the original picture, so it is last."""
-    if opts.get('lead'):
+    if opts.get('lead') or opts.get('refine'):
         return None
     opts.pop('guidance', None)  # Those first steps work at guidance 1 only.
     opts['lead'] = True

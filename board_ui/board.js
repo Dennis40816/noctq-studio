@@ -1740,7 +1740,7 @@ async function drawAgain(j,route='/api/redraw'){
  if(sending||restoring||pollingError)return;
  sending=true;setButton();
  try{
-  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id})});
+  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id,mend:!!noctqRepair.ask({}).mend})});
   const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始。');
   accepted(made);if(made.status==='waiting')linedUp();else studio?.show(made);
   draw();

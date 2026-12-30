@@ -204,6 +204,9 @@ class FollowedRequests(unittest.TestCase):
         self.assertEqual([name for _, name in ways(False, expanded=True, lead=True)][-1], '加強指令')
         # The words are written out by the first way only. The others send what was typed.
         self.assertEqual([('expand' in o) for o, _ in ways(True, expand=True)], [True, False, False, False])
+        # Making a picture larger reads no sampler, no guidance and no lead, so no way may claim that it changes one of them.
+        self.assertEqual([name for _, name in ways(False, refine=True)], ['換一個種子'])
+        self.assertEqual([name for _, name in ways(False, refine=True, turbo=True)], ['換一個種子', '改用完整步數'])
         kept = redraw.again({'id': 'a', 'reference': 'a.png', 'prompt': 'red', 'options': json.dumps({'mend': True, 'ladder': {'used': ['written']}})}, [])[1]
         self.assertEqual((kept['mend'], 'ladder' in kept), (True, False), 'the next try may be drawn again, and it starts a count of its own')
 
@@ -822,6 +825,23 @@ class Pictures(unittest.TestCase):
         for sent, _ in (vision.shrink(buffer.getvalue(), 960), vision.detailed(buffer.getvalue())):
             self.assertEqual(sent.convert('RGB').getpixel((9, 9)), (255, 255, 255))
 
+
+    def test_a_stop_that_comes_while_the_next_way_gets_in_line_ends_it(self):
+        import noctq_board as board
+        jid, made = 'a' * 32, 'b' * 32
+        row = {'id': jid, 'archived_at': None, 'reference': 'board-x.png', 'prompt': 'make it blue', 'options': json.dumps({'mend': True, 'preset': 'draft', 'seed': 1})}
+        handle = board.noctq_stop.Generation(jid)
+
+        async def queued(*args, **more):  # The press comes while the copies of the pictures are written.
+            handle.request()
+            board.drop_further(jid)
+            board.line.append({'id': made, 'again': {'of': jid, 'set': jid, 'way': 'x'}})
+        unchanged = {'checks': {'items': [{'code': 'unchanged'}]}}
+        with mock.patch.object(board, 'get', return_value=row), mock.patch.object(board, 'result_file', return_value=True), mock.patch.object(board, 'repeat', queued), \
+                mock.patch.object(board, 'generation', handle), mock.patch.object(board, 'batch', None), mock.patch.object(board, 'line', []), mock.patch.object(board, 'forget') as gone:
+            asyncio.run(board.further(jid, unchanged, json.loads(row['options']), 'board-x.png'))
+            self.assertEqual(board.line, [])
+        gone.assert_called_once_with(made)
 
     def test_a_picture_that_cannot_be_changed_in_one_place_says_why(self):
         import noctq_board as board
