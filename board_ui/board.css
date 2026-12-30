@@ -1066,6 +1066,7 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainDialog[data-tab=run] #trainLive[hidden]~#trainIdle,#trainDialog[data-tab=pick] #trainResults[hidden]~#trainNothing{display:block;place-self:center;text-align:center}
 #trainDialog:has(#trainTabs[hidden]) .train-none{display:none}
 .train-side{display:grid;gap:var(--s4);align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
+@media(min-width:821px){.train-side{padding-right:var(--s2)}} /* Or the scroll bar stands against the lists. */
 #trainPictures{grid-template-rows:auto minmax(0,1fr)}
 #trainPictures>.train-work{grid-area:1/1/3/2}
 #trainParts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
