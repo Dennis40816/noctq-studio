@@ -608,7 +608,7 @@ const queue=(()=>{
  function draw(){
   if(!dialog.open)return;
   const found=rows(),waits=found.filter(x=>!x.doing),mine=waits.filter(x=>x.act);
-  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':found.length?'沒有工作在排隊。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden;
+  note.textContent=said||(waits.length?'排隊 '+waits.length+' 件。':'');note.className=failed?'error':'quiet';note.hidden=!note.textContent;el('queueNone').hidden=!note.hidden||!!found.length;
   all.hidden=mine.length<2;
   const next=JSON.stringify(found);if(next===drawn)return;drawn=next;
   const at=document.activeElement?.dataset?.row,open=new Set([...list.querySelectorAll('.unfolds.open')].map(x=>x.dataset.of));let n=0;
@@ -1719,6 +1719,8 @@ function showClear(image,result){
 }
 function setThumb(image,url,full){
  image.loading='lazy';image.decoding='async';
+ image.addEventListener('error',()=>{if(image.getAttribute('src')===full)image.dataset.lost='';}); // Before the next one, which changes the address.
+ image.addEventListener('load',()=>delete image.dataset.lost);
  if(url&&url!==full)image.addEventListener('error',()=>{image.src=full;},{once:true});
  image.src=url||full;
 }
@@ -2783,7 +2785,7 @@ function showRuntime(wallDone=false){
  const loaded=sample?.loaded??[];
  // Somebody can use the card without standing in our line. Just after a picture the reading is still about the picture.
  loud=!data.active&&hardware?.lease?.state!=='busy'&&Date.now()>=settledAt+8000&&(numbers.use.share??0)>=(loud?.3:.6);const outside=stale?null:outsideNow(),strange=loud&&!!lease?.idle&&!outside;
- put('leaseLine',strange||!lease&&!soon?'沒有回報誰在用顯卡':lease?lease.idle&&loaded.length?'':lease.text:'正在讀取顯卡狀態…');put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length&&!strange);
+ put('leaseLine',strange||!lease&&!soon?'沒有回報誰在用顯卡':lease?lease.idle&&(loaded.length||/^等待顯卡/.test(current?.stage??''))?'':lease.text:'正在讀取顯卡狀態…');put('leaseModel',lease?.model||(loaded.length?'還留著的模型：'+loaded.join('、'):''));el('isleCard').classList.toggle('idle',!!lease?.idle&&!loaded.length&&!strange);
  cardButton('gpuRelease',!lease?.canRelease||!!data.active||!!data.analyzing,releasing);
  put('outsideLine',outsideText(outside,!!hardware?.lease?.mine&&hardware.lease.state!=='free'));el('outsideLine').hidden=!outside;
  cardButton('outsideFree',!outside?.model,freeing);
@@ -2861,6 +2863,8 @@ window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}}
 // The reason of one that did not come out was on the screen: on the canvas, in its details, or in the list of them.
 const failureRead=id=>failures.has(id)||studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden&&!studio.onWall();
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
+// The workbench answers again, on whichever of its ways: the pictures that did not arrive are asked for once more.
+function answersAgain(){const was=pollingError;pollingError=false;if(was)for(const i of document.querySelectorAll('img[data-lost]')){delete i.dataset.lost;i.src=i.getAttribute('src');}return was;}
 let trashSent=null; // {mark, rows}: the first rows of the trash as the server sent them, as text. The server leaves them out as long as they are the same.
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
@@ -2884,7 +2888,7 @@ async function poll(hold=0){
    if(r.status!==304)listingTag=r.headers.get('ETag');
    applied=seq;lastBoardRead=Date.now();draftBox.polled(seq);
    asPressed(data.jobs);
-   if(pollingError){pollingError=false;draw();}
+   if(answersAgain())draw();
    else if(busyAfter&&Date.now()>=busyAfter){busyAfter=0;setButton();}
    if(!reading&&data.analyzing&&data.vision?.stage!=='prompt')updateVisionProgress();
    return;
@@ -2892,12 +2896,12 @@ async function poll(hold=0){
   const next=JSON.parse(body);applied=seq;for(const j of next.jobs??[])if(j.id===next.active)j.stage=noctqFilms.waits(j.stage);
   if(next.steps){ // Nothing but the running picture went on.
    const going=Object.entries(next.steps).map(([id,now])=>[data.jobs.find(j=>j.id===id),now]);
-   lastBoardRead=Date.now();pollingError=false;for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
+   lastBoardRead=Date.now();answersAgain();for(const [j,now] of going)if(j)Object.assign(j,now,'stage' in now?{stage:noctqFilms.waits(now.stage)}:{});
    // Whoever asked for all of it in the meantime gets it next, and so does a page that does not have this picture.
    const all=listingBody===null||going.some(([j])=>!j);listingTag=all?null:r.headers.get('ETag');if(!all)listingBody='';
    reelFollows=true;try{studio?.sync(data);}finally{reelFollows=false;}draw();wallDone=true;return;
   }
-  listingTag=r.headers.get('ETag');listingBody=body;pollingError=false;
+  listingTag=r.headers.get('ETag');listingBody=body;answersAgain();
   if(next.trash){const mark=r.headers.get('X-NoctQ-Trash');trashSent=mark?{mark,rows:JSON.stringify(next.trash)}:null;}else if(trashSent)next.trash=JSON.parse(trashSent.rows);
   // Between two jobs of the line nothing is active for a moment. That is not the end.
   const finished=data.active&&!next.active&&!next.line?.length?next.jobs.find(j=>j.id===data.active&&['done','failed'].includes(j.status)):null;
@@ -4855,12 +4859,12 @@ function createStudio(){
  let lastSeen={}; // the picture that was on the screen last, and whose it is
  photo.onload=()=>{
   lastSeen={id:resultView?job.id:null,of:photo.dataset.of,src:photo.currentSrc||photo.src,alpha:!!(resultView&&job.result.alpha)};
-  photo.hidden=false;message('');shaped(photo.naturalWidth/photo.naturalHeight);zoom.refresh();el('canvasSurface').style.backgroundImage='';
+  delete photo.dataset.lost;photo.hidden=false;message('');shaped(photo.naturalWidth/photo.naturalHeight);zoom.refresh();el('canvasSurface').style.backgroundImage='';
   el('canvasSize').textContent=trueSize().join(' × ');renderDeeds();holdView(photo.getAttribute('src'));if(resultView)keepBeside(beside);
   el('canvasZoom').disabled=el('canvasLarge').disabled=false;
   if(resultView&&!job.archived_at)void firstCover(job.options?.style?.name,photo);
  };
- photo.onerror=()=>{if(reduced())photo.src=photo.dataset.of;else if(photo.hasAttribute('src'))message('圖片無法載入，請確認檔案是否存在。')}; // Without the smaller one it is the picture itself.
+ photo.onerror=()=>{if(reduced())photo.src=photo.dataset.of;else if(photo.hasAttribute('src')){photo.dataset.lost='';message(pollingError?'連不上工作台，接上後會自己顯示。':'圖片無法載入，請確認檔案是否存在。')}}; // Without the smaller one it is the picture itself.
  // Refinement, cutout and extension also work on a local file before it has a job.
  function renderDeeds(){
   if(job||el('deedMake').hidden)return;

@@ -353,3 +353,6 @@ body:has(>#isle[data-form=page])>#toast{top:auto!important;bottom:28px!important
 @media(prefers-reduced-motion:reduce){#isle *{transition:none!important}}
 .motion-off #isle *{transition:none!important}
 @media(max-width:380px){#isle[data-past] #isleFoot{display:flex}}
+/* The picture that is being drawn stands in the middle, over the card that is as wide as the island. */
+#isle[data-kind=stack] #islePic:has(>.i-held){justify-self:center}
+#isle[data-kind=stack] .i-cap{justify-content:center}
