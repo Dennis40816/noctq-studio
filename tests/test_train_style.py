@@ -3636,6 +3636,38 @@ class TrainStyle(unittest.TestCase):
         fine = '一位少年，畫面右側的手貼在胸前，手肘向內彎曲，手腕有錶。'
         self.assertEqual(tool.attached(fine, lines, set()), fine)
 
+    def put_back(self, facts, said, lost, drafts, answer):
+        """proven() where the check doubts nothing and the model names every lost fact."""
+        note = {'answers': [answer]}
+        with mock.patch.object(tool, 'weighed', return_value={}), mock.patch.object(tool, 'extra', return_value=', '.join(str(n) for n in range(1, lost + 1))):
+            return tool.proven(TINY, said, facts, {}, training.DEFAULTS, note, drafts)
+
+    def test_a_lost_fact_goes_back_to_what_it_stood_with(self):
+        """Behind the fact before it in the list, a buckle of the man's coat came out as one of the woman's apron, or of the ground."""
+        said = ['一位男子', '一位婦人', '男子穿綠色外套', '外套有尖領', '婦人穿紅色圍裙', '地面是灰色水泥']
+        answer = '人物：一位男子，一位婦人\n衣服：男子穿綠色外套，外套有尖領，婦人穿紅色圍裙\n背景：地面是灰色水泥'
+        facts = [*said, '袖口有鈕扣']
+        line = '男子穿綠色外套，外套有尖領，袖口有鈕扣，婦人穿紅色圍裙。'
+        self.assertEqual(self.put_back(facts, said, 1, ['一位男子，一位婦人。\n' + line], answer), [*said[:4], '袖口有鈕扣', *said[4:]])
+        self.assertEqual(self.put_back(facts, said, 1, ['袖口有鈕扣，外套有尖領，男子穿綠色外套。'], answer), [*said[:5], '袖口有鈕扣', said[5]], 'with nothing before it: at the end of that part')
+        for drafts in ([], ['地面是灰色水泥，袖口有鈕扣。'], ['一位男子，一位婦人。']):  # One neighbour alone, or no draft, shows too little.
+            with self.subTest(drafts=drafts):
+                self.assertEqual(self.put_back(facts, said, 1, drafts, answer), [*said, '袖口有鈕扣'])
+
+    def test_the_merge_keeps_the_lines_of_the_drafts_to_put_facts_back(self):
+        drafts, given = ['一位男子\n男子穿綠色外套', '一位男子。'], []
+        with mock.patch.object(tool, 'settled', lambda picture, some, *of: given.append(some) or (['一位男子'], {})), \
+                mock.patch.object(tool, 'composed', return_value=(['一位男子'], ['人物：一位男子'])), \
+                mock.patch.object(tool, 'proven', lambda *of: given.append(of[6]) or ['一位男子']), \
+                mock.patch.object(tool, 'obeyed', side_effect=tool.Unclear('enough')), self.assertRaises(tool.Unclear):
+            tool.merged(TINY, drafts, training.DEFAULTS)
+        self.assertEqual(given, [['一位男子，男子穿綠色外套。', '一位男子。'], drafts])
+
+    def test_the_handle_of_a_thing_is_no_hand(self):
+        """高舉握住雨傘的長手柄 under the label of the left hand stayed without it, and so was about nobody."""
+        self.assertEqual(tool.told('畫面左側的手：高舉握住雨傘的長手柄'), ['畫面左側的手高舉握住雨傘的長手柄'])
+        self.assertEqual(tool.told('畫面左側的手：手握長手柄'), ['手握長手柄'], 'its own words say which part of the body')
+
     def test_a_hand_is_in_the_air_or_on_the_ground(self):
         """One draft of three had the sides the wrong way round, and the description said both of the same hand."""
         for a, b, sure in (('畫面右側的手懸空', '畫面右側的手掌平貼在淺棕色木地板上', 2), ('畫面右側的手懸空', '畫面左側的手掌平貼在木地板上', 0), ('畫面左側的手懸空未碰地', '畫面左側的手懸浮在地板上方', 0),
@@ -4885,6 +4917,14 @@ class Lines(unittest.TestCase):
         self.assertEqual(training.without(self.WORDS, {'站著'}), '一位少年\n黑色短髮。\n紅色外套，白色襯衫。\n傍晚的陽光。')
         self.assertEqual(training.without(self.WORDS, {'黑色短髮', '傍晚的陽光'}), '一位少年，站著。\n紅色外套，白色襯衫。')
         self.assertEqual(training.without('一位少年，站著，黑色短髮。', {'站著'}), '一位少年，黑色短髮。')
+
+    def test_a_phrase_that_got_its_hand_in_front_stays_in_its_line(self):
+        """The line says 自然下垂在身側 and the description 畫面右側的手自然下垂在身側, which then shared a line with the vest."""
+        lines = ['畫面左側的手：手指抓著岩點', '畫面右側的手：自然下垂在身側', '衣服：橘色背心，黑色長褲']
+        words = '畫面左側的手指抓著岩點，手指緊貼岩點表面，畫面右側的手自然下垂在身側，橘色背心，黑色長褲。'
+        breaks = tool.laid(words, lines).split('\n')
+        self.assertEqual(breaks[-1], '橘色背心，黑色長褲。')
+        self.assertEqual(training.phrases('，'.join(breaks)), training.phrases(words), 'only the breaks are new')
 
 
 class Plain(unittest.TestCase):

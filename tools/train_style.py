@@ -887,6 +887,9 @@ def flat(words):
     return '，'.join(phrases(words)) + '。' if HAN.search(words) else ', '.join(phrases(words))
 
 
+GIVEN = re.compile('^(?:[別别]人|[畫画]面[左右][側侧])的')
+
+
 def laid(words, lines):
     """The finished description with the line breaks of these lines: those that the model wrote, or those that were there before.
 
@@ -894,11 +897,16 @@ def laid(words, lines):
     lines = [line for line in lines if line.strip()]
     if len(lines) < 2:
         return words
-    rows = [{*phrases(re.sub('^[^：，]{1,7}：', '', line)), *phrases(line)} for line in lines]
+    read = [told(line) for line in lines]  # A line as the description has it: 畫面左側的手向前伸 for 畫面左側的手：向前伸. None without a label.
+    rows = [{*phrases(re.sub('^[^：，]{1,7}：', '', line)), *phrases(line), *some} for line, some in zip(lines, read)]
     stands = {now: was for was, now in differences('\n'.join(lines), words) if was and now}
 
     def row(p):
-        return next((i for i, some in enumerate(rows) if p in some), None) if any(p in some for some in rows) else next((i for i, line in enumerate(lines) if p in line), None)
+        bare = GIVEN.sub('', p)  # attached() puts the hand in front of a phrase that no line tells it of.
+        for q in (p, bare):
+            if found := [i for i, some in enumerate(rows) if q in some]:
+                return next((i for i in found if p[:len(p) - len(q)] in lines[i]), found[0])
+        return next((i for q in (p, bare) for i, line in enumerate(lines) if q in line), None)
     parts = [p for p in re.findall(r'[^，。；,;\n]+[，。；,;\n]*', words) if p.strip('，。；,;\n ')]
     found = [row(p) if (p := part.strip('，。；,;\n ')) not in stands or row(p) is not None else row(stands[p]) for part in parts]
     known = [i for i, r in enumerate(found) if r is not None]
@@ -1346,7 +1354,7 @@ def lent(phrase, seen):
     return phrase
 
 
-OF_A_HAND = re.compile('(?<![把扶])手(?![把機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
+OF_A_HAND = re.compile('(?<![把扶])手(?![把柄機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
 PART_OF_A_HAND = re.compile('手[臂掌指腕背肘]|[五四三兩]指|拇指|大拇指|食指|指尖|掌心|前臂')
 HAND_IN_ENGLISH = re.compile(r'\b(?:hands?|palms?|fingers?|fists?|arms?|wrists?|thumbs?)\b', re.IGNORECASE)
 
@@ -1794,9 +1802,37 @@ def composed(picture, facts, chosen, seen, note):
     raise Unclear(' '.join(answer.split()))
 
 
+def its_place(out, names, rows, sections, plain):
+    """Where a lost fact goes in these phrases: into the part of the description that tells what stood around it in a line of a draft. None when too little shows which part that is.
+
+    names: the fact, and the phrase that it took the place of. rows: the lines of the drafts. sections: the phrases in each line of the rewritten description.
+    A neighbour counts for more the nearer it stood, and it takes more than one next to the fact: a line of a draft may hold odds and ends."""
+    part_of = {p: n for n, some in reversed([*enumerate(sections)]) for p in some}
+    place, most = None, 1
+    for row, i in ((row, i) for row in rows for i, p in enumerate(row) if p in names and len(sections) > 1):
+        score, behind = {}, {}
+        for j, neighbour in enumerate(row):
+            if j == i or not marks(neighbour):
+                continue
+            there = [n for n, p in enumerate(out) if p in part_of and plain.get(p, p) == neighbour] or [n for n, p in enumerate(out) if p in part_of and says(plain.get(p, p), neighbour)]
+            if there:
+                part = part_of[out[there[0]]]
+                score[part] = score.get(part, 0) + 1 / abs(j - i)
+                if j < i:
+                    behind[part] = there[0]
+        if score and score[part := max(score, key=score.get)] > most:
+            most = score[part]
+            place = behind[part] + 1 if part in behind else max(n for n, p in enumerate(out) if part_of.get(p) == part) + 1
+            while place < len(out) and LEANS.match(out[place]):
+                place += 1
+    return place
+
+
 @noctq_asked.during('合成 · 核對')
-def proven(picture, said, facts, votes, chosen, note):
-    """The phrases of the finished description, held against the facts. What is new in it is compared with the picture, and where that fails the facts take its place. Facts that got lost come back."""
+def proven(picture, said, facts, votes, chosen, note, drafts=()):
+    """The phrases of the finished description, held against the facts. What is new in it is compared with the picture, and where that fails the facts take its place. Facts that got lost come back.
+
+    drafts: as they were written, line by line. They show where a fact that comes back belongs."""
     wish, trust, english = chosen['描述方向'], own_words(chosen), noctq_harness.in_english(chosen)
     own, plain = sum(fixed(wish), []), {p: unnamed(p, chosen) for p in said}
     fresh, firm = [p for p in said if p not in facts and p not in own], facts_of(chosen)
@@ -1841,10 +1877,14 @@ def proven(picture, said, facts, votes, chosen, note):
         named = {*map(int, re.findall(r'(?<!\d)\d+(?!\d)', answer))}
         lost = [f for n, f in enumerate(lost, 1) if n in named] if answer else [f for f in lost if matters(f, votes)]
     lost = note['restored'] = fitting(out, lost, limit)
-    for f in lost:  # Behind the one that comes before it among the facts.
-        before = facts[:facts.index(f)]
-        at = next((n for g in reversed(before) for n in reversed(range(len(out))) if out[n] == g or says(plain.get(out[n], out[n]), g)), -1)
-        out.insert(at + 1, f)
+    rows = [phrases(line) for draft in drafts for line in draft.split('\n')]
+    sections = [some for line in (note.get('answers') or [''])[-1].splitlines() if (some := told(line))]
+    for f in lost:
+        at = its_place(out, {f, *(was for was, now in note.get('changes', ()) if was and now == f)}, rows, sections, plain)
+        if at is None:  # Behind the one that comes before it among the facts.
+            before = facts[:facts.index(f)]
+            at = next((n for g in reversed(before) for n in reversed(range(len(out))) if out[n] == g or says(plain.get(out[n], out[n]), g)), -1) + 1
+        out.insert(at, f)
     return out
 
 
@@ -1995,10 +2035,11 @@ def unrepeated(picture, words, chosen, lead=0):
 
 @noctq_asked.during('合成 · 照你的要求')  # What comes after its three steps, which have names of their own.
 def merged(picture, drafts, chosen, points=(), seen=None, note=None):
-    """(one description out of these, its lines). Unclear when the model wrote none.
+    """(one description out of these, its lines). Unclear when the model wrote none. drafts: as they were written, line by line.
 
     note: a dict that gets what happened on the way: the phrases with their votes and doubts, the facts, the answers, and the seconds of every step."""
     note, since, wish = {} if note is None else note, [time.monotonic()], chosen['描述方向']
+    written, drafts = drafts, [*map(flat, drafts)]
 
     def done(step):
         note.setdefault('took', {})[step] = round(time.monotonic() - since[0], 1)
@@ -2009,7 +2050,7 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
         raise Unclear('沒有足夠的句子對照過圖片')
     said, lines = composed(picture, facts, chosen, seen, note)
     done('compose')
-    words = '，'.join(placed(proven(picture, said, facts, votes, chosen, note), wish)) + '。'
+    words = '，'.join(placed(proven(picture, said, facts, votes, chosen, note, written), wish)) + '。'
     done('prove')
     after, wrong = obeyed(picture, words, chosen)
     after = undoubted(picture, after, wrong, chosen)
@@ -2087,7 +2128,7 @@ def merge(path):
     look, picture, drafts = checker(advised(path, stood, chosen)), shown(path), kept['words'][:noctq_harness.several(chosen)]
     try:
         if len(drafts) > 1:
-            made, lines = merged(picture, [*map(flat, drafts)], look, checklist(folder, look) if chosen['描述長度'] == 'rich' else (), kept.get('seen'), note)
+            made, lines = merged(picture, drafts, look, checklist(folder, look) if chosen['描述長度'] == 'rich' else (), kept.get('seen'), note)
     except (Stopped, GpuAdmissionError, LeaseBusy):
         raise
     except Exception as exc:  # Whatever it is, the first draft is still there.
