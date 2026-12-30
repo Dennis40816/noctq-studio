@@ -595,15 +595,6 @@ def around(image, box, half, edge):
 # ---------- a closer look at what is small ----------
 SMALL_PART = .2  # Of the longer side of the picture. A head or a hand that is shorter than this is looked at enlarged.
 TILE, AT_A_SHEET = 512, 6  # Pixels of every enlarged place, and how many of them share one question. With more they would be made smaller again on the way to the model.
-# The edge of a place that was cut out is no edge of the picture. What a phrase says about that, or about how it was enlarged, is not about the picture.
-# Only remarks about the cut: 格子手帕, 裁紙刀, 切到一半的蛋糕, cropped hair and cut-off gloves are things that can be seen.
-CUT_OUT = re.compile('裁切(?![刀器機])|裁掉|被裁|被切(?![開片成絲塊丁])|被截|切到(?=邊|畫面)|不完整(?!的)|超出畫面|[這此]一?格(?!子)|[這此]一?格子(?=[裡中內])|格子(?:裡|的?邊緣)|放大[圖後]|特寫|看不|'
-                     '(?:畫面|圖片|影像|畫質)[^，]{0,4}模糊|局部(?:畫面|放大|圖)|(?:只|僅)[^，]{0,4}局部|(?:畫面|圖片)的?邊緣|'
-                     r'(?i:\bcropped (?:image|picture|photo|view|piece|tile|out|off|by|at)\b|^cropped$|\bcut[- ]off$|\bcut[- ]off (?:at|by|from (?:the )?(?:frame|view))\b|'
-                     r'\b(?:image|picture|photo|view|piece|head|top|face|chin|forehead|hands?|fingers?|wrists?|arms?) (?:(?:is|are|was|gets?) )?(?:(?:partly|partially|slightly) )?'
-                     r'(?:cropped\b(?! (?:short|hair|top|jacket|pants|sweater|trousers|shirt))|cut[- ]off\b(?! (?:gloves?|sleeves?|shorts|jeans|shirt|top|denim)))|'
-                     r'\bzoomed\b|\bclose[- ]?up\b|\bblurr\w* (?:image|picture|photo|view)\b|\b(?:image|picture|photo|view) (?:is )?(?:\w+ )?blurr(?:y|ed)\b|'
-                     r'\benlarged (?:view|image|picture|photo|piece)\b|\b(?:is|are|was|been) enlarged\b|\bincomplete$|\bedge of the (?:picture|image|piece)\b)')
 
 # A phrase about a place with a hand is about the hand when it begins with a part of it or with what a hand does. 杯子是白色陶瓷 and the eyes of a face in the same place are not.
 ADVERB = '(?:正在|正|輕輕地?|輕|微微|微|稍微?|緊緊地?|緊|半|自然地?)*'
@@ -696,7 +687,7 @@ def closer(picture, heads, there, chosen):
             for phrase in phrases('，'.join(re.split('[｜|]', m[2]))):
                 said_english = english or not re.search('[\u4e00-\u9fff]', phrase)  # A wish may ask for English while the instructions are Chinese.
                 phrase = re.sub('[：:]', ' ' if said_english else '', phrase).strip(' 。')
-                if (not re.search(r'\w', phrase) or phrase.lower() in (called(n, hand, english).lower(), '頭', '手', '無', 'none') or CUT_OUT.search(phrase) or ABSENCE.search(phrase)
+                if (not re.search(r'\w', phrase) or phrase.lower() in (called(n, hand, english).lower(), '頭', '手', '無', 'none') or ABSENCE.search(phrase)
                         or MISSING.match(phrase) or DENIED.match(phrase) or UNSEEN.fullmatch(phrase) or refused(phrase)
                         or bare(phrase) in own or phrase in wish and ORDER.search(phrase)):  # A copy of the wish. The program puts the fixed words there itself.
                     continue

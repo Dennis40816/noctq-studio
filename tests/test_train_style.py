@@ -2987,12 +2987,12 @@ class TrainStyle(unittest.TestCase):
             self.assertEqual(sheet.width > sheet.height - 100, True)
             self.assertGreater(sheet.width, 800, 'the places of 51 pixels are shown much larger')
 
-    def test_the_edge_of_a_cut_out_is_no_edge_of_the_picture(self):
-        said = ('1｜頭頂被裁掉，沒有戴眼鏡，看不清楚嘴巴，格子邊緣的藍色，畫面放大後很模糊，黑色短髮\n'
-                '2｜手指不完整，未露出手腕，無法看到掌心，並非握拳，無，手，扶著椅背')
+    def test_the_question_tells_that_the_edge_of_a_cut_out_is_no_edge_of_the_picture(self):
+        self.assertIn('never tell that something is cut off or missing', tool.CLOSE)
+        said = ('1｜頭頂被裁掉，沒有戴眼鏡，看不清楚嘴巴，黑色短髮\n'
+                '2｜無法看到掌心，無，手，扶著椅背')
         seen, _ = self.looked_at(self.SMALL_AND_LARGE[:2], said)
-        self.assertEqual(seen['細看'], ['黑色短髮', '畫面左側的手扶著椅背'])
-        self.assertNotIn('細看', self.looked_at(self.SMALL_AND_LARGE[:2], '1｜被切掉\n2｜看不到')[0])
+        self.assertEqual(seen['細看'], ['頭頂被裁掉', '黑色短髮', '畫面左側的手扶著椅背'])  # What the model says of an edge stays. The rules that all phrases have still hold.
 
     def test_what_is_large_or_switched_off_is_not_asked_about(self):
         for why, more in (('large in the picture', {'size': 200}), ('switched off', {'細看': False}), ('the person wants it short', {'描述方向': '寫短一點'}), ('no hands are looked for', {'略過的指示': ['找手']})):
@@ -3022,18 +3022,8 @@ class TrainStyle(unittest.TestCase):
             return ('1｜own' if 'hands are' in system else '1｜short black hair, cut off at the top\n2｜holding a white cup'), True
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})), mock.patch.object(noctq_harness, 'speak', REAL_SPEAK):
             seen = tool.looked(TINY, {**self.LARGE, '指示語言': '英文'})
-        self.assertEqual(seen['細看'], ['short black hair', 'the hand on the left side of the picture holding a white cup'])
+        self.assertEqual(seen['細看'], ['short black hair', 'cut off at the top', 'the hand on the left side of the picture holding a white cup'])
         self.assertIn('1. the head\n2. the hand on the left side of the picture\n', asked[-1][1])
-
-    def test_things_that_are_checked_or_cropped_are_no_remarks_about_the_cut(self):
-        real_things = ['戴著紅色格子髮帶', '穿著格子襯衫', '格子裙邊緣有白線', '握著裁紙刀', '拿著裁縫剪刀', '拿著刀切到一半的蛋糕', '模糊的照片貼在牆上', '局部挑染的髮尾', '被切開的檸檬']
-        cuts = ['被切掉', '頭頂裁切', '手腕被裁', '切到畫面外', '手指不完整', '頭髮超出畫面', '這一格很暗', '格子裡沒有別的', '格子的邊緣是藍色', '放大後很清楚', '眼睛特寫', '畫面有些模糊', '只露出局部', '畫面邊緣的藍色']
-        self.assertEqual([p for p in real_things if tool.CUT_OUT.search(p)], [])
-        self.assertEqual([p for p in cuts if not tool.CUT_OUT.search(p)], [])
-        real_things = ['short cropped hair', 'cropped black hair', 'black hair cropped short', 'wears a cropped jacket', 'a cropped top', 'black cut-off gloves', 'cut-off denim shorts', 'a blurred poster on the wall', 'enlarged pupils']
-        cuts = ['cut off at the top', 'the head is cropped', 'top of the head cut off', 'cropped', 'partly cut off', 'cut off by the frame', 'a cropped image', 'the picture is blurry', 'blurry photo', 'fingers cropped', 'edge of the piece', 'close-up', 'incomplete']
-        self.assertEqual([p for p in real_things if tool.CUT_OUT.search(p)], [])
-        self.assertEqual([p for p in cuts if not tool.CUT_OUT.search(p)], [])
 
     def test_only_what_is_about_the_hand_gets_the_name_of_the_hand(self):
         name = '畫面左側的手'
