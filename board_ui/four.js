@@ -11,7 +11,7 @@ const fourOf=(total,at=0)=>total<5?Array.from({length:total},(_,i)=>i):[0,1,2,Ma
 function fourFit(n,shape,width,height,gap,was=0,foot=0){
  let best=null;
  for(const cols of n===4?[2,1,4]:n===3?[3,1,2]:n===2?[2,1]:[1]){
-  const rows=Math.ceil(n/cols),w=Math.min((width-gap*(cols-1))/cols,((height-gap*(rows-1))/rows-foot)*shape),worth=w*(cols===was?1.25:!was&&n===4&&cols===2?1.12:1); // Two by two reads best, so the others have to be worth it.
+  const rows=Math.ceil(n/cols),w=Math.min((width-gap*(cols-1))/cols,((height-gap*(rows-1))/rows-foot)*shape),worth=w*(cols===was?1.25:!was&&n===4&&cols===2?1.13:1); // Two by two reads best, so the others have to be worth it.
   if(!best||worth>best.worth)best={cols,rows,w,worth};
  }
  const {cols,rows}=best,w=Math.max(1,Math.floor(best.w)),h=Math.max(1,Math.floor(best.w/shape)),line=k=>k*w+(k-1)*gap;

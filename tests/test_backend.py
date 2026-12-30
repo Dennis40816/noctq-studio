@@ -411,6 +411,28 @@ class ShortPrompts(unittest.TestCase):
             said = expand.expand(card, '16:9', 7, more=True, typed=typed)
         self.assertEqual(said, card + '雪地裡。圍著圍巾。' + other)
 
+    def test_what_is_added_stays_when_something_else_is_taken_away(self):
+        for said, written in (('去掉帽子，把花放在她耳邊', '帽子移除。一朵白色小花放在她右耳上方。'),
+                              ('把桌上的杯子拿掉，改放一本紅色的書', '杯子移除。一本紅色的書平放在桌面中央。'),
+                              ('把帽子拿掉換成一朵花', '帽子移除。一朵花放在頭髮裡。'),
+                              ('拿掉帽子，加上一條項鍊', '帽子移除。項鍊掛在頸間。')):
+            self.assertEqual(expand._no_trace(said, written), written, said)
+        # The clause about the removed thing is cut when something else says what became of it.
+        written = '眼鏡移至他左手掌心，鏡框清晰可見。原處露出眼睛。他的手不動。'
+        self.assertEqual(expand._no_trace('把眼鏡拿掉', written), '原處露出眼睛。他的手不動。')
+        # He also asks to put, add or change something, or the request does not name the thing as the text does: nothing is cut.
+        for said in ('把眼鏡拿掉，戴上一頂帽子', '把眼鏡拿掉，不要再加上其他東西', '把眼鏡拿掉，不是把它放在手上', '他臉上多戴上了一副眼鏡，拿掉',
+                     '上次幫我加上了眼鏡，現在拿掉', '把眼鏡拿掉，手自然放下', '移除眼鏡，換成乾淨的臉',
+                     '剛剛新增了一副眼鏡，把它移除', '桌上擺一副眼鏡，全部移除', 'remove the glasses, leave no trace'):
+            self.assertEqual(expand._no_trace(said, written), written, said)
+        # A clause that says itself that the thing goes stays.
+        for said, written in (('去掉帽子，保持原樣', '原本放在頭上的帽子消失，頭髮完整露出。'), ('拿掉牆上的畫，牆面保持原樣', '原本掛在牆上的畫已經移除。牆面為米白色。'),
+                              ('拿掉帽子，畫面其他部分不變', '帽子移除。畫面中不再有掛在牆上的帽子，牆面乾淨。')):
+            self.assertEqual(expand._no_trace(said, written), written, said)
+        # Only what is about a thing that the request names is cut. A second thing with no verb of its own is not one.
+        for said in ('去掉帽子，圍巾也是', '去掉帽子，圍巾也不要', '去掉帽子，還有圍巾'):
+            self.assertEqual(expand._no_trace(said, '帽子移至桌上。圍巾移至桌上。原處露出頭髮。'), '圍巾移至桌上。原處露出頭髮。', said)
+
     def test_the_length_changes_only_the_length(self):
         self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))
         for system in (expand.SYSTEM, expand.EDIT_SYSTEM, expand.MORE_SYSTEM, expand.RESTYLE_SYSTEM):

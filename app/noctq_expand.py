@@ -454,6 +454,7 @@ MOVES = re.compile(r'(?<![把扶])手(?![把提])|臂|腿|腳')  # what a clause
 # The thing itself is put somewhere else. A hand, a leg or a person in front of the verb is what moves there, and that is right.
 PUT = r'(?:移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在)'
 PLACED = re.compile(r'^[^手臂腳腿身頭他她人男女]*?(' + PUT + ')')
+MOVED = re.compile(PUT)
 BEGINS = re.compile(r'^(?:並且|並|且|被|它|改為|改|另外|再|然後|接著|自然|輕輕|輕)*' + PUT)  # It says no subject of its own.
 FOLLOWS = re.compile(r'清晰|清楚|完整|可見|並|且|呈|整齊|平整')  # It goes on about the thing of the clause before it.
 # The person says where the thing goes. 掛在牆上的時鐘 and 放在桌上那杯咖啡 only say which one is meant.
@@ -571,6 +572,41 @@ def _moved(names, parts, n):
     return _about(names, subject) or bool(n and BEGINS.match(parts[n]) and _about(names, parts[n - 1]))
 
 
+# The writer tells where the removed thing was or went.
+WENT = re.compile(r'原|不再|已經|消失|移除|畫面外|鏡頭外|不見')
+# A verb that brings a new thing, and one that puts it where the old one was.
+ADDS = re.compile(r'放(?![下鬆])|加|戴|掛|擺|擱|插|穿|改|換|添')
+SWAPS = re.compile(r'換成|換上|改放|改擺|改掛|改戴')
+# Characters that stand with any thing, so two texts that share only these do not name the same thing.
+PLAIN = re.compile(r'[的之一二兩三幾個隻本朵頂副件條張枝支塊把被給讓請幫我你在到上下中裡旁邊前後左右這那些了著過並再又也和與跟及等子兒色全部都現就]')
+
+def _characters(words):
+    return set(PLAIN.sub('', ''.join(WIDE.findall(words))))
+
+
+def _about_the_new(request, part):
+    """去掉帽子，把花放在她耳邊: 一朵小花放在她耳邊 is about the flower, not about the hat, and stays. All of this has to hold:
+    the clause does not tell that something is gone, the request names a new thing behind the removal with a verb of
+    putting or changing, and the clause's subject shares a character with that and none with what is removed. A removal
+    that does not name its thing (把它移除, 全部移除, 拿掉) says nothing, and the clause is treated as before."""
+    verb = MOVED.search(part)
+    if not verb or WENT.search(part):
+        return False
+    removed, added = set(), ''
+    for piece in re.split(r'[，。；,.;！？!?\n]+|然後|並且|並|再', request):
+        if GONE.search(piece):
+            joined = SWAPS.search(piece)
+            thing = re.sub(r'[他她它牠]的', '', GONE.sub('', piece[:joined.start()] if joined else piece))
+            if re.search(r'[他她它牠]|這個|那個|這些|那些', thing) or not _characters(thing):
+                return False
+            removed |= _characters(thing)
+            added += piece[joined.end():] if joined else ''
+        elif removed and ADDS.search(piece):
+            added += piece
+    subject = _characters(part[:verb.start()])
+    return bool(subject & _characters(added)) and not subject & removed
+
+
 def _is_trace(text, names, part):
     """The flowerpot goes away and the hand still holds the bicycle: that is another thing, and it stays."""
     if not TRACE.search(part) or WHEELS.search(part) and not WHEELS.search(text):
@@ -588,7 +624,8 @@ def _widest(text, answer, sentence, kept):
     This goes by the place of a clause and by a held handle, whatever the thing is. _no_trace() cuts only what this cuts and its own
     closer look cuts as well. kept: what is left this way of the sentences so far, and this one is added to it."""
     parts = re.split(r'(?<=[，,])', sentence)
-    end = next((n for n, part in enumerate(parts) if PLACED.search(part) and not _hand_moves(parts, n)), len(parts))  # all behind it goes
+    end = next((n for n, part in enumerate(parts) if PLACED.search(part) and not _hand_moves(parts, n) and not _about_the_new(text, part)),
+               len(parts))  # all behind it goes
     left = parts[:end]
     if 0 < end < len(parts):
         left[-1] = left[-1].rstrip('，,') + sentence[-1]
@@ -620,7 +657,8 @@ def _no_trace(text, answer):
         said, may, drop = [p for p, _ in pieces], [out for _, out in pieces], set()
         for n in range(len(said)):
             # Never when nothing else would say what became of the thing: the cut would take the wish itself out of the text.
-            if only_gone and may[n] and not STAYS.search(said[n]) and _moved(names, said, n) and CHANGED.search(answer.replace(said[n], '', 1)):
+            if (only_gone and may[n] and not STAYS.search(said[n]) and not _about_the_new(text, said[n]) and _moved(names, said, n)
+                    and CHANGED.search(answer.replace(said[n], '', 1))):
                 end = n + 1  # What goes on about the thing at its new place goes with it.
                 while end < len(said) and may[end] and not CHANGED.search(said[end]) and not STAYS.search(said[end]) and (_about(names, said[end]) or FOLLOWS.match(said[end])):
                     end += 1

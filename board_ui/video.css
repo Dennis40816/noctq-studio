@@ -3,6 +3,7 @@
 .video-page body{max-width:720px;margin:0 auto;padding:var(--s2) calc(var(--side) + env(safe-area-inset-right)) calc(var(--s6) + env(safe-area-inset-bottom)) calc(var(--side) + env(safe-area-inset-left))}
 .video-page svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .video-page header{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap)}
+.video-page header>a{order:1} /* The way home is at the upper right, as everywhere. */
 .video-page h1{margin:0;font:600 19px/1.3 var(--display)}
 .video-page main>section{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 .video-page main [hidden]{display:none}
@@ -97,6 +98,7 @@ button.beat{cursor:pointer}
 /* The choices: at the lower edge of a phone, where the thumb is. */
 :is(#set,#cameraSet)[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 :is(#set,#cameraSet) header{justify-content:space-between}
+@media(max-height:500px) and (min-width:601px){:is(#set,#cameraSet){clip-path:inset(0 round 22px)}} /* the scroll bar stays inside the corners */
 #camera{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2)}
 #camera button[aria-pressed=true]{background:var(--press);box-shadow:inset 0 0 0 2px var(--hue)}
 #cameraOwn{min-height:var(--tap)}
@@ -130,9 +132,9 @@ button.beat{cursor:pointer}
 #dummyPlayback{flex-wrap:nowrap}
 #dummyClock{color:var(--dim);white-space:nowrap;min-width:4em;font-variant-numeric:tabular-nums}
 #dummySeek{flex:1;min-width:0;width:0;min-height:var(--tap);margin:0}
-#dummyTools{display:flex;flex-direction:column;gap:var(--s4);min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 var(--s1)}
+#dummyTools{margin-inline:calc(-1*var(--s1));display:flex;flex-direction:column;gap:var(--s4);min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;padding:0 var(--s1)}
 #dummyTools p{margin:0}
-#dummyPoses{display:flex;gap:var(--s2);overflow:auto;flex:none;padding:var(--s1);scrollbar-width:thin}
+#dummyPoses{margin-inline:calc(-1*var(--s1));display:flex;gap:var(--s2);overflow:auto;flex:none;padding:var(--s1);scrollbar-width:thin}
 #dummyPoses button{flex:none;display:grid;gap:var(--s1);padding:var(--s1);border:2px solid transparent;border-radius:10px;background:var(--night);color:var(--dim);min-width:56px;min-height:var(--tap);cursor:pointer;font-variant-numeric:tabular-nums}
 #dummyPoses button[aria-pressed=true]{border-color:var(--hue);color:var(--text)}
 #dummyPoses canvas{display:block;height:64px;width:auto;margin:auto;max-width:120px}
@@ -162,6 +164,10 @@ button.beat{cursor:pointer}
  #dummyPreset{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 }
 @media(max-height:500px){
+ #dummy[open]{grid-template-rows:auto minmax(0,1fr)}
+ #dummy footer{position:absolute;right:var(--s4);bottom:var(--s4);width:max(240px,calc((100% - 2*var(--s4))*.42));gap:var(--s2)} /* beside the picture, which gets the height */
+ #dummyDone{min-width:0;flex:1}
+ #dummyTools{margin-bottom:calc(var(--tap) + var(--s2))}
  #dummyBody{grid-template-columns:minmax(0,1fr) minmax(240px,42%)}
  #dummyTools{gap:var(--s2)}
  #dummyPoses canvas{height:40px}
