@@ -744,7 +744,7 @@ test('the text for the model has every part, and only settings that the page has
   assert.doesNotMatch(text, /undefined|null|NaN|\{|\}/);
   // What he names to be left out goes into that line in his own words: a wider word such as 人 for 路人 would take the main person away too.
   assert.match(text, /^- .*再加一行「不要出現：」和東西的名稱，用、分開。我寫明不要出現的東西，照我的字寫，不換成別的說法。這一行會換掉原本的/m);
-  assert.match(ask({}),/我沒有另外寫。[\s\S]*我沒有標。/);
+  assert.match(ask({}), /我沒有另外寫。[\s\S]*我沒有標。/);
   assert.match(ask({whole: false}), /長{200}（後面省略）/); assert.doesNotMatch(ask({whole: false, liked: ['2']}), /長（後面省略）/, 'the one that is liked keeps its words');
   assert.doesNotMatch(ask({known: ['我的']}), /的內容：/);
   assert.match(ask({cast: cast.filter(i => i.tag === '2'), shown: ['2'], total: 4}), /編號 2 就是第 2 張。\n這組有 4 張，這裡是其中 1 張，由舊到新，附上 1 張圖。/);
