@@ -314,10 +314,10 @@ class ShortPrompts(unittest.TestCase):
                 # It goes by itself, together with what belongs to it.
                 ('讓路人和他的雨傘消失', '路人與他的雨傘一起消失，原處只看到濕亮的石板路。'),
                 ('讓路人消失', '路人和他的影子一併消失。石板路維持不變。'),
-                ('清除桌上的紙杯', '紙杯與它的影子一起消失，原處是木紋。')):
+                ('清除桌上的紙杯', '紙杯與它的影子一起消失，原處是木紋。'),
+                # Nothing else would say what happens to the glasses.
+                ('把眼鏡拿掉', '眼鏡移至他左手掌心。背景不變，他的手不動。')):
             self.assertEqual(expand._no_trace(request, said), said, request)
-        # Nothing else would say what happens to the glasses.
-        self.assertEqual(expand._no_trace('把眼鏡拿掉', '眼鏡移至他左手掌心。背景不變，他的手不動。'), '眼鏡移除。背景不變，他的手不動。')
         free = '原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。'
         self.assertEqual(expand._no_trace('把杯子拿掉', '杯子移除。她仍握著杯柄。'), '杯子移除。' + free)
         # A hand had it, so the text says where that hand goes.
@@ -334,21 +334,20 @@ class ShortPrompts(unittest.TestCase):
                               ('remove the vase and add a hat', 'The vase is gone. A hat is placed on the table.')):
             self.assertEqual(expand._no_trace(request, said), said, request)
 
-    def test_a_thing_that_is_put_elsewhere_is_said_to_go(self):
+    def test_a_thing_that_is_put_elsewhere_is_cut_when_something_else_says_what_became_of_it(self):
         for request, said, left in (
-                ('把花瓶拿掉', '花瓶移至牆角的地板上。桌面上只剩乾淨的桌布。光線不變。', '花瓶移除。桌面上只剩乾淨的桌布。光線不變。'),
-                ('把花瓶拿掉', '花瓶放到窗台上，桌面空出一塊平整的桌布。', '花瓶移除，桌面空出一塊平整的桌布。'),
-                ('remove the vase', 'The vase is moved to the floor beside the table. The table top is bare.', 'The vase is removed. The table top is bare.'),
-                ('把花瓶拿掉', '花瓶移到地板上。原處只看到木紋。', '花瓶移除。原處只看到木紋。'),
-                ('把花瓶拿掉', '花瓶移到地板上。花瓶放到窗台上。', '花瓶移除。'),
+                ('把花瓶拿掉', '花瓶移到地板上。原處只看到木紋。', '原處只看到木紋。'),
                 ('把花瓶拿掉', '花瓶移到地板上，花瓶原本的位置只看到木紋。', '花瓶原本的位置只看到木紋。'),
                 # What stays is not cut with it.
-                ('把花瓶拿掉', '花瓶移到地板上，並保留桌上的紅蘋果和眼鏡。原處只看到木紋。', '花瓶移除，並保留桌上的紅蘋果和眼鏡。原處只看到木紋。'),
-                ('把花瓶拿掉', '花瓶移到地板上，完整保留桌上的紅蘋果。', '花瓶移除，完整保留桌上的紅蘋果。'),
-                ('把杯子拿掉', '杯子移到地板上，杯子旁的紅色筆記本仍在原位。', '杯子移除，杯子旁的紅色筆記本仍在原位。'),
+                ('把花瓶拿掉', '花瓶移到地板上，並保留桌上的紅蘋果和眼鏡。原處只看到木紋。', '並保留桌上的紅蘋果和眼鏡。原處只看到木紋。'),
                 # A word that only says which one is meant asks for no new place.
-                ('把掛在牆上那幅畫拿掉', '畫移到沙發旁的地板上，原處是白牆。', '掛在牆上那幅畫移除，原處是白牆。')):
+                ('把掛在牆上那幅畫拿掉', '畫移到沙發旁的地板上，原處是白牆。', '原處是白牆。')):
             self.assertEqual(expand._no_trace(request, said), left, (request, said))
+        # Nothing else says it, so the clause is all that is left of the wish.
+        for request, said in (('把花瓶拿掉', '花瓶移至牆角的地板上。桌面上只剩乾淨的桌布。光線不變。'), ('把花瓶拿掉', '花瓶放到窗台上，桌面空出一塊平整的桌布。'),
+                              ('remove the vase', 'The vase is moved to the floor beside the table. The table top is bare.'), ('把花瓶拿掉', '花瓶移到地板上。花瓶放到窗台上。'),
+                              ('把花瓶拿掉', '花瓶移到地板上，完整保留桌上的紅蘋果。'), ('把杯子拿掉', '杯子移到地板上，杯子旁的紅色筆記本仍在原位。')):
+            self.assertEqual(expand._no_trace(request, said), said, request)
         said = '花瓶移到那張椅子上。原處只看到木紋。'
         for request in ('把花瓶拿掉，放到那張椅子上', '把花瓶拿掉放在那張椅子上', 'remove the vase from the table and put it on the chair'):
             self.assertEqual(expand._no_trace(request, said), said, request)
@@ -358,7 +357,7 @@ class ShortPrompts(unittest.TestCase):
         for request, said in (('把吉他拿掉', '吉他移除。他仍握著雨傘的把手。'),
                               ('把眼鏡拿掉', '眼鏡移除。他對著鏡頭，右手仍握著相機的把手。')):
             self.assertEqual(expand._no_trace(request, said), said, request)
-        self.assertEqual(expand._no_trace('把眼鏡拿掉', '眼鏡移到桌上，臉朝向鏡頭的角度不變。原處露出眼睛。'), '眼鏡移除，臉朝向鏡頭的角度不變。原處露出眼睛。')
+        self.assertEqual(expand._no_trace('把眼鏡拿掉', '眼鏡移到桌上，臉朝向鏡頭的角度不變。原處露出眼睛。'), '臉朝向鏡頭的角度不變。原處露出眼睛。')
         for request, other, own in (('把那個人拿掉', '人行道旁的老人', '那個人'), ('把太陽眼鏡摘下後拿掉', '背後的鏡頭', '眼鏡的鏡片'), ('把手機拿掉', '相機和洗衣機', '手機')):
             names = expand._named(request)
             self.assertEqual((expand._about(names, other), expand._about(names, own)), (False, True), request)
@@ -368,11 +367,11 @@ class ShortPrompts(unittest.TestCase):
         for request, said, left in (
                 ('把包包拿掉', '包包移除。她的右手仍握著提把。', '包包移除。' + free),
                 ('把行李箱拿掉', '行李箱移除。他右手仍握著拉桿把手。', '行李箱移除。' + free),
-                ('remove the suitcase', 'The suitcase is gone, he still holds the telescopic handle.', 'The suitcase is gone. The hand that held it is open and empty now, and this arm hangs down.'),
-                # The only clause that says that it goes is one with the handle in a hand.
-                ('把腳踏車拿掉', '左手插在褲袋，右手扶著已消失的車把。背景不變。', '左手插在褲袋，腳踏車移除。' + free + '背景不變。')):
+                ('remove the suitcase', 'The suitcase is gone, he still holds the telescopic handle.', 'The suitcase is gone. The hand that held it is open and empty now, and this arm hangs down.')):
             self.assertEqual(expand._no_trace(request, said), left, (request, said))
-        for request, said in (('把花瓶拿掉', '花瓶移除。她仍握著包包的提把。'), ('remove the vase', 'The vase is gone. He still holds the door handle.')):
+        for request, said in (('把花瓶拿掉', '花瓶移除。她仍握著包包的提把。'), ('remove the vase', 'The vase is gone. He still holds the door handle.'),
+                              # The only clause that says that it goes is one with the handle in a hand.
+                              ('把腳踏車拿掉', '左手插在褲袋，右手扶著已消失的車把。背景不變。')):
             self.assertEqual(expand._no_trace(request, said), said, request)
 
     def test_what_nobody_asked_to_go_does_not_go(self):
@@ -384,17 +383,49 @@ class ShortPrompts(unittest.TestCase):
                               ('replace the bike with a tree', 'A tree stands there, 腳踏車 and bike 一起消失.')):
             self.assertEqual(expand._no_trace(request, said), said, request)
 
+    def test_the_clean_up_never_takes_more_than_it_used_to(self):
+        other = '如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。'
+        english = ' If a hand held it, that hand has come down. Any other hand stays as it is.'
+        # (the request, what the writer said, what next-avoid of 2026-12-30 left of it). The writer's text stays whole in all of these.
+        for request, said, before in (
+                ('不要拿掉帽子', '帽子掛在牆上。桌布維持不變。', '桌布維持不變。' + other),
+                ('不要把狗拿掉，把貓拿掉', '狗放在籃子裡，貓移除。', other),
+                ('移除雨傘但保留雨衣', '雨傘移除。雨衣掛在門邊。', '雨傘移除。' + other),
+                ('移除路燈保留招牌', '路燈移除。招牌掛在門口上方。', '路燈移除。' + other),
+                ('拿掉圍巾保留帽子', '圍巾移除。帽子放在桌上。', '圍巾移除。' + other),
+                ('把帽子給我拿掉', '帽子放在桌上。背景不變。', '背景不變。' + other),
+                ('可以幫我拿掉帽子嗎', '帽子掛在牆上。背景不變。', '背景不變。' + other),
+                ('Remove the woman wearing a red dress', 'The woman is gone. The dress is hung on the rack.', 'The woman is gone. The dress is hung on the rack.' + english),
+                ('Remove the red car but keep the blue car', 'The red car is gone. The blue car is left parked by the curb.', 'The red car is gone. The blue car is left parked by the curb.' + english),
+                ('把高跟鞋拿掉', '高跟鞋放在地上。背景不變。', '背景不變。' + other),
+                ('把左邊的椅子拿掉', '左邊的椅子移除。右邊的椅子仍放在原位。', '左邊的椅子移除。' + other)):
+            now = expand._no_trace(request, said)
+            self.assertEqual(now, said, request)
+            for clause in re.findall(r'[^，。.]+', before.replace(other, '').replace(english, '')):
+                self.assertIn(clause, now, request)
+        for request in ('清掉擋住「晨光」的樹枝', '清除舊塗鴉噴「晨光」', '把「晨光」下面的污漬清掉'):
+            self.assertEqual(expand.written(request), ['晨光'], request)
+
+    def test_added_rounds_bring_back_what_the_person_asked_for(self):
+        typed, card = '雪地裡的女孩圍著圍巾', '一個女孩站著。'
+        other = '畫面邊上放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: '雪地裡。圍著圍巾。' + other):
+            said = expand.expand(card, '16:9', 7, more=True, typed=typed)
+        self.assertEqual(said, card + '雪地裡。圍著圍巾。' + other)
+
     def test_letters_that_stay_are_still_asked_for(self):
         for request in ('清除雜物後在招牌寫「晨光」', '清掉塗鴉並寫上「晨光」', '擦除污漬再寫「晨光」', '把招牌「晨光」旁的塗鴉清掉', '把招牌「晨光」上的灰塵抹掉', '不要把「晨光」蓋掉',
                         '不要蓋掉「晨光」', '招牌上的「晨光」不要刪掉', '把被樹葉蓋掉的招牌寫成「晨光」', '清除「晨光」上面的污漬', '清掉招牌上「晨光」以外的字',
-                        'remove the dirt and write "晨光"', "don't erase \"晨光\""):
+                        'remove the dirt and write "晨光"', "don't erase \"晨光\"",
+                        # One of the newer words for taking away, and the letters are not right beside it.
+                        '清除招牌上的「晨光」', '清掉招牌旁的「晨光」', '清掉「晨光」旁邊的樹枝', '把「晨光」的污漬擦除'):
             self.assertEqual(expand.written(request), ['晨光'], request)
-        for request in ('清除招牌上的「晨光」', '清掉招牌旁的「晨光」', '擦掉寫著「晨光」的招牌', '拿掉加油站招牌上的「晨光」', '能不能去掉「晨光」', '特別清除「晨光」'):
+        for request in ('把招牌上的「晨光」清掉', '清掉「晨光」後在招牌寫字', '把「晨光」兩個字清掉', '擦掉寫著「晨光」的招牌', '拿掉加油站招牌上的「晨光」', '能不能去掉「晨光」', '特別清除「晨光」'):
             self.assertEqual(expand.written(request), [], request)
 
     def test_lettering_that_goes_is_not_written_again(self):
         said = '一張攝影照片，老街上的咖啡店正面，深色木門和玻璃窗，乾淨的招牌沒有任何字，午後陽光從左側照來，主要顏色是深棕與米白。'
-        for request in ('清除招牌上的「晨光」', '清掉「晨光」', '把招牌的「晨光」塗掉', '抹掉「晨光」', '蓋掉「晨光」', '把「晨光」消掉', '刪去「晨光」', '擦除「晨光」', '招牌上的「晨光」不要了'):
+        for request in ('把招牌上的「晨光」清除', '清掉「晨光」', '把招牌的「晨光」塗掉', '抹掉「晨光」', '蓋掉「晨光」', '把「晨光」消掉', '刪去「晨光」', '擦除「晨光」', '招牌上的「晨光」不要了'):
             self.assertEqual(expand.tidy(said, request), said, request)
 
     def test_the_length_changes_only_the_length(self):
@@ -549,14 +580,6 @@ class ShortPrompts(unittest.TestCase):
             self.assertNotIn('Write only the requested change', system, 'the rest of the description stays')
         [(system, request)] = self.asked_of(lambda: expand.revise(card, '字大一點', 7, typed=card))
         self.assertEqual((system, request.startswith('Description:')), (expand.REVISE_SYSTEM, True))
-
-    def test_a_round_does_not_say_the_sentence_of_the_person_again(self):
-        typed, card = '雨夜的車站只有一位老人撐著黑傘', '一位老人站在月台上。'
-        other = '畫面第{}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
-        told = iter(range(1000))
-        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: typed + '。' + other.format(next(told))):
-            said = expand.expand(card, '16:9', 7, more=True, typed=typed)
-        self.assertEqual(said, card + other.format(0))
 
     def test_a_wish_counts_more_than_the_settings(self):
         card = '一間麵包店的正面。'
