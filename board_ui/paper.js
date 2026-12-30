@@ -61,13 +61,15 @@ const noctqPaper=(()=>{
  // What must not appear, as whoever wrote this text was told, see filled() in noctq_writing.py. news: what came to that since. usual: what stands there every time.
  const toldOf=(v,n)=>v.older?.[n]??v.avoid??'',each=text=>text.split(/[,，、;；\n]/).map(w=>w.trim().toLowerCase()).filter(Boolean);
  const news=(now,told,usual='')=>{const had=new Set([...each(told),...each(usual)]);return each(now).some(w=>!had.has(w));};
- // What the person means by the words of picture n, for the check of the finished picture: his sentence with what he changed by hand in these words. When something of the writer went, all of the words, see request() in plan.js.
+ // What the person means by the words of picture n, for the check of the finished picture: his sentence with what he changed by hand in these words. When something of the writer went, all of the words, see measure() in plan.js.
  function meant(v,n,find,plan){
   const from=v.from?find(v.from):null,text=v.texts[n],was=from?.texts[n],before=()=>from?meant(from,n,find,plan):v.typed??v.sentence;
+  // There was nothing to change in this place, so its words are none of his: they got here later, written from what he means by the one that he changed, see his() and filled() in noctq_writing.py.
+  if(v.how==='hand'&&from&&!was){const i=v.texts.findIndex((t,i)=>t&&from.texts[i]&&t!==from.texts[i]);return i<0?before():meant(v,i,find,plan);}
   if(from&&text===was)return before();
-  if(v.how==='hand')return !from?text:was?plan.request(before(),was,text):before();
+  if(v.how==='hand')return !from?text:plan.measure(before(),was,text);
   if(v.how==='hint')return text; // He asked for something else, and nobody can tell which words of it that is.
-  return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&was&&text.startsWith(was)?before():v.typed??v.sentence;
+  return v.how==='more'||v.how==='auto'&&from||v.how==='half'&&was&&text?.startsWith(was)?before():v.typed??v.sentence;
  }
  // END PURE
 
@@ -106,12 +108,13 @@ const noctqPaper=(()=>{
  const onlyAvoid=v=>(v.look?'':v.sentence.trim())===asks(); // Then only what must not appear is another one, or a setting.
 
  // ---------- the settings ----------
- // What the writer is told beside the sentence, as it is now. What an edit is to leave out is kept with every text, see toldOf(). base: with another base picture the words stay, as they always did.
- // Nothing while the lists of the workbench are not here, for then nobody can tell.
- const toldNow=()=>optionsState!=='done'||artAllowed()&&artUse().key&&!artEntry()?undefined:{base:usesText()?'':String(baseNow()??slots[0]?.label??''),
-  is:JSON.stringify([wearsArt()?'':artNow()?.text??'',lengthNow(),keepWords.checked,backdropNow(),...(usesText()?[aspectNow(),[...new Set(each(negativeNow()??''))].filter(w=>!each(negativePrompt).includes(w)).sort()]:[!!regionFile,!!slots[1]])])};
+ // What the writer is told beside the sentence, as it is now. What an edit is to leave out is kept with every text, see toldOf().
+ // base: the base picture of an edit. With another one the words stay, as they always did, so what hangs on it (wears: whether it is in the style already, area: whether a part of it is marked) is compared for the same picture only. A part that he marks counts on any. is: what counts with any.
+ // Nothing while the lists of the workbench are not here, or the second picture, for then nobody can tell.
+ const toldNow=()=>optionsState!=='done'||artAllowed()&&artUse().key&&!artEntry()||!usesText()&&slots[1]&&!slots[1].file?undefined:{base:usesText()?'':String(baseNow()??slots[0]?.label??''),wears:!usesText()&&wearsArt(),area:!usesText()&&!!regionFile,
+  is:JSON.stringify([artNow()?.text??'',lengthNow(),keepWords.checked,backdropNow(),...(usesText()?[aspectNow(),[...new Set(each(negativeNow()??''))].filter(w=>!each(negativePrompt).includes(w)).sort()]:[slots[1]?[slots[1].label,slots[1].file.size]:0])])};
  // Whether they are others than the ones that were noted when a version was written or chosen. A version that he turns to is noted anew, so it goes out as it is.
- const stale=was=>{const now=was&&toldNow();return !!now&&was.base===now.base&&was.is!==now.is;};
+ const stale=was=>{const now=was&&toldNow();return !!now&&(was.is!==now.is||(was.base===now.base?was.wears!==now.wears||was.area!==now.area:now.area&&!was.area));};
  const brought=()=>{if(mark()?.at)set({made:toldNow()},true);}; // A finished picture brought its words back together with its settings.
 
  // ---------- the mark ----------
@@ -136,8 +139,10 @@ const noctqPaper=(()=>{
   if(!wants(v)&&!(rewords()&&onlyAvoid(v)))return null;
   const mine=own(v),out=texts(v).map((t,n)=>t&&(mine[n]||!old&&toldOf(v,n)===avoids())?t:null);const many=countNow()||1;return (many>1&&varyWords.checked?out.slice(0,many).some(Boolean):out[nth()])?out:null;
  }
- // The settings are others and nothing of the version goes out: it is written anew, also where an edit is not written by itself.
- const renews=()=>{const m=mark(),v=m?.at?rowOf(m.at):null;return !!v&&onlyAvoid(v)&&stale(m.made)&&!goes(v);};
+ // Whether the words that he is waiting for are for other settings than these.
+ const outdated=r=>!!r&&r.watch&&r.asks===asks()&&(r.avoid!==avoids()||stale(r.made));
+ // The settings are others and nothing of the words that he has or waits for goes out: they are written anew, also where an edit is not written by itself. So is what only must not appear.
+ const renews=()=>{const m=mark(),v=m?.at?rowOf(m.at):null;if(v&&goes(v))return false;return outdated(run())||!!v&&onlyAvoid(v);};
  // {plain}: the sentence as it is. {v, texts, kept}: this version, kept: although its writer was told of other exclusions. {run, v}: the words that are on their way. null: as if there were no card.
  function picked(){
   const m=mark();if(!m)return null;const r=run(),v=m.at?rowOf(m.at):null,all=v&&goes(v),mine=all?v:null;
@@ -157,11 +162,11 @@ const noctqPaper=(()=>{
  // The workbench has to know a writing before the job that waits for it comes.
  const begun=id=>[...runs.values()].find(r=>r.id===id)?.begun;
  // What the pictures that get their words now are written from, see his(). ns: which ones they are. A writing that goes on from a version has what counts there, and the hint.
- function ownOf(p,ns){
-  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,noctqPlan,ns):'';if(!how?.hint)return own;
-  return writeKind()==='look'?[own,how.hint].filter(Boolean).join('，'):noctqPlan.request(own||prompt.value.trim(),'',how.hint);
+ function ownOf(p,ns,plan=noctqPlan){
+  const how=p.run?.how,v=!p.run||how?.hint||how?.more?p.v:null,own=v?his(v,rowOf,plan,ns):'';if(!how?.hint)return own;
+  return writeKind()==='look'?[own,how.hint].filter(Boolean).join('，'):plan.request(own||prompt.value.trim(),'',how.hint);
  }
- // For the check of the finished picture, where he means other words than those that he typed: {words of a picture: what he means by them, '': the same for one that gets its words later}. sent: the words that go out. own: see ownOf().
+ // For the check of the finished picture, where he means other words than those that he typed: {words of a picture: what he means by them, '': the same for one that gets its words later}. sent: the words that go out. own: see ownOf(), with measure() of plan.js in the place of request().
  function meantOf(p,sent,own){
   if(p.run)return own&&own!==prompt.value.trim()?{'':own}:undefined;
   const v=p.v;if(!v||v.look)return;
@@ -174,7 +179,7 @@ const noctqPaper=(()=>{
   keepHand();const p=picked(),m=mark();if(!p)return usesText()||writesDetails()?{sheet:need()}:m?{sheet:m.sheet}:null;
   if(p.plain)return {plain:true,sheet:m.sheet};
   const texts=p.texts?textsFor(p.texts,total,varied(),nth()):[],out=p.texts?{texts,version:p.v.id,look:!!p.v.look}:{};
-  const theirs=ownOf(p,texts.flatMap((t,n)=>t?[]:[n])),check=meantOf(p,texts,theirs);
+  const later=texts.flatMap((t,n)=>t?[]:[n]),theirs=ownOf(p,later),check=meantOf(p,texts,ownOf(p,later,{request:noctqPlan.measure,wishes:noctqPlan.wishes}));
   return {...out,sheet:m.sheet,own:theirs,...(check?{meant:check}:{}),...(p.run?{writing:p.run.id,look:false}:{})};
  }
  // A picture that is taken back brings its sheet. Which one of a set it was is known as soon as its versions are here.
@@ -298,7 +303,7 @@ const noctqPaper=(()=>{
  let picksAt=null; // The letter that was pressed, so that the cursor stands there.
  function leave(){if(!editing)return;const top=by('paperHand').scrollTop;editing=false;keepHand();after();by('paperText').scrollTop=top;} // Every change that he ends is a version.
  // ---------- none, once or from now on ----------
- const alone=()=>{if(mark()?.at&&(usesText()||renews())){keepHand();set({at:0});}},anew=()=>{if(mark()?.at===0)set({at:undefined});}; // anew: the sentence alone is not what he wants any more.
+ const alone=()=>{const r=run(),old=outdated(r);if(old||mark()?.at&&(usesText()||renews())){if(old)watches(r,false);keepHand();set({at:0});}},anew=()=>{if(mark()?.at===0)set({at:undefined});}; // anew: the sentence alone is not what he wants any more.
  function none(){
   const box=by('writeDetails'),was=written;keepHand();if(box.checked){box.checked=false;box.onchange();}if(mark()?.at)set({at:0});after();
   toast('這句和之後的新圖都不補寫。',()=>{box.checked=true;box.onchange();if(was?.at&&mark())set({at:was.at});after();},'照常補寫');

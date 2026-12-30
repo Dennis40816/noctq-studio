@@ -120,10 +120,10 @@ const noctqHow=(()=>{
    more=false;aspect.value=value;aspect.dispatchEvent(new Event('change'));
   });
   by('shapes').hidden=news&&!more&&!other;
-  const length=lengthNow(),write=!writesSet()?'off':QUICK().includes(length)?length:'';
+  const length=lengthNow(),write=!writesNow()?'off':QUICK().includes(length)?length:''; // What a press does, like the box.
   choices(by('writeQuick'),[['off','不補寫'],[QUICK()[0],'一般'],[QUICK()[1],'多寫']],write,value=>{
    const box=by('writeDetails');if(value!=='off'){writeLength.value=value;writeLength.onchange();}
-   if(box.checked!==(value!=='off')){box.checked=value!=='off';box.onchange();}refreshEdit();picks();
+   const on=value!=='off';if(box.checked!==on||writesSet()!==on){box.checked=on;box.onchange();}refreshEdit();picks();
   });
   const said=write==='off'?'不補寫':write===QUICK()[0]?'一般':write?'多寫':by('writeLabel').textContent;sayRow(by('writeSay'),said,said===(writeKind()==='edit'?'不補寫':'一般')||said==='先寫幾個字'); // A change is usually sent as it was written.
  }

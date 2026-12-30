@@ -3149,7 +3149,8 @@ const flows = {
     await viewCurrent(); await p.key('Delete', 46); await p.click('#previewOnly'); await view('a tall tower'); await sleep(400); await p.key('ArrowRight', 39); await view('a yellow bus'); await p.key('Escape', 27); await p.until('!imagePreview.open'); await shows('a yellow bus', 'the page follows'); await p.click('#undoArchive'); await p.until('data.jobs.length===6&&!archiving'); await shows('at night', 'and undo brings it back');
     await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await shows('a tall tower', 'the other one of the group'); await undone(); await shows('at night', 'the changed one is back'); await p.until('data.jobs.length===6&&!archiving');
     // The last one of all: home, and back.
-    await p.run(`archiveNow(data.jobs.slice(1).map(j=>j.id),true)`); await p.until('data.jobs.length===1&&!archiving'); await p.run('hideToast()'); await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await p.until('data.jobs.length===0&&studio.home()', 'nothing is left'); await undone(); await p.until(`!studio.home()&&${text('#aboutWords')}==='at night'`, 'it comes back to where it was');
+    await p.run(`archiveNow(data.jobs.slice(1).map(j=>j.id),true)`); await p.until('data.jobs.length===1&&!archiving'); await p.run('hideToast()'); await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await p.until('data.jobs.length===0&&studio.home()&&!archiving', 'nothing is left'); // A press on undo does nothing while the last one is still on its way.
+    await undone(); await p.until(`!studio.home()&&${text('#aboutWords')}==='at night'`, 'it comes back to where it was');
   },
   // Writing on a phone: every button stays on the screen, and what was wiped comes back.
   async desk() {
