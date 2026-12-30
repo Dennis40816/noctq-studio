@@ -136,6 +136,12 @@ class FollowedRequests(unittest.TestCase):
                             ({'refine': True}, ''), ({'extend': '1:1', 'extend_only': True}, ''), ({'cutout_only': True}, ''), ({'extend': '1:1'}, 'long text')):
             self.assertEqual(followed.wanted('long text', opts), words, opts)
 
+    def test_words_that_he_changed_by_hand_are_the_measure(self):
+        opts = {'typed': '招牌寫著「晨光」', 'meant': {'改過的那一份': '招牌寫著「晨曦」', '': '晚一點寫的也照這句'}}
+        self.assertEqual([followed.wanted(text, opts) for text in ('改過的那一份\n', '輪到時才寫的字')], ['招牌寫著「晨曦」', '晚一點寫的也照這句'])
+        self.assertEqual(followed.wanted('別的字', {'typed': '原句', 'meant': {'改過的那一份': 'x'}}), '原句')
+        self.assertEqual(followed.wanted('別的字', {'meant': {}}), '別的字')
+
     def test_written_text_is_compared_letter_by_letter(self):
         self.assertEqual([expand.written(t) for t in ('一間叫「晨光」的店，黑板寫著 "OPEN 8:00"', '一隻貓', '去掉「特價」兩個字', '招牌「甲」改成「乙」')],
                          [['晨光', 'OPEN 8:00'], [], [], ['乙']])

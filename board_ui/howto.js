@@ -120,7 +120,7 @@ const noctqHow=(()=>{
    more=false;aspect.value=value;aspect.dispatchEvent(new Event('change'));
   });
   by('shapes').hidden=news&&!more&&!other;
-  const length=lengthNow(),write=!writesNow()?'off':QUICK().includes(length)?length:'';
+  const length=lengthNow(),write=!writesSet()?'off':QUICK().includes(length)?length:'';
   choices(by('writeQuick'),[['off','不補寫'],[QUICK()[0],'一般'],[QUICK()[1],'多寫']],write,value=>{
    const box=by('writeDetails');if(value!=='off'){writeLength.value=value;writeLength.onchange();}
    if(box.checked!==(value!=='off')){box.checked=value!=='off';box.onchange();}refreshEdit();picks();

@@ -75,7 +75,7 @@ function candidateNotice(){
  else batchCountdown=null;
  const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.labels[0];if(name.textContent!==said){name.textContent=said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
  el('candidateNote').hidden=!planned;queue.draw();
- const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear, words that a model wrote are written again, see goes() in paper.js.
+ const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear or other settings, words that a model wrote are written again, see goes() in paper.js.
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(anew?'你改過的張照你的字畫，其他張重寫。':noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';
  if(el('candidateState').textContent!==value)el('candidateState').textContent=value;
 }
@@ -852,7 +852,7 @@ const wantsDetails=()=>canWrite()&&!reviewed()&&!noctqPaper.settled();
 let writes={new:true,look:true,edit:false,avoid:true}, // avoid: the writer also deals with what an edit is to leave out.
  wroteAs=null;
 const writeKind=()=>usesText()?'new':prompt.value.trim()&&!isLook()?'edit':'look';
-const writesNow=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()];
+const writesSet=()=>wroteAs?.kind===writeKind()&&wroteAs.file===slots[0]?.file?wroteAs.on:writes[writeKind()],writesNow=()=>noctqPaper.renews()||writesSet(); // renews: words in the card that are out of date are written anew, see paper.js. writesSet: what he chose, and that is what is kept.
 const bringWrites=on=>{if(usesText())writes.new=on;else wroteAs={kind:writeKind(),file:slots[0].file,on};};
 const writesDetails=()=>avoidsByWriting()||writesNow()&&wantsDetails();
 // For the time that is shown before a word is typed: a new picture always gets words.
@@ -1583,7 +1583,7 @@ async function restore(j,images=0){
   else if(wantsDetails())bringWrites(false);
   if(!written&&!look)written=noctqPaper.markOf(j); // Its words come along, with every other version of them.
   if(j.options?.helper||wrote(j))setHelper(j.options.helper??'',j.options.think); // Nobody wrote for the others, and the choice of the person stays.
-  controls(true);noctqPaper.avoid(false);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
+  controls(true);noctqPaper.brought();noctqPaper.avoid(false);count();save();scrollCompose();toast('已帶回設定'+(testSeed.value?'，含種子 '+testSeed.value:'')+'，尚未送出。',()=>{putDraft(before);toast('已復原原本的草稿。');});
  }catch(e){if(ticket===restoreRequest){if(changed())cancelled();else err(e.message);}}
  finally{if(ticket===restoreRequest){restoreController=null;restoring=false;setButton();}}
 }
@@ -2996,7 +2996,7 @@ el('form').onsubmit=async e=>{
   if(look)delete body.look;else if(paper?.look)body.look=true;
   if(details)body=withLength(withHelper({...body,expand:true}));
   if(wants)body.wants=wants;
-  if(given&&!(paper.look&&!look)){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;}
+  if(given&&!(paper.look&&!look)){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;if(paper.meant)body.meant=paper.meant;}
   if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}
   const first=each?exact:look&&paper?.texts?.[0];if(first){body.first=first;body.given=each?raw:first;}
   else if(asTyped)body.first=body.prompt;

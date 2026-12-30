@@ -2074,6 +2074,29 @@ class Followed(unittest.TestCase):
         asked = [t for t in self.main.control()['asked'] if 'Missing: ' in t]
         self.assertTrue(asked[-1].startswith('Request: 小孩放風箏\nMissing: 風箏\nDescription:\n' + old['prompt']), asked[-1])
 
+    def test_words_that_were_changed_by_hand_are_what_the_picture_is_compared_with(self):
+        card = '一家小店的門口，木招牌寫著「晨曦」，旁邊的小孩在放風箏，陽光從左側照來。'
+        self.sees(self.MISSED, self.THERE)
+        self.main.control(pointer=self.WHERE, texts='{"texts": ["晨曦"]}')  # The sign says what he wrote on the card.
+        before = len(self.main.control()['asked'])  # Another test of this class asks about the same sign.
+        first = self.main.submit(prompt='小店招牌寫著「晨光」，小孩放風箏', expand=True, texts=[card], meant={f' {card} ': card, 'junk': 7}, follow='builtin', redraw=True)
+        again = self.repeated(first)
+        self.assertEqual(again['options']['meant'], {card: card})
+        self.assertEqual(self.compared(again['id'])['level'], 'ok')
+        self.assertEqual([(p['want'], p['verdict']) for p in self.compared(first)['points'] if '字樣' in p['want']], [('「晨曦」字樣', 'yes')])
+        asked = self.main.control()['asked'][before:]
+        self.assertIn('Request: ' + card, asked)
+        self.assertFalse([t for t in asked if '晨光' in t and t.startswith(('Request: ', 'Missing: '))], 'the old word is nowhere in the check or the second try')
+        self.assertTrue(again['options']['sent'].startswith(card + self.WHERE), again['options']['sent'])
+
+    def test_each_picture_of_a_set_is_compared_with_what_was_meant_for_it(self):
+        mine, theirs = '第一份，木招牌寫著「晨曦」。', '第二份，窗邊有一盆薄荷。'
+        self.main.submit(prompt='一家小店', expand=True, vary=True, count=3, texts=[mine, theirs, None], meant={mine: '要比的第一句', theirs: '要比的第二句', '': '要比的第三句'}, follow='builtin')
+        wanted, until = ['Request: 要比的第一句', 'Request: 要比的第三句', 'Request: 要比的第二句'], time.monotonic() + 40
+        while time.monotonic() < until and not set(wanted) <= set(self.main.control()['asked']):
+            time.sleep(.1)
+        self.assertEqual(sorted(set(self.main.control()['asked']) & set(wanted)), sorted(wanted))
+
     def test_a_text_of_the_user_alone_gets_no_words_of_the_helper(self):
         self.sees(self.MISSED, self.THERE)
         self.main.control(pointer=self.WHERE)

@@ -890,7 +890,7 @@ def write_missed(jid, opts, text, pictures=()):
         keep_note(jid, sent=True)
         try:
             with one_text(), thinking(opts.get('think')), noctq_record.writing(text, 'missed', opts.get('typed')) as written:
-                text = written.became(point_out(text, points, opts['seed'], opts.get('helper'), pictures, opts.get('typed') or ''))
+                text = written.became(point_out(text, points, opts['seed'], opts.get('helper'), pictures, followed.meant(text, opts) or opts.get('typed') or ''))
         except Unchanged as exc:  # The sentence at the end still names them.
             log.info('Nothing was written about the missed points: %s', exc)
         keep_note(jid, sent=False)
@@ -3226,6 +3226,8 @@ def check_request(b):
     first = first or (prompt if writes and not style_only and long_enough(prompt, detail) and not is_short(prompt, bool(helpers)) else None)  # See _details_for(): the others get a few more words of their own.
     negative = negative if not has_first else (negative or '').strip() or None if writes and not style_only else None
     came = came_along(b.get('negative_guests'), negative)
+    meant = b.get('meant') if isinstance(b.get('meant'), dict) else {}  # What the person means by words that they changed by hand, see followed.meant().
+    meant = {words.strip(): said.strip() for words, said in meant.items() if isinstance(said, str) and said.strip()}
     return prompt, count, seed is not None, {
         'preset': preset, 'aspect': None if has_first else aspect, 'seed': secrets.randbelow(2**32) if seed is None else seed,
         'size': [int(v) for v in size.split('x')] if size and has_first else None, 'keep_warm': keep,
@@ -3244,7 +3246,7 @@ def check_request(b):
         **({'after': b['after'], **({'plain': True} if b.get('plain') is True else {})} if has_first and isinstance(b.get('after'), str) and ID.fullmatch(b['after']) else {}),
         **({'follow': follow} if follow else {}), **({'redraw': wish} if follow and wish and count == 1 else {}), **({'mend': True} if mends else {}), **({'style': style} if style else {}), **({'gaps': True} if style and b.get('style_gaps') is True and noctq_gaps.names(style['text']) else {}), **({'style_only': True} if style_only else {}), **({'kept': True} if kept and style else {}),
         **({'helper_size': helper_size} if has_first else {}),  # It goes again when nothing helps, see store_references().
-        'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
+        **({'meant': meant} if meant else {}), 'typed': typed if typed and typed.strip() != prompt else None, 'region_mask': None, 'reference2': None}
 
 
 def checker(name):
