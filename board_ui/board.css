@@ -309,7 +309,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .tile-drop:hover{background:#4a2024}
 /* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
 @media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
-.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+.tile-slot>:focus-visible~.tile-drop,.tile-slot>.tile-drop:focus-visible{opacity:1;pointer-events:auto} /* Without :has(), which makes a changed word cost the styles of the whole wall. */
 .by-finger .tile-drop{display:none} /* Some phones say that they have a mouse. The bin stands with the tools of the picture. */
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
@@ -489,7 +489,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .asked-pictures{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:var(--s2)}
 .asked-pictures>button{display:block;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--hover);cursor:zoom-in}
 .asked-pictures img{display:block;max-width:min(240px,60cqw);max-height:132px}
-.asked-pictures:has(>:nth-child(2)) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
+.asked-pictures>:nth-child(n+2) img,.asked-pictures>:where(:first-child):nth-last-child(n+2) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
 .answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 .answer :is(p,li,td,th){white-space:pre-wrap;font-weight:400} /* it is long, and what the model stresses has to stand out */
 .answer :is(h3,h4){color:var(--text);font:600 18px/1.5 var(--display);margin:0}
