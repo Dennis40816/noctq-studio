@@ -1,0 +1,18 @@
+/* What the phone and the computer share: one line in the box, and the list of what was not sent. */
+.shared-say{display:flex;align-items:baseline;gap:10px;margin:0 10px 6px;color:var(--dim);font-size:13px}
+.shared-say[hidden]{display:none}
+.shared-say span{min-width:0}
+.shared-say button{min-width:44px;margin:0 -10px;padding-inline:10px} /* Room for a finger beside a short word. */
+#draftsList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+#draftsList li{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;border-radius:12px;background:var(--field,#ffffff0a)}
+.draft-use{display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;padding:8px 10px;border:0;border-radius:12px;background:none;color:var(--text);text-align:left}
+.draft-use:hover{background:#ffffff0d}
+.draft-use img{flex:none;width:48px;height:48px;border-radius:8px;object-fit:cover}
+.draft-use span{display:grid;gap:3px;min-width:0}
+.draft-use b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:450;overflow-wrap:anywhere}
+.draft-use small{color:var(--dim)}
+#draftsList .icon{width:44px;height:44px}
+#draftsList .dropped{grid-template-columns:minmax(0,1fr) auto}
+#draftsList .dropped .draft-use{opacity:.55;background:none}
+#draftsList .dropped .text-action{min-width:56px;min-height:44px}
+@media(max-width:820px),(max-width:960px) and (max-height:500px){#draftsNote{margin-top:18px}} /* The head sticks there, and reaches below itself. */

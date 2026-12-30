@@ -1,0 +1,50 @@
+/* Diagnose a group: its pictures, one line about what does not get better, and what will be sent. Only the pictures scroll. */
+#diagnoseDialog{width:min(780px,calc(100vw - 28px))}
+#diagnoseDialog[open]{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+#diagnoseDialog>*{flex:none}
+.diagnose-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.diagnose-top h2{margin:0}
+.diagnose-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+#diagnoseHint,#diagnoseSize{margin:0;font-size:14px;line-height:1.5}
+#diagnoseHint,#diagnoseSize>span{white-space:pre-line}
+#diagnoseDialog>#diagnosePictures{flex:0 1 auto;min-height:0;overflow:hidden auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px 10px;padding:4px;margin:0 -4px;align-content:start;scrollbar-width:thin}
+#diagnosePictures[hidden]{display:none!important}
+.exhibit{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:2px;min-width:0}
+.exhibit-picture{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);width:100%;min-height:44px;padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised2);color:var(--dim)}
+.exhibit-picture>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.exhibit-picture>.was{opacity:.3}
+.exhibit .lack small{font-weight:450}
+.exhibit-star{position:absolute;left:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#16181ecc;color:var(--text)}
+.exhibit-star svg{width:17px;height:17px}
+.exhibit[data-liked]>.exhibit-picture{box-shadow:0 0 0 3px var(--warn)}
+.exhibit[data-liked] .exhibit-star{color:var(--warn)}
+.exhibit[data-liked] .exhibit-star path{fill:currentColor}
+/* Nothing in the middle of the picture: a touch there marks it. The way to see it large is a small sign in its corner, and the one that takes it out stands below, beside the name. */
+.exhibit-foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px;align-items:start}
+.exhibit-large{position:absolute;right:0;top:0;z-index:1;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:var(--text)}
+.exhibit-large::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#16181ecc;z-index:-1}
+.exhibit-large svg{width:15px;height:15px}
+.exhibit-drop{display:grid;place-items:center;width:40px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--dim);font-size:19px;line-height:1}
+.exhibit-drop:hover{background:var(--hover);color:var(--text)}
+.exhibit[data-out] .exhibit-drop,.exhibit[data-bare] .exhibit-drop{color:var(--text)}
+.exhibit-words{display:grid;gap:1px;min-height:44px;align-content:start;padding:4px 0;border:0;border-radius:6px;background:none;color:inherit;text-align:left;font-size:13px;line-height:1.45}
+.exhibit-words>b{font-weight:600}
+.exhibit-words>span{color:var(--dim);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.exhibit[data-out]>.exhibit-picture{filter:grayscale(1);opacity:.35}
+.exhibit[data-out] .exhibit-words{opacity:.6}
+.exhibit[data-bare]>.exhibit-picture>img{opacity:.35}
+#diagnoseWords:not([hidden]){flex:0 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:thin;border-radius:12px;background:var(--night)}
+#diagnoseText{margin:0;padding:12px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7}
+.diagnose-foot{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#diagnoseSize:not([hidden]){display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
+#diagnoseNote{width:100%;min-height:46px;max-height:22dvh;field-sizing:content;resize:none;padding:10px 12px;border:0;border-radius:14px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair);font-size:16px;line-height:1.6}
+.diagnose-foot>.row{flex-wrap:nowrap;gap:16px}
+.diagnose-foot>.row>.text-action{min-height:44px}
+#diagnoseGo{min-height:46px;margin-left:auto;padding:0 26px;border-radius:999px}
+/* A turned phone: the pictures need the height. An upright one is as low when its keyboard is open, but narrow, and there the words need the width. */
+@media(max-height:500px) and (min-width:560px){.diagnose-foot{grid-template-columns:minmax(0,1fr) auto;align-items:end}#diagnoseSize{grid-column:1/-1}}
+/* While somebody types on a phone, only the words, the pictures and the buttons stay. */
+@media(max-height:500px){#diagnoseDialog:has(#diagnoseNote:focus)>.diagnose-line,#diagnoseDialog:has(#diagnoseNote:focus) #diagnoseSize{display:none!important}#diagnoseNote{max-height:34dvh}}
+@media(max-height:300px){#diagnoseDialog:has(#diagnoseNote:focus)>:is(.diagnose-top,#diagnosePictures){display:none!important}#diagnoseNote{max-height:none;height:calc(100dvh - 100px)}}
+@media(max-height:300px) and (min-width:560px){#diagnoseNote{height:calc(100dvh - 44px)}} /* the buttons stand beside it */
+

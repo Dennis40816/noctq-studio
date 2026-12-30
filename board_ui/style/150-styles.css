@@ -1,0 +1,15 @@
+/* Only .style-editor scrolls. The head and the button below it stay in place. */
+#styleDialog{width:min(760px,94vw)}
+#styleDialog[open]{grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.style-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-content:start;overflow:auto;margin:0 -16px;padding:3px 16px;scrollbar-width:thin}
+.recipe{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+#recipeEdit[open]::details-content{gap:8px}
+#recipeSource{field-sizing:content;resize:none}
+#recipeLora{width:auto;justify-self:start;max-width:100%}
+.lora-row,.pack-row{display:flex;align-items:center;gap:10px;min-height:36px}
+.lora-row label{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto;cursor:pointer}
+.pack-row{cursor:pointer}
+:is(.lora-row,.pack-row) span{min-width:0;overflow-wrap:anywhere}
+:is(.lora-row,.pack-row) input{flex:none}
+.pack-row small{margin-left:auto;text-align:right}
+#packNote{margin:0 auto 0 0;align-self:center;font-size:14px}

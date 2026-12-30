@@ -2,11 +2,10 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const pageFiles = require('./page-files.cjs');
 
-const source = fs.readFileSync(path.join(__dirname, '../board_ui/shared.js'), 'utf8').replace(/\r\n/g, '\n');
+const source = pageFiles.read('shared.js').replace(/\r\n/g, '\n');
 const names = ['sameValue', 'mergedBody', 'caretAfter', 'tellApart', 'newBox', 'boxWrite', 'boxRow', 'boxTold', 'boxNews', 'boxTake', 'boxSend', 'boxSent', 'deviceName', 'endingOf'];
 const ui = vm.runInNewContext([...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]).join('\n') + `\n;({${names.join(',')}})`);
 const plain = value => JSON.parse(JSON.stringify(value ?? null));

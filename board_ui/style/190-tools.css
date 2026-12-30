@@ -1,0 +1,29 @@
+#drawDialog{width:min(94vw,1200px)}
+.draw-head,.draw-tools,.maskRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#maskStats{margin:0 auto 0 0}
+.draw-modes{display:flex;gap:6px}
+.draw-tools>#maskUndo{margin-left:auto}
+#drawDialog :is(.draw-tools,.draw-modes) .button{display:inline-flex;align-items:center;gap:7px}
+#drawDialog :is(.draw-tools,.draw-modes) svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.draw-size>span,.mask-color,.mask-opacity{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#maskLoupe:not([hidden]){position:fixed;z-index:6;width:116px;height:116px;border:2px solid #fff;border-radius:50%;box-shadow:0 4px 18px #000a;pointer-events:none}
+#drawDialog[data-mode=move] #drawCanvas{cursor:grab}
+.maskRow label{display:flex;align-items:center;gap:8px}
+.maskRow select{width:auto}
+#drawDialog input[type=range]{width:130px}
+#drawDialog [aria-pressed=true]{background:var(--hue);color:#201500}
+#maskViewport{overflow:auto;max-height:54dvh;overscroll-behavior:contain;background:var(--night);border-radius:12px}
+.draw-work{position:relative;width:fit-content;margin:auto}
+#drawBase{display:block;max-width:100%;max-height:54dvh}
+#drawCanvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#drawCursor{position:absolute;width:14px;height:14px;border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 1px #000}
+#maskBox{position:absolute;z-index:2;pointer-events:none;border:2px dashed #fff;box-shadow:0 0 0 1px #1119}
+.v154-brush{position:absolute;z-index:5;transform:translate(-50%,-50%);border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #0009;pointer-events:none}
+.v154-brush.erase{border-color:#9fe5ff}
+#drawDialog.plain :is(#drawCanvas,#maskBox,#drawCursor){opacity:0!important}
+#workflowInspector{width:min(720px,94vw)}
+#workflowInspector[open]{display:grid;gap:14px}
+#graphFields{display:grid;grid-template-columns:minmax(72px,max-content) 1fr;gap:10px 18px}
+#graphFields dt{color:var(--dim)}
+#graphFields dd{white-space:pre-wrap;overflow-wrap:anywhere;max-height:22vh;overflow:auto}
+.graph-handoff{display:grid;gap:10px;color:var(--dim)}

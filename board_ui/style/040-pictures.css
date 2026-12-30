@@ -1,0 +1,48 @@
+/* Pictures the instruction works on */
+.attach{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:2px}
+.ref{position:relative}
+.ref>button:first-child{position:relative;display:grid;place-items:center;width:64px;height:64px;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--hover);color:var(--dim);font-size:13px}
+.ref img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ref.has-file>button:first-child span{position:absolute;inset:auto 0 0;padding:10px 4px 2px;font-size:11px;color:#fff;background:linear-gradient(transparent,#000b)}
+.ref:not(.has-file)>button:first-child{box-shadow:inset 0 0 0 1.5px var(--hair)}
+.ref.drag>button:first-child{box-shadow:inset 0 0 0 2px var(--hue)}
+.ref-remove{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:var(--moon);color:var(--on-moon);font-size:15px;line-height:1;opacity:0;transition:opacity .15s}
+.ref:hover .ref-remove,.ref-remove:focus-visible{opacity:1}
+@media(hover:none){.ref-remove{opacity:1}}
+.ref.is-coming{width:64px;height:64px;border-radius:14px;background:var(--hover);animation:coming 1.2s ease-in-out infinite alternate}
+@keyframes coming{to{background:var(--press)}}
+.ref.other>button:first-child{box-shadow:0 0 0 2px var(--warn)}
+#baseBox{display:grid;justify-items:start;gap:2px;min-width:164px} /* room for both buttons, so that nothing beside them moves */
+#baseBox[hidden]{display:none}
+#basePin{height:36px;padding:0 8px;gap:6px;font-size:14px}
+#basePin svg{width:18px;height:18px}
+#basePin[aria-pressed=true]{background:#ffffff24;color:var(--moon)}
+#basePin[aria-pressed=true] path{fill:currentColor}
+#baseBox>div{display:flex;align-items:center;gap:8px}
+#baseNote{padding-left:8px;font-size:14px;line-height:20px;color:var(--warn);white-space:nowrap}
+#baseUse{min-height:36px;font-size:14px}
+.attach-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:4px}
+.v154-roles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 10px;font-size:14px;color:var(--dim)}
+.v154-roles label{display:flex;align-items:center;gap:4px}
+.v154-role-preview summary{cursor:pointer}
+.v154-role-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:20dvh;overflow:auto;margin:6px 0 0}
+
+.tile:focus-visible{opacity:1;outline-offset:-3px}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile-slot{position:relative;flex:none}
+.tile-slot .tile{display:block}
+.tile-slot .tile.running{display:grid}
+.tile-drop{position:absolute;right:3px;bottom:3px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:#1a1a1ce6;color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s}
+.tile-drop svg{width:16px;height:16px}
+.tile-drop:hover{background:#4a2024}
+/* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
+@media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
+.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+.by-finger .tile-drop{display:none} /* Some phones say that they have a mouse. The bin stands with the tools of the picture. */
+.tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
+.tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
+.tile.running.over img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);border-radius:11px}
+.tile.running.over::after{background:#0c0c0d99}
+.tile.running span{position:relative;z-index:1;font-size:13px;font-variant-numeric:tabular-nums}
+.tile.warned::after{content:"";position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px #0008}
+

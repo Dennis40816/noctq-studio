@@ -1,0 +1,19 @@
+/* Bringing a style in. The window keeps its size while somebody looks through the folders, and only the list scrolls. */
+#importDialog:not([data-busy]){height:min(720px,calc(100dvh - 28px))}
+#importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(180px,1fr) auto/minmax(0,1fr);height:100%}
+#importDialog[data-busy] :is(.import-ask,.import-look),#importDialog:not([data-busy]) .import-now,#importNote:empty{display:none}
+.import-ask{display:grid;gap:8px;align-content:start;min-width:0}
+.import-ask label{font-weight:600}
+.import-ask .with-tip{margin-top:6px}
+.import-look{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:8px;min-width:0;min-height:0}
+#importAt{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+#importNote{font-size:14px}
+#importList{margin:0 -10px;padding:0;list-style:none;overflow:auto;scrollbar-width:thin}
+#importList button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 10px;border:0;border-radius:10px;background:none;text-align:left}
+#importList button:hover{background:var(--hover)}
+#importList svg{color:var(--dim)}
+#importList span{min-width:0;overflow-wrap:anywhere}
+#importList small{display:block;font-size:14px;color:var(--dim)}
+.import-now{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 14px;overflow-wrap:anywhere}
+.import-now>:is(p,progress){grid-column:2/-1}
+#importPart{grid-column:2;font-size:14px;font-variant-numeric:tabular-nums}

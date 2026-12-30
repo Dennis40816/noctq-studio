@@ -1,0 +1,40 @@
+/* A place that stands for a group: two more pictures look out behind it, and the number says how many there are. */
+.stacked{isolation:isolate}
+:is(.tile-slot,.job).stacked::before,:is(.tile-slot,.job).stacked::after{content:"";position:absolute;z-index:-1;top:var(--peek);left:var(--in);right:var(--in);height:40px;border-radius:12px;background:#48484c}
+:is(.tile-slot,.job).stacked::after{z-index:-2;top:calc(var(--peek)*2);left:calc(var(--in)*2);right:calc(var(--in)*2);background:#333336}
+.tile-slot{--peek:-3px;--in:5px}
+.job{--peek:-5px;--in:10px}
+/* The two behind would shine through a dimmed place, so here only its picture is dimmed. */
+.tile-slot.stacked .tile{opacity:1;background-color:var(--night);touch-action:pan-x;touch-action:pan-x pan-up} /* a finger that goes up spreads the group out */
+.tile-slot.stacked .tile img{opacity:.62;transition:opacity .15s}
+.tile-slot.stacked:hover .tile img,.tile-slot.stacked .tile:is([aria-current=true],[aria-expanded]) img{opacity:1}
+.tile-slot.stacked .tile.warned::after{right:auto;left:6px}
+.tile-count,.job-family{position:absolute;display:grid;place-items:center;border:0;background:#1a1a1cee;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:pointer;box-shadow:0 0 0 1px #ffffff2e}
+.tile-count{right:3px;top:3px;min-width:20px;height:20px;padding:0 5px;border-radius:7px;font-size:12px}
+.tile-count:hover,.job-family:is(:hover,[aria-expanded]){background:var(--moon);color:var(--on-moon)}
+/* Too small for a finger, which taps the picture and swipes upwards from it. */
+.by-finger .tile-count{pointer-events:none}
+/* A finger that rests on a picture gets no menu. */
+img,button,summary,.preview,.tile{-webkit-touch-callout:none}
+@media(pointer:coarse){img,button,summary,.preview,.tile{user-select:none;-webkit-user-select:none}}
+/* The newest pictures of a group, for a quick look. */
+#fan{position:fixed;inset:auto;margin:0;border:0;padding:10px;border-radius:18px;background:var(--raised2);color:var(--text);box-shadow:0 0 0 1px var(--hair),var(--lift);touch-action:none;user-select:none;-webkit-touch-callout:none}
+.fan-grid{display:grid;gap:8px}
+.fan-grid>button{position:relative;display:grid;place-items:center;aspect-ratio:var(--shape,4/3);padding:0;border:0;border-radius:11px;overflow:hidden;background:var(--raised);font-size:14px;font-weight:600}
+.fan-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lack{position:relative;z-index:1;display:grid;justify-items:center;gap:3px;color:var(--text)}
+.lack svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lack small{font-size:12px;font-weight:500;line-height:1.2}
+.tile.lacks{display:grid;place-items:center}
+.tile .lack small{display:none}
+.tile.lacks .was,.fan-pic .was,.batch-thumb .was{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22!important}
+.fan-number{position:absolute;right:5px;bottom:5px;min-width:20px;padding:4px 5px;border-radius:7px;background:#1a1a1ce6;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}
+.fan-grid>button[aria-current]{box-shadow:0 0 0 2px var(--moon)}
+.fan-grid>button:is(:hover,:focus-visible){outline:3px solid var(--hue);outline-offset:0}
+.fan-all{padding:4px!important;background:var(--hover)!important}
+.fan-foot{display:flex;align-items:center;gap:10px;margin-top:8px;contain:inline-size}
+.fan-words{flex:1;min-width:0;padding-left:4px;font-size:13px;line-height:1.4;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fan-bin{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:34px;padding:0 12px 0 9px;font-size:13px;background:var(--hover)}
+.fan-bin[hidden]{display:none}
+.fan-bin svg{width:16px;height:16px}
+

@@ -93,7 +93,7 @@ class Fast(unittest.TestCase):
         before = self.tag()
         for away in (True, False):
             self.get(f'/static/board.js?v={before}', away)
-        file = self.web / 'board.js'
+        file = max((self.web / 'board').glob('*.js'))  # the last part
         old = file.read_bytes()
         self.addCleanup(file.write_bytes, old)
         file.write_bytes(old + b'\n// updated\n')
@@ -104,6 +104,30 @@ class Fast(unittest.TestCase):
                 _, data, head = self.get(f'/static/board.js?v={tag}', away)
                 self.assertTrue((gzip.decompress(data) if head['Content-Encoding'] else data).endswith(b'// updated\n'))
                 self.assertEqual(head['Cache-Control'], kept)
+
+    def test_a_style_part_changes_the_address_and_the_compressed_copy(self):
+        before = self.tag()
+        path = '/static/board.css'
+        old = self.get(path, away=False)[1]
+        self.assertEqual(gzip.decompress(self.get(path)[1]), old)
+        file = max((self.web / 'style').glob('*.css'))
+        original = file.read_bytes()
+        self.addCleanup(file.write_bytes, original)
+        extra = b'/* test update */'
+        file.write_bytes(original + extra)
+        self.assertNotEqual(self.tag(), before)
+        self.assertEqual(self.get(path, away=False)[1], old + extra)
+        self.assertEqual(gzip.decompress(self.get(path)[1]), old + extra)
+
+    def test_a_template_part_changes_the_opening_page_without_a_restart(self):
+        before = self.get('/', away=False)[1]
+        file = max((self.web / 'page').glob('*.html'))
+        original = file.read_bytes()
+        self.addCleanup(file.write_bytes, original)
+        extra = b'<!-- test update -->'
+        file.write_bytes(original + extra)
+        self.assertEqual(self.get('/', away=False)[1], before + extra)
+        self.assertEqual(gzip.decompress(self.get('/')[1]), before + extra)
 
     def test_no_picture_of_the_person_stays_in_the_browser(self):
         jid = self.main.wait(self.main.submit(upload=png(picture())))['id']

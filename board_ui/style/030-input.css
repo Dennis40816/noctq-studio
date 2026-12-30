@@ -1,0 +1,67 @@
+/* The one place to type */
+.by-touch{display:none}
+#visionProgress{flex-wrap:wrap;font-variant-numeric:tabular-nums}
+#visionProgress strong{color:var(--text);font-weight:600}
+#visionNote{flex-basis:100%}
+.prompt-pair{display:grid;gap:10px;background:var(--raised);border-radius:18px;padding:16px 20px!important}
+.prompt-pair-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.prompt-pair-grid p{max-height:24dvh;overflow:auto;white-space:pre-wrap;margin:4px 0 8px;font-size:15px}
+.box{display:grid;gap:8px;padding:12px;border-radius:24px;background:var(--raised);box-shadow:var(--lift);transition:background .2s}
+.drag .box{outline:2px dashed var(--hue);outline-offset:4px}
+.box>:is(#intentHint,#editHint,#shortText,.prompt-help,.style-adopted){padding:0 10px;font-size:14px}
+#shortText{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+#infoTyped{margin:0;font-weight:600}
+#shortText label{display:flex;align-items:center;gap:8px;color:var(--text);white-space:nowrap}
+#lengthPick,#writeSpan{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+#writeSpan input{width:5.2em;padding-inline:8px;text-align:center}
+#maskAdvice{color:var(--warn)}
+.style-adopted{color:var(--dim)}
+.style-adopted textarea{margin-top:8px}
+.style-adopted summary{cursor:pointer}
+.opt{display:inline-flex;align-items:center;min-width:0}
+#regionPanel .opt{gap:6px}
+.own-size{gap:5px;color:var(--faint)}.own-size[hidden]{display:none}
+.own-size input{width:64px;height:32px;padding:0 4px;border:1px solid var(--hair);border-radius:8px;color:var(--text);background:none;text-align:center;appearance:textfield}
+.own-size input::-webkit-inner-spin-button{appearance:none}.own-size input[aria-invalid=true]{border-color:var(--error)}
+#varyRow{justify-content:space-between}
+#varyRow .opt{gap:8px}
+#varyRow input{width:17px;min-width:17px;flex:none}
+#artLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arts{width:min(660px,calc(100vw - 32px));max-height:min(var(--menu),62dvh)}
+.art-head #artNote{flex:1;margin:0}
+.arts h3{margin:10px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
+#artBroken{margin:0;font-size:14px;overflow-wrap:anywhere}
+.looks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.look{position:relative;display:grid;align-content:start;gap:6px;justify-items:center;font-size:13px;color:var(--dim);text-align:center;cursor:pointer}
+.look input{position:absolute;opacity:0;pointer-events:none}
+.look-picture{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:3/2;border-radius:12px;overflow:hidden;background:var(--hover);font-size:20px;color:var(--dim)}
+.look-picture:empty{background:linear-gradient(to top right,transparent calc(50% - 1px),var(--dim) 50%,transparent calc(50% + 1px)),var(--hover)}
+.look-picture img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.look:hover{color:var(--moon)}
+.look:hover .look-picture{box-shadow:0 0 0 2px var(--hair)}
+.look input:checked~.look-picture{box-shadow:0 0 0 2px var(--raised),0 0 0 4px var(--hue)}
+.look input:checked~span:last-child{color:var(--moon)}
+.look input:focus-visible~.look-picture{outline:2px solid var(--hue);outline-offset:5px}
+.own img{object-position:50% 20%} /* a face is in the upper part of a picture */
+.look>span:last-child{overflow-wrap:anywhere} /* the whole name, however long */
+.ends{display:inline-flex;min-width:0;max-width:100%}
+.ends>bdi{white-space:pre}
+.ends>bdi:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ends>bdi:last-child{flex:none}
+#artFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#artFields[hidden]{display:none}
+/* It stays in view below the looks. The numbers are the padding of the sheet. */
+#artOwnRow{position:sticky;bottom:-18px;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 -18px -18px;padding:12px 18px 18px;background:var(--raised2);box-shadow:0 -1px 0 var(--hair)}
+#artOwnRow[hidden]{display:none}
+.arts:has(#artOwnRow:not([hidden])){scroll-padding-bottom:72px}
+#artOwnName{min-width:0;max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artLoraPick[hidden]{display:none}
+#artLora{min-width:0;max-width:20em;background-color:var(--hover)}
+#artLora:hover{background-color:var(--press)}
+#artLora::picker-icon{display:block}
+#artEdit{margin-left:auto}
+#artFields label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
+.chip{height:30px;margin-left:6px;padding:0 12px;border:0;border-radius:999px;background:#ffffff14;color:var(--text);font-size:13px;white-space:nowrap}
+.chip:hover{background:#ffffff24}
+.foot span:empty{display:none}
+

@@ -57,7 +57,7 @@ jobs:
 
       - name: JavaScript syntax
         if: ${{ !cancelled() }}
-        run: node --check board_ui/board.js
+        run: node -e "new (require('node:vm').Script)(require('./tests/page-files.cjs').read('board.js'))"
 
       - name: Python tests
         if: ${{ !cancelled() }}

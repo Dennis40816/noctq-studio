@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {sleep} from '../driver.mjs';
+import {shown, text, p, tidy, phones, make} from '../kit.mjs';
+
+export default {
+  async library() {
+    for (const words of ['a green teapot', 'a yellow lighthouse', 'a blue bicycle']) await make(words);
+    assert.equal(await p.run(`document.querySelectorAll('#reel .tile[tabindex="0"]').length`), 1, 'one tab stop');
+    await p.run(`document.querySelector('#reel .tile').focus()`);
+    await p.key('ArrowDown', 40);
+    assert.equal(await p.run(`document.activeElement===document.querySelectorAll('#reel .tile')[1]`), true, 'arrows move along the strip');
+    const tiles = n => `document.querySelectorAll('#reel .tile').length===${n}&&!archiving`;
+    await p.key('Delete', 46);
+    await p.until(tiles(2), 'Delete takes the picture from the strip');
+    assert.equal(await p.run(`document.activeElement===document.querySelectorAll('#reel .tile')[1]`), true, 'the next picture has the keyboard');
+    await p.key('z', 90, 2);
+    await p.until(tiles(3), 'Ctrl+Z brings it back');
+    await p.run(`document.querySelector('#reel .tile').scrollIntoView()`);
+    const spot = await p.run(`(()=>{const r=document.querySelector('#reel .tile').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
+    await p.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: spot[0], y: spot[1]});
+    await p.click('#reel .tile-drop');
+    await p.until(tiles(2), 'one click takes the picture from the strip');
+    await tidy('strip after one is gone');
+    await p.click('#undoArchive');
+    await p.until(tiles(3));
+    await p.click('#historyToggle');
+    await p.until(`document.querySelectorAll('#jobs .job').length===3`);
+    await tidy('library');
+    await p.type('#search', 'lighthouse'); await p.until(`CSS.highlights.get('found')?.size>0`, 'the word that was found has a colour');
+    await p.until(`document.querySelectorAll('#jobs .job').length===1`, 'the search narrows the list');
+    await p.click('#jobs .job .preview');
+    await p.until(`studio.current()===data.jobs.find(j=>/lighthouse/.test(j.prompt)).id`);
+    assert.equal(await p.run(shown('#history')), false, 'picking a picture closes the library');
+    await p.click('#historyToggle');
+    await p.type('#search', ''); await p.key('Delete', 46);
+    await p.run(`document.querySelector('#search').value='';document.querySelector('#search').dispatchEvent(new Event('input'))`);
+    await p.click('#manage');
+    await p.click('#jobs .job .preview');
+    assert.match(await p.run(text('#selectedCount')), /1/);
+    await tidy('selecting');
+    await p.click('#bulkAction');
+    await sleep(150);
+    if (await p.run(`document.querySelector('#archiveDialog').open`)) { await tidy('confirm'); await p.click('#archiveConfirm'); }
+    await p.until(`data.jobs.length===2`, 'one picture leaves the library');
+    await p.until(shown('#toast'));
+    await tidy('undo offered');
+    await p.click('#undoArchive');
+    await p.until(`data.jobs.length===3`, 'undo brings it back');
+    await p.run(`confirmArchive([data.jobs[0].id],true)`);
+    await sleep(150);
+    if (await p.run(`document.querySelector('#archiveDialog').open`)) await p.click('#archiveConfirm');
+    await p.until(`data.jobs.length===2`);
+    await p.click('#trash');
+    await p.until(`document.querySelectorAll('#jobs .job').length===1`);
+    await tidy('trash'); await phones('trash');
+    await p.click('#purgeAll');
+    await p.until(`document.querySelector('#purgeDialog').open`);
+    await tidy('purge');
+    await p.click('#purgeConfirm');
+    await p.until(`!data.trash_count`, 'the trash is empty');
+    await p.click('#gallery');
+    await p.press(300, 300);
+    assert.equal(await p.run(shown('#history')), false, 'a click outside closes the library');
+  },
+};

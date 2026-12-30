@@ -2,11 +2,10 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const pageFiles = require('./page-files.cjs');
 
-const source = ['board.js', 'island.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['board.js', 'island.js'].map(name => pageFiles.read(name)).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
 const {isleView: ui, encodedSize, extendSize, refineSize} = vm.runInNewContext(blocks.join('\n') + '\n;({isleView,encodedSize,extendSize,refineSize})', {PAGE: {unet: 'model.safetensors'}, TextDecoder, Uint8Array, DataView});
 const plain = value => JSON.parse(JSON.stringify(value));

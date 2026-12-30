@@ -1,0 +1,19 @@
+/* Dialogs */
+dialog{border:0;border-radius:22px;background:var(--raised);color:var(--text);padding:26px 28px;width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);overflow:auto;box-shadow:var(--lift);scrollbar-width:thin}
+dialog::backdrop{background:#050609d9}
+dialog.pulled::backdrop{opacity:calc(1 - var(--pull,0)*.7)}
+/* What goes away with a pull downwards shows it. */
+@media(max-width:820px) and (pointer:coarse),(max-width:960px) and (max-height:500px) and (pointer:coarse){
+ :is(dialog:not(#imagePreview,#drawDialog),[data-pulls]:not(#setBox,#about:not(.open)))::before,:is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head)::before{content:"";position:absolute;z-index:5;top:5px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#ffffff3d;pointer-events:none;transition:background .12s,scale .12s}
+ /* The title stays while the rest scrolls, so there is always something to close it by. */
+ :is(.arts>.art-head,#styleAnswer>.answer-head,:is(#queueDialog,#draftsDialog)>.queue-head,#wordsDialog>.words-top,#workflowInspector>.image-preview-head){--in:18px;position:sticky;top:calc(-1*var(--in));z-index:6;margin:calc(-1*var(--in)) calc(-1*var(--in)) -8px;padding:var(--in) var(--in) 8px;background:inherit}
+ #styleAnswer>.answer-head{--in:16px}
+ .lets-go::before,.lets-go>:first-child::before{background:var(--moon)!important;scale:1.5 1.25} /* let go now, and it closes */
+}
+.queue-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#queueList{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+#queueList li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;background:var(--field,#ffffff0a)}
+#queueList li>:first-child{width:48px;height:48px;border-radius:8px;object-fit:cover;display:grid;place-items:center;color:var(--dim);font-variant-numeric:tabular-nums}
+#queueList small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#queueList b{font-weight:450}
+#queueList small{color:var(--dim)}

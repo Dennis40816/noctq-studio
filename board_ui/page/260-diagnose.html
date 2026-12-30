@@ -1,0 +1,11 @@
+<dialog id="diagnoseDialog" aria-labelledby="diagnoseTitle">
+ <form method="dialog" class="diagnose-top"><h2 id="diagnoseTitle">診斷這組圖</h2><button class="icon" aria-label="關閉" autofocus>×</button></form>
+ <div class="diagnose-line"><div id="diagnoseWay" class="switch" role="group" aria-label="要看哪些版本" hidden><button type="button" aria-pressed="true"></button><button type="button" aria-pressed="false"></button></div><p id="diagnoseHint" class="quiet"></p></div>
+ <div id="diagnosePictures"></div>
+ <div id="diagnoseWords" hidden><p id="diagnoseText" tabindex="0"></p></div>
+ <div class="diagnose-foot">
+  <p id="diagnoseSize" class="quiet" hidden><span role="status"></span><button type="button" class="text-action" hidden>全部附圖</button><button type="button" class="text-action" hidden>附上全文</button></p>
+  <textarea id="diagnoseNote" rows="1" aria-label="哪裡一直改不好？" placeholder="哪裡一直改不好？可以不寫"></textarea>
+  <div class="row"><button type="button" id="diagnoseShow" class="text-action">會送出的內容</button><button type="button" id="diagnoseCopy" class="text-action" hidden>複製</button><button type="button" id="diagnoseGo" class="primary">開始診斷</button></div>
+ </div>
+</dialog>

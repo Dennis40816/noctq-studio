@@ -1,6 +1,7 @@
 'use strict';
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../board_ui/howto.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
+const test = require('node:test'), assert = require('node:assert/strict');
+const pageFiles = require('./page-files.cjs');
+const source = pageFiles.read('howto.js').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const how = new Function(source + 'return {lineParts,oddParts,finds};')();
 const usual = {news: true, shape: '16:9', size: '16:9', extend: '', style: '', count: '1', quality: '', seed: '', negative: null}, line = d => how.lineParts({...usual, ...d}).map(x => x[1]).join(' · ');
 

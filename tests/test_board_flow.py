@@ -67,8 +67,19 @@ class BoardFlow(unittest.TestCase):
         self.assertIn(self.main.settings['comfy_url'], text)
         self.assertNotIn(self.temporary.name, text)
         for name in ('board.css', 'board.js', 'talk.js'):
-            there = (Path(__file__).resolve().parents[1] / 'board_ui' / name).is_file()
-            self.assertEqual(self.main.call('/static/' + name, raw=True)[0], 200 if there else 404, name)
+            self.assertEqual(self.main.call('/static/' + name, raw=True)[0], 200, name)
+
+    def test_a_joined_file_of_the_page_is_sent_like_a_whole_one(self):
+        """The guard forbids the browser to guess what a file is, and a known file is not sent again."""
+        for name, kind in (('board.js', 'text/javascript'), ('board.css', 'text/css'), ('talk.js', 'text/javascript')):
+            with urllib.request.urlopen(f'http://127.0.0.1:{self.main.board_port}/static/{name}', timeout=20) as answer:
+                data, head = answer.read(), answer.headers
+            self.assertEqual((head.get_content_type(), head['X-Content-Type-Options'], head['Cache-Control']), (kind, 'nosniff', 'no-cache'), name)
+            self.assertEqual(int(head['Content-Length']), len(data), name)
+            with self.assertRaises(urllib.error.HTTPError) as known:
+                urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{self.main.board_port}/static/{name}', headers={'If-None-Match': head['ETag']}), timeout=20)
+            with known.exception as answer:
+                self.assertEqual((answer.code, answer.read()), (304, b''), name)
 
     def test_text_to_image_records_where_the_time_went(self):
         job = self.main.wait(self.main.submit())

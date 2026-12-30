@@ -1,0 +1,130 @@
+/* A phone that is turned: the picture on one side, what is typed on the other, and each side scrolls by itself. */
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ :root{--bar:44px}
+ .told.open{max-height:none;overflow:visible}
+ .box{gap:4px;padding:6px 8px}
+ /* The picture has the whole height, or it would be smaller here than on the canvas. */
+ #imagePreview[open]{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr) min(330px,40%);grid-template-areas:"pic head" "pic about" "pic checks" "pic deeds"}
+ #imagePreview>.image-preview-frame{grid-area:pic}
+ #imagePreview>.image-preview-head{grid-area:head}
+ #previewAbout:not([hidden]){grid-area:about;overflow:hidden auto;scrollbar-width:thin}
+ #previewWords:not(.open){--lines:6}
+ #previewWords.steps:not(.open) p{--lines:3}
+ #previewChecks{grid-area:checks}
+ #previewDeeds:not([hidden]){grid-area:deeds;flex-wrap:wrap;gap:2px;padding:8px}
+ #previewDeeds>*{min-width:44px;flex:none}
+ #previewDeeds>.button{padding:0 10px}
+ #imagePreview:has(.zoom-sign:not([hidden]))>:is(#previewChecks,#previewAbout,#previewDeeds){visibility:hidden} /* an enlarged picture goes on there */
+ #jobs,.batch-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #artMenu>.arts{max-height:var(--menu);padding-top:12px}
+ .recipe-footer{flex-wrap:nowrap}
+ .recipe-footer>:is(#recipeMode,#recipeSave,#recipeApply){flex:0 0 auto}
+ .recipe-footer>#recipeNote:not(:empty){flex:1 1 0}
+ .batch-line{flex-direction:row;align-items:center;gap:14px}
+ .layer-list{grid-template-columns:1fr 1fr}
+ .layer-list h2{grid-column:1/-1}
+ .batch-dialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);max-height:none;padding:8px 14px 0;gap:4px}
+ /* The search, the choice of several and the way out share one row. */
+ #history:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start}
+ .history>*{grid-column:1/-1}
+ .history>:is(.side-head,.filters){grid-area:1/1;position:sticky;top:0;z-index:3;min-height:52px;padding-block:4px;background:var(--raised)}
+ .history>.side-head{grid-area:1/2}
+ .history>.bulk{top:52px;margin:0 14px 8px;padding-block:3px}
+ #styleDialog[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px;gap:8px}
+ #importDialog:not([data-busy]){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 16px}
+ #importDialog:not([data-busy]) #importForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);gap:8px 24px}
+ .import-look{grid-area:1/2/-1/3}
+ .ref>button:first-child{width:46px;height:46px}
+ @media(pointer:coarse){.ref .ref-remove{width:36px;height:36px;border-width:6px;top:-15px;right:-15px}}
+ #drawDialog{padding:8px 10px}
+ #drawDialog[open]{gap:6px 8px;grid-template:"view head head head" auto "view modes modes modes" auto "view say say say" minmax(0,1fr) "view extra extra extra" auto "view undo redo more" auto "view apply apply apply" auto/minmax(0,1fr) 84px 84px 84px}
+ .draw-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #drawDialog .draw-modes>.button{flex-direction:row;justify-content:center;min-height:42px}
+ #drawDialog .draw-modes svg{width:18px;height:18px}
+ #drawDialog :is(#maskUndo,#maskRedo),#maskMore,#drawApply{min-height:42px}
+ #drawMessage{overflow:auto;scrollbar-width:none}
+ #drawDialog.more>#drawMessage{display:none}
+ #drawDialog>.maskRow{gap:4px 10px}
+ :is(#maskWhole,#maskNear){position:absolute;z-index:3;left:20px;bottom:18px;margin:0;border-radius:20px;background:color-mix(in srgb,var(--raised2) 90%,transparent);color:#fff}
+ #compareDialog[open]{gap:4px 14px;padding:4px 12px 8px;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) auto}
+ #compareDialog>:is(.image-preview-head,.compare-pair){grid-column:1/3}
+ .compare-pair{grid-template-columns:1fr 1fr;gap:10px}
+ .v154-compare-controls{flex-wrap:nowrap}
+ .v154-compare-controls label{flex:1 1 200px}
+ .v154-compare-controls button{flex:none}
+ .v154-compare-note{position:absolute;clip-path:inset(50%)}
+ .compare-tools{grid-row:3}
+ .compare-tools label{position:absolute;clip-path:inset(50%)}
+ .train-head{flex-wrap:nowrap}
+ .train-head h2{position:absolute;clip-path:inset(50%)}
+ #trainTabs{order:0;flex:0 1 auto}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden]))){width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 14px;gap:8px 26px;grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(190px,27%)}
+ #trainNeeds ul{max-height:40dvh}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-head{grid-column:1/-1}
+ #trainDialog[open]:not(:has(#trainNew:not([hidden])))>.train-foot{align-content:start;min-height:0;overflow:auto;scrollbar-width:thin}
+}
+/* The smallest of them. The words, the picture they are about and the button all have their place without scrolling. */
+@media(min-width:560px) and (max-width:960px) and (max-height:350px){
+}
+/* A phone that is turned, with its keyboard: only what is typed finds room. */
+@media(min-width:560px) and (max-width:960px) and (max-height:260px){
+ #talk>:is(.side-head,#talkCard){display:none}
+ #talkText{max-height:calc(100dvh - 136px)}
+}
+@media(max-width:480px){
+ /* A panel takes the whole width. What lies behind it shows neither at its sides nor at its round corners. */
+ .side{width:calc(100vw - 24px)}
+ .side,.history{box-shadow:0 0 0 12px var(--night);clip-path:inset(0 -12px -12px)}
+ #talk:has(#talkModel:not([hidden])) #talkTitle{position:absolute;clip-path:inset(50%)} /* leaves room for the name of the model */
+ #talkModel{margin-right:auto}
+}
+/* A pull at the end of a list must not load the page again. */
+@media(pointer:coarse){html,body{overscroll-behavior:none}}
+/* A finger needs 40 pixels. What looks smaller answers around itself as well. */
+@media(pointer:coarse){
+ :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.more>summary,.fold summary,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button){position:relative}
+ :where(.tip,.text-action,.brand,.switch>button,.switch>label,.deed .button,.layer a,.sheet>a,.v154-compare-controls button,.batch-dialog .button,#trainTabs button,#trainParts button)::after{content:"";position:absolute;inset:-7px 0}
+ .job-family::after{content:"";position:absolute;inset:-8px -8px -8px -6px}
+ .tile-count{pointer-events:none} /* too small for a finger: a swipe spreads the group, a touch shows the picture */
+ .fan-bin{min-height:44px}
+ .tip::after{inset:-6px}
+ .text-action::after{inset:-7px -4px}
+ .layer a::after,.sheet>a::after{inset:-10px 0}
+ .sheet .switch>*{min-height:40px;display:grid;place-items:center}
+ .sheet .switch label>span{display:grid;place-items:center;min-height:40px;width:100%}
+ :is(.sheet,.layer,.side,dialog) details>summary{min-height:40px;align-content:center}
+ .opt:has(input[type=checkbox]),.with-tip>label:has(input[type=checkbox]),#shortText>label{min-height:40px}
+ #wordsAfterRow{min-height:44px}
+ input[type=range]{height:40px}
+ #imagePreviewMenu summary{min-width:40px;min-height:40px}
+}
+/* A phone enlarges the whole page for a field with smaller letters, and leaves it like that. */
+@media(pointer:coarse){
+ .ref-remove{top:-14px;right:-14px;width:40px;height:40px;border:8px solid transparent;background-clip:padding-box} /* a finger hits the clear edge too */
+ #talkPictures{padding-top:15px}
+ #talkDown{min-height:40px;margin-top:-50px}
+ .train-turn button{min-width:40px;min-height:40px}
+ .train-step label{min-height:40px}
+ .train-step summary{padding:10px 0}
+ :is(#trainDraftsRow,.train-desk,.pic-head) .tip{position:relative;width:40px;height:40px;margin:-6px}
+ :is(#trainDraftsRow,.train-desk,.pic-head) .tip::after{content:none}
+}
+@media(pointer:coarse){:is(input,select,textarea):not(#prompt,[type=checkbox],[type=radio],[type=range],[type=file]){font-size:16px!important}}
+
+@media(prefers-reduced-motion:no-preference){
+ html:not(.motion-off) :is(.side,.history,#desktop>#styleAnswer){animation:slide .22s cubic-bezier(.2,.8,.3,1)}
+ html:not(.motion-off) #talkLog .dot{animation:pulse 1.6s ease-in-out infinite}
+ html:not(.motion-off) #glowImage{transition:opacity .5s}
+ html:not(.motion-off) .curve i{animation:pulse 1.6s ease-in-out infinite}
+ html:not(.motion-off) .spin{animation:turn 1.1s linear infinite}
+ html:not(.motion-off) .talk-wait progress::-webkit-progress-value{transition:width 1s linear}
+ html:not(.motion-off) .ring.ready svg{animation:turn 2.4s linear infinite}
+ html:not(.motion-off) #liveTrials img{animation:appear .6s ease-out}
+}
+@keyframes slide{from{transform:translateX(28px);opacity:0}}
+@keyframes pulse{50%{opacity:.35}}
+@keyframes turn{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes appear{from{opacity:0;transform:scale(.96)}}
+.motion-off *{transition:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(forced-colors:active){.primary,.button,.ghost,.box,.tile{border:1px solid ButtonText}}

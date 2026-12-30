@@ -1,0 +1,121 @@
+/* The conversation. The info of a picture and its report lie over it, and it is still there when they close. */
+#talk{width:min(var(--talk),calc(100vw - 24px))}
+#desktop:has(>:is(#info,#styleAnswer):not([hidden]))>#talk{visibility:hidden}
+#talkTitle{white-space:nowrap}
+#talkModel{flex:0 1 auto;min-width:0;max-width:17em;overflow:hidden;text-overflow:ellipsis}
+#talkModel::picker-icon{flex:none}
+/* The words fade out below the head and above the line about the card. */
+#talk>:is(.side-head,#talkCard){position:relative;z-index:1;background:var(--raised)}
+#talk>.side-head{box-shadow:0 4px 8px var(--raised)}
+#talk>#talkCard{box-shadow:0 -8px 10px 2px var(--raised)}
+#talkLog{flex:1;min-height:0;container-type:size;position:relative;overflow:hidden auto;scrollbar-gutter:stable;padding:14px 13px 4px 24px;outline-offset:-3px;scrollbar-width:thin;font-size:16px;line-height:1.7;overflow-wrap:anywhere}
+.turn{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;padding-bottom:30px}
+.turn:last-child{min-height:100cqh;padding-bottom:12px} /* room, so that the last question can stand at the top */
+.asked{justify-self:end;display:grid;justify-items:end;gap:6px;max-width:88%}
+.asked>p{padding:9px 16px;border-radius:18px;background:var(--raised2);white-space:pre-wrap}
+.asked>.long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden;padding-bottom:0;border-bottom:9px solid var(--raised2)}
+.asked-pictures{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:6px}
+.asked-pictures>button{display:block;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--hover);cursor:zoom-in}
+.asked-pictures img{display:block;max-width:min(240px,60cqw);max-height:132px}
+.asked-pictures:has(>:nth-child(2)) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
+.answer{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.answer :is(p,li,td,th){white-space:pre-wrap;font-weight:400} /* it is long, and what the model stresses has to stand out */
+.answer :is(h3,h4){color:var(--text);font:600 18px/1.5 var(--display);margin:8px 0 0}
+.answer h4{font-size:16px}
+.answer>:first-child{margin-top:0}
+.answer :is(strong,em){font-style:normal;font-weight:600} /* slanted Chinese is hard to read */
+.answer :is(ul,ol){margin:0;padding-left:1.5em}
+.answer li+li,.answer li>:is(ul,ol){margin-top:4px}
+.answer li::marker{color:var(--dim)}
+.answer blockquote{display:grid;gap:8px;margin:0;padding-left:14px;border-left:3px solid var(--hair);color:var(--dim)}
+.answer hr{width:100%;height:1px;margin:6px 0;border:0;background:var(--hair)}
+.answer :not(pre)>code{font-weight:400;padding:2px 5px;border-radius:6px;background:var(--hover);color:var(--text);font-size:14px}
+.answer .table{overflow-x:auto;scrollbar-width:thin}
+.answer table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.55}
+.answer :is(td,th){min-width:3em;overflow-wrap:break-word;padding:7px 12px 7px 0;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
+.answer th{font-weight:600;color:var(--dim)}
+/* A prompt is one long line, so it wraps and never scrolls sideways. */
+.code{border-radius:14px;background:var(--night);padding:6px 16px 14px}
+.code-head{display:flex;align-items:center;gap:14px;min-height:34px;font-size:13px}
+.code-head span{margin-right:auto;color:var(--faint)}
+.code pre{margin:0;white-space:pre-wrap;font:400 14px/1.7 "Cascadia Mono",Consolas,"Noto Sans TC",sans-serif}
+.talk-wait{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:28px;font-size:15px;font-variant-numeric:tabular-nums}
+.talk-wait strong{font-weight:600}
+.talk-wait span{color:var(--dim);font-size:14px}
+.talk-wait progress{margin-top:6px}
+#talkLog .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--hue)}
+.turn>.dot{margin:10px 0}
+.talk-note{color:var(--dim);font-size:14px;white-space:pre-line}
+.talk-note.error{color:var(--error)}
+.asked>.text-action{font-size:14px}
+/* What was chosen for a diagnosis stands for its long text. */
+.asked-card{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px;border-radius:18px;background:var(--raised2)}
+.asked-card>.asked-pictures{justify-content:flex-start;align-items:flex-start;gap:6px 8px}
+#talkLog .asked-card>.asked-pictures img{width:54px;height:54px;max-width:none;object-fit:cover;border-radius:10px}
+.asked-card>.asked-pictures>button:not(.text-action){width:54px;border-radius:10px;overflow:visible;background:none}
+.asked-pictures small{display:block;margin-top:2px;font-size:12px;line-height:1.35;color:var(--dim);text-align:center;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.asked-card>.asked-pictures>.text-action{min-height:54px;padding:0 4px;color:var(--hue);overflow:visible;background:none;cursor:pointer}
+.asked-card p{white-space:pre-wrap}
+.asked-card b{font-weight:600}
+.asked-card>.row{gap:0 16px}
+.asked-card .text-action{min-height:32px;font-size:14px}
+.asked-text{padding-top:10px;border-top:1px solid var(--hair);font-size:14px;color:var(--dim)}
+.asked-text>.button{position:sticky;bottom:6px;display:block;margin:8px 0 0 auto;border-radius:999px;background:var(--raised);color:var(--text);box-shadow:0 0 0 1px var(--hair),0 6px 20px #0008}
+.talk-fit{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:0 16px;margin-top:-6px;font-size:14px;color:var(--dim)}
+.talk-fit>p{white-space:pre-line;text-wrap:pretty}
+.talk-fit>.text-action{min-height:32px}
+/* The new prompt of a diagnosis, with the picture that it is for. */
+.next-step{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 16px;border-radius:16px;background:var(--raised2);box-shadow:inset 0 0 0 1px var(--hair)}
+.next-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.answer .next-head>h3{margin:0;font-size:16px;text-wrap:balance}
+.next-head>img{flex:none;height:52px;max-width:92px;border-radius:8px;object-fit:cover}
+.next-step>.quiet{font-size:14px}
+.next-step>.row{flex-wrap:wrap;gap:8px}
+/* A turned phone shows little of the conversation. The new words and their buttons stand side by side there, so both are in view. */
+@media(max-height:500px) and (min-width:560px){.next-step{grid-template-columns:minmax(0,1fr) 160px;gap:2px 14px;padding:8px 12px;font-size:15px}.next-step>.row{grid-area:1/2/span 3/3;align-self:center}.next-step>.row>.button{padding:0 6px}.next-head>img{display:none}}
+.talk-deeds{display:flex;flex-wrap:wrap;gap:0 16px;min-height:28px;margin:-6px -2px 0;font-size:14px}
+@media(hover:hover){
+ .turn:not(:last-child)>.talk-deeds{opacity:0;transition:opacity .15s}
+ .turn:is(:hover,:focus-within)>.talk-deeds{opacity:1}
+}
+.talk-start{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:36px;min-height:100cqh;padding-bottom:20px}
+.talk-start:has(section){align-content:start;padding-top:min(12cqh,96px)} /* A row that is deleted moves nothing but the rows below it. */
+.talk-hello{display:grid;gap:8px;justify-items:center;text-align:center;text-wrap:balance}
+.talk-hello h3{font:600 24px/1.3 var(--display);color:var(--text)}
+.talk-hello .quiet{font-size:14px}
+.talk-start section{display:grid;grid-template-columns:minmax(0,1fr)}
+.talk-start h4{margin:0 0 6px;font:600 14px/1.4 var(--face);color:var(--dim)}
+.talk-row{display:flex;align-items:center;border-radius:12px;margin:0 -12px}
+.talk-row:is(:hover,:focus-within){background:var(--hover)}
+.talk-past{flex:1;min-width:0;display:flex;align-items:baseline;gap:14px;min-height:42px;padding:8px 12px;border:0;background:none;text-align:left;font-size:15px}
+.talk-past span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk-past:has(>img){align-items:center}
+.talk-past>img{flex:none;width:44px;height:44px;border-radius:9px;object-fit:cover;background:var(--raised2)}
+.talk-past small{flex:none;color:var(--faint);font-variant-numeric:tabular-nums}
+.talk-bin>summary{padding:10px 0;color:var(--dim);cursor:pointer;font-size:14px}
+.bin-row{display:flex;align-items:center;gap:14px;min-height:44px;padding:0 12px}
+.bin-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk-bin .text-action{flex:none;min-height:44px}
+.asked-pictures>button.is-coming{width:88px;height:88px;animation:coming 1.2s ease-in-out infinite alternate}
+.talk-row .icon{flex:none;margin-right:4px;font-size:18px}
+@media(hover:hover){.talk-row:not(:hover,:focus-within) .icon{opacity:0}}
+/* It lies over the end of the words and takes no room, so nothing moves when it comes or goes. */
+#talkDown{align-self:center;z-index:2;min-height:34px;margin:-44px 0 10px;border-radius:999px;background:var(--raised2);box-shadow:0 0 0 1px var(--hair),0 6px 20px #0008}
+#talkCard{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:34px;padding:4px 24px 6px;font-size:14px;line-height:1.6;color:var(--dim)}
+#talkCard.warn{color:var(--warn)}
+#talkCardText{text-wrap:pretty}
+#talkFree{flex:none;align-self:center;padding:0 2px}
+#talkForm{margin:0 12px 12px;padding:8px;border-radius:18px;background:#0000003d;box-shadow:inset 0 0 0 1px var(--hair)}
+#talkForm:focus-within{box-shadow:inset 0 0 0 1px #ffffff38}
+#talkText{display:block;border:0;outline:0;background:none;resize:none;padding:6px 8px 2px;font-size:16px;line-height:1.6;min-height:36px;max-height:min(34dvh,300px);field-sizing:content;scrollbar-width:thin}
+#talkPictures{padding:4px 4px 2px}
+#talkRoom:not([hidden]){display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin:0;padding:2px 8px 0;font-size:14px;line-height:1.5;color:var(--dim)}
+#talkAdd>.sheet{width:max-content;max-width:min(280px,calc(100vw - 48px));gap:8px;padding:12px}
+#talkRules{margin-right:auto}
+#talkRules label{display:flex;align-items:center;gap:8px}
+#talkRules>.sheet{width:min(320px,calc(100vw - 48px));gap:8px;padding:12px}
+#talkRule{margin:0;padding:10px 12px;border-radius:10px;background:var(--hover);line-height:1.6;overflow-wrap:anywhere}
+#talkSend{min-width:76px}
+#desktop.drag #talkForm{outline:0}
+#talk.drag #talkForm{outline:2px dashed var(--hue);outline-offset:-2px}
+

@@ -1,0 +1,7 @@
+<dialog id="workflowInspector" aria-labelledby="graphTitle">
+ <div class="image-preview-head"><h2 id="graphTitle">本次 ComfyUI 設定</h2>
+ <form method="dialog"><button type="submit" class="image-preview-close" aria-label="關閉工作流設定" autofocus>×</button></form></div>
+ <p id="graphStatus" role="status"></p><dl id="graphFields" hidden></dl>
+ <div class="graph-handoff"><strong>在 ComfyUI 編輯</strong><p>先儲存手上的工作流，再將下載的 JSON 拖入 ComfyUI 畫布。打開首頁本身不會載入檔案。JSON 包含本次提示詞，請留在本機。</p>
+ <div class="row"><a id="graphDownload" class="button" hidden download>下載 JSON</a><button type="button" class="primary" id="graphOpen" hidden>下載並開啟 ComfyUI ↗</button></div><p id="graphAway" class="quiet" hidden>ComfyUI 只在執行工作台的那台電腦上打得開。在手機上請按「下載 JSON」。</p></div>
+</dialog>

@@ -1,0 +1,64 @@
+/* Light falls from the picture into the room. */
+#glow{position:fixed;inset:0;overflow:hidden;pointer-events:none;will-change:transform}
+#glowImage{position:absolute;left:50%;top:44%;width:70vw;height:70vh;object-fit:cover;transform:translate(-50%,-50%);filter:blur(90px) saturate(1.25);opacity:.34}
+#glow:has(>[hidden]){display:none}
+#glow::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 30%,var(--night) 92%)}
+
+/* Top line */
+/* Something waits to be seen, such as a finished answer. */
+:is(.news,#settingsOpen.warned){position:relative}
+:is(.news,#settingsOpen.warned)::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--hue);box-shadow:0 0 0 2px var(--night)}
+#settingsOpen.warned::after{background:var(--warn)}
+:is(#comfyHome,#trainNeeds a,#modelList a){color:var(--text);text-decoration:underline;text-decoration-color:#ffffff4d;text-underline-offset:5px}
+:is(#comfyHome,#trainNeeds a,#modelList a):hover{text-decoration-color:currentColor}
+:is(#trainNeeds,#modelList) a{white-space:nowrap} /* the arrow stays with its word */
+
+#canvasFrame{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;border-radius:6px}
+#canvasFrame:has(>#canvasPhoto[hidden]):not(:has(>.slide)){visibility:hidden}
+/* The picture that a wipe brings in. It covers the place until the place shows the same one. */
+.slide{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#canvasSurface:has(.slide){background-image:none!important}
+#canvasPhoto,#canvasVeil{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#canvasPhoto{cursor:grab}
+#canvasPhoto:active{cursor:grabbing}
+#canvasVeil{pointer-events:none}
+/* A see-through picture on a checkerboard. The board has the shape of the picture, not of the frame around it. */
+.clear{background:repeating-conic-gradient(#c9c9cf 0 25%,#fff 0 50%) 50%/22px 22px}
+:is(#canvasPhoto,#imagePreviewPhoto,#picPhoto,.slide,.compare-track img).clear{margin:auto;width:min(100cqw,100cqh*var(--shape));height:auto;aspect-ratio:var(--shape)}
+.image-preview-frame,.compare-track{container-type:size}
+#canvasTiles{position:absolute;inset:0;background-position:center;background-size:auto 45%}
+#canvasPhoto.behind{visibility:hidden}
+.blank{position:relative;display:grid;justify-items:center;gap:18px}
+#canvasNext{justify-content:center}
+/* What follows :has() ends in a name, never in ::first-line or only in :not(). Else every small change makes the browser look at the whole page again. */
+.blank:has(>#canvasNext:not([hidden]))>#canvasStatus{--first:var(--text);--first-font:600 20px/1.8 var(--display)}
+#canvasStatus::first-line{color:var(--first,inherit);font:var(--first-font,inherit)}
+#canvasStatus{color:var(--dim);max-width:52ch;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere}
+.checks,#weakEdit{font-size:14px;color:var(--warn)}
+.checks{display:grid;gap:2px}
+.checks strong{font-weight:600}
+.checks small,.checks .detail{color:var(--dim)}
+.checks p{line-height:1.5}
+.checks b{font-weight:600;color:var(--text)}
+
+/* The sheet of paper in the tray: same shape as the picture to come, brighter with every step. */
+#canvasWaiting{--shape:1.7778;--done:0;position:relative;cursor:pointer;width:min(100cqw,calc(100cqh*var(--shape)),1100px);aspect-ratio:var(--shape);display:grid;align-content:end;gap:14px;padding:clamp(16px,4cqh,30px);border-radius:10px;overflow:hidden;background:#141415}
+#canvasWaiting::before{content:"";position:absolute;inset:0;opacity:calc(.12 + .88*var(--done));background:radial-gradient(90% 110% at 32% 26%,#fff3dc33,transparent 60%),radial-gradient(80% 90% at 78% 82%,#f2b63d1f,transparent 65%),#1f1f20;transition:opacity 1.2s linear}
+/* The step picture is a few hundred pixels wide, so it fades in soft. The shade begins above the words, however many lines they have, and grey can be read on it even over a white picture. */
+#canvasWaiting .step-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#canvasWaiting:has(.step-picture:not([hidden]))>.wait-words::before{content:"";position:absolute;z-index:-1;inset:-48px -100vw -100vh -40px;background:linear-gradient(transparent,#0c0c0dc8 48px)}
+.wait-words{position:relative;z-index:1;max-width:68ch;overflow-wrap:anywhere}
+#canvasAsked{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:17px}
+.sent-note{padding:0;border:0;background:none;color:var(--dim);font-size:14px;text-align:left;cursor:pointer;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.sent-note:hover{color:var(--text)}
+
+.star[aria-pressed=true]{color:var(--warn)}
+.star[aria-pressed=true] path{fill:currentColor}
+.deeds{gap:4px;padding:10px}
+.deed{display:grid;gap:4px;width:100%;padding:10px 12px;border:0;border-radius:12px;background:none;color:var(--text);text-align:left}
+.deed small{color:var(--dim);font-size:13px;line-height:1.5}
+.deed .row{flex-wrap:wrap;gap:6px;margin-top:6px}
+.deed .button{min-height:32px;padding:0 11px;font-variant-numeric:tabular-nums}
+button.deed:hover:not(:disabled){background:var(--hover)}
+.deed:disabled{opacity:.5}
+

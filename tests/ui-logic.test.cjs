@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const pageFiles = require('./page-files.cjs');
 
-const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n').replace(/\r\n/g, '\n');
+const source = ['shared.js', 'board.js', 'draft.js', 'wall.js', 'home.js', 'four.js', 'room.js', 'diagnose.js', 'talk.js', 'phone.js'].map(name => pageFiles.read(name)).join('\n').replace(/\r\n/g, '\n');
 const blocks = [...source.matchAll(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/gm)].map(m => m[1]);
 const names = ['fourOf', 'fourFit', 'placeStep', 'placeAtStart', 'homeRow', 'ownSize', 'ownRender', 'isOwn', 'readPresets', 'readLimits', 'checkView', 'followPoints', 'composePrompt', 'splitStyle', 'encodedSize', 'promptWeight', 'editSide', 'extendSize', 'refineSize', 'measuredEdit', 'measuredPair', 'seedNote', 'withKeepWarm', 'splitStage', 'leaseView', 'timingText', 'boardGraph', 'sampledBy', 'pngPrompt', 'pastPage', 'families', 'familyIds', 'matches', 'medianDuration', 'jobPace', 'restSeconds', 'steadyLeft', 'roundLeft', 'formatDuration', 'longLeft', 'curveOf', 'nearestPoint', 'trialNote', 'cardUse', 'outsideText', 'inlineOf', 'blocksOf', 'treeOf', 'cardLine', 'waitWords', 'endNote', 'wordTokens', 'pictureTokens', 'fitTalk', 'asksOf', 'fitWords', 'toldOf', 'sizeAt', 'castName', 'castOf', 'factsOf', 'settingsText', 'askText', 'fitCast', 'baseOf', 'nextOf', 'markNext', 'nextTree', 'qrCode', 'levelName', 'levelNow', 'levelSent', 'wallRows', 'wallBeside', 'cardNumbers'];
 const PAGE = {unet: 'model.safetensors', clip: 'clip.safetensors', vae: 'vae.safetensors'};
@@ -102,9 +103,9 @@ test('the low row has one square for a group and one for what is drawn', () => {
 });
 
 test('the browser can read every script of the page', () => {
-  const folder = path.join(__dirname, '../board_ui'), scripts = fs.readdirSync(folder).filter(name => name.endsWith('.js'));
+  const scripts = pageFiles.scripts();
   assert.ok(scripts.includes('board.js') && scripts.includes('models.js') && scripts.includes('backup.js'));
-  for (const name of scripts) new vm.Script(fs.readFileSync(path.join(folder, name), 'utf8'), {filename: name}); // It is read, and not run.
+  for (const name of scripts) new vm.Script(pageFiles.read(name), {filename: name}); // It is read, and not run.
 });
 
 test('the code to scan is the one that another program makes', () => {
@@ -440,17 +441,17 @@ test('rows beyond the newest page stay in order and leave no gap', () => {
 });
 
 test('every id the script asks for exists in the page', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8');
+  const html = pageFiles.read('index.html');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, ids.length, 'duplicate id');
   const made = new Set(['restoreCancelNotice']);
-  const scripts = source + ['models.js', 'backup.js'].map(name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8')).join('\n');
+  const scripts = source + ['models.js', 'backup.js'].map(name => pageFiles.read(name)).join('\n');
   const missing = [...scripts.matchAll(/\bel\('([^']+)'\)/g)].map(m => m[1]).filter(id => !ids.includes(id) && !made.has(id));
   assert.deepEqual([...new Set(missing.filter(id => !/^(job-|file$|drop$|thumb$|name$|pick$|rm$)/.test(id)))], []);
 });
 
 test('the page needs no inline style or script', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8');
+  const html = pageFiles.read('index.html');
   assert.doesNotMatch(html, /\sstyle=|<style|\son[a-z]+=|<script(?![^>]*\ssrc=)/i);
 });
 
@@ -701,7 +702,7 @@ test('the model is told what was asked, how, and what came of it', () => {
 });
 
 test('the text for the model has every part, and only settings that the page has', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../board_ui/index.html'), 'utf8'), settings = ui.settingsText({quality: ['草稿', '高品質'], turbo: true, styles: ['水彩', '我的'], ratios: ['16:9', '1:1'], pose: true});
+  const html = pageFiles.read('index.html'), settings = ui.settingsText({quality: ['草稿', '高品質'], turbo: true, styles: ['水彩', '我的'], ratios: ['16:9', '1:1'], pose: true});
   for (const name of ['步數', '種子', '不要出現', '改這張', '學畫風', '寫成文字', '照一張照片的姿勢', '放大精修', '透明', '無縫圖樣']) { assert.ok(settings.includes(name), name); assert.ok(html.includes(name.replace('無縫圖樣', '無縫')), name + ' is on the page'); }
   assert.doesNotMatch(ui.settingsText({quality: ['草稿'], ratios: ['1:1']}), /步數|姿勢|false|undefined/);
   const jobs = [edited(1, 0, {options: {previous: undefined, style: {name: '我的', text: 'x'.repeat(300)}}}), edited(2, 1, {options: {expanded: true, typed: '短'}, prompt: '長'.repeat(300)}), edited(3, 2), edited(4, 3)];
@@ -816,7 +817,7 @@ test('a long conversation makes room for itself, the oldest pictures first', () 
 });
 
 // The steps of a task, see steps.js. The rows are those that the server sends, with the name of the model.
-const steps = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../board_ui/steps.js'), 'utf8').replace(/\r\n/g, '\n').match(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/m)[1] + '\n;({STEPS, STATES, SIGNS, follow, kept, present, remains, total, answer, planned, used, timeOf, spoken, about, brief, span, lineHTML, listHTML, beforeHTML, usesHTML})');
+const steps = vm.runInNewContext(pageFiles.read('steps.js').replace(/\r\n/g, '\n').match(/^\/\/ BEGIN PURE\n([\s\S]*?)^\/\/ END PURE$/m)[1] + '\n;({STEPS, STATES, SIGNS, follow, kept, present, remains, total, answer, planned, used, timeOf, spoken, about, brief, span, lineHTML, listHTML, beforeHTML, usesHTML})');
 const LARGE_PLAN = [{key: 'load', id: 'ollama', model: 'Qwen4', usual: 28, leaves: 'image'}, {key: 'write', id: 'ollama', model: 'Qwen4', usual: 6}, {key: 'load', id: 'image', model: '生圖模型', how: 'back', usual: 12, leaves: 'ollama'}, {key: 'draw', id: 'image', model: '生圖模型', usual: 12}, {key: 'end', id: 'image', model: '生圖模型', usual: 3}, {key: 'look', id: 'builtin', model: '內建', usual: 3, later: true}];
 const OWN_PLAN = [{key: 'write', id: 'builtin', usual: 6}, {key: 'load', id: 'image', how: 'back', what: 'UV', usual: 3}, {key: 'draw', id: 'image', usual: 12}, {key: 'end', id: 'image', usual: 3}];
 const states = rows => rows.map(r => r.key + (r.state ? ':' + r.state : '')).join(' ');
@@ -938,14 +939,13 @@ test('the table of the tasks does not contradict itself', () => {
 });
 
 test('no function has the name of another one beside it, for the later one would take its place', () => {
-  const folder = path.join(__dirname, '..', 'board_ui');
-  for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.js'))) {
+  for (const file of pageFiles.scripts()) {
     const above = [], seen = new Set();
-    fs.readFileSync(path.join(folder, file), 'utf8').split('\n').forEach((line, n) => {
+    pageFiles.read(file).split('\n').forEach((line, n) => {
       if (!line.trim()) return;
       const deep = line.search(/\S/), name = /^\s*(?:async )?function\*? +(\w+)/.exec(line)?.[1];
       while (above.length && above.at(-1).deep >= deep) above.pop();
-      if (name) { const key = `${above.at(-1)?.n ?? -1} ${name}`; assert.ok(!seen.has(key), `${file}:${n + 1} ${name}`); seen.add(key); }
+      if (name) { const key = `${above.at(-1)?.n ?? -1} ${name}`; assert.ok(!seen.has(key), `${pageFiles.where(file, n + 1)} ${name}`); seen.add(key); }
       above.push({deep, n});
     });
   }

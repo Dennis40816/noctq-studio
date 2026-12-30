@@ -1660,21 +1660,37 @@ ASSETS = ('board.css', 'folders.css', 'wall.css', 'home.css', 'steps.css', 'four
 # Named here, because Windows can map an ending to something else in the registry. With the manifest a phone can put the page among its apps.
 KINDS = {'icon.svg': 'image/svg+xml', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'icon-mask.png': 'image/png', 'app.webmanifest': 'application/manifest+json'}
 
+PARTS = {'board.js': 'board', 'board.css': 'style', 'index.html': 'page'}  # Each folder makes one file for the browser.
+
+
+def page_parts(name):
+    """The files that make a file of the page, in the order of their numbers. A file that is not named like a part is no part."""
+    if name in PARTS:
+        folder = WEB / PARTS[name]
+        if folder.is_dir():
+            pattern = re.compile(r'[0-9]{3}-[a-z0-9-]+' + re.escape(pathlib.Path(name).suffix))
+            return [folder / n for n in sorted(os.listdir(folder)) if pattern.fullmatch(n) and (folder / n).is_file()]
+    return [WEB / name] if (WEB / name).is_file() else []
+
+
+def page_bytes(name):
+    return b''.join(p.read_bytes() for p in page_parts(name))
+
 
 def asset_tag():
     """Browsers reload CSS and JS only when a file really changed."""
-    return hashlib.sha256(b''.join((WEB / n).read_bytes() for n in ASSETS if (WEB / n).is_file())).hexdigest()[:12]
+    return hashlib.sha256(b''.join(page_bytes(n) for n in ASSETS)).hexdigest()[:12]
 
 
 @functools.cache
 def page_tag():
     """What an open page is made of: its files, the models it offers and the settings it was given. It stays the same while this program runs."""
     given = {k: v for k, v in CONFIG.public().items() if k != 'build'}
-    return hashlib.sha256(b'\0'.join((asset_tag().encode(), (WEB / 'index.html').read_bytes(), json.dumps(given, sort_keys=True).encode()))).hexdigest()[:12]
+    return hashlib.sha256(b'\0'.join((asset_tag().encode(), page_bytes('index.html'), json.dumps(given, sort_keys=True).encode()))).hexdigest()[:12]
 
 
 def render_page():
-    source, own = (WEB / 'index.html').read_text(encoding='utf-8'), ''
+    source, own = page_bytes('index.html').decode('utf-8'), ''
     try:
         own = json.dumps(noctq_looks.listed())
     except OSError as exc:  # The page opens all the same, and its menu asks for them again.
@@ -1694,13 +1710,13 @@ def away(req):
 
 def pack(name, tag):
     if packed.get(name, ('',))[0] != tag:
-        packed[name] = tag, gzip.compress((WEB / name).read_bytes(), 6)
+        packed[name] = tag, gzip.compress(page_bytes(name), 6)
     return packed[name][1]
 
 
 async def page(req):
     name = req.match_info.get('name', 'index.html')
-    if name not in ('index.html', *ASSETS, *KINDS) and name not in styles.PICTURES or not (WEB / name).is_file():
+    if name not in ('index.html', *ASSETS, *KINDS) and name not in styles.PICTURES or not await asyncio.to_thread(page_parts, name):
         raise web.HTTPNotFound()
     if name == 'index.html':
         return web.Response(text=await asyncio.to_thread(render_page), content_type='text/html')
@@ -1712,7 +1728,16 @@ async def page(req):
     if away(req):
         return web.Response(body=await asyncio.to_thread(pack, name, tag), content_type='text/css' if name.endswith('.css') else 'text/javascript',
                             headers={'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding', **kept})
-    return web.FileResponse(WEB / name, headers=kept)
+    if name not in PARTS:
+        return web.FileResponse(WEB / name, headers=kept)
+    # FileResponse normally sets the type and handles a conditional request.
+    data = await asyncio.to_thread(page_bytes, name)
+    mark = hashlib.sha256(data).hexdigest()[:16]
+    known = any(e.value in (mark, '*') for e in req.if_none_match or ())
+    kind = 'text/css' if name.endswith('.css') else 'text/javascript'
+    res = web.Response(status=304, headers=kept) if known else web.Response(body=data, content_type=kind, headers=kept)
+    res.etag = mark
+    return res
 
 
 async def health(req):

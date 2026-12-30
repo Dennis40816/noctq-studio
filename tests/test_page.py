@@ -73,61 +73,50 @@ def restarts(env, folder):
         watch.join(40)
 
 
+def needs(name):
+    """What a flow needs that others do not, from its first line: // {"trash": 230}. A flow without such a line needs nothing.
+    settings go to the workbench. guest names a second Ollama model. away chooses the first page address.
+    phone turns on phone access. proxy starts the phone proxy. keepLength keeps the default text length.
+    trash and jobs give picture counts. moving and trials request sample pictures. browsers counts browser processes."""
+    first = (FLOWS.with_suffix('') / (name + '.mjs')).read_text(encoding='utf-8').partition('\n')[0]
+    return json.loads(first[3:]) if first.startswith('// {') else {}
+
+
 @unittest.skipUnless(browser(), 'needs Node 22 and Brave, Chrome or Edge')
 class PageTest(unittest.TestCase):
     GROUP = 1  # one browser and one workbench per flow
-    TWO = ('both', 'apart', 'chat', 'carry', 'crossed', 'copies', 'asks', 'chosen', 'line2', 'twice')  # The phone and the computer at the same time.
 
     def flow(self, name):
-        family = Together()
-        with contextlib.ExitStack() as after, place(2 if name == 'looks' else 1) as waited:  # That one opens a second browser.
+        wants, family, guest = needs(name), Together(), None
+        with contextlib.ExitStack() as after, place(wants.get('browsers', 1)) as waited:
             folder = after.enter_context(own_folder(family))  # It is cleared away when another browser may run already.
             if waited > 1:
                 print(f'\nwaited {waited:.0f} s for a browser', file=sys.stderr)  # run_all.py takes it off again.
-            more, guest = {}, None
-            if name == 'talk':  # The second one stands for the Ollama of another program.
+            settings = {'turbo_lora': '', **wants.get('settings', {})}
+            if wants.get('guest'):  # The second one stands for the Ollama of another program.
                 port = free_port()
-                guest = Service(port, [sys.executable, '-B', '-X', 'utf8', str(FLOWS.parents[1] / 'fake_ollama.py'), str(port), 'guest:7b'], dict(os.environ))
-                more = {'ollama': True, 'helper_clip': '', 'other_ollama_url': f'http://127.0.0.1:{port}'}
-            if name == 'tabs':
-                more = {'ollama': True, 'basalt': True, 'helper_clip': ''}
-            if name in self.TWO:
-                more = {'tailscale': {}, **({'ollama': True, 'helper_clip': ''} if name in ('chat', 'carry', 'asks') else {})}
-            if name in ('connect', 'away'):
-                more = {'tailscale': {'state': 'NeedsLogin'} if name == 'connect' else {}}
-            if name == 'way':
-                more = {'ollama': True}
-            if name in ('gone', 'interrupt', 'reload', 'signs', 'reach2', 'reach3', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'keyboard'):
-                more = {'ollama': True, 'helper_clip': ''}
-            if name in ('settings', 'models', 'effort', 'bring', 'endings'):
-                more = {'ollama': True, 'basalt': True}
-            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. The others begin there: two turn the switch, and the rest have both at once.
-            away = name == 'gone' or bool(os.environ.get('NOCTQ_PAGE_AWAY')) and name not in ('connect', 'away', *self.TWO)
-            env = Environment(folder, turbo_lora='chatrlabs-omni-turbo-8step-fp32.safetensors' if name == 'steps' else '',
-                              **({'pose_model': 'pose.safetensors', 'pose_control': 'control.safetensors'} if name == 'pose' else {}),
-                              **({'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M'} if name == 'phone' else {}),
-                              **({'helper_clip': 'other_uncensored.safetensors', 'vision_model': 'hf.co/owner/Qwen3.6-35B-A3B-Uncensored-More:Q4_K_M',
-                                  'training_model': 'mine-qwen4:32k',
-                                  'vision_models': {'mine-qwen4:32k': '去審查 Qwen4', 'other/Qwen3.6-35B-Uncensored:Q8': ''},
-                                  'basalt_models': {'models/Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB.basalt': ''}} if name in ('training', 'several') else more),
-                              **({'tailscale': {}} if away and 'tailscale' not in more else {}))
+                guest = Service(port, [sys.executable, '-B', '-X', 'utf8', str(FLOWS.parents[1] / 'fake_ollama.py'), str(port), wants['guest']], dict(os.environ))
+                settings['other_ollama_url'] = f'http://127.0.0.1:{port}'
+            # As a phone sees it. By hand that is possible for every flow, and finds what only works on the computer itself. A flow that turns the switch says where it begins.
+            away = wants.get('away', bool(os.environ.get('NOCTQ_PAGE_AWAY')))
+            env = Environment(folder, **settings, **({'tailscale': {}} if away and 'tailscale' not in settings else {}))
             try:
                 if guest:
                     guest.start()
                 env.start()
-                if away or name in self.TWO:
+                if away or wants.get('phone'):
                     self.assertEqual(env.call('/api/phone', {'on': True})[1]['state'], 'on')
-                if name in ('trash', 'shelves', 'returned', 'older'):
-                    env.fill_trash(230)
-                if name in ('reach', 'reach2', 'reach3', 'reach4'):
-                    fill(env.folder, 260, prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
-                if name == 'beside':
+                if 'trash' in wants:
+                    env.fill_trash(wants['trash'])
+                if 'jobs' in wants:
+                    fill(env.folder, wants['jobs'], prompt='海邊的車站，雨後的黃昏，月台上有一盞燈。' * 20)
+                if wants.get('moving'):
                     moving_pictures(env.folder)
                 picture((1280, 960)).save(Path(folder) / 'base.png')
                 picture((800, 600)).save(Path(folder) / 'small.png')
                 picture((640, 480)).save(Path(folder) / 'third.png')
                 picture((900, 1200)).save(Path(folder) / 'photo.png')
-                if name in ('trials', 'fingers', 'closer'):
+                if wants.get('trials'):
                     trial_pictures(Path(folder) / 'trials')
                 turned = Image.Exif()
                 turned[274] = 6  # As a phone stores a photo that was taken upright.
@@ -148,7 +137,7 @@ class PageTest(unittest.TestCase):
                     guest.kill()
 
 
-for _name in (*PageTest.TWO, 'home', 'ways', 'signs', 'wall', 'endings', 'whole', 'wholesmall', 'wholeturned', 'number', 'outdated', 'column', 'four', 'four2', 'create', 'way', 'reach', 'reach2', 'reach3', 'reach4', 'first', 'line', 'island', 'card', 'stop', 'edit', 'base', 'chain', 'ownwords', 'homes', 'says', 'keep', 'thumb', 'keyboard', 'look', 'desk', 'midway', 'mended', 'loop', 'swipe', 'region', 'pair', 'batch', 'versions', 'groups', 'spread', 'library', 'trash', 'folders2', 'shelves', 'returned', 'beside', 'dialogs', 'windows', 'words', 'bring', 'diagnose', 'diagnose2', 'diagnose3', 'full', 'settings', 'models', 'connect', 'away', 'gone', 'effort', 'kinds', 'followed', 'redraw', 'styles', 'worn', 'looks', 'folders', 'broken', 'moved', 'steps', 'size', 'letters', 'phone', 'writing', 'training', 'several', 'waiting', 'trained', 'pick', 'import', 'backup', 'live', 'trials', 'fingers', 'sharp', 'leaves', 'brief', 'quick', 'older', 'strokes', 'zoom', 'closer', 'tips', 'pose', 'talk', 'interrupt', 'tabs', 'reload'):
+for _name in sorted(p.stem for p in FLOWS.with_suffix('').glob('*.mjs')):
     setattr(PageTest, 'test_' + _name, lambda self, name=_name: self.flow(name))
 
 if __name__ == '__main__':

@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {control, shown, text, finished, p, isle, tidy, phones} from '../kit.mjs';
+
+export default {
+  async create() {
+    assert.equal(await p.run(`document.querySelector('#desktop').dataset.view`), 'home');
+    assert.equal(await p.run(`document.querySelector('#submit').disabled`), true, 'nothing to send yet');
+    await tidy('start');
+    await control({steps_delay: .06});
+    await p.type('#prompt', '一隻紅狐狸站在樹林裡');
+    await tidy('typed');
+    await p.key('Enter', 13, 2);
+    await p.until(shown('#canvasWaiting'), 'the waiting frame');
+    await p.until(`/\\d+ ?\\/ ?25/.test(${text('#isleStep')})&&${shown('#isleStep')}`, 'steps are counted');
+    assert.equal(await p.run(shown('#emergencyStop')), true);
+    assert.equal(await p.run(`document.querySelector('#islePill').contains(document.querySelector('#emergencyStop'))`), true, 'stop is beside the progress');
+    assert.match(await p.run(text('#canvasAsked')), /紅狐狸/);
+    await tidy('waiting');
+    await control({steps_delay: .4});
+    await p.click('#canvasWaiting'); await p.until(shown('#isleSheet'), 'the sheet opens the page of what is drawn'); await isle.press('info');
+    assert.match(await p.run(text('#infoPrompt')), /紅狐狸/); await p.until(`!${shown('#isleSheet')}`);
+    await tidy('details while it draws');
+    await p.run(`document.querySelector('#infoMore').open=true`);
+    await p.click('text=本次 ComfyUI 設定');
+    await p.until(shown('#graphFields'), 'the workflow can be read while the picture is drawn');
+    assert.equal(await p.run(`!!data.active`), true, 'the picture is still drawn');
+    await tidy('workflow while it draws');
+    await p.key('Escape', 27);
+    await p.until(`!document.querySelector('dialog[open]')`);
+    await p.click('#infoClose');
+    await control({steps_delay: .01});
+    await p.until(finished(1));
+    await p.until(shown('#canvasPhoto'), 'the result replaces the waiting frame');
+    await p.until(`!${shown('#canvasWaiting')}`, 'the waiting frame goes away');
+    assert.match(await p.run(text('#canvasSize')), /1920 × 1080/);
+    assert.equal(await p.run(shown('#canvasCompare')), false, 'a new picture has nothing to compare with');
+    assert.match(await p.run(`document.querySelector('#canvasSave').href`), /\/image\/[a-f0-9]{32}/);
+    assert.equal(await p.run(shown('#reel')), false, 'one picture has no row of others');
+    await tidy('result');
+    await p.click('#canvasInfo');
+    assert.match(await p.run(text('#infoPrompt')), /紅狐狸/);
+    assert.match(await p.run(text('#infoDeep')), /種子\d+/); assert.equal(await p.run(`document.querySelector('#infoSent').open`), false, 'the words of the user come first'); await p.click('#infoPromptLabel');
+    assert.equal(await p.run(`${text('#infoDeep')}.includes('不要出現'+data.jobs[0].result.negative)&&data.jobs[0].result.negative.length>9`), true, 'the negative prompt is shown');
+    assert.equal(await p.run(text('#infoTyped')), '一隻紅狐狸站在樹林裡', 'the words of the user stay visible');
+    await tidy('info'); await phones('info');
+    await p.click('#infoWords'); await p.click('#wordsList>section:nth-child(2) .words-put');
+    assert.equal(await p.run(`document.querySelector('#prompt').value===data.jobs[0].prompt`), true, 'the full description can be edited');
+    await p.type('#prompt', ' ');
+    // The shared copy has the same pixels and no prompt.
+    assert.deepEqual(await p.run(`(async()=>{const url=document.querySelector('#infoExtra a').href,read=async u=>{const b=await(await fetch(u)).arrayBuffer();return new TextDecoder('latin1').decode(b).includes('KSampler')};return [await read(url),await read(url.split('?')[0])]})()`), [false, true]);
+    await p.key('Escape', 27);
+    assert.equal(await p.run(shown('#info')), false, 'Escape closes the panel');
+    await p.click('#canvasLarge');
+    await p.until(shown('#imagePreviewPhoto'), 'the large picture');
+    await tidy('large');
+    await p.key('Escape', 27);
+    await p.until(`!document.querySelector('dialog[open]')`);
+    await p.click('#home');
+    await p.until(`!studio.making()&&studio.current()===data.jobs[0].id&&${shown('#canvasPhoto')}&&${shown('#about')}`, 'all pictures begin with the newest one');
+  },
+};

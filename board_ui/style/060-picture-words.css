@@ -1,0 +1,15 @@
+.unfit{display:none!important}
+#previewDeeds,#previewAbout,.when-narrow{display:none} /* for a finger, see the narrower windows */
+/* What a picture was asked for, in letters that can be read at a glance. */
+/* Words that are cut short. A tap shows all of them, and a long text scrolls in its place. */
+.unfolds{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}
+.unfolds.open{display:block;max-height:38dvh;overflow:auto;white-space:pre-line;scrollbar-width:thin}
+.told{display:grid;gap:6px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+.told p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,4);overflow:hidden;white-space:pre-line}
+.told.steps p{--lines:2}
+.told b{margin-right:8px;font-size:13px;color:var(--dim)}
+.told.open{overflow:auto;scrollbar-width:thin}
+.told.open p{display:block;overflow:visible} /* else each one shrinks to the height that is left, and nothing is there to scroll */
+.told.open b{display:block;margin:0}
+.told-row{display:flex;align-items:center;gap:6px;min-height:36px;font-size:13px;color:var(--dim)}
+.told-row>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}

@@ -1,6 +1,7 @@
 'use strict';
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../board_ui/plan.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
+const test = require('node:test'), assert = require('node:assert/strict');
+const pageFiles = require('./page-files.cjs');
+const source = pageFiles.read('plan.js').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
 const {read, without, letters} = new Function(source + 'return {read,without,letters};')();
 const NAMES = [...['水墨畫', '水彩', '油畫', '鉛筆素描', '童書繪本', '浮世繪', '黑白漫畫', '日系動畫', '紙雕', '像素畫', '復古海報', '底片攝影'].map(name => ({name, key: 's:' + name})), {name: '狐狸', key: 'm:狐狸', own: true}, {name: '夏日', key: 'm:夏日', own: true}];
 const said = text => { const {pieces, ...rest} = read(text, NAMES); return rest; };
