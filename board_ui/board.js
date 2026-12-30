@@ -421,7 +421,7 @@ function effortChoice(select,{model,chosen,choose,say=toastError}){
    if(model()===id&&!select.hidden)select.focus({preventScroll:true});
   }catch(e){say('查不到思考強度。'+reason(e,'請再試一次。'));}
   ask.disabled=false;ask.textContent='查思考強度';
- },select.closest('.rows')?'text-action button':'text-action');
+ },'text-action button');
  none.textContent='這個模型沒有思考強度';box.append(none,ask);
  let saving=false; // What was just chosen stays on the select until it is known whether it was kept.
  const draw=()=>{
@@ -1979,7 +1979,7 @@ function fillParts(j,same){
  const wrong=troubles(j).replace(/^ComfyUI 在 \S+ 步驟(?:停止|失敗)。?(?=[^\s])/,'');el('infoFailure').hidden=!wrong;el('infoFailure').textContent=wrong;
  showChecks(el('infoChecks'),{...j,result:j.result&&{...j.result,followed:null}},fixLarge);showFollowed(j);
  const refs=el('infoRefs');refs.replaceChildren();
- for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;b.append(x);refs.append(b);}
+ for(const [url,small,name] of [[j.reference_url,j.reference_thumb_url,'底圖'],[j.reference2_url,smallRef(j.reference2_url),'參考圖'],...(j.style_urls??[]).map(url=>[url,smallRef(url),'畫風的參考圖'])])if(url){const x=document.createElement('img');x.alt=name;x.title=name;setThumb(x,small,url);const b=btn('',()=>openImagePreview(...largeOf(x)),'ghost');b.title=b.ariaLabel='看'+name;const said=document.createElement('span');said.textContent=name;b.append(x,said);refs.append(b);}
  refs.hidden=!refs.children.length;
  const r=j.result,larger=!j.archived_at&&r?.size&&!r.alpha&&j.options?.backdrop!=='tile'&&refineSize(limits.refine,...r.size),facts=[['資料夾',noctqFolders.name(j)],['類型',kindName(j)],['狀態',r?'':stateName(j)],['畫風',j.options?.style?.name],['LoRA',j.options?.style?.lora?loraName(j.options.style.lora,j.options.style.name)+(j.options.style.strength!==1?' · 強度 '+j.options.style.strength:''):''],['尺寸',r?sizeText(r):''],['放大精修後',larger?refineTells(larger):''],['時間',new Date(j.created).toLocaleString('zh-TW',{hour12:false})]],
   deep=[['畫質',presets[j.options?.preset]?.label],['耗時',Number.isFinite(r?.seconds)?formatDuration(r.seconds):''],['前後',noctqPlaces.whole(j.options?.places).map(x=>x.things.map(t=>t.name).join(' → ')).join('；')]];
@@ -3083,7 +3083,7 @@ function confirmArchive(ids){
  const dlg=el('archiveDialog');if(dlg.open)return;
  pendingArchive={ids:[...ids],returnTo:document.activeElement};
  const kept=ids.filter(id=>data.jobs.find(j=>j.id===id)?.starred).length;
- el('archiveTitle').textContent='移到垃圾桶：'+ids.length+' 筆';
+ el('archiveTitle').textContent='移到垃圾桶：'+ids.length+(ids.every(id=>data.jobs.find(j=>j.id===id)?.result)?' 張':' 筆');
  el('archiveText').textContent=(kept?'其中 '+kept+' 張是收藏。':'')+'只移動工作台記錄，保留原始 PNG。移動後可復原。';
  dlg.returnValue='cancel';dlg.showModal();
 }
@@ -6002,7 +6002,7 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
    view.setAttribute('aria-label','放大：'+now.scenes[i].words+(note&&'（'+note+'）'));
    if(img.getAttribute('src')!==src){if(src)img.src=src;else img.removeAttribute('src');}
   });
-  const use=el('trainUse');use.textContent=version?'用 '+row.steps+' 步這份':'選一份';use.disabled=!version;use.className=now.next==='pick'?'primary':'button';
+  const use=el('trainUse');use.textContent=version?'用 '+row.steps+' 步這份':'選一份';use.disabled=!version;
  }
  // The look that has results of this training, or the one that the picked result would make.
  el('trainExport').onclick=()=>{
@@ -6096,12 +6096,16 @@ let trainingOpen=()=>{},trainingLook=()=>{},trainingAdds=()=>false;let trainingR
   const rest=now.rest,onward=el('trainOnward'),on=!!rest?.same&&!['open','describe','cut'].includes(now.next);onward.hidden=!on;onward.disabled=!!now.elsewhere;
   if(on){onward.textContent='從第 '+rest.step+' 步接著練 · 約 '+long(rest.minutes);if(now.next==='train')go.textContent='重新訓練 · 約 '+long(now.minutes);}
   go.className=on||now.next==='pick'?'text-action button':'primary';go.disabled=!!now.elsewhere&&now.next!=='open';
+  const picking=dialog.dataset.tab==='pick'&&!['pick','try'].includes(now.next); // That tab has one thing to do.
+  dialog.toggleAttribute('data-picking',picking);if(picking){go.hidden=onward.hidden=true;el('trainRestart').hidden=true;}
+  el('trainUse').className=now.next==='pick'||picking?'primary':'button';
   if(adding()){stopping(!!addsTo(now.name).ending);return say(adding());}
   if(now.elsewhere)return say('「'+now.elsewhere+'」正在處理，做完才能開始。');
   const own=run&&run.text!==read&&(run.failed||run.tells||run.text.startsWith('已停止'));
   if(told&&!own)return say(told.text,told.failed);
   if(!own&&rest&&now.next!=='open')return say(rest.same?'上次練到第 '+rest.step+' / '+rest.steps+' 步。接著練，前面的不用重來。':'圖片、描述或設定改過了，所以不能從第 '+rest.step+' 步接著練。要重新訓練。');
   const whole=now.pictures.every(p=>p.merged&&!p.merged.waits&&!p.doubts.length); // Nothing is left to look at.
+  if(picking&&!own)return say('');
   say(own?run.text:HINTS[now.next==='train'&&(now.settings['去背']||whole)?whole?now.settings['去背']?'cutout':'merged':'checked':now.next==='describe'&&straight()?'straight':now.next].replace('{}',long(now.minutes)).replace(/，(再?)\{fix\}/,(_,then)=>now.settings['純提示']?'':'，'+then+(several()?'把每張的 '+now.settings['寫幾份']+' 份合成一份':now.settings['自動修正']?'自動修正':'檢查一次')),own&&run.failed);
  }
  // What the training needs, looked at again and again until it begins. It only tells: the button works with any of it missing.
