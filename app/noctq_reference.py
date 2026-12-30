@@ -168,6 +168,20 @@ def sent_like(prompt, style, like, alpha, pictures):
     return with_numbers(TRANSPARENT.format(text) if alpha else text, pictures)
 
 
+def sampling_of(a):
+    """The sampling of an edit. a['guidance']: above 1, see noctq_ladder."""
+    sampling = sizes.edit_sampling(a.get('preset', 'draft'), bool(a.get('turbo')))
+    return {**sampling, 'cfg': float(a['guidance'])} if a.get('guidance') else sampling
+
+
+def graph_of(a, prompt, *, uploads, sent_sizes, side, seed, prefix):
+    """The graph of one edit. a: the arguments of edit(). a['lead']: the words draw the first steps alone, which only works at guidance 1."""
+    sampling = sampling_of(a)
+    lead = (prompt, sizes.lead_steps(sampling['steps'])) if a.get('lead') and sampling['cfg'] == 1 else None
+    return edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(s, side) for s in sent_sizes], side=side, seed=seed, prefix=prefix,
+                      alpha=bool(a.get('cutout')), lead=lead, **sampling)
+
+
 def edit(a, rewrite=None, staged=None):
     """rewrite(prompt, uploads) may return a better instruction. It runs while the graphics card is ours.
 
@@ -175,7 +189,7 @@ def edit(a, rewrite=None, staged=None):
     kept: the picture is in this style already, so it is not redrawn for it.
     helpers: the pictures that help, as noctq_beside.of() gives them. helper_size: see edit_side() in noctq_sizes.py.
     """
-    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept', 'helpers', 'helper_size'}:
+    if set(a) - {'reference', 'reference2', 'instruction', 'preset', 'size', 'seed', 'extend', 'keep', 'cutout', 'style', 'details', 'turbo', 'part', 'pose', 'kept', 'helpers', 'helper_size', 'guidance', 'lead'}:
         raise ValueError('Unknown argument')
     prompt, preset, seed, wanted = a['instruction'], a.get('preset', 'draft'), a.get('seed'), a.get('size')
     if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or not (prompt.strip() or a.get('style')):
@@ -195,7 +209,7 @@ def edit(a, rewrite=None, staged=None):
     cutout = a.get('cutout')
     if cutout and (extend or helpers or wanted):
         raise ValueError('去背只支援一張底圖。')
-    sampling = sizes.edit_sampling(preset, bool(a.get('turbo')))
+    sampling = sampling_of(a)
     uid, needed = output_uid(), False
     staged = staged or uid
     try:
@@ -208,7 +222,7 @@ def edit(a, rewrite=None, staged=None):
             elif rewrite:  # A style and no words: the writer says what the things in the picture become.
                 details = rewrite('', uploads)
             prompt = sent_edit(prompt, a, len(pictures), details)
-            graph = edit_graph(prompt, uploads=uploads, encoded=[sizes.encoded_size(p.size, side) for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid, alpha=bool(cutout), **sampling)
+            graph = graph_of(a, prompt, uploads=uploads, sent_sizes=[p.size for p in sent], side=side, seed=seed, prefix='NoctQ_Ref_' + uid)
             if pose:
                 posed(graph, base=uploads[0], **pose)
             image, seconds, peak, retried = execute(trained(graph, a.get('style')), '8')

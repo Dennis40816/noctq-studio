@@ -28,6 +28,7 @@ from PIL import Image, ImageChops, ImageDraw
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / 'app')]
 import alone  # noqa: E402, F401
 import noctq_styles
+from noctq_workflow_receipt import validate_graph
 from lab import Environment, Service, free_port, mask, picture, png
 from noctq_lease import Lease, process_key
 from noctq_owned_png import without_text
@@ -2169,6 +2170,72 @@ class Followed(unittest.TestCase):
         again, root = self.tries(self.main.submit(prompt='a green fox', mend=True), 2)
         self.assertEqual((again['result']['behind'], again['options'].get('mend')), (True, None))
 
+    def graph_of(self, jid):
+        """What was sent to ComfyUI for a finished picture, as its file carries it."""
+        with Image.open(io.BytesIO(self.main.call('/image/' + jid, raw=True)[1])) as picture_:
+            return json.loads(picture_.text['prompt'])
+
+    WAYS = ['把指令寫清楚', '改用敢改取樣', '加強指令', '前幾步只看字']
+
+    def change(self, **body):
+        """An edit as the page sends it while 壞掉的圖馬上重畫 is on."""
+        return self.main.submit(prompt='make it blue', upload=png(picture()), mend=True, seed=5, **body)
+
+    def test_a_change_that_did_nothing_takes_every_way_and_then_says_so(self):
+        self.addCleanup(self.main.control, mode='ok')
+        self.main.control(mode='same')
+        first = self.change()
+        *others, root = self.tries(first, 5)
+        others.reverse()
+        self.assertEqual([j['options']['ladder']['name'] for j in others], self.WAYS)
+        self.assertEqual([(j['options']['round'], j['options']['redraw_of'], j['options']['ladder']['from'], j['options']['broken']) for j in others],
+                         [(n, first, first, 'unchanged') for n in (1, 2, 3, 4)])
+        self.assertEqual(len({j['options']['seed'] for j in (root, *others)}), 5)
+        self.assertEqual({j['status'] for j in (root, *others)}, {'done'}, 'every try stays in the history')
+        self.assertTrue(all(j['result']['checks']['items'][0]['code'] == 'unchanged' for j in (root, *others)))
+        # None of the tries stands as the answer, and the one that does says that every way was used.
+        self.assertEqual(([j['result']['behind'] for j in others], root['result'].get('behind'), root['result']['spent']), ([True] * 4, None, 4))
+        written, daring, guided, led = others
+        self.assertEqual((written['options']['expanded'], daring['options']['sampler'], guided['options']['guidance'], led['options']['lead']), (True, 'er_sde', 3.0, True))
+        self.assertEqual([daring['options'].get('expanded'), daring['prompt']], [None, 'make it blue'], 'only one way writes the words out')
+        graphs = [self.graph_of(j['id']) for j in (daring, guided, led)]
+        self.assertEqual([sorted(n['inputs'].get('cfg') for n in g.values() if 'cfg' in n.get('inputs', {})) for g in graphs][1], [3.0])
+        self.assertEqual([any(n['class_type'] == 'KSamplerAdvanced' for n in g.values()) for g in graphs], [False, False, True])
+        for job, graph in zip((daring, guided, led), graphs):
+            with self.subTest(job['options']['ladder']['name']):
+                self.assertEqual(validate_graph(graph, tuple(job['result']['size']))[0], 'reference')
+
+    def test_the_try_that_changes_the_picture_stands_in_front(self):
+        self.addCleanup(self.main.control, mode='ok')
+        self.main.control(mode='same but led')
+        first = self.change(follow='builtin', redraw=True)
+        *others, root = self.tries(first, 5)
+        newest = others[0]
+        self.assertEqual((newest['options']['ladder']['name'], newest['result']['checks']['level'], newest['result']['behind']), ('前幾步只看字', 'ok', False))
+        self.assertEqual(([j['result']['behind'] for j in others[1:]], root['result']['redrawn'], 'spent' in root['result']), ([True] * 3, newest['id'], False))
+
+    def test_the_first_way_can_be_enough_and_a_batch_is_looked_at_too(self):
+        self.addCleanup(self.main.control, mode='ok')
+        self.main.control(mode='same once')
+        first = self.change()
+        again, root = self.tries(first, 2)
+        self.assertEqual((root['result']['behind'], again['result']['behind'], root['result']['redrawn']), (True, False, again['id']))
+        self.main.control(mode='same once')
+        first = self.change(count=2)
+        self.main.wait(first)
+        until = time.monotonic() + 60
+        while time.monotonic() < until and (now := self.main.call('/api/jobs')[1])['active']:
+            time.sleep(.05)
+        mine = [j for j in now['jobs'] if first in (j['id'], j['options'].get('series'), j['options'].get('redraw_of'))]
+        self.assertEqual(sorted(j['options'].get('ladder', {}).get('name', '') for j in mine), ['', '', '把指令寫清楚'], mine)
+
+    def test_with_the_switch_off_nothing_is_tried(self):
+        self.addCleanup(self.main.control, mode='ok')
+        self.main.control(mode='same')
+        first = self.main.submit(prompt='make it blue', upload=png(picture()), seed=5)
+        only = self.tries(first, 1)[0]
+        self.assertEqual((only['result']['checks']['items'][0]['code'], 'spent' in only['result']), ('unchanged', False))
+
     def test_a_try_that_nobody_wants_leaves_no_trace(self):
         self.sees(self.MISSED)
         first = self.main.submit(prompt='小孩在放風箏', follow='builtin', redraw='all')
@@ -2286,6 +2353,23 @@ class Line(unittest.TestCase):
         self.assertEqual(self.main.wait(first)['stage'], '已停止')
         self.main.control(steps_delay=.01)
         self.assertEqual(self.main.wait(second)['status'], 'done')
+
+    def test_further_tries_go_right_behind_their_picture_and_a_stop_ends_them(self):
+        self.main.control(mode='same')
+        first = self.busy(prompt='make it blue', upload=png(picture()), mend=True)
+        other = self.main.submit(prompt='a green teapot')
+        until = time.monotonic() + 20
+        while time.monotonic() < until and len(now := self.main.call('/api/jobs')[1]['line']) < 2:
+            time.sleep(.02)
+        self.assertEqual([(j['id'] == other, (j.get('again') or {}).get('way'), (j.get('again') or {}).get('of')) for j in now],
+                         [(False, '把指令寫清楚', first), (True, None, None)], now)
+        tried = now[0]['id']
+        self.main.wait(tried, ('running',), seconds=40, where=lambda j: j['step'] >= 1)
+        self.assertEqual(self.main.call('/api/stop', {'key': tried})[0], 202)
+        self.main.control(mode='ok', steps_delay=.01)
+        self.assertEqual(self.main.wait(other)['status'], 'done')
+        jobs = self.main.call('/api/jobs')[1]['jobs']
+        self.assertEqual([j['id'] for j in jobs if first in (j['id'], j['options'].get('redraw_of'))], [tried, first], 'no further way was taken')
 
     def test_one_more_picture_of_the_same_request(self):
         first = self.main.wait(self.main.submit(prompt='make it blue', upload=png(picture()), seed=5))

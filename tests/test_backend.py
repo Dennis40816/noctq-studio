@@ -41,6 +41,7 @@ import noctq_script as script
 import noctq_followed as followed
 import noctq_gpu as gpu
 import noctq_helper as helper
+import noctq_ladder as ladder
 import noctq_memory
 import noctq_ollama as ollama
 import noctq_redraw as redraw
@@ -180,6 +181,31 @@ class FollowedRequests(unittest.TestCase):
         self.assertEqual(redraw.front([(0, tried('no', 'no')), (1, tried('no')), (2, tried('no', 'no'))]), 1)
         self.assertEqual([redraw.times(w) for w in (None, True, 2)], [0, 1, 2])
         self.assertGreater(redraw.times('all'), 10 ** 6)
+
+    def test_an_edit_that_did_nothing_takes_one_way_after_the_other(self):
+        def ways(typed, turbo_lora='', **options):
+            used, found = [], []
+            with mock.patch.object(ladder, 'CONFIG', types.SimpleNamespace(turbo_lora=turbo_lora)):
+                while taken := ladder.pick({'preset': 'quality', 'mend': True, **options}, typed, used):
+                    used.append(taken[0])
+                    found.append(({k: v for k, v in taken[1].items() if k not in ('preset', 'mend')}, taken[2]))
+            self.assertEqual(used, [key for key, _ in ladder.WAYS if key in used])
+            return found
+        words = ({'guidance': ladder.GUIDANCE}, '加強指令'), ({'lead': True}, '前幾步只看字')
+        self.assertEqual(ways(True), [({'expand': True}, '把指令寫清楚'), (ladder.DARING, '改用敢改取樣'), *words])
+        self.assertEqual(ways(False, expanded=True), [({'expanded': True}, '換一個種子'), ({'expanded': True, **ladder.DARING}, '改用敢改取樣'),
+                                                      ({'expanded': True, 'guidance': ladder.GUIDANCE}, '加強指令'), ({'expanded': True, 'lead': True}, '前幾步只看字')])
+        self.assertEqual(ways(True, **ladder.DARING)[1], ({}, '改用標準取樣'), '敢改 was tried already')
+        self.assertEqual(ways(True, turbo_lora='few.safetensors')[1], ({'turbo': True}, '改用加速步數'))
+        self.assertEqual(ways(True, turbo=True)[1], ({}, '改用完整步數'))
+        self.assertEqual(ways(True, turbo=True)[0], ({'turbo': True, 'expand': True}, '把指令寫清楚'))
+        # A way that the job has already is left out, so the ladder always ends.
+        self.assertEqual([name for _, name in ways(False, expanded=True, guidance=3.0)], ['換一個種子', '改用敢改取樣', '前幾步只看字'])
+        self.assertEqual([name for _, name in ways(False, expanded=True, lead=True)][-1], '加強指令')
+        # The words are written out by the first way only. The others send what was typed.
+        self.assertEqual([('expand' in o) for o, _ in ways(True, expand=True)], [True, False, False, False])
+        kept = redraw.again({'id': 'a', 'reference': 'a.png', 'prompt': 'red', 'options': json.dumps({'mend': True, 'ladder': {'used': ['written']}})}, [])[1]
+        self.assertEqual((kept['mend'], 'ladder' in kept), (True, False), 'the next try may be drawn again, and it starts a count of its own')
 
     def test_a_small_selection_is_shown_from_nearby(self):
         with tempfile.TemporaryDirectory() as folder:

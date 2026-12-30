@@ -1598,7 +1598,7 @@ async function sendNow(body){
  try{
   const seed=testSeed.value===''?{}:{seed:Number(testSeed.value)},way=body.refine?{}:noctqWays.add({},'edit'),steps=body.refine&&PAGE.turboLora?'turbo':pickedSteps(true); // Measured: a picture that is made larger is as sharp with the few steps.
   const sent={prompt:'',preset:preset.value,...seed,...body,...(body.file?{file:undefined,upload:await bytes(body.file)}:{})};
-  const j=await postCandidate({...withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),steps),...way});
+  const j=await postCandidate(noctqRepair.ask({...withSteps(withFollow(withKeepWarm(sent,Number(keepWarm.value))),steps),...way}));
   if(j.reference_url&&body.file)noctqChain.sent(from.slots[0],j.id);
   if(body.file&&from.slots[0]===slots[0]&&!slots[1])reuse={id:j.id,...from};
   if(j.status==='waiting')linedUp();else studio?.show(j);
@@ -3000,7 +3000,7 @@ el('form').onsubmit=async e=>{
   if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}
   const first=each?exact:look&&paper?.texts?.[0];if(first){body.first=first;body.given=each?raw:first;}
   else if(asTyped)body.first=body.prompt;
-  else if(used.slots[0]&&text&&followCheck.checked&&redrawCheck.checked)body=withLength(withHelper(body)); // for a second picture, if the check asks for one
+  else if(used.slots[0]&&text&&(followCheck.checked&&redrawCheck.checked||noctqRepair.ask({}).mend))body=withLength(withHelper(body)); // for a second picture, if a check asks for one
   const name=each&&look?'':each&&!own?wish:typed;if(name&&name!==body.prompt&&name.length<=limits.prompt)body.typed=name;
   if(after)body.after=after;
   if(total>1){body.count=total;if(vary)body.vary=true;}

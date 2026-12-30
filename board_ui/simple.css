@@ -6,8 +6,8 @@
 #apartRow>.text-action,#afterRow>.text-action{flex:none;min-height:44px;padding:0}
 /* ---- one line below the picture: the worst of it, and one button */
 .advice .later{display:none!important}
-#saidMore,#repairSays{white-space:nowrap}
-#repairSays{color:var(--dim)}
+#saidMore{white-space:nowrap}
+#repairSays{color:var(--dim);min-width:0;word-break:keep-all;overflow-wrap:anywhere} /* which try and which way can take two lines, broken at the commas */
 
 [data-view=home] :is(#apartRow,#afterRow){display:none}
 #modeNew.waits::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--hue);vertical-align:2px}

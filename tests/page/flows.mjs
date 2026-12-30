@@ -5547,6 +5547,19 @@ const flows = {
     // The second one is wrong as well: it has the button again, and so has the page of all that is known.
     await control({mode: 'same'}); await p.run(`studio.show(data.jobs.find(j=>j.id==='${bad}'))`); await p.click('#canvasRedraw'); await done(4); await p.until(shown('#canvasRedraw'), 'and once more'); assert.equal(await p.run('studio.current()===data.jobs[0].id'), true);
     await p.run(`document.querySelector('#canvasLarge').click()`); await previewAction('previewInfo'); await p.until(shown('#infoChecks .checks-head .button')); await tidy('all that is known'); await look('info'); await control({mode: 'ok'}); await p.click('#infoChecks .checks-head .button'); await done(5); await p.until(`!imagePreview.open&&studio.current()===data.jobs[0].id&&!(${shown('#canvasRedraw')})`, 'a good one');
+    // With the switch on, a change that did nothing is drawn in one way after the other. The line says which, and one press ends it.
+    const line = text('#repairSays'), tries = `data.jobs.filter(j=>j.options.ladder&&j.status==='done')`;
+    await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`); await control({mode: 'same', steps_delay: .3}); await p.click('#canvasEdit'); await send('make it red');
+    await p.until(`/^看不出有改動，(排隊換做法|正在換做法再畫)（第 1 次：把指令寫清楚）$/.test(${line})&&${text('#canvasRedraw')}==='不用了'`, 'the line says which try and which way', 40000); await tidy('another way'); await look('another-way');
+    for (const [w, h] of [[320, 568], [412, 836]]) { await p.phone(w, h); await sleep(120); assert.equal(await p.run(`(([s,b])=>{const a=s.getBoundingClientRect(),c=b.getBoundingClientRect();return s.scrollWidth<=s.clientWidth+1&&(a.right<=c.left+1||a.bottom<=c.top+1||c.bottom<=a.top+1);})([document.querySelector('#repairSays'),document.querySelector('#canvasRedraw')])`), true, 'the words do not run under the button ' + w); await look('another-way-' + w); }
+    await p.click('#canvasRedraw'); await control({steps_delay: .01}); await p.until(`!data.active&&!data.line.length&&!data.looking`, 'it ends'); assert.equal(await p.run(`${tries}.length`), 0);
+    // To the end: every way is used, none of the tries stands as the answer, and the line says so.
+    await send('make it green'); await p.until(`${tries}.length===4&&!data.active&&!data.line.length&&!data.looking`, 'every way was used', 90000);
+    await p.until(`${line}==='試了 4 種做法，都看不出有改動'&&${text('#canvasRedraw')}==='重畫修正'`, 'it says that nothing came of it');
+    assert.deepEqual(await p.run(`[${tries}.every(j=>j.result.behind),data.jobs.find(j=>j.id===studio.current()).options.ladder??null]`), [true, null]);
+    for (const [w, h] of [[320, 568], [412, 836], [844, 390], [1366, 768]]) { if (w < 1000) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await sleep(150); await p.run(`document.querySelector('#canvasRedraw').scrollIntoView({block:'nearest'})`); await tidy('nothing came of it ' + w); await look(`spent-${w}x${h}`); }
+    await p.phone(412, 836); await control({mode: 'same but led'}); await p.run('studio.show(data.jobs.at(-1))'); await p.click('#canvasEdit'); await send('make it black'); // The fox: what the fake engine draws for a change differs from it.
+     await p.until(`data.jobs.find(j=>j.id===studio.current())?.options.ladder?.way==='words_first'&&!data.active`, 'the try that changed it takes over', 90000); assert.equal(await p.run(shown('#canvasRedraw')), false); await control({mode: 'ok'});
   },
   // All conversations at once, and back.
   async cleared() {
