@@ -2273,7 +2273,7 @@ class TrainStyle(unittest.TestCase):
 
     def corrector(self, **answers):
         """A model that answers by the kind of question. The kinds of the questions come back in a list."""
-        kinds, asked = {getattr(tool, kind): kind for kind in ('JUDGE', 'INSTEAD', 'LIST', 'ABSENT', 'SUPPLY', 'SAME')} | {tool.MORE + tool.EDGE: 'MORE'}, []
+        kinds, asked = {getattr(tool, kind): kind for kind in ('JUDGE', 'INSTEAD', 'LIST', 'ABSENT', 'SUPPLY')} | {tool.MORE + tool.EDGE: 'MORE'}, []
 
         async def answer(system, request, png=None, **how):
             kind = kinds.get(system, 'WRITE')
@@ -3322,62 +3322,31 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(left('3｜4', 描述方向='最後一句固定寫「雙眼直視前方」').count('雙眼直視前方'), 1)
         self.assertEqual(left('1｜2', '一位少年，少年。'), '一位少年，少年。', 'a short one is not asked about')
 
-    def proved(self, said, facts, doubted):
-        """(what proven() makes of these phrases, its note) when the check doubts the phrases that hold one of these words."""
-        note, votes = {}, {f: 1 for f in facts}
-
-        def judged(picture, some, chosen):
-            yield [*enumerate(some, 1)], {n: .9 if any(word in p for word in doubted) else 0 for n, p in enumerate(some, 1)}, []
-        with mock.patch.object(tool, 'judged', judged), mock.patch.object(tool, 'extra', return_value=''):
-            return tool.proven(TINY, said, facts, votes, {**self.LARGE, '描述長度': 'rich', '略過的指示': []}, note), note
-
-    def test_a_doubted_sentence_that_is_only_its_facts_stays_one(self):
-        facts = ['牆上布滿規則的小孔', '牆上有規則的黑點']
-        joined = '牆上布滿規則的小孔與規則的黑點'
-        out, note = self.proved([joined], facts, ['小孔與'])
-        self.assertEqual((out, note['joined'], note.get('swapped')), ([joined], [[joined, facts]], None))
-        out, note = self.proved(['牆上布滿規則的小孔與規則的黑色大點'], facts, ['大點'])
-        self.assertEqual(out, facts, 'it tells something that no fact tells')
-        facts = ['兩人體型適中', '老婦人身形瘦小', '老婦人身形高瘦']
-        out, _ = self.proved(['兩人體型適中但老婦人身形瘦小'], facts, ['但'])
-        self.assertEqual(out, ['兩人體型適中但老婦人身形瘦小', '老婦人身形高瘦'], 'a fact that it does not tell comes in as before')
-
-    def test_colours_and_sides_that_may_have_changed_places_are_cut_apart_again(self):
-        for facts, mixed in ((['藍色上衣', '紅色裙子'], '紅色上衣藍色裙子'),
-                             (['畫面左側的手握杯子', '畫面右側的手握書'], '畫面左側的手握書畫面右側的手握杯子')):
+    def test_facts_that_changed_places_in_the_rewrite_take_its_place(self):
+        """All characters of both facts are in such a sentence, and it says the opposite. So characters alone never show that a sentence is its facts."""
+        for facts, mixed in ((['沒戴眼鏡', '戴著帽子'], '戴眼鏡沒戴帽子'), (['男孩拿著書', '女孩拿著花'], '男孩拿著花女孩拿著書')):
             with self.subTest(mixed):
-                out, note = self.proved([mixed], facts, [mixed])
-                self.assertEqual((out, note.get('joined')), (facts, None))
+                def judged(picture, some, chosen):
+                    yield [*enumerate(some, 1)], {n: .9 for n, _ in enumerate(some, 1)}, []
+                with mock.patch.object(tool, 'judged', judged), mock.patch.object(tool, 'extra', return_value=''):
+                    self.assertEqual(tool.proven(TINY, [mixed], facts, {f: 1 for f in facts}, {**self.LARGE, '描述長度': 'rich', '略過的指示': []}, {}), facts)
 
-    def test_the_back_of_a_vest_or_of_the_backdrop_is_no_side(self):
+    def test_two_things_with_the_back_radical_in_their_name_both_stay(self):
+        """背包 and 手提包 are two things, whatever the model that looks for repetitions says."""
         rest = ['黑色短髮', '藍色長褲', '白色鞋子', '手上拿著書', '嘴巴緊閉', '眉毛舒展', '地板是木頭', '窗外有樹', '桌上有杯子', '神情專注']
+        for a, b in (('黑色背包', '黑色手提包'), ('藍色背帶褲', '藍色牛仔長褲'), ('背景有紅色燈籠', '手裡提著紅色燈籠')):
+            with self.subTest(a), mock.patch.object(tool, 'extra', return_value='1｜2'):
+                words = '，'.join([a, b, *rest]) + '。'
+                self.assertEqual(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, 0), words)
 
-        def left(a, b):
-            words = '，'.join([a, b, *rest]) + '。'
-            with mock.patch.object(tool, 'extra', return_value='1｜2'):
-                return a in tool.phrases(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, 0))
-        self.assertFalse(left('背景深處有紅色燈籠光源', '巷弄深處掛著幾個發光的紅色燈籠'))
-        for a, b in (('背景行人戴著黑色帽子', '男子戴著黑色帽子'), ('光線從背景照來', '室內有照明光線'), ('目光望向背景', '目光望向遠處'), ('黑色背心', '黑色上衣'), ('手背有刺青圖案', '手上有刺青圖案'),
-                     ('人物後方背景有樹', '畫面裡有樹')):
-            with self.subTest(a):
-                self.assertTrue(left(a, b))
-
-    def test_a_surface_stays_when_the_same_words_are_about_another_thing(self):
-        words = '一位女性，正在走路，地面是深灰色柏油路面，表面平整，衣服表面平整或有皺摺，黑色短髮，藍色長褲，白色鞋子，手上拿著書，嘴巴緊閉，眉毛舒展，窗外有樹。'
-        with mock.patch.object(tool, 'extra', return_value='無'):
-            self.assertEqual(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, 2), words)
-            alone = words.replace('地面是深灰色柏油路面', '衣服是棉布')
-            self.assertEqual(tool.unrepeated(TINY, alone, {**self.LARGE, '略過的指示': []}, 2), alone.replace('，表面平整，', '，'))
-
-    def test_a_single_description_loses_its_repetitions_too(self):
-        words = ('一位少年，站在教室裡。\n黑色短髮，雙眼直視前方，目光平視正前方，白色長袖襯衫。\n襯衫領口敞開，藍色長褲，雙手抱胸。\n窗外有樹，午後的陽光，黑板在後方。')
+    def test_a_single_description_keeps_what_is_part_of_another_phrase(self):
+        """戴眼鏡 is inside 沒戴眼鏡, and it is about the other man."""
+        words = ('兩位男子，站在教室裡。\n左邊男子，黑色短髮，戴眼鏡，白色襯衫，藍色長褲，雙手抱胸。\n右邊男子，棕色捲髮，沒戴眼鏡，灰色毛衣，黑色長褲，窗外有樹。')
         path = self.add(words=words)
         training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
-        asked = self.corrector(JUDGE=self.doubting(), SAME=lambda request: '｜'.join(re.findall(r'(\d+)[.] (?=雙眼|目光)', request)))
+        self.corrector(JUDGE=self.doubting())
         tool.correct(path)
-        self.assertIn('SAME', asked)
-        self.assertEqual(tool.phrases(training.words_of(path)), [p for p in tool.phrases(words) if p != '雙眼直視前方'])
-        self.assertEqual(training.older(path), [words])
+        self.assertEqual(training.words_of(path), words)
 
     def test_a_plain_wall_is_told_of_once(self):
         """One description told seven times of the same wall."""

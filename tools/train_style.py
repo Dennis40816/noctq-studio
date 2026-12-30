@@ -1633,24 +1633,14 @@ def proven(picture, said, facts, votes, chosen, note):
         if any(says(f, q) for f in firm):
             return True
         return held if p not in doubt else not foreign(p, trust, english) and doubt[p] <= SOFT if held else not unsure(p, doubt[p], trust, english)
-    good, out, whole, claimed = [p for p in said if stands(p)], [], set(), []
-
-    def stand_for(p):
-        return [f for f in facts if near(p, f) and f not in claimed and f not in out and not any(says(plain[q], f) for q in good)]
-    for p in said:  # The check doubts a long sentence more readily than what it was made of. Cut into that again, things are said twice.
-        if p not in good and (parts := put_together(p, stand_for(p))):
-            whole.add(p)
-            claimed += parts
-            votes[p] = max(votes.get(f, 0) for f in parts)  # A length limit takes what few drafts tell first.
-            note.setdefault('joined', []).append([p, parts])
+    good, out = [p for p in said if stands(p)], []
     for p in said:
-        if p in good or p in whole:
+        if p in good:
             out.append(p)
-        if p not in good:
-            instead_of = stand_for(p)
+        else:
+            instead_of = [f for f in facts if near(p, f) and f not in out and not any(says(plain[q], f) for q in good)]
             out += instead_of
-            if p not in whole:
-                note.setdefault('swapped', []).append([p, instead_of])
+            note.setdefault('swapped', []).append([p, instead_of])
 
     def told_in(f):
         there = [plain.get(p, p) for p in out]
@@ -1707,29 +1697,9 @@ def within(said, votes, chosen):
     return said
 
 
-JOINS = {'但', '且', '也', '又', '以', 'but'}  # What holds two facts together and tells nothing itself.
-
-
-def put_together(phrase, facts):
-    """The facts that a phrase is nothing but, when they are two or more of them, or []. Every character of each is in it, and it has none of its own (in English, every word).
-
-    It has at most one colour, one side and one number, so none of them can have changed places."""
-    have, pairs = {*marks(phrase)}, lambda text: {*zip(marks(text), marks(text)[1:])}
-    some = [f for f in facts if {*marks(f)} <= have and says(phrase, f)]
-    used = {c for f in some for pair in pairs(f) if pair in pairs(phrase) for c in pair}  # One character on its own could be from anywhere.
-    whole = len(some) > 1 and not have - used - JOINS and all(len(k) < 2 for k in kinds(phrase)) and not adds(phrase, '，'.join(some))
-    return some if whole and not any(exclude(a, b) for a, b in itertools.combinations(some, 2)) else []
-
-
 def adds(p, q):
     """Whether a phrase has a colour, a side, a number, a bearing or a direction that the other one does not have."""
     return any(x - y for x, y in zip(kinds(p), kinds(q))) or bool({*POSES.findall(p)} - {*POSES.findall(q)}) or bool(aims(p) - aims(q)) or bool(opposed(p, q))
-
-
-def of_a_thing(phrase):
-    """The phrase without the 背 that names no side: that of 背心 and 背包, and that of 背景 where no person is, nobody looks and no light comes from there."""
-    there = re.search('[人男女孩童者翁婦臉貓狗]', phrase) or GAZES.search(phrase) or comes(phrase)
-    return re.sub('背(?=[心包帶])' if there else '背(?=[心包帶景])', '', phrase)
 
 
 def plain_ground(phrase):
@@ -1765,7 +1735,6 @@ LEANS = re.compile('佔據|占據|佔滿|占滿|構成|環繞|籠罩|照亮|突�
 
 
 OWNER = re.compile('[別别]人|[畫画]面[左右][側侧]')
-OF_WHAT_STANDS_BEFORE = re.compile('表面|材質|質地|顏色|邊緣')  # A phrase that begins so names no thing of its own.
 
 
 def attached(words, sources, stays):
@@ -1822,10 +1791,7 @@ def unrepeated(picture, words, chosen, lead=0):
 
     def inside(p, q):  # 是柔軟布料 behind 綠色的長袖上衣是柔軟布料. 手指彎曲 may be about the other hand.
         return p != q and (f' {p} ' in f' {q} ' if p.isascii() else p in q) and not (OF_A_HAND.search(p) and re.search('[左右][側侧]', q) and not re.search('[左右][側侧]', p))
-    def elsewhere(n, q):  # 表面平整 behind the road is not what 衣服表面平整 tells.
-        head = {*marks(next((h for h in reversed(said[:n]) if not LEANS.match(h) and not OF_WHAT_STANDS_BEFORE.match(h)), ''))}
-        return bool(OF_WHAT_STANDS_BEFORE.match(said[n])) and len(head & {*marks(q)}) * 2 < len(head)
-    if len(once := [p for n, p in enumerate(said) if n < lead or p in stays or p in own or not any(inside(p, q) and not elsewhere(n, q) for q in said)]) < len(said):
+    if len(once := [p for n, p in enumerate(said) if n < lead or p in stays or p in own or not any(inside(p, q) for q in said)]) < len(said):
         said, words = once, '，'.join(once) + '。'
     if len(once := once_bare(said, stays | {*own})) < len(said):
         say('重複的背景和光線，拿掉：' + '；'.join(p for p in said if p not in once))
@@ -1837,8 +1803,7 @@ def unrepeated(picture, words, chosen, lead=0):
         if 1 < len(group) <= MOST_ALIKE:
             best = max(group, key=lambda p: (p in stays or p in own, len({*marks(p)})))
             alike = lambda p: len({*marks(p)} & {*marks(best)}) * 2 >= len({*marks(p)})
-            gone |= {p for p in group if p != best and p not in stays and p not in own
-                     and (alike(p) and not adds(of_a_thing(p), best) or len(group) <= FEW_ALIKE and p not in first and not adds(p, best))}
+            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best) and (alike(p) or len(group) <= FEW_ALIKE and p not in first)}
     if gone:
         say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone))
     return '，'.join(p for p in said if p not in gone) + '。' if gone else words
@@ -2013,12 +1978,6 @@ def correct(path, quiet=False):
     if after != done:
         after = filled(picture, after, done, look, check=True)
     after, lacks, odd = minded(picture, after, look)
-    lines, twice = [*filter(str.strip, stood.splitlines())], after
-    after = unrepeated(picture, after, look, max(2, len(told(lines[0]))) if len(lines) > 1 else 2)  # As what several drafts become. The first line tells who does what.
-    if after != twice:
-        after = attached(after, [stood], {*sum(fixed(chosen['描述方向']), [])})
-        gone = {*phrases(twice)} - {*phrases(after)}
-        wrong = [w for w in wrong if w[0] not in gone]
     if noctq_harness.in_english(chosen):
         after, done, first = map(noctq_english.spelled, (after, done, first))
     if words_of(path) != stood:
