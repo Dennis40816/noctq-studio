@@ -1,0 +1,106 @@
+/* The parts that the windows are made of. A window only says which part it takes, and none of them is drawn a second time somewhere else.
+   Distances are 4, 8, 16 and 24 pixels. What can be pressed is as high as --high and 8 pixels away from the next line. */
+
+:root{--card:#ffffff0d} /* What lies on a window and belongs together. */
+
+/* What can be done besides the main thing stands on a quiet button. A line below the words is for a link inside of a sentence. */
+.text-action.button{padding:0 var(--s4);background:var(--hover);text-decoration:none}
+.text-action.button:hover:not(:disabled){background:var(--press)}
+
+/* On or off: what it does, and the switch at the right end. A press anywhere on the line turns it. */
+.on-off{position:relative;display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:var(--control);font-weight:600;cursor:pointer}
+.on-off>:first-child{flex:1 1 0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;overflow-wrap:anywhere}
+.on-off label[for]::after{content:"";position:absolute;inset:0;cursor:pointer}
+.on-off>:first-child>:not(label),.on-off>:not(:first-child){position:relative} /* What has something of its own to press lies above that. */
+.toggle::before{content:"";position:absolute;inset:-10px 0} /* A switch is lower than a finger needs. The room above and below it belongs to it too. */
+
+/* A tick chooses some out of many. What is only on or off has the switch. */
+input[type=checkbox]:not(.toggle){appearance:none;flex:none;display:inline-grid;place-items:center;width:20px;min-width:20px;height:20px;min-height:20px;margin:0;padding:0;border:1.6px solid var(--faint);border-radius:6px;background:none;cursor:pointer}
+input[type=checkbox]:not(.toggle):is(:checked,:indeterminate){border-color:var(--hue);background:var(--hue)}
+input[type=checkbox]:not(.toggle):checked::before{content:"";width:6px;height:10px;border:solid var(--night);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+input[type=checkbox]:not(.toggle):indeterminate::before{content:"";width:10px;height:0;border:solid var(--night);border-width:2px 0 0;transform:none} /* Only some of a group. */
+input[type=checkbox]:not(.toggle):disabled{opacity:.4;cursor:default}
+input.select-job[type=checkbox]:not(:checked,:indeterminate){border-color:var(--text);background:#0c0c0da6} /* It lies on a picture. */
+
+/* A list to choose from. All of them open the same way, and the whole name is read: what tells two of them apart is often at the end. */
+@supports (appearance:base-select){
+ select,.plain-select,select::picker(select){appearance:base-select}
+ select:not(.plain-select){display:inline-flex;align-items:center;justify-content:space-between;gap:var(--s2);overflow:hidden;white-space:nowrap}
+ select:not(.plain-select,:disabled):is(:hover,:open){border-color:var(--faint)}
+ select::picker-icon{content:"";flex:none;width:7px;height:7px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+ select::picker(select){min-width:anchor-size(width);max-width:min(420px,calc(100vw - 16px));max-height:var(--menu);margin:var(--s2) 0;padding:var(--s2);border:0;border-radius:14px;background:var(--raised2);color:var(--text);box-shadow:var(--lift);overflow:auto;scrollbar-width:thin}
+ .rows .line select::picker(select){position-area:block-end span-inline-start;position-try-fallbacks:block-start span-inline-start} /* It stands at the right edge of the card, so it opens to the left. */
+ option{gap:var(--s2);padding:var(--s2) var(--s4);border-radius:9px;background:none;white-space:normal;overflow-wrap:anywhere}
+ option:is(:hover,:focus-visible){background:var(--hover);outline:0}
+ option:checked{color:var(--moon);font-weight:600}
+ option:disabled{color:var(--faint)}
+ option::checkmark{color:var(--hue)}
+ #recipeLora option::checkmark{display:none} /* Each of them does something. None of them stays chosen. */
+}
+
+/* A card with one line for each thing: what it is at the left, what it is set to at the right. */
+.rows{--high:40px;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;padding:0 var(--s4);border-radius:var(--card-radius);background:var(--card)}
+@media(pointer:coarse){.rows{--high:var(--tap)}}
+.rows:not(:has(>:not([hidden]))){display:none}
+.rows>.fold{border:0}
+.rows>:not([hidden])~*,.rows>.fold>:not(summary){border-top:1px solid var(--hair)}
+.rows :is(.line,.on-off){position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--s2);min-width:0;min-height:0;padding:var(--s1) 0;font-weight:450}
+.rows :is(.line,.on-off)>:first-child{display:flex;align-items:center;gap:var(--s2);min-height:var(--high);max-width:100%}
+.rows .line>:first-child{flex:1 0 auto} /* A value that does not fit beside the name goes below it, and nothing is cut. */
+.rows .with-tip>:is(label,span){font-weight:450}
+.rows .line:has(>input) label[for]::after{content:"";position:absolute;inset:0;cursor:pointer}
+.rows .line>:not(:first-child),.rows .tip{position:relative}
+.rows .line :is(select,input){flex:0 1 auto;width:auto;max-width:100%;height:var(--high);min-height:0}
+.rows .line select{gap:var(--s2);padding:0 0 0 var(--s2);border:0;background:none;color:var(--dim);text-overflow:ellipsis}
+.rows .line select:is(:hover,:open){color:var(--text)}
+.rows .line input{border:var(--s1) solid transparent;border-radius:14px;background-clip:padding-box;text-align:right} /* The edge that is not seen belongs to the finger. */
+.rows .line>input{margin-right:calc(-1*var(--s1))}
+.rows .line>input[type=number]{width:max(88px,5.8em)}
+.rows .line>input[type=text]{width:max(160px,9em)}
+.rows .line .own-size>input{padding:0 var(--s1);text-align:center}
+.rows .line>.effort{min-height:0}
+.rows .line>.effort>small,.rows .line>.effort:not(:has(>:is(select,button):not([hidden]))){display:none} /* A choice that a model does not have needs no words here. */
+.rows :is(.line,.on-off)>small{flex:1 0 100%;margin-top:calc(-1*var(--s2));padding-bottom:var(--s2)}
+
+/* What is written stands in the card itself, without a box in the box. The card shows that somebody writes in it, and a press anywhere on it begins. */
+.rows .field{position:relative;padding:var(--s1) 0 var(--s2)}
+.rows .field label{font-size:14px;color:var(--dim)}
+.rows .field label::after{content:"";position:absolute;inset:0 calc(-1*var(--s4));cursor:text}
+.rows .field>:is(input,textarea){position:relative;width:100%;min-height:calc(var(--high) - var(--s1));padding:0;border:0;border-radius:0;background:none;outline:0}
+.rows .field>textarea{field-sizing:content;max-height:220px;padding:var(--s1) 0;resize:none}
+.rows:has(>.field>:is(input,textarea):focus-visible){outline:2px solid var(--hue);outline-offset:-2px}
+.rows>.fold>.field:has(>:is(input,textarea):focus-visible){outline:2px solid var(--hue);outline-offset:var(--s1);border-radius:var(--s1)}
+
+/* What is folded away is one line. All of it opens, and its arrow stands at the right end. */
+:is(.more,.fold)>summary{position:relative;display:block;align-content:center;min-height:var(--control);padding-right:var(--s5);color:var(--dim);list-style:none;cursor:pointer}
+:is(.more,.fold)>summary:hover,.fold>summary:hover>span{color:var(--text)}
+:is(.more,.fold)>summary::after{content:"";position:absolute;right:var(--s1);top:calc(50% - 5px);width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
+:is(.more,.fold)[open]>summary::after{transform:translateY(-2px) rotate(45deg)}
+:is(.more,.fold)[open]::details-content{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding-top:var(--s2)}
+.fold{border-top:1px solid var(--hair)}
+.fold:last-child{border-bottom:1px solid var(--hair)}
+.rows>.fold:last-child{border-bottom:0}
+.fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:48px}
+.fold>summary>span{font:600 15px/1.4 var(--face)}
+.fold>summary>small{margin-left:auto;text-align:right;font-size:14px}
+.fold[open]::details-content{gap:var(--s4);padding:var(--s2) 0 var(--s4)}
+/* In a card it is a line like the others. */
+.rows>.fold>summary{min-height:var(--high);margin:var(--s1) 0}
+.rows>.fold>summary>span{font-weight:450;color:var(--text)}
+.rows>.fold[open]::details-content{gap:0;padding:0}
+
+/* Where nothing is: a sign, what that means, how it goes on, and one button that does something about it. */
+.empty{grid-column:1/-1;display:grid;justify-items:center;align-content:center;gap:var(--s2);padding:var(--s6) var(--s4);color:var(--dim);text-align:center;text-wrap:balance}
+.empty>svg{width:40px;height:40px;color:var(--faint)}
+.empty>svg path{stroke-width:1.4}
+.empty>strong{font:600 17px/1.4 var(--display);color:var(--text)}
+.empty>.button{margin-top:var(--s2)}
+
+/* While something is read: grey where it will stand. An answer that comes at once does not flicker. */
+.blanks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:var(--s2);align-content:start;min-height:0;overflow:hidden;animation:blanks .2s .25s both}
+.blanks>i{height:200px;border-radius:12px;background:var(--hover)}
+@keyframes blanks{from{opacity:0}}
+
+/* A picture that could not be read stays grey until it comes, see again.js. */
+.unread{visibility:hidden}
+.train-pair:has(>.unread){border-radius:12px;background:var(--hover)}

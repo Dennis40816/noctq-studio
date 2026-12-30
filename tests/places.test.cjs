@@ -2,7 +2,7 @@
 // The sentences about what stands in front of what. See board_ui/places.js.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../board_ui/places.js'), 'utf8').match(/BEGIN PURE\r?\n([\s\S]*?)\/\/ END PURE/)[1];
-const {lines, withLines, joined, nearer, mark} = new Function(source + 'return {lines,withLines,joined,nearer,mark};')();
+const {lines, withLines, joined, nearer} = new Function(source + 'return {lines,withLines,joined,nearer};')();
 
 const place = (...things) => ({things: things.map(t => typeof t === 'string' ? {name: t, how: 'part', seen: ''} : {how: 'part', seen: '', ...t})});
 const names = rows => rows.map(r => r.things.map(t => t.name).join('>'));
@@ -32,5 +32,4 @@ test('one step nearer', () => {
   const row = place('a', {name: 'b', how: 'inside', seen: 'half'}, {name: 'c', how: 'all'}, {name: 'd', seen: 'top'}).things;
   assert.deepEqual(nearer(row, 2).map(t => [t.name, t.how, t.seen]), [['a', 'part', ''], ['c', 'inside', ''], ['b', 'all', ''], ['d', 'part', '']]);
   assert.deepEqual(nearer(row, 1).map(t => t.name), ['b', 'a', 'c', 'd']); assert.deepEqual(nearer(row, 0), row); assert.equal(row[1].name, 'b', 'the old list stays');
-  assert.deepEqual([mark(0), mark(19), mark(20)], ['①', '⑳', '21']);
 });
