@@ -260,25 +260,24 @@ class ShortPrompts(unittest.TestCase):
 
     def test_nothing_is_left_in_the_hand_of_what_is_taken_away(self):
         free = '原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。'
-        bike, glasses = '拿掉腳踏車', '把眼鏡拿掉'
-        for request, said, left in ((bike, '腳踏車消失後，人物左手仍扶著把手，右手插在褲袋。背景不變。', '腳踏車消失後，右手插在褲袋。' + free + '背景不變。'),
-                           (bike, '右手則維持原來的姿勢，僅剩他手握的銀色車把末端。背景不變。', free + '背景不變。'),
-                           (bike, '左手插在褲袋中，右手則維持扶著把手的姿勢。背景不變。', '左手插在褲袋中。' + free + '背景不變。'),
-                           (bike, '該處只見空曠的人行道。他的右手仍握著車把。背景不變。', '該處只見空曠的人行道。' + free + '背景不變。'),
-                           (bike, '左手仍插在褲袋，右手扶著車把的動作維持不變。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
-                           ('把椅子拿掉', '她雙手垂下，椅子消失，僅見椅背殘影與桌沿。背景不變。', '她雙手垂下，椅子消失。背景不變。'),
-                           ('把杯子拿掉', '右手的杯子移除，手部保持原姿勢但空無一物。背景不變。', '右手的杯子移除。' + free + '背景不變。'),
-                           (glasses, '臉上的眼鏡取下，眼鏡移至他左手掌心，鏡框與鏡片清晰可見。他的手不動。', '臉上的眼鏡取下。他的手不動。'),
-                           (glasses, '眼鏡完全離開臉部，放置於他左手掌心，鏡片清晰可見。他的手不動。', '眼鏡完全離開臉部。他的手不動。'),
-                           ('拿掉書本', '書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。', '書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。'),
-                           ('把貓拿掉', '貓移除，該處僅見人行道與貓爪印痕。他的手不動。', '貓移除。他的手不動。'),
-                           (bike, '左手仍插在褲袋，右手扶著已不存在的車把。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
-                           (bike, '左手仍插在褲袋，右手扶著空氣，手臂自然垂落。背景不變。', '左手仍插在褲袋，手臂自然垂落。' + free + '背景不變。'),
-                           (bike, '他的手鬆開，仍握著車把。背景不變。', '他的手鬆開。背景不變。'),
-                           (bike, '右腳仍站立於原地，左手仍插在褲袋。', '右腳仍站立於原地，左手仍插在褲袋。')):
-            self.assertEqual(expand._no_trace(request, said), left, (request, said))
+        for said, left in (('腳踏車消失後，人物左手仍扶著把手，右手插在褲袋。背景不變。', '腳踏車消失後，右手插在褲袋。' + free + '背景不變。'),
+                           ('右手則維持原來的姿勢，僅剩他手握的銀色車把末端。背景不變。', free + '背景不變。'),
+                           ('左手插在褲袋中，右手則維持扶著把手的姿勢。背景不變。', '左手插在褲袋中。' + free + '背景不變。'),
+                           ('該處只見空曠的人行道。他的右手仍握著車把。背景不變。', '該處只見空曠的人行道。' + free + '背景不變。'),
+                           ('左手仍插在褲袋，右手扶著車把的動作維持不變。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
+                           ('她雙手垂下，椅子消失，僅見椅背殘影與桌沿。背景不變。', '她雙手垂下，椅子消失。背景不變。'),
+                           ('右手的杯子移除，手部保持原姿勢但空無一物。背景不變。', '右手的杯子移除。' + free + '背景不變。'),
+                           ('臉上的眼鏡取下，眼鏡移至他左手掌心，鏡框與鏡片清晰可見。他的手不動。', '臉上的眼鏡取下。他的手不動。'),
+                           ('眼鏡完全離開臉部，放置於他左手掌心，鏡片清晰可見。他的手不動。', '眼鏡完全離開臉部。他的手不動。'),
+                           ('書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。', '書本移除，她的雙手放開，自然垂放在膝蓋上。背景不變。'),
+                           ('貓移除，該處僅見人行道與貓爪印痕。他的手不動。', '貓移除。他的手不動。'),
+                           ('左手仍插在褲袋，右手扶著已不存在的車把。背景不變。', '左手仍插在褲袋。' + free + '背景不變。'),
+                           ('左手仍插在褲袋，右手扶著空氣，手臂自然垂落。背景不變。', '左手仍插在褲袋，手臂自然垂落。' + free + '背景不變。'),
+                           ('他的手鬆開，仍握著車把。背景不變。', '他的手鬆開。背景不變。'),
+                           ('右腳仍站立於原地，左手仍插在褲袋。', '右腳仍站立於原地，左手仍插在褲袋。')):
+            self.assertEqual(expand._no_trace('拿掉腳踏車', said), left)
             self.assertEqual(expand._no_trace('讓他笑', said), said, 'nothing goes away')
-        self.assertIn('那隻手已經放下', expand._no_trace('拿掉他扶著的腳踏車', '腳踏車的把手、前叉與輪胎皆被清除。'), 'a handle is no hand')
+        self.assertIn('那隻手已經放下', expand._no_trace('拿掉腳踏車', '腳踏車的把手、前叉與輪胎皆被清除。'), 'a handle is no hand')
         other = '花盆移除，該處只見石板路。他右手仍扶著腳踏車的把手。背景不變。'
         self.assertEqual(expand._no_trace('把花盆拿掉', other), other, 'the hand holds another thing')
         other = 'The flowerpot is gone. His hand still holds the handlebar of the bike.'
@@ -289,114 +288,15 @@ class ShortPrompts(unittest.TestCase):
                          '該處只見人行道。全身只有兩條手臂、兩隻手。如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。')
         self.assertEqual(expand._no_trace('remove the bike', 'The pavement is empty, his hand still holds the handlebar.'), 'The pavement is empty.')
 
-    def test_a_removal_cuts_only_what_is_about_the_thing_that_goes(self):
-        for request, said in (
-                # The new thing, which the writer puts where the old one stood.
-                ('把花瓶拿掉，原處換成一顆紅蘋果', '花瓶移除，花瓶原本的位置放置著一顆紅蘋果。'),
-                ('把花瓶拿掉，換一顆紅蘋果', '花瓶移除，紅蘋果擱在桌面中央。'),
-                ('remove the clock', 'The clock on the wall is removed, and the plain wall is seen there.'),
-                # Another thing is held, and a measure word is no handle.
-                ('把花瓶拿掉', '花瓶移除。她仍握著一把雨傘站在桌邊，手臂不動。'),
-                ('把花瓶拿掉', '花瓶移除。男子右手仍扶著門把手。'),
-                ('把花瓶拿掉', '花瓶移除。男子右手仍扶著車把。'),
-                # Nobody holds anything, so nothing is said about a hand.
-                ('把盤子上的檸檬拿掉', '盤子上的檸檬移除，只剩乾淨的白瓷盤。'),
-                ('把背景的電線桿拿掉', '背景的電線桿移除，原處是藍天和樓房。'),
-                ('remove the lemon', 'The lemon is gone and the white plate is clean.')):
-            self.assertEqual(expand._no_trace(request, said), said, request)
-        free = '原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。'
-        self.assertEqual(expand._no_trace('把杯子拿掉', '杯子移除。她仍握著杯柄。'), '杯子移除。' + free)
-        # A hand had it, so the text says where that hand goes.
-        for request, said in (('把她手上的雨傘拿掉', '雨傘移除，原處看得到街道。'), ('把腳踏車拿掉', '腳踏車移除。他扶著它的姿勢改為站直。')):
-            self.assertEqual(expand._no_trace(request, said), said + '如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。', request)
-
-    def test_the_new_thing_is_not_taken_for_the_one_that_goes(self):
-        # No comma between what goes and what comes.
-        for request, new, old in (('拿掉花瓶放上紅蘋果', '紅蘋果', '花瓶'), ('移除花瓶換上紅蘋果', '紅蘋果', '花瓶'), ('拿掉花瓶改放一顆紅蘋果', '紅蘋果', '花瓶'),
-                                  ('花瓶拿掉換上紅蘋果', '紅蘋果', '花瓶'), ('去掉帽子露出短髮', '短髮', '帽子'), ('remove the vase and add a hat', 'hat', 'vase')):
-            names = expand._named(request)
-            self.assertEqual((expand._about(names, new), expand._about(names, old)), (False, True), request)
-
-    def test_a_thing_that_is_put_elsewhere_goes_whatever_else_he_asks(self):
-        # 放, 改 or 換 in what else he asks must not keep the thing that goes in the text.
-        for request, said, left in (
-                ('把帽子拿掉', '帽子移至桌上。她的表情平靜。', '她的表情平靜。'),
-                ('拿掉帽子，手放下', '帽子已經完全消失。帽子移至桌上。她的手自然垂下。', '帽子已經完全消失。她的手自然垂下。'),
-                ('把帽子拿掉，不要改其他東西', '帽子已經完全消失。帽子移至桌上。', '帽子已經完全消失。'),
-                ('把帽子拿掉，背景不要換', '帽子已經完全消失。帽子移至桌上。', '帽子已經完全消失。'),
-                ('把牆上的時鐘拿掉，其他不要改', '牆上的時鐘已經消失，只剩乾淨的牆面。時鐘放在桌上。', '牆上的時鐘已經消失，只剩乾淨的牆面。'),
-                ('拿掉帽子，把花放在她耳邊', '帽子移至桌上。一朵花放在她耳邊。', '一朵花放在她耳邊。'),
-                ('拿掉帽子，把花放在她耳邊', '帽子已經完全消失。帽子移至桌上。一朵花放在她耳邊。', '帽子已經完全消失。一朵花放在她耳邊。'),
-                ('把他手上的杯子拿掉，放一本書', '杯子移至桌上。一本書放在桌上。', '一本書放在桌上。如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。')):
-            self.assertEqual(expand._no_trace(request, said), left, (request, said))
-
-    def test_a_common_last_character_does_not_name_another_thing(self):
-        for request, said in (('把吉他拿掉', '吉他移除。他仍握著雨傘的把手。'),
-                              ('把眼鏡拿掉', '眼鏡移除。他對著鏡頭，右手仍握著相機的把手。')):
-            self.assertEqual(expand._no_trace(request, said), said, request)
-        for request, other, own in (('把那個人拿掉', '人行道旁的老人', '那個人'), ('把太陽眼鏡摘下後拿掉', '背後的鏡頭', '眼鏡的鏡片'), ('把手機拿掉', '相機和洗衣機', '手機')):
-            names = expand._named(request)
-            self.assertEqual((expand._about(names, other), expand._about(names, own)), (False, True), request)
-
-    def test_a_handle_told_in_other_words_is_cleaned_too(self):
-        free = '原本握著它的手已經鬆開，手裡是空的，這條手臂自然垂下。'
-        for request, said, left in (
-                ('把包包拿掉', '包包移除。她的右手仍握著提把。', '包包移除。' + free),
-                ('把行李箱拿掉', '行李箱移除。他右手仍握著拉桿把手。', '行李箱移除。' + free),
-                ('remove the suitcase', 'The suitcase is gone, he still holds the telescopic handle.', 'The suitcase is gone. The hand that held it is open and empty now, and this arm hangs down.')):
-            self.assertEqual(expand._no_trace(request, said), left, (request, said))
-        for request, said in (('把花瓶拿掉', '花瓶移除。她仍握著包包的提把。'), ('remove the vase', 'The vase is gone. He still holds the door handle.'),
-                              # The only clause that says that it goes is one with the handle in a hand.
-                              ('把腳踏車拿掉', '左手插在褲袋，右手扶著已消失的車把。背景不變。')):
-            self.assertEqual(expand._no_trace(request, said), said, request)
-
-    def test_what_nobody_asked_to_go_does_not_go(self):
-        for request in ('讓他笑，其他地方不要改', '讓他抬頭看天空，背景不要動', '把背景換成海邊', '讓牽著腳踏車的男子微笑', '讓抱著黑貓的女孩閉上眼睛'):
-            said = '他笑得露出牙齒，腳踏車與扶著它的手一起消失。' if '黑貓' not in request else '她閉上眼睛，黑貓與抱著它的手一起消失。'
-            self.assertEqual(expand._no_trace(request, said), said.split('，')[0] + '。', request)
-        # A hand does not vanish together with what is taken away, in whatever words he says it.
-        for request, said, left in (('把腳踏車清掉', '腳踏車消失，扶著車把的手一起消失。她站在原地。', '腳踏車消失。她站在原地。'),
-                                    ('讓腳踏車不見', '腳踏車消失，扶著車把的手一起消失。她站在原地。', '腳踏車消失。她站在原地。'),
-                                    ('把杯子擦掉', '杯子和拿著它的手一同消失。她坐在桌前。', '她坐在桌前。'),
-                                    ('把腳踏車換成機車', '腳踏車消失，扶著車把的手一起消失。', '腳踏車消失。')):
-            self.assertEqual(expand._no_trace(request, said), left, (request, said))
-
-    def test_the_clean_up_never_takes_more_than_it_used_to(self):
-        other = '如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。'
-        english = ' If a hand held it, that hand has come down. Any other hand stays as it is.'
-        # (the request, what the writer said, what next-avoid of 2026-12-30 left of it).
-        for request, said, before in (
-                ('不要拿掉帽子', '帽子掛在牆上。桌布維持不變。', '桌布維持不變。' + other),
-                ('不要把狗拿掉，把貓拿掉', '狗放在籃子裡，貓移除。', other),
-                ('移除雨傘但保留雨衣', '雨傘移除。雨衣掛在門邊。', '雨傘移除。' + other),
-                ('移除路燈保留招牌', '路燈移除。招牌掛在門口上方。', '路燈移除。' + other),
-                ('拿掉圍巾保留帽子', '圍巾移除。帽子放在桌上。', '圍巾移除。' + other),
-                ('把帽子給我拿掉', '帽子放在桌上。背景不變。', '背景不變。' + other),
-                ('可以幫我拿掉帽子嗎', '帽子掛在牆上。背景不變。', '背景不變。' + other),
-                ('Remove the woman wearing a red dress', 'The woman is gone. The dress is hung on the rack.', 'The woman is gone. The dress is hung on the rack.' + english),
-                ('Remove the red car but keep the blue car', 'The red car is gone. The blue car is left parked by the curb.', 'The red car is gone. The blue car is left parked by the curb.' + english),
-                ('把高跟鞋拿掉', '高跟鞋放在地上。背景不變。', '背景不變。' + other),
-                ('把左邊的椅子拿掉', '左邊的椅子移除。右邊的椅子仍放在原位。', '左邊的椅子移除。' + other)):
-            now = expand._no_trace(request, said)
-            for clause in re.findall(r'[^，。.]+', before.replace(other, '').replace(english, '')):
-                self.assertIn(clause, now, request)
-
-    def test_added_rounds_bring_back_what_the_person_asked_for(self):
-        typed, card = '雪地裡的女孩圍著圍巾', '一個女孩站著。'
-        other = '畫面邊上放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
-        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: '雪地裡。圍著圍巾。' + other):
-            said = expand.expand(card, '16:9', 7, more=True, typed=typed)
-        self.assertEqual(said, card + '雪地裡。圍著圍巾。' + other)
-
     def test_what_is_added_stays_when_something_else_is_taken_away(self):
+        hand = '如果有一隻手原本扶著或握著它，那隻手已經放下，其他的手不動。'
         for said, written in (('去掉帽子，把花放在她耳邊', '帽子移除。一朵白色小花放在她右耳上方。'),
                               ('把桌上的杯子拿掉，改放一本紅色的書', '杯子移除。一本紅色的書平放在桌面中央。'),
                               ('把帽子拿掉換成一朵花', '帽子移除。一朵花放在頭髮裡。'),
-                              ('拿掉帽子，加上一條項鍊', '帽子移除。項鍊掛在頸間。'),
-                              ('把她頭上的帽子拿掉，改戴一朵花', '帽子移除。一朵花放在頭髮裡。')):
-            self.assertEqual(expand._no_trace(said, written), written, said)
+                              ('拿掉帽子，加上一條項鍊', '帽子移除。項鍊掛在頸間。')):
+            self.assertEqual(expand._no_trace(said, written), written + hand, said)
         # The clause about the removed thing is cut as before, also when something is added.
-        self.assertEqual(expand._no_trace('把花瓶拿掉，加上一盞檯燈', '花瓶移至畫面外。一盞檯燈放在桌上。'), '一盞檯燈放在桌上。')
+        self.assertEqual(expand._no_trace('把花瓶拿掉，加上一盞檯燈', '花瓶移至畫面外。一盞檯燈放在桌上。'), '一盞檯燈放在桌上。' + hand)
         written = '眼鏡移至他左手掌心，鏡框清晰可見。他的手不動。'
         for said in ('把眼鏡拿掉', '把眼鏡拿掉，戴上一頂帽子', '把眼鏡拿掉，不要再加上其他東西', '把眼鏡拿掉，不是把它放在手上', '剛剛新增了一副眼鏡，把它移除',
                      '桌上擺一副眼鏡，全部移除', '他臉上多戴上了一副眼鏡，拿掉', '上次幫我加上了眼鏡，現在拿掉', '把眼鏡拿掉，手自然放下',
@@ -410,19 +310,12 @@ class ShortPrompts(unittest.TestCase):
         for said in ('去掉帽子，圍巾也是', '去掉帽子，圍巾也不要', '去掉帽子，還有圍巾'):
             self.assertNotIn('圍巾', expand._no_trace(said, '帽子移至桌上。圍巾移至桌上。背景不變。'), said)
 
-    def test_what_counts_as_the_new_thing(self):
-        for request, part in (('把她頭上的帽子拿掉，改戴一朵花', '一朵花放在頭髮裡。'), ('把他手上的杯子拿掉，放一本書', '一本書放在桌上。'),
-                              ('把她手上拿著的雨傘拿掉，加上一束花', '一束花握在手裡。'), ('將帽子拿掉，把花放在她耳邊', '一朵小花將放在她耳邊。')):
-            self.assertTrue(expand._about_the_new(request, part), (request, part))
-        for request, part in (
-                # A pronoun alone names nothing.
-                ('把它拿掉，加上一朵花', '一朵花放在桌上。'), ('把她的那個拿掉，加上一朵花', '一朵花放在桌上。'),
-                # What he asks to leave as it is, is not new.
-                ('把帽子拿掉，保持她戴著的耳環', '耳環掛在耳垂上。'), ('把帽子拿掉，保留她戴著的耳環', '耳環掛在耳垂上。'),
-                ('把帽子拿掉，不要戴上圍巾', '圍巾掛在頸間。'), ('把帽子拿掉，不要再加上圍巾', '圍巾掛在頸間。'),
-                # 其, 將 and 使 name no thing.
-                ('拿掉帽子，將花放在她耳邊', '緞帶將放在桌上。'), ('拿掉帽子，使花放在她耳邊', '緞帶使人放在桌上。'), ('拿掉帽子，其上加一朵花', '緞帶其實放在桌上。')):
-            self.assertFalse(expand._about_the_new(request, part), (request, part))
+    def test_added_rounds_bring_back_what_the_person_asked_for(self):
+        typed, card = '雪地裡的女孩圍著圍巾', '一個女孩站著。'
+        other = '畫面邊上放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。'
+        with mock.patch.object(expand, 'ask_during_job', lambda system, request, **_: '雪地裡。圍著圍巾。' + other):
+            said = expand.expand(card, '16:9', 7, more=True, typed=typed)
+        self.assertEqual(said, card + '雪地裡。圍著圍巾。' + other)
 
     def test_the_length_changes_only_the_length(self):
         self.assertEqual(expand._sized(expand.SYSTEM, None), (expand.SYSTEM, ''))
