@@ -5284,6 +5284,20 @@ const flows = {
     fs.renameSync(path.join(folder, 'main', 'gone.cmd'), path.join(folder, 'main', 'tailscale.cmd')); await p.until(power, 'installed a moment ago');
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/phone'?Promise.reject(new TypeError('gone')):real(u,...r)})()`); await p.click('#phoneOn'); await p.until(`/^連不上工作台。/.test(${state})&&!document.querySelector('#phoneOn').checked&&${shown('#phoneAgain')}`, 'no answer'); await tidy('no answer');
   },
+  // The network goes while the wall is looked at. When it is back, the small copies are fetched again, not the pictures in full.
+  async lostpictures() {
+    await p.size(412, 836); await p.send('Network.enable');
+    for (const words of ['a small wooden boat', 'a red kite', 'a quiet harbour']) await make(words);
+    const net = offline => p.send('Network.emulateNetworkConditions', {offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+    await p.send('Network.setCacheDisabled', {cacheDisabled: true}); await net(true); await p.until('!!pollingError', 'the network is gone', 40000);
+    await p.run(`for(const i of document.querySelectorAll('img[src*="/api/thumb/"]'))i.src=i.getAttribute('src');studio.toWall()`);
+    await p.until(`document.querySelectorAll('img[data-lost]').length>0`, 'pictures are missing'); await sleep(1500);
+    await p.run(`window.was=[...document.querySelectorAll('img[data-lost]')]`);
+    await net(false); await p.until('!pollingError', 'the network is back', 40000);
+    await p.until(`was.every(i=>!('lost' in i.dataset))&&was.some(i=>i.naturalWidth>0)`, 'the pictures are back');
+    assert.deepEqual(await p.run(`was.map(i=>i.getAttribute('src')).filter(s=>!s.includes('/api/thumb/'))`), [], 'the small copies');
+    p.problems.length = 0;
+  },
   // The whole page through the address of the private network, on a phone.
   async away() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `away-${name}.png`)); } };

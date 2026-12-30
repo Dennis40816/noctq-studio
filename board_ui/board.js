@@ -1720,9 +1720,9 @@ function showClear(image,result){
 }
 function setThumb(image,url,full){
  image.loading='lazy';image.decoding='async';
- image.addEventListener('error',()=>{if(image.getAttribute('src')===full)image.dataset.lost='';}); // Before the next one, which changes the address.
+ image.addEventListener('error',()=>{if(image.getAttribute('src')===full)image.dataset.lost=url||full;}); // Before the next one, which changes the address.
  image.addEventListener('load',()=>delete image.dataset.lost);
- if(url&&url!==full)image.addEventListener('error',()=>{image.src=full;},{once:true});
+ if(url&&url!==full)image.addEventListener('error',()=>{if(image.getAttribute('src')===url)image.src=full;});
  image.src=url||full;
 }
 // The small copy of a picture that went into a job beside its base: /style_ref/ID is there as of=style_ref.
@@ -2865,7 +2865,7 @@ window.addEventListener('focus',()=>{if(titleMark){titleMark='';showRuntime();}}
 const failureRead=id=>failures.has(id)||studio?.current()===id&&!el('canvasNext').hidden&&el('history').hidden&&!studio.onWall();
 let requestNumber=0,applied=0, restoredDraft=false, listingTag=null, listingBody=null, pollingError=false;
 // The workbench answers again, on whichever of its ways: the pictures that did not arrive are asked for once more.
-function answersAgain(){const was=pollingError;pollingError=false;if(was)for(const i of document.querySelectorAll('img[data-lost]')){delete i.dataset.lost;i.src=i.getAttribute('src');}return was;}
+function answersAgain(){const was=pollingError;pollingError=false;if(was)for(const i of document.querySelectorAll('img[data-lost]')){const again=i.dataset.lost||i.getAttribute('src');delete i.dataset.lost;if(again)i.src=again;}return was;}
 let trashSent=null; // {mark, rows}: the first rows of the trash as the server sent them, as text. The server leaves them out as long as they are the same.
 // A timed look asks the server to hold its answer until something changes, for as long as the pause would have been.
 async function poll(hold=0){
