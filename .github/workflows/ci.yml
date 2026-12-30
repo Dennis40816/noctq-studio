@@ -17,7 +17,8 @@ concurrency:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 10
+    # The Python tests outgrew ten minutes: from 2026-12-24 every run was cancelled in the middle of them.
+    timeout-minutes: 90
     env:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -59,11 +60,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/check_repo.py --syntax
 
-      - name: Python tests
-        if: ${{ !cancelled() }}
-        run: python tests/run_all.py
-
-      # A glob, because "node --test tests/" fails on Node 22.
+      # A glob, because "node --test tests/" fails on Node 22. Before the Python tests, which take far longer.
       - name: JavaScript tests
         if: ${{ !cancelled() }}
         run: node --test "tests/*.test.cjs"
+
+      - name: Python tests
+        if: ${{ !cancelled() }}
+        run: python tests/run_all.py
