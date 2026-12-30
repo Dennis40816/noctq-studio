@@ -68,6 +68,8 @@ AS_BROKEN = {'black': '上一張幾乎全黑', 'flat': '上一張只有一片單
 
 def _steps(opts, sent, edit, has_turbo):
     n = sent['steps']
+    if (opts.get('ladder') or {}).get('way') in ('sampling', 'guidance'):
+        return f"{'加速' if opts.get('turbo') else '完整'} {n} 步", '換做法'
     if opts.get('refine'):
         return f'最後 {n} 步', '放大精修只重畫細節，構圖不變'
     if opts.get('turbo'):
@@ -106,6 +108,8 @@ def choices(opts, sent, edit, *, has_turbo=True, batch=None):
     written, fixed = bool(opts.get('expanded')), any(opts.get(k) for k in ('refine', 'extend_only', 'cutout_only'))
     if opts.get('missed'):
         add('again', '再畫一張', '特別交代漏掉的東西', '上一張沒有照做：' + '、'.join(opts['missed']))
+    elif (ladder := opts.get('ladder')) and ladder['way'] != 'seed':  # A new picture has one way only, told below.
+        add('again', '再畫一張', ladder['name'], AS_BROKEN.get(opts.get('broken'), '上一張畫壞了'))
     elif opts.get('round') == 0 or opts.get('broken'):
         add('again', '再畫一張', '只換種子', AS_BROKEN.get(opts.get('broken'), '上一張畫壞了'))
     elif opts.get('again_of'):

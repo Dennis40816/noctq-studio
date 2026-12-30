@@ -50,6 +50,7 @@ import noctq_folders as folders
 import noctq_followed as followed
 import noctq_front
 import noctq_graph
+import noctq_ladder as ladder
 import noctq_looks
 import noctq_names
 import noctq_ollama
@@ -110,7 +111,6 @@ redraw_wish = None  # The last finished picture, when it may be drawn once more 
 redraw_next = None  # The same picture after its check found that it misses something.
 redrawing = None  # That job while it runs. It makes way for whatever the user asks for.
 yielding = None  # The same job from the moment it has to go.
-mend_next = None  # A finished picture that came out broken and is drawn once more.
 assistant_task = None
 vision_active = False
 vision_state = None
@@ -269,7 +269,7 @@ def result_file(row):
 
 
 SHOWN = ('size', 'render_size', 'seconds', 'image_path', 'sampled_gpu_mib', 'seed', 'steps', 'cfg', 'timing', 'warm_start',
-         'recovered', 'turbo', 'fine', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'way')
+         'recovered', 'turbo', 'fine', 'encode_side', 'reference_sizes', 'helper_sizes', 'style_sizes', 'negative', 'shaped', 'checks', 'region_colour', 'region_grown', 'retried', 'refined', 'extended', 'alpha', 'followed', 'redrawn', 'behind', 'spent', 'way')
 
 
 def state(row):
@@ -1098,6 +1098,8 @@ async def process(jid, opts, reference, prompt):
                     args.update(extend=opts['extend'], keep=bool(opts.get('extend_only')))
                 if opts.get('backdrop') == 'none':
                     args.update(cutout=True, keep=bool(opts.get('cutout_only')))
+                if opts.get('guidance'):
+                    args['guidance'] = opts['guidance']
                 res = await asyncio.to_thread(edit, args, rewrite, opts.get('staged'))
             elif from_pictures(opts, reference):
                 like = [opts[key] for key in STYLE_FILES if opts.get(key)]
@@ -1136,6 +1138,8 @@ async def process(jid, opts, reference, prompt):
             kept = pathlib.Path(res['image_path']) if res else None
             extra = {'result': json.dumps({'unmerged': kept.name})} if kept and kept.is_file() else {}
             await settle(jid, status='failed', stage='未完成', error=reason + ('（模型輸出的原圖仍保留）' if extra else ''), **extra)
+            if opts.get('mend') and opts.get('ladder'):
+                await further(jid, None, opts, reference)
     finally:
         stopped = generation.stopping() or generation.dispatched or noctq_stop.closing.is_set()
         if generation.stopping() and not reason:
@@ -1159,7 +1163,6 @@ async def process(jid, opts, reference, prompt):
         next_in_batch(jid, reason, drawn, bool(res) and res.get('checks', {}).get('level') == 'warn', stopped, refused)
         if not noctq_stop.closing.is_set():
             launch(asyncio.to_thread(drop_note, jid))
-        mend(jid, opts)
         bump()
         serve()
         looker.start()
@@ -1182,7 +1185,7 @@ def look_at(res, opts, reference):
 
 
 async def finish(jid, res, clock=None, opts=None, reference=None):
-    global redraw_wish, mend_next
+    global redraw_wish
     if not result_file({'status': 'done', 'result': json.dumps(res)}):
         raise RuntimeError('找不到驗證過的輸出圖。')
     res['checks'] = await asyncio.to_thread(look_at, res, opts or {}, reference)
@@ -1194,20 +1197,24 @@ async def finish(jid, res, clock=None, opts=None, reference=None):
         res['timing'] = clock.result()
         clock.way.close()
         res['way'] = clock.way.kept()
-        noctq_steps.TIMES.learn(opts or {}, bool(reference), res)
+        if not (opts or {}).get('guidance'):  # Its steps take about twice as long, which would spoil the times of all others.
+            noctq_steps.TIMES.learn(opts or {}, bool(reference), res)
     by_itself = bool(opts) and 'round' in opts
+    tried = (opts or {}).get('ladder')
+    # The first one was broken and this one is not, so it is the better one at once. A page that asks just now must not see it behind.
+    better = bool(tried) and tried['from'] == tried['root'] and not redraw.broken(res)
     if by_itself:
-        res['behind'] = True  # Until it is known to be better than the one before, see weigh().
+        res['behind'] = not better  # Until it is known to be better than the one before, see weigh().
     await settle(jid, status='done', stage='已完成', error=None, result=json.dumps(res, ensure_ascii=False))
     noctq_record.note(jid, 'result', state='done', seconds=res.get('seconds'), again=bool(res.get('retried')))
     ways.pop(jid, None)
     await hand_on(jid)
     if opts and opts.get('redraw_of'):
         await asyncio.to_thread(add_result, opts['redraw_of'], redrawn=jid)
-    if by_itself and not opts.get('follow'):
+    if by_itself and (better or not opts.get('follow')):
         await asyncio.to_thread(weigh, jid)
-    if opts and opts.get('mend') and redraw.broken(res):
-        mend_next = jid  # Nothing to compare in it. process() draws it again at once.
+    if opts and opts.get('mend') and await further(jid, res, opts, reference):
+        pass  # There is nothing to compare in a broken one. Another try is in the line, or none is left.
     elif opts and opts.get('follow'):
         keep = opts.get('keep_warm')
         if opts.get('redraw'):  # The next picture may start right after the check.
@@ -1262,13 +1269,22 @@ def weigh(jid):
     if not tries:
         return None, []
     best = redraw.front([(row['id'], json.loads(row['result'])) for row in tries])
+    take_place([row['id'] for row in tries], best)
     for row in tries:
         behind, known = row['id'] != best, json.loads(row['result'])
-        if 'behind' in known and known['behind'] != behind:
+        # One that changed nothing never stands in front of one that did something.
+        if ('behind' in known or behind and redraw.broken_as(known) == 'unchanged') and known.get('behind') != behind:
             add_result(row['id'], behind=behind)
     if len(tries) > 1 and best != tries[0]['id'] and json.loads(tries[0]['result']).get('redrawn') != best:
         add_result(tries[0]['id'], redrawn=best)
     return next(row for row in tries if row['id'] == best), tries
+
+
+def take_place(tries, best):
+    """The pictures of the batch that just ended are those that stand in front now, not the ones that they were drawn again for."""
+    if last_batch and (now := [best if jid in tries else jid for jid in last_batch['ids']]) != last_batch['ids']:
+        last_batch['ids'] = now
+        bump()
 
 
 def told(jid, found):
@@ -1295,17 +1311,74 @@ def redraw_missed():
             launch(repeat(row, reserve(automatic=True), missed_in(row), by_itself={'redraw_of': tries[0]['id'], 'round': done + 1, **more}))
 
 
-def mend(jid, opts):
-    """A black, flat or noisy picture, or a change that changed nothing, is drawn once more at once. The first one stays."""
-    global mend_next
-    if mend_next != jid:
-        return
-    mend_next = None
+def set_of(jid, opts):
+    """What one press asked for: the first picture of its batch, or the picture itself. A stop ends the further tries of all of it."""
+    return (opts.get('ladder') or {}).get('set') or opts.get('series') or jid
+
+
+def called_off(jid):
+    """Whether the person has ended the picture that is drawn, or everything that would come behind it."""
+    return bool(generation and generation.jid == jid and generation.stopping() or batch and batch['current'] == jid and batch.get('enough'))
+
+
+async def further(jid, res, opts, reference):
+    """A picture that came out broken is drawn once more. An edit takes the next way of noctq_ladder, until one changes it or none is left.
+
+    The first one stays. The try waits in the line right behind, in front of what else waits. Returns True when this picture needs no other look.
+    res: None for a try that failed. A way that did not work at all says nothing about the next one."""
+    code = redraw.broken_as(res) if res else opts.get('broken')
+    if not code or called_off(jid):
+        return False
+    if not reference and 'round' in opts:  # A new picture has no other way than another seed, and that one time.
+        return False
+    state = opts.get('ladder') or {'from': jid, 'root': opts['redraw_of'] if 'round' in opts else jid, 'set': set_of(jid, opts), 'used': []}
+    row, base = get(jid), get(state['from'])
+    if not row or row['archived_at'] or not result_file(base):  # The first one may lie in the trash by now. It still has its own copies.
+        return False
+    drawn, used = redraw.again(base, [])[1], state['used']
+    more = {'redraw_of': state['root'], 'round': 0, 'broken': code, **({'redraw': opts['redraw']} if opts.get('redraw') else {})}
+    if reference:
+        found = ladder.pick(drawn, redraw.typed_edit(base, json.loads(base['options'])), used)
+        if not found:
+            await asyncio.to_thread(spent, jid, len(used))
+            return True
+        key, drawn, name = found
+        more.update(round=len(used) + 1, ladder={**state, 'used': [*used, key], 'way': key, 'name': name})
+    else:  # It is one more try all the same, so the page follows it like the others.
+        drawn.pop('mend', None)
+        more.update(ladder={**state, 'used': ['seed'], 'way': 'seed', 'name': '換一個種子'})
+    # The next way of one picture comes first. Those of several pictures come in the order of their pictures.
+    at = 0 if used else next((n for n, job in enumerate(line) if not job.get('again')), len(line))
+    try:
+        await repeat(base, uuid.uuid4().hex, [], waits=True, by_itself=more, drawn=drawn, at=at, after_picture=jid)
+    except (ValueError, KeyError, sqlite3.Error):
+        return False  # repeat() has said why.
+    if called_off(jid):  # The press came while the copies of the pictures were written, before there was anything to take out.
+        drop_further(more['ladder']['set'])
+    return True
+
+
+def spent(jid, ways):
+    """Every way was used. When nothing came of it, the picture that stands in front says so."""
+    front, _ = weigh(jid)
+    for one in {jid, *([front['id']] if front and redraw.broken(json.loads(front['result'])) else [])}:
+        add_result(one, spent=ways)
+
+
+def better_of(jid):
+    """The picture that was drawn again for this one and stands in front of it, or this one."""
     row = get(jid)
-    if idle() and result_file(row) and not row['archived_at']:
-        launch(repeat(row, reserve(automatic=True), [], by_itself={'redraw_of': jid, 'round': 0, **({'redraw': opts['redraw']} if opts.get('redraw') else {})}))
-    elif opts.get('follow'):
-        looker.add(jid, opts['follow'], opts.get('keep_warm'))
+    other = row and row['result'] and json.loads(row['result']).get('redrawn')
+    new = get(other) if other else None
+    return other if new and result_file(new) and not new['archived_at'] and not json.loads(new['result']).get('behind') else jid
+
+
+def drop_further(group):
+    """Take the further tries of one request out of the line. None of them has begun, so they leave nothing."""
+    gone = [job['id'] for job in line if (job.get('again') or {}).get('set') == group]
+    line[:] = [job for job in line if job['id'] not in gone]
+    for jid in gone:
+        forget(jid)
 
 
 looker = followed.Looker(idle, to_compare, lambda jid, found: add_result(jid, followed=found), bump, told, redraw_missed)
@@ -1332,12 +1405,23 @@ def missed_in(row):
     return redraw.missed(json.loads(row['result']).get('followed'))
 
 
-async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None):
-    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed. by_itself: options of one that nobody asked for."""
+def keep_order(jid, behind, c):
+    """The line goes by the time, also after the next start. behind: the waiting jobs that are now drawn after the new job jid, in their order."""
+    anchor = datetime.datetime.fromisoformat(c.execute('SELECT created FROM jobs WHERE id=?', (jid,)).fetchone()[0])
+    for n, later in enumerate(behind, 1):
+        c.execute('UPDATE jobs SET created=? WHERE id=?', ((anchor + datetime.timedelta(microseconds=n)).isoformat(), later))
+
+
+async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None, drawn=None, at=None, after_picture=None, mends=None):
+    """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed. by_itself: options of one that nobody asked for.
+
+    drawn: its options, when another way was chosen for it. at: its place in the line, else the end. after_picture: the one that it follows, for the record.
+    mends: whether 壞掉的圖馬上重畫 is on now, or None to keep what the older job had."""
     global active, redrawing
     made = []
     try:
         prompt, opts = redraw.instead(row) if instead else redraw.again(row, points)
+        opts = opts if drawn is None else dict(drawn)
         opts.update(by_itself or {})
         if not instead:
             opts.pop('vary', None)  # It is one picture. When it needs words, they are those of the first one.
@@ -1345,6 +1429,10 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
                 opts.pop('first', None)  # This is not the one that is drawn from the words in the box.
         plan = opts.pop('line', None) or {}
         count, fixed = plan.get('count', 1), bool(plan.get('fixed'))
+        if mends is not None:
+            opts.pop('mend', None)
+            if mends and (row['reference'] or opts.get('needs') or count == 1):  # As in check_request().
+                opts['mend'] = True
         if not fixed:
             opts['seed'] = clear_of(secrets.randbelow(2**32), {*opts.get('base_seeds', ()), opts.get('seed'), *(seed for _, seed in of_brothers(row['id']))})
         reference = row['reference'] and reference_names(token)['reference']
@@ -1352,12 +1440,13 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         share(opts, token, reference, count)
         if waits and plan:
             opts['line'] = plan
-        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, **{'instead' if instead else 'beside': row['id']})
+        ahead_of = None if at is None or at >= len(line) else functools.partial(keep_order, token, [job['id'] for job in line[at:]])
+        await asyncio.to_thread(insert, token, prompt, reference, opts, waits, also=ahead_of, **{'instead' if instead else 'beside': row['id']})
         if instead:
             need_instead({row['id']: token})
             noctq_record.hand_over([row['id']], token)  # What was left of its batch comes along.
         elif points or by_itself:
-            noctq_record.note(row['id'], 'redraw', next=token, itself=bool(by_itself), missed=points or [], broken=opts.get('broken'))
+            noctq_record.note(after_picture or row['id'], 'redraw', next=token, itself=bool(by_itself), missed=points or [], broken=opts.get('broken'))
     except (ValueError, KeyError, sqlite3.Error):
         log.exception('Could not draw %s again', row['id'])
         discard(made)
@@ -1366,7 +1455,7 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
         bump()
         raise
     if waits:
-        join_line(token, prompt, opts)
+        join_line(token, prompt, opts, at)
     else:
         begin(token, prompt, reference, opts, count, fixed, get(token)['batch'], plan=plan)
         serve()
@@ -1409,7 +1498,9 @@ async def clear_way(seconds=20, key=None):
 
 # ---------- the line of waiting jobs ----------
 def in_line(jid, prompt, opts):
-    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1), **({'needs': opts['needs']} if opts.get('needs') else {})}
+    tried = opts.get('ladder')
+    return {'id': jid, 'text': opts.get('typed') or prompt, 'count': (opts.get('line') or {}).get('count', 1), **({'needs': opts['needs']} if opts.get('needs') else {}),
+            **({'again': {'of': tried['root'], 'set': tried['set'], 'way': tried['name']}} if tried else {})}
 
 
 def standing():
@@ -1551,8 +1642,10 @@ async def free_now(key=None):
 
 async def build_on(jid, prompt, opts, fixed=False):
     """The picture that this change was sent after is there now, or it never came. See noctq_onward.py."""
-    found, skipped = await asyncio.to_thread(onward.source, opts['after'], stored_options,
-                                             lambda j: onward.newest_of(db, lambda i: result_file(get(i)), j, stored_options(j)))
+    def shows(j):
+        newest = onward.newest_of(db, lambda i: result_file(get(i)), j, stored_options(j))
+        return newest and better_of(newest)
+    found, skipped = await asyncio.to_thread(onward.source, opts['after'], stored_options, shows)
     if found and found != opts.get('previous'):
         try:
             await asyncio.to_thread(begin_with, jid, prompt, opts, found, fixed)
@@ -1588,8 +1681,8 @@ def begin_with(jid, prompt, opts, found, fixed):
         c.execute('UPDATE jobs SET family=(SELECT COALESCE(family,id) FROM jobs WHERE id=?) WHERE id=?', (found, jid))
 
 
-def join_line(jid, prompt, opts):
-    line.append(in_line(jid, prompt, opts))
+def join_line(jid, prompt, opts, at=None):
+    line.insert(len(line) if at is None else at, in_line(jid, prompt, opts))
     bump()
     serve()
 
@@ -2276,7 +2369,8 @@ async def stop_work(req):
     if payload.get('scope') == 'rest':
         if not batch:
             return error(409, '目前沒有等待中的批次圖片。')
-        batch.update(total=batch['total'] - batch['left'], left=0)
+        batch.update(total=batch['total'] - batch['left'], left=0, enough=True)
+        drop_further(batch['id'])
         bump()
         await asyncio.to_thread(keep_note, current['key'])
         return reply({'requested': True}, 202)
@@ -2285,6 +2379,7 @@ async def stop_work(req):
             yielding = active  # Nobody asked for this one, so it leaves no trace, and no other one follows.
         if generation is not None:
             generation.request()
+            drop_further(set_of(current['key'], stored_options(current['key']) or {}))
             bump()
             await asyncio.to_thread(drop_note, current['key'])  # A crash before it has ended must not bring it back.
         else:
@@ -3229,13 +3324,14 @@ def check_request(b):
     if not is_length(detail):
         raise ValueError(f'補寫字數要是 {SHORTEST} 到 {LONGEST:,} 之間的範圍，例如 800-1000。')
     follow = checker(b['follow']) if b.get('follow') else None
-    wish, mends = b.get('redraw') if b.get('redraw') in (True, 2, 'all') else None, b.get('mend') is True and b.get('count', 1) == 1
+    wish = b.get('redraw') if b.get('redraw') in (True, 2, 'all') else None
     if type(count) is not int or not 1 <= count <= 100:
         raise ValueError('張數必須是 1–100。')
     sources = [bool(b.get(k)) for k in ('upload', 'previous', 'reference_from')]
     if sum(sources) > 1:
         raise ValueError('請只用一張底圖。')
     has_first, has_mask = any(sources), b.get('region_mask') is not None
+    mends = b.get('mend') is True and (has_first or count == 1)  # Every change is looked at. A new picture only when it is one.
     if not has_first and size not in (None, '1920x1080'):
         raise ValueError('這個尺寸僅供參考圖模式使用。')
     if preset == 'localfast' and not b.get('reference_from') and (not has_mask or helpers or not has_first):
@@ -3323,6 +3419,7 @@ async def draw_again(req):
     try:
         b = await body(req)
         jid, instead = b.get('id'), b.get('instead') is True
+        mends = b['mend'] if isinstance(b.get('mend'), bool) else None
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
@@ -3341,7 +3438,7 @@ async def draw_again(req):
     waits = bool((stored_options(jid) or {}).get('needs')) or not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token, points, waits, instead and row['status'] == 'failed')
+        await repeat(row, token, points, waits, instead and row['status'] == 'failed', mends=mends)
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)

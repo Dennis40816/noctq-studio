@@ -5,7 +5,8 @@ POST /control accepts {"steps_delay", "mode", "exit", "history_errors", "lose_re
 code. leaves ends it too, with the first question after that many pictures were collected. trip lets the picture with this number
 from now on fail, and only that one. history_errors answers that many history requests with HTTP 500. seen is the answer about a
 finished picture, or a list with one answer for each look. The last one stays. lose_reply accepts one job and hangs up. no_info
-refuses to describe its nodes. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut.
+refuses to describe its nodes. shaped sends step pictures in the shape of the picture. room is how many pictures its node for edits takes. Modes: ok, oom, oom once (then ok), missing-model, same, tint, cast, black, black once (then ok), noise, cut,
+same once (then ok), same but guided (only a graph with a guidance above 1 changes the picture).
 It answers with "loaded_at", a list of [when, the files of the models that a graph had to load]. loading is how many seconds that takes.
 """
 import asyncio
@@ -112,7 +113,11 @@ async def show(client, step, graph=None):
 
 def draw(graph):
     """The real model always writes an alpha channel, near 252 in a solid picture. Node 25 drops it."""
-    image = scene(graph)
+    guided = any(n['inputs'].get('cfg', 1) > 1 for n in graph.values())
+    same = state['mode'] in ('same', 'same once') or state['mode'] == 'same but guided' and not guided
+    image = scene(graph, same)
+    if state['mode'] == 'same once':
+        state['mode'] = 'ok'
     if image.mode == 'RGB' and '25' not in graph:
         image.putalpha(252)
     if state['mode'] in ('black', 'black once'):
@@ -123,7 +128,8 @@ def draw(graph):
     return image
 
 
-def scene(graph):
+def scene(graph, same=False):
+    """same: the edit does nothing."""
     latent = next((n['inputs'] for n in graph.values() if n['class_type'] == 'EmptyLatentImage'), None)
     if latent and '37' not in graph:
         final = graph['8']['inputs'] if '8' in graph else latent
@@ -138,19 +144,23 @@ def scene(graph):
         return ImageOps.invert(image) if state['mode'] == 'tint' else image
     with Image.open(folder / 'input' / graph['4']['inputs']['image']) as source:
         image = source.convert('RGB')
-    image = image.resize((latent['width'], latent['height']))
-    if 'transparent background' in graph['5']['inputs']['prompt'] and state['mode'] != 'same':
+    if latent:
+        image = image.resize((latent['width'], latent['height']))
+    else:  # Above guidance 1 the encoder gives the size itself.
+        side, ratio = graph['5']['inputs']['resolution'], image.width / image.height
+        image = image.resize((round(side * ratio ** .5 / 32) * 32, round(side / ratio ** .5 / 32) * 32))
+    if 'transparent background' in graph['5']['inputs']['prompt'] and not same:
         shape = Image.new('L', image.size, 0)
         ImageDraw.Draw(shape).ellipse((image.width * .3, image.height * .2, image.width * .7, image.height * .8), fill=255)
         image.putalpha(shape)
         return image
-    if '灰色區域' in graph['5']['inputs']['prompt'] and state['mode'] != 'same':
+    if '灰色區域' in graph['5']['inputs']['prompt'] and not same:
         grey = ImageChops.difference(image, Image.new('RGB', image.size, (127, 127, 127))).convert('L').point([255] + [0] * 255)
         image.paste(Image.linear_gradient('L').resize(image.size).convert('RGB'), mask=grey)
         return image.point([min(255, v + 4) for _ in range(3) for v in range(256)])
     if state['mode'] == 'tint':
         return ImageEnhance.Color(Image.blend(image, Image.new('RGB', image.size, (255, 160, 90)), .35)).enhance(1.4)
-    if state['mode'] != 'same':
+    if not same:
         w, h = image.size
         ImageDraw.Draw(image).rectangle((w * .35, h * .35, w * .65, h * .65), fill=(200, 30, 60))
     if state['mode'] == 'cast':

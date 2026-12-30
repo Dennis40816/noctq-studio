@@ -5,13 +5,15 @@ helper writes again loses other things that the first picture had. Both pictures
 
 An edit is sent as it was typed. When that was not enough, the helper writes the second one out. Measured with ten edits of
 photographs: three did not happen as typed, the check found all three, and all three happened when they were written out.
+
+A picture that came out broken, or an edit that changed nothing, takes the ways of noctq_ladder one after the other.
 """
 import json
 
 # These belong to the first picture only.
 OTHER_WAYS = ('expand', 'expanded', 'refine', 'extend', 'backdrop', 'style_only')  # Written out already, or nothing to write.
 BROKEN = ('black', 'flat', 'noise', 'unchanged')  # What the pixel check calls a picture that came out broken.
-FIRST = ('mend', 'round', 'broken', 'sent', 'asked_seed', 'write_note', 'unwritten', 'same_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain', 'writing', 'texts')
+FIRST = ('ladder', 'round', 'broken', 'sent', 'asked_seed', 'write_note', 'unwritten', 'same_note', 'redraw', 'redraw_of', 'again_of', 'missed', 'staged', 'line', 'series', 'after', 'plain', 'writing', 'texts')
 
 
 def missed(followed):
@@ -41,6 +43,11 @@ def front(tries):
     return min(tries, key=lambda t: rank(t[1]))[0]
 
 
+def typed_edit(row, old):
+    """Whether this is an edit whose words went to the image model as they were typed, so that the helper can still write them out."""
+    return bool(row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS))
+
+
 def times(wish):
     """How often a picture may be drawn again by itself. wish: True as older pages send it, a number, or 'all' until nothing is missing."""
     return float('inf') if wish == 'all' else int(wish or 0)
@@ -51,9 +58,8 @@ def again(row, points=None):
 
     An empty list of points: the picture came out broken, and only the seed is new."""
     old = json.loads(row['options'])
-    opts = {k: v for k, v in old.items() if k not in FIRST or (k in ('redraw', 'mend') and points is None)}
-    typed_edit = points is not None and row['reference'] and row['prompt'].strip() and not any(old.get(k) for k in OTHER_WAYS)
-    if old.get('write_note') and not old.get('expanded') or typed_edit:  # The helper wrote nothing the first time, and nobody had read any words.
+    opts = {k: v for k, v in old.items() if k not in FIRST or (k == 'redraw' and points is None)}
+    if old.get('write_note') and not old.get('expanded') or points is not None and typed_edit(row, old):  # The helper wrote nothing the first time, and nobody had read any words.
         opts['expand'] = True
     if points is None:
         return row['prompt'], {**opts, 'again_of': row['id']}
@@ -66,7 +72,7 @@ def instead(row):
     old = json.loads(row['options'])
     prompt, opts = again(row)
     # line: it was taken out of the line before it began. So all of its pictures are still to be drawn, with the seed that was asked for and the words that were read.
-    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', 'broken', *(('line', 'asked_seed', 'writing', 'texts') if old.get('line') else ())) if old.get(k) is not None}}
+    return prompt, {**opts, **{k: old[k] for k in ('redraw_of', 'round', 'missed', 'broken', 'ladder', *(('line', 'asked_seed', 'writing', 'texts') if old.get('line') else ())) if old.get(k) is not None}}
 
 
 def stressed(text, points, editing):

@@ -11,7 +11,7 @@ from pathlib import Path
 # OpenBLAS reserves memory for every CPU thread when numpy loads. These checks need one.
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from noctq_region_grow import connected
 
@@ -20,6 +20,10 @@ LUMA = np.array([.299, .587, .114], np.float32)
 BLACK_P99, FLAT_STD, GRAIN = 16, 2.0, .9
 BAR_SHARE, BAR_STEP = .015, 8
 CHANGED, NOOP_CELLS = 10.0, 3
+# Two changes that the blocks do not see. A small one, such as the colour of an eye, is lost in the average of a block: pixels that differ
+# by more than FINE levels from everything within one pixel, SPOT of them inside one square of SPAN. A change of light or colour over the
+# whole picture is taken for a cast of the model: it counts from TONE levels in a tenth of the picture.
+FINE, SPOT, SPAN, TONE = 40, 24, 16, 24
 REPLACED_SHARE, REPLACED_CORR = .8, .25
 COLOUR, SHIFT, SEAM, SHARP = 5.0, 2.0, 6.0, .5
 HARSH = 1.35
@@ -105,6 +109,27 @@ def moved(source, image):
     return [round(float(dx), 1), round(float(dy), 1)] if after < before * .8 else [0., 0.]
 
 
+def spot(source, image, gain, offset, area=None):
+    """The most pixels in one square of SPAN that clearly changed. Each pixel is compared with its neighbours too, so a picture that moved by one pixel is the same."""
+    a, b = (np.asarray(v.convert('RGB').filter(ImageFilter.BoxBlur(1)), np.float32) for v in (source, image))
+    a, b = np.rint(a * gain + offset).astype(np.int16), b.astype(np.int16)
+    h, w = a.shape[:2]
+    if min(h, w) < SPAN + 2:
+        return 0
+    least = None
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            apart = np.abs(b[1:-1, 1:-1] - a[1 + dy:h - 1 + dy, 1 + dx:w - 1 + dx]).max(-1)
+            least = apart if least is None else np.minimum(least, apart, out=least)
+    hot = least > FINE
+    if area is not None:
+        hot &= np.asarray(area.convert('L'))[1:-1, 1:-1] >= 250
+    if not hot.any():
+        return 0
+    total = np.pad(hot, ((1, 0), (1, 0))).cumsum(0, dtype=np.int32).cumsum(1, dtype=np.int32)
+    return int((total[SPAN:, SPAN:] - total[:-SPAN, SPAN:] - total[SPAN:, :-SPAN] + total[:-SPAN, :-SPAN]).max())
+
+
 def compare(source, image, mask=None):
     """source is the picture before the edit. With a mask, only the white part may change."""
     if source.size != image.size:
@@ -136,7 +161,10 @@ def compare(source, image, mask=None):
         zone &= chosen
     ya, yb = a @ LUMA, b @ LUMA
     even = ya.std() < 1e-3 or yb.std() < 1e-3
-    return {'changed_cells': int(zone.sum()), 'contrast': round(float(yb.std() / max(ya.std(), 1.)), 2),
+    quiet, raw = zone.sum() < NOOP_CELLS, np.abs(b - a).max(-1)[keep if chosen is None else chosen]
+    return {'spot': spot(source, image, gain, offset, mask) if quiet else None,  # Only asked when the blocks say that nothing happened.
+            'tone': round(float(np.percentile(raw, 90)), 1) if raw.size else 0.,
+            'changed_cells': int(zone.sum()), 'contrast': round(float(yb.std() / max(ya.std(), 1.)), 2),
             'changed_share': round(float(zone.sum() / max(1, zone.size if chosen is None else chosen.sum())), 4),
             'corr': 0. if even else round(float(np.corrcoef(ya.ravel(), yb.ravel())[0, 1]), 3),
             'colour': [round(float(v), 1) for v in np.median((b - a)[good], 0)] if good.sum() >= 40 else None,
@@ -251,7 +279,7 @@ def inspect(result, source=None, mask=None, references=0):
         elif before is not None and mask:
             _region(result, final, raw, before, mask, warn, numbers)
         elif before is not None:
-            _whole(compare(before, raw), references, warn, numbers)
+            _whole(compare(before, raw), before, raw, references, warn, numbers)
     return {'level': 'warn' if items else 'ok', 'items': items, **numbers}
 
 
@@ -282,9 +310,25 @@ def _extended(final, raw, box, kept, warn, numbers):
             warn('seam', '原圖和新畫面的交界可能看得出來', f'交界內外差 {step:.0f} 級（0–255）。請換一個種子重跑。')
 
 
-def _whole(seen, references, warn, numbers):
+def nothing_done(seen):
+    """Whether compare() found no change at all, not even a small one or one of the light."""
+    return seen['changed_cells'] < NOOP_CELLS and seen['spot'] < SPOT
+
+
+def only_moved(source, image, shift):
+    """The same picture, a few pixels further. The model does that, and nothing was done all the same."""
+    x, y = (round(v) for v in shift)
+    if source.size != image.size:
+        source = source.resize(image.size, LANCZOS)
+    w, h = image.size
+    seen = compare(source.crop((max(0, -x), max(0, -y), w - max(0, x), h - max(0, y))), image.crop((max(0, x), max(0, y), w + min(0, x), h + min(0, y))))
+    return nothing_done(seen) and seen['tone'] < TONE
+
+
+def _whole(seen, before, raw, references, warn, numbers):
     numbers['changed_share'] = seen['changed_share']
-    if seen['changed_cells'] < NOOP_CELLS and max(map(abs, seen['shift'])) < SHIFT:
+    still = max(map(abs, seen['shift'])) < SHIFT
+    if nothing_done(seen) and seen['tone'] < TONE and still or any(round(v) for v in seen['shift']) and only_moved(before, raw, seen['shift']):
         return warn('unchanged', '看不出有改動', '成品和原圖幾乎相同。請把指令寫得更具體，或換一個種子。')
     replaced = seen['changed_share'] > REPLACED_SHARE and seen['corr'] < REPLACED_CORR
     if replaced:
@@ -310,7 +354,7 @@ def _region(result, final, raw, before, mask_path, warn, numbers):
     numbers['changed_share'] = seen['changed_share']
     if any(result.get('region_colour') or ()):
         numbers['colour_corrected'] = list(result['region_colour'])
-    if seen['changed_cells'] < NOOP_CELLS:
+    if nothing_done(seen):
         return warn('unchanged', '選區裡看不出有改動', '請把指令寫得更具體，或把選區畫大一點。')
     if result.get('region_grown'):  # The border that shows is the one around everything that was pasted.
         mask = connected(before, shift_colour(render.convert('RGB'), result.get('region_colour') or (0,)), mask, box)[0]
