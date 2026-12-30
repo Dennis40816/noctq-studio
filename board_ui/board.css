@@ -1038,7 +1038,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainParts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 #trainParts [value=pics]{display:none}
 #trainDialog:not([data-part=learn]) #trainMore,#trainDialog[data-part=learn] #trainWriting{display:none}
-#trainNew{display:grid;gap:var(--s2);max-width:460px}
+#trainNew{display:grid;gap:var(--s2);width:100%;max-width:460px}
+@media(min-width:961px){#trainDialog[open]:has(#trainNew:not([hidden])){width:520px}} /* In the wide window a small form against the left edge looks forgotten. */
 #trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:var(--s4) var(--s2);align-items:start} /* Stretched to the height of the row, every card is laid out anew for each letter that somebody types: 0.1 seconds with 60 of them. */
 :is(.train-card,.train-desk){position:relative;display:grid;gap:var(--s2);align-content:start}
 /* One training picture in large. Its words and what can be done with it move here from its card, and back. */
@@ -1800,5 +1801,19 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
  :is(dialog,.sheet,.history)::-webkit-scrollbar-track{margin-block:var(--s5)}
  :is(dialog,.sheet,.history)::-webkit-scrollbar-button{display:none}
 }}
+/* With large letters the title of the style report stood one character to a line. */
+#styleAnswer>.answer-head{flex-wrap:wrap}
+#styleHeading{flex:1 1 8em}
+/* The form of a new style has no pictures to make room for, so its note is not cut. */
+#trainDialog:has(#trainNew:not([hidden])) #trainNote.quiet:not(.whole){display:block;-webkit-line-clamp:unset}
+/* A turned phone: the side column has room under its notes. */
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ #trainDialog #trainNote.quiet:not(.whole){-webkit-line-clamp:unset}
+ #trainDialog #trainNeeds:not([open])>summary{white-space:normal}
+}
+/* The last entry of a sheet menu on a low screen is not left alone and broken. */
+@media(min-width:700px) and (max-height:760px){.as-sheet>hr+.menu-row:last-child:not(.only-tells){grid-column:span 2}}
+/* The last line of the time that a training still takes is not one character. */
+#liveEnd{text-wrap:balance}
 /* A picture that did not arrive shows its empty place and not the broken sign of the browser. */
 img[data-lost]{visibility:hidden}

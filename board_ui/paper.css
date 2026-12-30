@@ -202,3 +202,4 @@
 @media(max-width:359px){#paperFoot{padding-right:0}#paperFoot>#paperHint{order:4;flex:1 0 calc(100% - var(--in));margin:0 var(--s2) var(--s2) var(--s1)}}
 @media(max-width:345px){#paperSays{flex-shrink:1}}
 @media(forced-colors:active){#paper{border:1px solid}#paperLight{background:Highlight}}
+@media(max-width:599px){#addsSays:not([hidden]){white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}} /* what will be filled in stands after the colon */

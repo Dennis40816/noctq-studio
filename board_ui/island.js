@@ -427,7 +427,7 @@ function createIsland(){
  const visible=()=>Math.min(innerHeight,window.visualViewport?.height??innerHeight);
  function layout(v){
   const edge=spacing('side'),gap=spacing('s2'),vw=innerWidth,vh=visible(),low=vh<500,two=vw>820||vw>=640&&low,s=v.shape,side=v.past&&pointed.matches?48+spacing('s4')+gap:gap,w=Math.min(vw-2*side,two?880:560),h=Math.min(vh-2*gap,two&&!low?820:9999),inner=w-2*edge;
-  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what;
+  const [left,pic,said,what,card,rare]=['isleLeft','islePic','isleAsked','isleWhat','isleCard','isleRare'].map(el),bare=two&&!s&&!v.curve&&!v.what&&!(low&&v.way.length);
   // The card and the stage that runs are on the screen without scrolling. The picture gets the height that is left.
   const tall=Math.max(150,card.offsetHeight-(rare.hidden?0:rare.offsetHeight+gap));
   const r=!s?1.8:!v.series?s.ratio:(b=>{const few=noctqFour.fit('isle',Math.min(v.series.frames.length,4),s.ratio,...b,gap);return few.width/few.height;})(two?[low?Math.min(380,w*.46):360,low?Math.max(72,h-70-tall):Math.min(460,h-220)]:[inner*.8,vh*.38]),form=s?{w:r,h:1}:v.curve?{w:104,h:42}:null;

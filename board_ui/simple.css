@@ -358,3 +358,6 @@ div.way-row,.way-row>summary{display:flex;align-items:center;min-height:var(--co
  #imagePreview>.image-preview-frame{height:auto;flex:1;min-height:0}
  #imagePreview>#previewChecks{max-height:25dvh;overflow:auto;flex:none}
 }
+@media(min-width:960px){
+ #previewDelete{right:50%;translate:50% 0} /* beside the button that opened it */
+}
