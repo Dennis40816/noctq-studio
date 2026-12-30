@@ -3322,6 +3322,32 @@ class TrainStyle(unittest.TestCase):
         self.assertEqual(left('3｜4', 描述方向='最後一句固定寫「雙眼直視前方」').count('雙眼直視前方'), 1)
         self.assertEqual(left('1｜2', '一位少年，少年。'), '一位少年，少年。', 'a short one is not asked about')
 
+    def test_facts_that_changed_places_in_the_rewrite_take_its_place(self):
+        """All characters of both facts are in such a sentence, and it says the opposite. So characters alone never show that a sentence is its facts."""
+        for facts, mixed in ((['沒戴眼鏡', '戴著帽子'], '戴眼鏡沒戴帽子'), (['男孩拿著書', '女孩拿著花'], '男孩拿著花女孩拿著書')):
+            with self.subTest(mixed):
+                def judged(picture, some, chosen):
+                    yield [*enumerate(some, 1)], {n: .9 for n, _ in enumerate(some, 1)}, []
+                with mock.patch.object(tool, 'judged', judged), mock.patch.object(tool, 'extra', return_value=''):
+                    self.assertEqual(tool.proven(TINY, [mixed], facts, {f: 1 for f in facts}, {**self.LARGE, '描述長度': 'rich', '略過的指示': []}, {}), facts)
+
+    def test_two_things_with_the_back_radical_in_their_name_both_stay(self):
+        """背包 and 手提包 are two things, whatever the model that looks for repetitions says."""
+        rest = ['黑色短髮', '藍色長褲', '白色鞋子', '手上拿著書', '嘴巴緊閉', '眉毛舒展', '地板是木頭', '窗外有樹', '桌上有杯子', '神情專注']
+        for a, b in (('黑色背包', '黑色手提包'), ('藍色背帶褲', '藍色牛仔長褲'), ('背景有紅色燈籠', '手裡提著紅色燈籠')):
+            with self.subTest(a), mock.patch.object(tool, 'extra', return_value='1｜2'):
+                words = '，'.join([a, b, *rest]) + '。'
+                self.assertEqual(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, 0), words)
+
+    def test_a_single_description_keeps_what_is_part_of_another_phrase(self):
+        """戴眼鏡 is inside 沒戴眼鏡, and it is about the other man."""
+        words = ('兩位男子，站在教室裡。\n左邊男子，黑色短髮，戴眼鏡，白色襯衫，藍色長褲，雙手抱胸。\n右邊男子，棕色捲髮，沒戴眼鏡，灰色毛衣，黑色長褲，窗外有樹。')
+        path = self.add(words=words)
+        training.change(self.folder, {'描述模型': 'ollama', '檢查模型': 'ollama'})
+        self.corrector(JUDGE=self.doubting())
+        tool.correct(path)
+        self.assertEqual(training.words_of(path), words)
+
     def test_a_plain_wall_is_told_of_once(self):
         """One description told seven times of the same wall."""
         said = ['一位少年', '米白色的牆面位於人物後方', '黑色短髮', '背景是單一的米白色牆面', '人物後方是大面積米黃色單色牆壁', '牆上掛著時鐘', '身上沒有任何裝飾', '白色襯衫', '整體光線均勻明亮', '光線柔和', '陽光從畫面左側照進來']
@@ -3395,6 +3421,34 @@ class TrainStyle(unittest.TestCase):
         words = '一位女性，正在倒立，深色的眼睛，綠色的上衣是柔軟布料，是柔軟布料，灰色長褲，木質地板，手指張開，畫面左側的手指張開貼地，腰間有皺褶，領口寬鬆，銀色拉鍊。'
         with mock.patch.object(tool, 'ask', ask), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
             self.assertEqual(tool.unrepeated(TINY, words, self.LARGE, 2), words.replace('，是柔軟布料', ''))
+
+    def test_what_a_longer_phrase_denies_is_no_repetition(self):
+        """戴眼鏡 is inside 沒戴眼鏡, and the two are about two people."""
+        rest = ['黑色短髮', '藍色長褲', '白色鞋子', '手上拿著書', '嘴巴緊閉', '眉毛舒展', '地板是木頭', '窗外有樹', '桌上有杯子', '神情專注']
+
+        def left(some, answer='無', lead=0):
+            words = '，'.join([*some, *rest]) + '。'
+            with mock.patch.object(tool, 'extra', return_value=answer):
+                return tool.phrases(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, lead))[:-len(rest)]
+        for pair in (('戴眼鏡', '沒戴眼鏡'), ('戴眼鏡', '沒有戴眼鏡'), ('看著鏡頭', '沒看著鏡頭'), ('張開嘴巴', '不張開嘴巴'), ('任何裝飾', '無任何裝飾'), ('碰到地面', '手指未碰到地面'),
+                     ('正式服裝', '非正式服裝'), ('回頭的姿勢', '別回頭的姿勢'), ('戴眼镜', '没有戴眼镜'), ('glasses', 'no glasses'), ('wearing a hat', 'not wearing a hat'),
+                     ('a hat', 'a man without a hat')):
+            with self.subTest(pair=pair):
+                self.assertEqual(left(pair), [*pair])
+                self.assertEqual(left(pair[::-1]), [*pair[::-1]])
+                self.assertEqual(left(pair, '1｜2', 2), [*pair], 'both are in the list here, and the model takes them for the same')
+        for some, kept in ((['戴眼鏡', '左邊男子戴眼鏡', '右邊男子沒戴眼鏡'], ['左邊男子戴眼鏡', '右邊男子沒戴眼鏡']),  # Another one tells it.
+                           (['glasses', 'round glasses'], ['round glasses']), (['glasses', 'casino glasses'], ['casino glasses']), (['戴眼鏡', '沒摘下帽子戴眼鏡'], ['沒摘下帽子戴眼鏡'])):
+            with self.subTest(some=some):
+                self.assertEqual(left(some), kept)
+        self.assertEqual(left(['戴眼鏡', '沒戴眼鏡', '紅色的圍巾很長', '紅色的圍巾']), ['戴眼鏡', '沒戴眼鏡', '紅色的圍巾很長'], 'a true repetition beside them still goes')
+
+    def test_the_model_is_asked_about_the_same_list_as_before(self):
+        """What is put back is not in the list, so the numbers in its answer mean what they meant."""
+        words = '戴眼鏡，沒戴眼鏡，黑色短髮，藍色長褲，白色鞋子，手上拿著書，嘴巴緊閉，眉毛舒展，地板是木頭，窗外有樹，桌上有杯子，神情專注。'
+        with mock.patch.object(tool, 'extra', return_value='無') as asked:
+            self.assertEqual(tool.unrepeated(TINY, words, {**self.LARGE, '略過的指示': []}, 0), words)
+        self.assertEqual(asked.call_args.args[3], tool.listed(enumerate(tool.phrases(words)[1:], 1)))
 
     def test_a_phrase_about_a_hand_names_the_hand(self):
         """Without the label, 插在口袋深處 is about nothing."""

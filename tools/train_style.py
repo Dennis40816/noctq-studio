@@ -1779,6 +1779,12 @@ def attached(words, sources, stays):
     return '，'.join(out) + '。' if out != said else words
 
 
+def denies(whole, part):
+    """Whether the part stands in the whole directly after a negation: 戴眼鏡 in 沒戴眼鏡, glasses in no glasses."""
+    before, after = (r'(?<!\S)(?:no|not|without) ', r'(?!\S)') if part.isascii() else ('(?:沒有?|没有?|[不無无未非別别])', '')
+    return bool(re.search(before + re.escape(part) + after, whole, re.IGNORECASE))
+
+
 def unrepeated(picture, words, chosen, lead=0):
     """The description without what it says twice. The model finds those phrases, and of each group the fullest one stays. One that has a detail of its own stays too, whatever the model says.
 
@@ -1788,10 +1794,12 @@ def unrepeated(picture, words, chosen, lead=0):
         return words
     listen()
     gone, stays = set(), {*sum(fixed(chosen['描述方向']), [])}
+    given, whole, spared = words, said, set()  # Spared ones are put back at the end, so the model is asked about the same list and nothing more goes.
 
     def inside(p, q):  # 是柔軟布料 behind 綠色的長袖上衣是柔軟布料. 手指彎曲 may be about the other hand.
         return p != q and (f' {p} ' in f' {q} ' if p.isascii() else p in q) and not (OF_A_HAND.search(p) and re.search('[左右][側侧]', q) and not re.search('[左右][側侧]', p))
     if len(once := [p for n, p in enumerate(said) if n < lead or p in stays or p in own or not any(inside(p, q) for q in said)]) < len(said):
+        spared = {p for p in said if p not in once and all(denies(q, p) for q in said if inside(p, q))}  # 戴眼鏡 beside 沒戴眼鏡 is about another person.
         said, words = once, '，'.join(once) + '。'
     if len(once := once_bare(said, stays | {*own})) < len(said):
         say('重複的背景和光線，拿掉：' + '；'.join(p for p in said if p not in once))
@@ -1803,10 +1811,15 @@ def unrepeated(picture, words, chosen, lead=0):
         if 1 < len(group) <= MOST_ALIKE:
             best = max(group, key=lambda p: (p in stays or p in own, len({*marks(p)})))
             alike = lambda p: len({*marks(p)} & {*marks(best)}) * 2 >= len({*marks(p)})
-            gone |= {p for p in group if p != best and p not in stays and p not in own and not adds(p, best) and (alike(p) or len(group) <= FEW_ALIKE and p not in first)}
-    if gone:
-        say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone))
-    return '，'.join(p for p in said if p not in gone) + '。' if gone else words
+            dropped = {p for p in group if p != best and p not in stays and p not in own and not adds(p, best) and (alike(p) or len(group) <= FEW_ALIKE and p not in first)}
+            gone |= dropped
+            spared |= {p for p in dropped if denies(p, best) or denies(best, p)}
+    if gone - spared:
+        say('重複的句子，拿掉：' + '；'.join(p for p in said if p in gone - spared))
+    if not gone and not spared:
+        return words
+    kept = [p for p in whole if p in spared or p in said and p not in gone]
+    return given if len(kept) == len(whole) else '，'.join(kept) + '。'
 
 
 @noctq_asked.during('合成 · 照你的要求')  # What comes after its three steps, which have names of their own.
