@@ -4,6 +4,7 @@ It never starts, stops or reconfigures a service. --write creates the settings
 file, --download fetches missing models, and nothing else changes the disk.
 """
 import argparse
+import functools
 import hashlib
 import importlib.util
 import json
@@ -629,11 +630,16 @@ def check_ports(cfg):
     return result('ports', OK, '本機埠', '、'.join(f'{name} {port}' for name, port in ports.items()) + ' 都可用')
 
 
+@functools.cache
+def local_opener():
+    """One for every question to this computer. Making one reads the certificate store of Windows, which took about 30 ms in which the workbench answered nobody."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def ollama_call(cfg, path, body=None):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(cfg.ollama_url + path, data=data, headers={'Content-Type': 'application/json'})
-    with opener.open(request, timeout=5) as reply:
+    with local_opener().open(request, timeout=5) as reply:
         value = json.loads(reply.read(16 * 1024 * 1024))
     if not isinstance(value, dict):
         raise ValueError('unexpected reply')

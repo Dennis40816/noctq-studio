@@ -2700,6 +2700,47 @@ async def new_thumb(key):
     return made
 
 
+def being_made(key):
+    """The one task that makes this small picture. Whoever wants it meanwhile waits for the same one."""
+    task = making.get(key)
+    if task is None:
+        task = making[key] = launch(new_thumb(key))
+        task.add_done_callback(lambda _: making.pop(key, None))
+    return task
+
+
+HOME_PLACES, WALL_AHEAD = 8, 64  # The squares of home, see home.js, and about the pictures on the first screen of the wall on a large monitor. Only what is made ahead: the page asks for the others as before.
+
+
+def first_screen():
+    """The keys of the small pictures that home and then the wall ask for first: those of the newest groups, up to four of each, as cutCover() on the page shows them.
+    Home asks for them 320 wide and the wall 640."""
+    home, wall, groups = [], [], {}
+    with db() as c:
+        for row in c.execute("SELECT id, family FROM jobs WHERE archived_at IS NULL AND folder IS NULL AND status='done' ORDER BY created DESC, id DESC LIMIT ?", (PAGE,)):
+            groups.setdefault(row['family'] or row['id'], row['id'])
+        for n, (group, newest) in enumerate(groups.items()):
+            if n >= HOME_PLACES and len(wall) >= WALL_AHEAD:
+                break
+            shown = [row['id'] for row in family.covers(c, [(group, None)]).get(group + '/', ())] or [newest]
+            home += shown if n < HOME_PLACES else []
+            wall += shown if len(wall) < WALL_AHEAD else []
+    return [(jid, 'result', 320) for jid in home] + [(jid, 'result', 640) for jid in wall]
+
+
+async def prepare_first_screen():
+    """A start has no small pictures, and the first look at home or at the wall waited until all of them were made. Here they are made one at a time before
+    that, and only while nothing draws, writes or looks at a picture. They stay in memory like all others."""
+    for key in await asyncio.to_thread(first_screen):
+        while not idle() or looker.busy or (videos := globals().get('videos')) and videos.busy():  # videos: only where the settings name models for them.
+            await asyncio.sleep(1)
+        if key not in thumbs:
+            try:
+                await asyncio.shield(being_made(key))
+            except Exception as exc:  # One broken file. The page hears of it when it asks.
+                log.warning('Could not make a small picture ahead: %s', type(exc).__name__)
+
+
 async def thumb(req):
     """Small previews live in memory only. A 3 MB PNG becomes about 15 KB, and about 150 KB when it fills the screen of a phone."""
     jid, which = req.match_info['id'], req.query.get('of', 'result')
@@ -2710,11 +2751,7 @@ async def thumb(req):
     key = (jid, f'helper{n}' if which == 'helper' else which if which in ('result', 'reference2', 'style_ref', 'style_ref2') else 'reference', width)
     kept = thumbs.get(key)
     if not kept or not unchanged(kept):
-        task = making.get(key)
-        if task is None:
-            task = making[key] = launch(new_thumb(key))
-            task.add_done_callback(lambda _: making.pop(key, None))
-        kept = await asyncio.shield(task)
+        kept = await asyncio.shield(being_made(key))
         if not kept:
             raise web.HTTPNotFound()
     if key in thumbs:
@@ -3630,7 +3667,9 @@ def create_app():
         launch(asyncio.to_thread(times_before))
         launch(asyncio.to_thread(shared.tidy, db))
         launch(asyncio.to_thread(noctq_record.tidy, all_jobs))
+        preparing = launch(prepare_first_screen())
         yield
+        preparing.cancel()
         await looker.pause(8)
         await ahead.pause(8)
         # Let go of a running job instead of waiting for it. The next start collects the image.
