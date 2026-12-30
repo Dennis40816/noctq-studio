@@ -2965,10 +2965,10 @@ class TrainStyle(unittest.TestCase):
                 return boxes, True
             if system == tool.WHOSE:
                 return '\n'.join(f'{n}｜{"別人" if x > 800 else "本人"}' for n, (name, x, _) in enumerate(sorted((b for b in there if b[0] == '手'), key=lambda b: b[1]), 1)), True
-            return (said if system == tool.CLOSE else '看得到'), True
+            return (said if system.startswith(tool.CLOSE) else '看得到'), True
         with mock.patch.object(tool, 'ask', answer), mock.patch.object(tool, 'CONFIG', mock.Mock(large={'ollama': 'large:35b'})):
             seen = tool.looked(picture, {**self.LARGE, **chosen})
-        return seen, [one for one in asked if one[0] == tool.CLOSE]
+        return seen, [one for one in asked if one[0].startswith(tool.CLOSE)]
 
     def test_small_heads_and_hands_are_enlarged_side_by_side_for_one_question(self):
         seen, asked = self.looked_at(self.SMALL_AND_LARGE, '1｜棕色眼睛看著畫面左下方，戴著銀色耳環\n2｜畫面左側的手握著白色杯子\n3｜手指微彎，拿著一支筆\n9｜沒有這一格')
@@ -3016,6 +3016,60 @@ class TrainStyle(unittest.TestCase):
             seen = tool.looked(TINY, {**self.LARGE, '指示語言': '英文'})
         self.assertEqual(seen['細看'], ['short black hair', 'the hand on the left side of the picture holding a white cup'])
         self.assertIn('1. the head\n2. the hand on the left side of the picture\n', asked[-1][1])
+
+    def test_things_that_are_checked_or_cropped_are_no_remarks_about_the_cut(self):
+        real_things = ['戴著紅色格子髮帶', '穿著格子襯衫', '格子裙邊緣有白線', '握著裁紙刀', '拿著裁縫剪刀', '拿著刀切到一半的蛋糕', '模糊的照片貼在牆上', '局部挑染的髮尾', '被切開的檸檬']
+        cuts = ['被切掉', '頭頂裁切', '手腕被裁', '切到畫面外', '手指不完整', '頭髮超出畫面', '這一格很暗', '格子裡沒有別的', '格子的邊緣是藍色', '放大後很清楚', '眼睛特寫', '畫面有些模糊', '只露出局部', '畫面邊緣的藍色']
+        self.assertEqual([p for p in real_things if tool.CUT_OUT.search(p)], [])
+        self.assertEqual([p for p in cuts if not tool.CUT_OUT.search(p)], [])
+        real_things = ['short cropped hair', 'cropped black hair', 'black hair cropped short', 'wears a cropped jacket', 'a cropped top', 'black cut-off gloves', 'cut-off denim shorts', 'a blurred poster on the wall', 'enlarged pupils']
+        cuts = ['cut off at the top', 'the head is cropped', 'top of the head cut off', 'cropped', 'partly cut off', 'cut off by the frame', 'a cropped image', 'the picture is blurry', 'blurry photo', 'fingers cropped', 'edge of the piece', 'close-up', 'incomplete']
+        self.assertEqual([p for p in real_things if tool.CUT_OUT.search(p)], [])
+        self.assertEqual([p for p in cuts if not tool.CUT_OUT.search(p)], [])
+
+    def test_only_what_is_about_the_hand_gets_the_name_of_the_hand(self):
+        name = '畫面左側的手'
+        for said, now in (('握著白色杯子', '畫面左側的手握著白色杯子'), ('左手握著白色杯子', '畫面左側的手握著白色杯子'), ('畫面右側的手指張開', '畫面左側的手指張開'), ('手指微彎', '畫面左側的手指微彎'),
+                          ('拇指扣住杯把', '畫面左側的手拇指扣住杯把'), ('正輕輕扶著椅背', '畫面左側的手正輕輕扶著椅背'), ('手腕上戴著錶', '畫面左側的手腕上戴著錶'), ('戴著銀色戒指', '畫面左側的手戴著銀色戒指'),
+                          ('黑色指甲油', '畫面左側的手的黑色指甲油'), ('手裡拿著筆', '畫面左側的手裡拿著筆'), ('握住另一個人的手腕', '畫面左側的手握住另一個人的手腕'), ('左邊的人的手握著筆', '畫面左側的手握著筆'),
+                          *((p, p) for p in ('杯子是白色陶瓷', '白色杯身', '一支黑色的筆', '杯子', '眼睛閉著', '戴著眼鏡', '手機螢幕亮著', '手套是黑色的', '扣子是金色的', '拉鍊拉到一半', '別人的手握住手腕', '雙手交疊', '另一隻手垂著'))):
+            self.assertEqual(tool.of_the_hand(said, name), now, said)
+        self.assertEqual(tool.of_the_hand('左邊的人的手握著筆', '左邊的人畫面左側的手'), '左邊的人畫面左側的手握著筆')
+        for said, now in (('手機螢幕亮著', '手機螢幕亮著'), ('畫面右側的手指張開', '別人的手指張開'), ('別人的手張開', '別人的手張開'), ('拉著圍巾', '別人的手拉著圍巾')):
+            self.assertEqual(tool.of_the_hand(said, '別人的手'), now, said)
+        name = 'the hand on the right side of the picture'
+        for said, now in (('left hand holding a cup', f'{name} holding a cup'), ('hand holding a cup turned to the left', f'{name} holding a cup turned to the left'), ('the right hand on the right side rests on a knee', f'{name} rests on a knee'),
+                          ('holding a cup', f'{name} holding a cup'), ('fingers curled around it', f'the fingers of {name} curled around it'), ('her left thumb on the lid', 'her left thumb on the lid'), ("the hand's thumb on the lid", f'the thumb of {name} on the lid'),
+                          *((p, p) for p in ('the cup is white', 'a silver ring on the table', 'both hands holding a cup', "somebody else's hand holding it", 'handbag on the knee', 'raised eyebrows'))):
+            self.assertEqual(tool.of_the_hand(said, name, True), now, said)
+        self.assertEqual(tool.of_the_hand('left hand holding the scarf', "somebody else's hand", True), "somebody else's hand holding the scarf")
+
+    def test_behind_a_person_only_a_thing_takes_de(self):
+        there = [('頭', 200, 200), ('頭', 700, 200)]
+        seen, _ = self.looked_at(there, '1｜戴著眼鏡，閉著眼睛，看著右方，雙眼細長，銀色耳環，短髮')
+        self.assertEqual(seen['細看'], ['左邊的人戴著眼鏡', '左邊的人閉著眼睛', '左邊的人看著右方', '左邊的人的雙眼細長', '左邊的人的銀色耳環', '左邊的人的短髮'])
+
+    def test_the_wish_and_the_hint_go_with_the_question_about_the_small_places(self):
+        for more, wish in (({'描述方向': 'write everything in English'}, 'write everything in English'), ({'描述方向': '開頭：NQ25D', '這張的提示': '不要寫耳環'}, '開頭：NQ25D\n不要寫耳環')):
+            seen, asked = self.looked_at(self.SMALL_AND_LARGE[:2], '1｜NQ25D，不要寫耳環，short black hair\n2｜holding a white cup，the cup is white', **more)
+            system, request, _ = asked[0]
+            self.assertTrue(system.endswith(tool.WISH), system)
+            self.assertTrue(request.startswith(f'每一張圖的描述都要照這個要求寫：{wish}\n1. '), request)
+            self.assertIn('the hand on the left side of the picture holding a white cup', seen['細看'], 'an English phrase gets an English name')
+            self.assertIn('the cup is white', seen['細看'])
+        self.assertEqual([p for p in seen['細看'] if 'NQ25D' in p or '耳環' in p], [], 'no copy of the wish')
+
+    def test_no_closer_look_when_there_is_no_room_for_it(self):
+        for why, more, count in (('a hint for this picture', {'這張的提示': '寫短一點'}, 0), ('a part of it shorter', {'這張的提示': '背景簡單一點'}, 1), ('below a detailed description', {'描述方向': '200 字以內'}, 0),
+                                 ('a limit in the hint', {'這張的提示': '200 字以內'}, 0), ('room enough', {'描述方向': '800 字以內'}, 1), ('a usual one has room', {'描述長度': 'usual', '描述方向': '200 字以內'}, 1)):
+            self.assertEqual(len(self.looked_at(self.SMALL_AND_LARGE, '1｜黑色短髮', **more)[1]), count, why)
+
+    def test_hands_whose_person_is_not_known_do_not_break_the_run(self):
+        there = [('頭', 200, 200), ('頭', 700, 200), ('手', 300, 600)]
+        seen, _ = self.looked_at(there, '1｜黑色短髮', 略過的指示=['認手'])
+        self.assertEqual((seen['人數'], seen.get('誰')), (2, None))
+        self.assertIn('畫面左側一隻', tool.known(seen))
+        self.assertIn('畫面左側的手', ''.join(self.looked_at(there, '3｜握著筆', 略過的指示=['認手'])[0]['細看']))
 
     def test_what_the_closer_look_adds_is_checked_like_every_other_phrase(self):
         self.add()

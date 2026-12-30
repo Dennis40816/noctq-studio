@@ -560,7 +560,8 @@ def hands(picture, chosen, bones=None, found=None):
             seen[side] += 1
             if len(heads) > 1:
                 seen['人數'] = len(heads)
-                seen.setdefault('誰', []).append([side, whose])
+                if isinstance(whose, int):  # '本人' when nobody was asked, or nothing came back.
+                    seen.setdefault('誰', []).append([side, whose])
     if bones and len(heads) == 1 and (lines := pointing(bones, heads[0], told, english)):
         seen['身體'] = lines
     return seen
@@ -595,25 +596,61 @@ def around(image, box, half, edge):
 SMALL_PART = .2  # Of the longer side of the picture. A head or a hand that is shorter than this is looked at enlarged.
 TILE, AT_A_SHEET = 512, 6  # Pixels of every enlarged place, and how many of them share one question. With more they would be made smaller again on the way to the model.
 # The edge of a place that was cut out is no edge of the picture. What a phrase says about that, or about how it was enlarged, is not about the picture.
-CUT_OUT = re.compile('裁|切[掉斷到去]|被切|截[掉斷]|不完整|超出畫面|格子|[這此]一?格|放大[圖後]|特寫|模糊|看不|局部|(?:畫面|圖片)的?邊緣|'
-                     r'(?i:\b(?:cropped|cut[- ]off|zoomed|close[- ]?up|blurr?(?:y|ed)|enlarged|incomplete|edge of the (?:picture|image|piece))\b)')
+# Only remarks about the cut: 格子手帕, 裁紙刀, 切到一半的蛋糕, cropped hair and cut-off gloves are things that can be seen.
+CUT_OUT = re.compile('裁切(?![刀器機])|裁掉|被裁|被切(?![開片成絲塊丁])|被截|切到(?=邊|畫面)|不完整(?!的)|超出畫面|[這此]一?格(?!子)|[這此]一?格子(?=[裡中內])|格子(?:裡|的?邊緣)|放大[圖後]|特寫|看不|'
+                     '(?:畫面|圖片|影像|畫質)[^，]{0,4}模糊|局部(?:畫面|放大|圖)|(?:只|僅)[^，]{0,4}局部|(?:畫面|圖片)的?邊緣|'
+                     r'(?i:\bcropped (?:image|picture|photo|view|piece|tile|out|off|by|at)\b|^cropped$|\bcut[- ]off$|\bcut[- ]off (?:at|by|from (?:the )?(?:frame|view))\b|'
+                     r'\b(?:image|picture|photo|view|piece|head|top|face|chin|forehead|hands?|fingers?|wrists?|arms?) (?:(?:is|are|was|gets?) )?(?:(?:partly|partially|slightly) )?'
+                     r'(?:cropped\b(?! (?:short|hair|top|jacket|pants|sweater|trousers|shirt))|cut[- ]off\b(?! (?:gloves?|sleeves?|shorts|jeans|shirt|top|denim)))|'
+                     r'\bzoomed\b|\bclose[- ]?up\b|\bblurr\w* (?:image|picture|photo|view)\b|\b(?:image|picture|photo|view) (?:is )?(?:\w+ )?blurr(?:y|ed)\b|'
+                     r'\benlarged (?:view|image|picture|photo|piece)\b|\b(?:is|are|was|been) enlarged\b|\bincomplete$|\bedge of the (?:picture|image|piece)\b)')
+
+# A phrase about a place with a hand is about the hand when it begins with a part of it or with what a hand does. 杯子是白色陶瓷 and the eyes of a face in the same place are not.
+ADVERB = '(?:正在|正|輕輕地?|輕|微微|微|稍微?|緊緊地?|緊|半|自然地?)*'
+A_PART = '(?:[一二兩三四五幾各]根)?(?:(?:[大小]?拇|食|中|無名|小)?指(?![示標針])|掌(?!聲)|拳(?!擊)|虎口|關節)'
+A_DEED = ('握|拿|持|執|捏|攥|捧|抱(?!枕)|扶|按(?!鈕)|壓(?![紋花克])|托(?!盤)|撐|支(?=撐)|抓|搭|碰|觸|摸|撫|夾(?!克)|勾|扣(?!子)|提(?![袋包])|拎|舉|端(?=著|起)|拉(?![鍊鏈])|推(?!車)|插(?=[著入在進])|'
+          '下?垂|伸|放(?=在|著|開|鬆|到)|靠(?![墊背枕])|貼(?![紙布])|張開|攤|彎(?![道路])|比(?=出|著|讚)|抵|繞|環(?=繞|抱|住)|交(?=握|疊|叉|纏)|纏|揮|敲|敷|摀|遮|蓋住|[朝向](?=[上下內外前後左右])|做出|'
+          '用(?=[^，]{0,3}[指掌])')
+OF_THE_PLACE = re.compile(f'{ADVERB}(?:{A_PART}|{A_DEED}|戴[著着有上]?[^，]{{0,8}}(?:戒|手套|手錶|錶|手環|手鍊|手鐲|護腕))')
+WORN_ON_A_HAND = re.compile('的?(?:指|掌|手套|戒|手錶|手環|手鍊|手鐲|護腕)')  # Behind a colour: 黑色指甲油.
+# 手機, 手套 and 手帕 are things, and no hand.
+NO_HAND = '(?![機錶套帕提杖寫工稿繪札冊電推帳])'
+OF_WHOM = '(?:(?:左邊的人|右邊的人|左起第.個人|人物|[他她])的?)?'
+ITS_NAME = re.compile(f'^{OF_WHOM}(?:(?:畫面)?[左右][側侧]?的?|這[隻只]|該|一[隻只])(?=手{NO_HAND})|^{OF_WHOM}(?=手{NO_HAND})(?<=的)')
+
+HAND_AS_SUBJECT = re.compile(r"^(?:(?:the|this|a|one|her|his|their) )?(?:(?:left|right) )?hand(?: on the (?:left|right)(?: side)?(?: of the picture)?)?(?: of (?:the person on the (?:left|right)|person \d+ from the left))?(?= |$)", re.IGNORECASE)
+PART_AS_SUBJECT = re.compile(r"^(?:(?:the|her|his|its|their|with|this) )?(?:(?:(?:left|right) )?hand['’]s )?"
+                             r"((?:(?:one|two|three|four|five|all|and|slightly|gently|bent|curled|slender|extended|raised|index|middle|ring|little|pinky) )*(?:fingers?|fingertips?|fingernails?|thumbs?|palm|knuckles?|wrist|nails?))\b", re.IGNORECASE)
+DOES_A_HAND = re.compile(r'^(?:(?:is|gently|lightly|loosely|firmly|slightly|softly|tightly) )*'
+                         r'(?:(?:hold|grip|grasp|rest|touch|support|wrap|clutch|pinch|press|reach|lift|pull|push|clasp|clench|hang|extend|tuck|squeez|strok|rais|plac|bend)(?:e?s|p?ing)|carr(?:ies|ying)|'
+                         r'(?:curl|point|cover|hook|spread|lean|cupp|gestur|mak|wear|ly|brac|dangl|pick|hover|balanc|play|wav)ing|'
+                         r'(?:placed|tucked|raised|held|lifted|rested|pressed|curled|wrapped|clenched|folded) (?=on|in|against|under|over|to|near|around|behind|beside|at|up|down))\b', re.IGNORECASE)
 
 
 def of_the_hand(phrase, name, english=False):
-    """A phrase about a place with a hand, with the hand that it is about. The program knows which one that is, the model saw only the place."""
-    lent = NOT_OURS.search(name)  # Then whatever the model calls the hand, it is the one of somebody else.
+    """A phrase about a place with a hand, with the hand that it is about. The program knows which one that is, the model saw only the place.
+
+    A phrase that is about something else in that place stays as it is, and so does one about both hands or about the hand of somebody else."""
     if english:
-        if NOT_OURS.search(phrase) or not lent and re.search(r'\b(?:left|right|both)\b.*\bhands?\b|\bhands?\b.*\b(?:left|right|both)\b', phrase, re.IGNORECASE):
-            return phrase
-        return f"{name} {re.sub(r'^(?:(?:the|this|a) )?(?:(?:left|right) )?hand(?: on the (?:left|right)(?: side)?(?: of the picture)?)? ', '', phrase, flags=re.IGNORECASE)}"
-    if lent:
-        phrase = re.sub('^(?:畫面)?[左右][側侧]?的?(?=手)', '', phrase)
-    rest = re.sub('^(?:(?:畫面)?[左右][側侧]?的?|這[隻只]|該)?手(?![指掌臂腕背肘勢套錶提機帕杖鍊鏈環])的?', '', phrase)
-    if rest == phrase and (NOT_OURS.search(phrase) if lent else name in phrase or re.search('(?:[左右][側侧]的?|[雙双兩两][隻只]?)手', phrase)):
-        return phrase
-    if rest.startswith('手'):  # 手指彎曲
-        return name[:-1] + rest
-    return name + ('的' if COLOUR.match(rest) else '') + rest
+        if m := HAND_AS_SUBJECT.match(phrase):
+            return name + phrase[m.end():]
+        if m := PART_AS_SUBJECT.match(phrase):
+            return f'the {m[1]} of {name}{phrase[m.end():]}'
+        return f'{name} {phrase}' if DOES_A_HAND.match(phrase) else phrase
+    rest = ITS_NAME.sub('', phrase)  # Whatever the model calls the hand, the program knows which one it is.
+    if re.match(f'手{NO_HAND}', rest):
+        if re.match('手[指掌臂腕背肘勢心]', rest):  # 手指彎曲
+            return name[:-1] + rest
+        return name + rest[1:].removeprefix('的')
+    if OF_THE_PLACE.match(rest):
+        return name + rest
+    if (colour := COLOUR.match(rest)) and WORN_ON_A_HAND.match(rest, colour.end()):
+        return f'{name}的{rest}'
+    return phrase
+
+
+# Behind the name of a person, a part of the face or a thing with a colour takes 的, and what the person does or wears follows at once: 左邊的人戴著眼鏡.
+OF_A_FACE = re.compile('[雙双兩两左右]?[隻只]?(?:眼|眉|耳|臉|頰|瞳|睫)|嘴|唇|頭|[長短直捲卷]?髮|瀏海|鼻|額|下巴|脖|頸|表情|神情|目光|視線|' + COLOUR.pattern)
 
 
 @noctq_asked.during('細看')
@@ -623,45 +660,51 @@ def closer(picture, heads, there, chosen):
     They are cut out, enlarged and put side by side, so one question is enough for them. What it tells goes where every other phrase goes, so the check looks at it too."""
     image = Image.open(io.BytesIO(picture)).convert('RGB')
     english = noctq_harness.in_english(chosen)
-    persons = titles(len(heads), english) if len(heads) > 1 else []
+    wish = '\n'.join(filter(None, (chosen['描述方向'].strip(), chosen.get('這張的提示', '').strip())))  # The same as the questions of the whole picture get.
+    wished, own = f'每一張圖的描述都要照這個要求寫：{wish}\n' if wish else '', sum(fixed(chosen['描述方向']), [])
 
     def longer(box):
         return max((box[2] - box[0]) * image.width, (box[3] - box[1]) * image.height) / 1000
 
-    places = []  # (box, what the request calls it, whose head it is, whether it is a hand)
-    for n, box in enumerate(heads):
-        who = persons[n] if persons else ''
-        places.append((box, (f'the head of {who}' if who else 'the head') if english else (f'{who}的頭' if who else '頭'), who, False))
-    for box, whose in there:
-        if whose is None:
-            continue
-        side = '左' if middle(box)[0] < 500 else '右'
-        who = persons[whose] if isinstance(whose, int) and persons else ''
+    def person(n, english):
+        return titles(len(heads), english)[n] if n is not None and len(heads) > 1 else ''
+
+    def called(n, hand, english):
+        """What the request calls a place. n: the person, or None. hand: None for a head, else '別人' or the side."""
+        who = person(n, english)
+        if hand is None:
+            return (f'the head of {who}' if who else 'the head') if english else (f'{who}的頭' if who else '頭')
+        if hand == '別人':
+            return "somebody else's hand" if english else '別人的手'
         if english:
-            name = "somebody else's hand" if whose == '別人' else f'the hand on the {"left" if side == "左" else "right"} side of the picture' + (f' of {who}' if who else '')
-        else:
-            name = '別人的手' if whose == '別人' else f'{who}畫面{side}側的手'
-        places.append((box, name, who, True))
+            return f'the hand on the {"left" if hand == "左" else "right"} side of the picture' + (f' of {who}' if who else '')
+        return f'{who}畫面{hand}側的手'
+
+    places = [(box, n, None) for n, box in enumerate(heads)]  # (box, which person, which hand)
+    places += [(box, whose if isinstance(whose, int) else None, '別人' if whose == '別人' else '左' if middle(box)[0] < 500 else '右') for box, whose in there if whose is not None]
     places = [place for place in places if longer(place[0]) < SMALL_PART * max(image.size)]
     found = []
     for start in range(0, len(places), AT_A_SHEET):
         some = places[start:start + AT_A_SHEET]
         listen()
-        answer = extra(CLOSE, sheet(image, [(box, longer(box)) for box, *_ in some]), chosen, listed((n, name) for n, (_, name, *_) in enumerate(some, 1)),
-                       tokens=60 + 120 * len(some), temperature=.01)
+        answer = extra(CLOSE + (WISH if wish else ''), sheet(image, [(box, longer(box)) for box, *_ in some]), chosen,
+                       wished + listed((n, called(who, hand, english)) for n, (_, who, hand) in enumerate(some, 1)), tokens=60 + 120 * len(some), temperature=.01)
         for m in filter(None, map(LINE.fullmatch, answer.splitlines())):
             if not 0 < int(m[1]) <= len(some):
                 continue
-            _, name, who, hand = some[int(m[1]) - 1]
+            _, n, hand = some[int(m[1]) - 1]
             for phrase in phrases('，'.join(re.split('[｜|]', m[2]))):
-                phrase = re.sub('[：:]', ' ' if english else '', phrase).strip(' 。')
-                if (not re.search(r'\w', phrase) or phrase.lower() in (name.lower(), '頭', '手', '無', 'none') or CUT_OUT.search(phrase) or ABSENCE.search(phrase)
-                        or MISSING.match(phrase) or DENIED.match(phrase) or UNSEEN.fullmatch(phrase) or refused(phrase)):
+                said_english = english or not re.search('[\u4e00-\u9fff]', phrase)  # A wish may ask for English while the instructions are Chinese.
+                phrase = re.sub('[：:]', ' ' if said_english else '', phrase).strip(' 。')
+                if (not re.search(r'\w', phrase) or phrase.lower() in (called(n, hand, english).lower(), '頭', '手', '無', 'none') or CUT_OUT.search(phrase) or ABSENCE.search(phrase)
+                        or MISSING.match(phrase) or DENIED.match(phrase) or UNSEEN.fullmatch(phrase) or refused(phrase)
+                        or bare(phrase) in own or phrase in wish and ORDER.search(phrase)):  # A copy of the wish. The program puts the fixed words there itself.
                     continue
-                if hand:
-                    phrase = of_the_hand(phrase, name, english)
+                who = person(n, said_english)
+                if hand is not None:
+                    phrase = of_the_hand(phrase, called(n, hand, said_english), said_english)
                 elif who and who not in phrase:
-                    phrase = f'{who}: {phrase}' if english else f'{who}的{phrase}'
+                    phrase = f'{who}: {phrase}' if said_english else who + ('的' if OF_A_FACE.match(phrase) else '') + phrase
                 found.append(phrase)
     return [*dict.fromkeys(found)]
 
@@ -682,10 +725,15 @@ def sheet(image, places):
 
 
 def looked(picture, chosen, bones=None):
-    """hands(), and under '細看' what a closer look at the small heads and hands shows. Not when the person wants the description short."""
+    """hands(), and under '細看' what a closer look at the small heads and hands shows.
+
+    Not when the person wants the description short, for every picture or for this one. A detailed description with a limit below its usual length has no room for more either."""
     found = {}
     seen = hands(picture, chosen, bones, found)
-    if found and chosen.get('細看') and not shorter(chosen['描述方向']) and (more := closer(picture, found['heads'], found['hands'], chosen)):
+    wish, hint = chosen['描述方向'], chosen.get('這張的提示', '')
+    limit = longest('\n'.join((wish, hint)))
+    full = chosen['描述長度'] == 'rich' and limit is not None and limit < enough(chosen)
+    if found and chosen.get('細看') and not (shorter(wish) or shorter(hint) or full) and (more := closer(picture, found['heads'], found['hands'], chosen)):
         seen['細看'] = more
     return seen
 
