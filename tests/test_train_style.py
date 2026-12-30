@@ -1644,6 +1644,14 @@ class TrainStyle(unittest.TestCase):
         import torch
         self.assertEqual([key for key in one if not torch.equal(one[key], other[key])], [])
 
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_the_card_gets_its_unused_memory_back_every_ten_steps(self):
+        freed = []
+        with self.loop() as real:
+            real.memory.soft_empty_cache = lambda: freed.append(real.at.get('step'))
+            real.learn()
+        self.assertLessEqual({10, 20, 30, 40, 50, 60}, set(freed))
+
     BETWEEN = [(25, '貓，很長', 25), (25, '狗，很長', 25), (0, '貓，很長', 25), (0, '狗，很長', 25), (50, '貓，很長', 50), (50, '狗，很長', 50)]
 
     @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
