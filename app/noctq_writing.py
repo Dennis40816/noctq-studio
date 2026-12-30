@@ -401,7 +401,7 @@ def mount_writing(app, board):
             prompt, count, fixed, opts = board.check_request({**{k: v for k, v in b.items() if k not in ('texts', 'first', 'writing')}, **({'expand': True} if many else {'expand': 'now', 'count': 1})})
             if 'expand' not in opts:
                 raise ValueError('這個做法不需要文字，沒有可以補寫的內容。')
-            opts.update({'hint': hint} if hint else {}, **({'more': True} if more else {}))
+            opts.update({'hint': hint} if hint else {}, **({'more': True} if more else {}), **({'part': True} if b.get('region_mask') is not None else {}))
             count = min(count, board.WRITTEN_AT_ONCE) if opts.get('vary') and is_large(opts.get('helper')) else 1
             prompts = given if hint or more else [opts.get('style_details') or prompt] * count
             other = b.get('other') is True
