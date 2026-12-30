@@ -421,6 +421,53 @@ class ShortPrompts(unittest.TestCase):
             self.assertEqual(['This is number 4.' in request for request in asked], [True] + [False] * (len(asked) - 1))
             self.assertEqual([f'The request again: {text}' in request for request in asked], [not own] + [False] * (len(asked) - 1), 'what is written anew hears the request at the end as well')
 
+    @staticmethod
+    def asked_of(run):
+        """[(the instructions, the message)] of every question that run() puts to the writer."""
+        asked = []
+
+        def answer(system, request, **_):
+            asked.append((system, request))
+            return f'畫面第{len(asked)}處放著一件深色的木頭器具，表面平滑，邊緣有細細的亮光，旁邊是淺色的布料和一只小碟子。上面沒有任何刮痕，看起來像是剛擦過一樣乾淨。'
+        with mock.patch.object(expand, 'ask_during_job', answer):
+            run()
+        return asked
+
+    def test_every_round_hears_what_the_person_typed(self):
+        typed, card = '一隻紫色的貓抱著綠色的毛線球', '一隻貓坐在窗邊。'
+        for what, run in (('new', lambda: expand.expand(typed, '16:9', 7, detail='400-600')),
+                          ('rich', lambda: expand.expand(typed, '16:9', 7, detail='rich')),
+                          ('edit', lambda: expand.instruct(typed, [], 7, detail='400-600')),
+                          ('more of a new one', lambda: expand.expand(card, '16:9', 7, detail='400-600', more=True, typed=typed)),
+                          ('more of an edit', lambda: expand.instruct(card, [], 7, detail='400-600', more=True, typed=typed))):
+            asked = self.asked_of(run)
+            self.assertGreater(len(asked), 2, what)
+            self.assertEqual([typed in request for _, request in asked], [True] * len(asked), what)
+        long = '老街上有一位旅人慢慢走著。' * 8
+        asked = self.asked_of(lambda: expand.expand(long, '16:9', 7, detail='400-600'))
+        self.assertEqual({request.count(long) for _, request in asked}, {1}, 'the description begins with the sentence, so it is not said twice')
+
+    def test_the_rounds_of_a_cut_out_or_a_tile_ask_for_no_place(self):
+        for backdrop, detail in (('none', '400-600'), ('tile', '400-600'), ('none', 'rich'), ('tile', 'rich')):
+            asked = self.asked_of(lambda: expand.expand('一隻柴犬', '1:1', 7, detail=detail, backdrop=backdrop))
+            topics = [request.partition('This time write only about ')[2].partition('.')[0] for _, request in asked[1:]]
+            self.assertGreater(len(set(topics)), 2, (backdrop, topics))
+            self.assertNotRegex(' '.join(topics), 'foreground|background|ground|floor|sky|camera|middle distance|of the picture' + ('|main subject' if backdrop == 'tile' else ''))
+
+    def test_a_rewrite_with_a_wish_knows_what_the_first_writing_knew(self):
+        typed, card, look = '晨光麵包店的招牌寫「晨光麵包」', '一間麵包店的正面。', {'name': '水彩', 'text': '透明水彩，紙紋明顯。'}
+        [(system, request)] = self.asked_of(lambda: expand.revise(card, '字大一點', 7, typed=typed, style=look, backdrop='none', avoid='雨傘'))
+        self.assertTrue(request.startswith(f'Request: {typed}\n'), request)
+        self.assertIn(f'Description:\n{card}\nChange:\n字大一點', request)
+        for told in (expand.NOTES['none'], look['text'], '雨傘'):
+            self.assertIn(told, system)
+        for part, told in ((False, 'The whole picture is also redrawn'), (True, 'The changed part is also drawn')):
+            [(system, _)] = self.asked_of(lambda: expand.revise(card, '字大一點', 7, pictures=['a.png'], typed=typed, style=look, part=part))
+            self.assertIn(told, system)
+            self.assertNotIn('Write only the requested change', system, 'the rest of the description stays')
+        [(system, request)] = self.asked_of(lambda: expand.revise(card, '字大一點', 7, typed=card))
+        self.assertEqual((system, request.startswith('Description:')), (expand.REVISE_SYSTEM, True))
+
     def test_a_length_in_numbers(self):
         for detail, wanted in (('800-1000', (800, 1000)), ('50-50', (50, 50)), ('49-90', None), ('900-800', None), ('100-4001', None), ('800', None), (800, None), ('usual', None), ('0800-1000', None)):
             self.assertEqual(expand.span(detail), wanted, detail)

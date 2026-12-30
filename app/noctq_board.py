@@ -561,15 +561,17 @@ def _details_for(opts, prompt, pictures, number):
         return opts['first']
     seed, helper, style, more = opts['seed'], opts.get('helper'), opts.get('style'), bool(opts.get('more'))
     detail, own = opts.get('detail'), bool(opts.get('own_words'))
+    typed = opts.get('request') or opts.get('typed') or ''  # What the person wrote, when prompt is another text.
     if opts.get('hint'):  # The text in the box, with what the person wants different.
-        return revise(prompt, opts['hint'], seed, helper, pictures, noctq_graph.to_avoid(opts.get('negative'), bool(pictures)))
+        return revise(prompt, opts['hint'], seed, helper, pictures, noctq_graph.to_avoid(opts.get('negative'), bool(pictures)), typed,
+                      opts.get('backdrop'), None if opts.get('kept') else style, bool(opts.get('region_mask')))
     if number and long_enough(prompt, detail):
         detail = None  # These words are long enough for one picture. Of several, every other one gets a few more of its own behind them.
     if opts.get('style_only') and not opts.get('style_details'):
         return restyle({**style, 'text': style['text'].rstrip() + '\n' + opts['wants']} if opts.get('wants') else style, pictures, seed, helper, detail)
     if pictures:
-        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number, noctq_graph.to_avoid(opts.get('negative'), True))
-    return (ahead.take(noctq_ahead.key_of(prompt, opts), seed) or [None])[0] or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own)
+        return instruct(prompt, pictures, seed, helper, None if opts.get('kept') else style, more, detail, bool(opts.get('region_mask')), own, number, noctq_graph.to_avoid(opts.get('negative'), True), typed)
+    return (ahead.take(noctq_ahead.key_of(prompt, opts), seed) or [None])[0] or expand(prompt, opts['aspect'], seed, helper, opts.get('backdrop'), style, more, detail, number, noctq_graph.to_avoid(opts.get('negative')), own, typed)
 
 
 def fixed_words(opts, prompt):

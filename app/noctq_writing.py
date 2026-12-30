@@ -245,7 +245,7 @@ def mount_writing(app, board):
                     if prompt is None or texts[n] is not None:
                         continue
                     w.live.at, w.since = n, time.monotonic()
-                    theirs = {**opts, 'seed': (opts['seed'] + n) % 2**32}
+                    theirs = {**opts, 'seed': (opts['seed'] + n) % 2**32, 'request': opts.get('typed') or sentence}  # The writer of a change hears the sentence too.
                     if theirs.get('style_only') and theirs.get('more'):
                         theirs['style_details'] = prompt
                     try:
