@@ -1097,6 +1097,13 @@ const flows = {
     // A new picture: its shape too, and the usual words to leave out stay in front.
     await ask('底圖：無\n設定：步數 加速，形狀 1:1，畫質 較快\n不要出現：招牌\n一條老街'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='一條老街'`);
     assert.deepEqual(await p.run(`[wantedAspect,pickedSteps(),negativeNow().startsWith(negativePrompt.trim()),negativeNow().endsWith('招牌'),wantedNegative]`), ['1:1', 'turbo', true, true, null]);
+    // The way of drawing is taken by its name, on an edit and on a new picture, and one press gives it back.
+    for (const [from, named, word] of [['第 1 張', '敢改', '把檯燈打開'], ['無', '難動作', '一個人跳起來']]) {
+      await ask('底圖：' + from + '\n設定：步數 完整、畫法 ' + named + '\n' + word); assert.deepEqual(await p.run(chips), ['步數 完整', '畫法 ' + named]);
+      await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value===${JSON.stringify(word)}`); await p.until(`noctqWays.odd()===${JSON.stringify(named)}`, named + ' is chosen');
+      assert.equal(await p.run(`draftBody(prompt.value).then(b=>[b.sampler,b.schedule].join())`), 'er_sde,simple', 'and it is what is sent');
+      await p.click('#undoArchive'); await p.until(`noctqWays.odd()===''`, 'one press takes the way back too');
+    }
     for (const [w, h] of [[360, 640], [320, 568], [844, 390]]) { await p.phone(w, h); await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、補寫 關\n不要出現：杯子、文字、招牌、電線桿、路邊停著的腳踏車\n把檯燈打開'); await calm(`the card at ${w}x${h}`); await look(`card-${w}`); }
   },
   async choosing() {
