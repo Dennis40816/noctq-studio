@@ -145,6 +145,28 @@ class Writing(unittest.TestCase):
         self.assertEqual(self.hear(other)[-1][1]['done']['how'], 'other')
         self.assertNotEqual(self.engine()['asked']['seed'], 5, 'with the same seed the same words would come')
 
+    def test_a_change_of_the_words_knows_the_sentence_and_the_settings(self):
+        settings = {'backdrop': 'none', 'style': {'name': '水彩', 'text': '透明水彩，紙紋明顯。'}}
+        for typed in (None, '小木船'):
+            said = {**settings, **({'typed': typed} if typed else {})}
+            one, sheet = self.begin(**said)
+            texts = self.hear(one)[-1][1]['done']['texts']
+            for change in {'hint': '改成夜景'}, {'more': True}:
+                with self.subTest(change=change, typed=typed):
+                    self.hear(self.begin(sheet, texts=texts, **said, **change)[0])
+                    asked = json.dumps(self.engine()['asked'], ensure_ascii=False)
+                    for told in (f"Request: {typed or '湖邊的小木船'}", 'transparent background', '紙紋明顯'):
+                        self.assertIn(told, asked)
+
+    def test_a_change_of_a_selection_is_told_that_only_a_part_is_drawn(self):
+        with_part = {'upload': png(picture()), 'region_mask': png(picture()), 'style': {'name': '水彩', 'text': '透明水彩，紙紋明顯。'}}
+        for change in {}, {'hint': '改成紅色', 'texts': ['把杯子改成藍色。']}:
+            with self.subTest(change=change):
+                self.hear(self.begin(prompt='把杯子改成藍色', **with_part, **change)[0])
+                asked = json.dumps(self.engine()['asked'], ensure_ascii=False)
+                self.assertIn('The changed part is also drawn', asked)
+                self.assertNotIn('The whole picture is also redrawn', asked)
+
     def test_two_devices_add_at_the_same_time(self):
         sheet, ids = name(), [name() for _ in range(6)]
         adds = [threading.Thread(target=self.env.call, args=('/api/words/' + sheet, {'id': id, 'texts': [id], 'how': 'hand', 'sentence': 'x'})) for id in ids]
