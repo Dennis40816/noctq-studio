@@ -411,6 +411,8 @@ CI 不能驗證生圖品質、速度和 GPU 記憶體用量。這些要在有模
 
 `noctq_vary.says()` 和 `direction()` 用同一份選項，回傳最多兩個短名稱。`put_details()` 把它存成 `options.apart`，只有同一句的幾張新圖才有。在英文清單加一項時，`NAMES` 也要加一項，測試會檢查。畫圖和補寫都不讀 `apart`，舊版程式看到它也不受影響。
 
+`SAYS` 的關鍵字認不出所有說法，例如「天剛亮」。所以 `direction()` 的每一行都寫明只在原句沒提到時才算，由讀得到原句的文字模型判斷。
+
 頁面流程是 `history` 和 `history2`，純函式的測試是 `tests/change.test.cjs`。
 
 ### 圖上的對照線

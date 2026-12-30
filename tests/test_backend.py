@@ -382,6 +382,16 @@ class ShortPrompts(unittest.TestCase):
             self.assertNotIn(vary.KNOWN, vary.direction(n, '海邊的一隻柴犬', 'none') + vary.direction(n, '海浪紋', 'tile'))
             self.assertNotRegex(told, r'(?i)\bpose|material|everything else|\brare\b|empty')
 
+    def test_a_line_of_a_batch_gives_way_to_the_request(self):
+        request = '天剛亮的湖邊停著一艘紫色的小船'  # No list of words knows every way of saying the time, the place or a colour.
+        for how in ((None, None), ('tile', None), ('none', None), (None, '厚塗')):
+            for n in range(1, 8):
+                lines = [line for line in vary.direction(n, request, *how).splitlines() if re.match(r'- (The camera|The light|The surroundings|The main subject is seen|The motifs:|.*these colours:)', line)]
+                self.assertTrue(lines, how)
+                for line in lines:
+                    self.assertRegex(line, r' \(only where the request says nothing about [^()]+\)\.$')
+        self.assertIn('parts or colours beyond what the request says', vary.direction(1, request))
+
     def test_the_writer_leaves_out_what_the_person_does_not_want(self):
         self.assertEqual(noctq_graph.to_avoid(noctq_graph.NEGATIVE), '')
         self.assertEqual(noctq_graph.to_avoid(None), '')
