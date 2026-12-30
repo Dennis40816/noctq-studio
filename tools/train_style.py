@@ -3049,6 +3049,8 @@ def learn(name, folder, chosen, onward=False, card=None):
                 say(f'第 {step} 步算出來的數字不能用，跳過這一步')
             pace.step()
             optimizer.zero_grad(set_to_none=True)
+            if step % 10 == 0:  # PyTorch keeps blocks it no longer uses. Windows puts what then does not fit on the card into shared memory, and a step takes many times as long.
+                memory.soft_empty_cache()
             if odd == 10:
                 forget()  # It would go wrong again at the same step.
                 raise SystemExit('訓練發散了。請把「學習速度」減半再試。')
@@ -3058,8 +3060,6 @@ def learn(name, folder, chosen, onward=False, card=None):
                 say(f'誤差 {sum(recent) / len(recent):.3f}')
                 if holds := card_memory(torch, device):
                     say(holds)
-            if step % 50 == 0:  # Nothing else gives back what PyTorch keeps. On Windows what is too much goes into shared memory, and every step takes several times as long.
-                memory.soft_empty_cache()
             if step % chosen['every'] == 0 or step == steps:
                 try:
                     keep(step)

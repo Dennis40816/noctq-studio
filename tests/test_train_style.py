@@ -1645,6 +1645,14 @@ class TrainStyle(unittest.TestCase):
         import torch
         self.assertEqual([key for key in one if not torch.equal(one[key], other[key])], [])
 
+    @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
+    def test_the_card_gets_its_unused_memory_back_every_ten_steps(self):
+        freed = []
+        with self.loop() as real:
+            real.memory.soft_empty_cache = lambda: freed.append(real.at.get('step'))
+            real.learn()
+        self.assertLessEqual({10, 20, 30, 40, 50, 60}, set(freed))
+
     BETWEEN = [(25, '貓，很長', 25), (25, '狗，很長', 25), (0, '貓，很長', 25), (0, '狗，很長', 25), (50, '貓，很長', 50), (50, '狗，很長', 50)]
 
     @unittest.skipUnless(importlib.util.find_spec('torch') and importlib.util.find_spec('safetensors'), 'the real loop needs PyTorch')
@@ -3169,7 +3177,7 @@ class TrainStyle(unittest.TestCase):
         with self.loop() as real, mock.patch.object(tool, 'say', lambda *words: said.append(' '.join(map(str, words)))), mock.patch.object(tool, 'card_memory', lambda torch, device: '顯示卡記憶體：某個數字'):
             real.memory.soft_empty_cache = lambda: given.append(len(said))
             real.learn()
-        self.assertEqual(len(given), 1, 'once in 60 steps, at step 50')
+        self.assertEqual(len(given), 6, 'every ten of 60 steps')
         lines = [line for line in said if line.startswith(('誤差', '顯示卡記憶體'))]
         self.assertEqual([line[:2] for line in lines], ['誤差', '顯示'] * (len(lines) // 2))
         self.assertGreater(len(lines), 2)
