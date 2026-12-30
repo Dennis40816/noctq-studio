@@ -34,3 +34,4 @@
  .pick-body{grid-area:1/2/-1/3}
  .pick-foot{align-self:end}
 }
+.pick-trail.more{mask-image:linear-gradient(90deg,transparent,#000 var(--s5))} /* what has scrolled off fades, and is not a cut word */

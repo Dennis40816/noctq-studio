@@ -291,7 +291,8 @@ def _pairs(text):
 
 
 def _fresh(added, text):
-    """The sentences that say something new. A model that is asked again likes to repeat what is already there."""
+    """The sentences that say something new. A model that is asked again likes to repeat what is already there.
+    What the person asked for is new as long as the text does not say it."""
     kept = []
     for sentence in re.findall(r'[^。！？.!?]+[。！？.!?]*["」』”]*\s*', added):
         known, pairs = set(_pairs(text + ''.join(kept))), _pairs(sentence)
@@ -313,17 +314,47 @@ def _write(text, system, request, seed, helper, *, pictures=(), temperature, quo
         raise Unchanged('補寫失敗：' + (str(exc)[:200] or '助手逾時')) from exc
 
 
-def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None, place=None):
+# A subject that is cut out has no place around it, and a pattern has no subject and no camera. Their rounds look at other things.
+ALONE = ('the surfaces of the subject: what they are made of and how they catch the light',
+         'the small parts of the subject: seams, edges, fastenings and details',
+         'the outline of the subject: its layers and folds, and how the material falls',
+         'the colours of the subject: the exact shade of each part, and where the same shade comes back',
+         'the light on the subject: where it is bright, where it is darker and what shines',
+         'what the subject wears or holds, and exactly how',
+         'how wet, dry, smooth, rough, thick or thin the parts of the subject are',
+         'the upper part of the subject, from its top down to its middle',
+         'the lower part of the subject, from its middle down to its bottom',
+         'what shines on the subject, and what exactly is reflected in it')
+FLAT = ('the motifs: their shapes and outlines',
+        'the sizes of the motifs and how far apart they are',
+        'how the motifs are turned and how they repeat over the whole area',
+        'the colours: the exact shade of each motif and of what lies between them',
+        'the material or the paper: its surface, grain and texture',
+        'the small details inside each motif',
+        'the spaces between the motifs: their shapes and what fills them',
+        'the edges of the motifs: sharp or soft, with thick or thin lines',
+        'how the colours change from one motif to the next and inside one motif',
+        'the light: how flat and even it is, and how it shows the texture of the surface')
+ROUNDS = {'none': (ALONE, ALONE), 'tile': (FLAT, FLAT)}
+
+
+def _more(text, note, seed, helper, pictures=(), detail=None, again=False, style=None, place=None, backdrop=None, request='', newer=False):
     """The text of the user, word for word, with new details behind it. Every further round adds to the last one.
 
-    place: which part of the picture this round is about, when several rounds go through all of them."""
+    place: which part of the picture this round is about, when several rounds go through all of them.
+    request: the sentence of the person, for a text that does not begin with it. newer: the text was there already and may have been changed by hand."""
     settled(text)
     system, reminder = _sized(MORE_SYSTEM, detail)
     first = len(re.findall('[。！？.!?]', text))  # another place to begin in every round
+    parts, places = ROUNDS.get(backdrop, (PARTS, PLACES))
+    asked = ''
+    if request and not text.startswith(request.rstrip()):  # A description may have lost a part of what the person wrote.
+        asked = (f'Request: {request}\nThe user wrote the request, and the description was made from it. ' +
+                 ('The description is newer: where the two differ, it counts.\n' if newer else 'Say nothing that goes against the request.\n'))
     for turn in range(3 if place is None else 1):
-        about = PARTS[(first + turn) % len(PARTS)] if place is None else PLACES[place % len(PLACES)]
+        about = parts[(first + turn) % len(parts)] if place is None else places[place % len(places)]
         part = f'\nThis time write only about {about}.' if again or turn else ''
-        added = _write(text, system, f'Description:\n{text}\n{note}{part}{reminder}', (seed + turn + (place or 0)) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
+        added = _write(text, system, f'{asked}Description:\n{text}\n{note}{part}{reminder}', (seed + turn + (place or 0)) % 2**32, helper, pictures=pictures, temperature=.6, quoted=False)
         added = _fresh(_unstyled(traditional(added, text), text, style, least=12), text)
         if added:
             break
@@ -554,32 +585,48 @@ Rules:
 """
 
 
-def revise(text, hint, seed, helper=BUILT_IN, pictures=(), avoid=''):
-    """Call it while holding the graphics card. The description again, with what the person wants different, or Unchanged."""
-    system = REVISE_SYSTEM + ('\n' + (EDIT_AVOIDED if pictures else AVOIDED).format(avoid) if avoid else '')
-    answer = _write(hint, system, f'Description:\n{text}\nChange:\n{hint}', seed, helper, pictures=pictures, temperature=.4)
+# The notes say what the first writing leaves out or never says. What the person asks for now goes before that.
+WISH_FIRST = '\nWhat the change asks for counts, also where the lines above say otherwise.'
+
+
+def revise(text, hint, seed, helper=BUILT_IN, pictures=(), avoid='', typed='', backdrop=None, style=None, part=False):
+    """Call it while holding the graphics card. The description again, with what the person wants different, or Unchanged.
+
+    typed: the sentence of the person. backdrop, style, part: the settings that the first writing was told of, see expand() and instruct()."""
+    if pictures:  # The rest of the description stays, so the writer is not told to write only the change.
+        note = (RESTYLED_PART if part else RESTYLED).replace(' Write only the requested change and its place.', '') if style else ''
+    else:
+        note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '')
+    system = REVISE_SYSTEM + note + (WISH_FIRST if note else '') + ('\n' + (EDIT_AVOIDED if pictures else AVOIDED).format(avoid) if avoid else '')
+    asked = ''
+    if typed and typed.strip() != text.strip():
+        asked = f'Request: {typed}\nThe user wrote the request first. The description and the change are newer: where they differ from the request, they count.\n'
+    answer = _write(hint, system, f'{asked}Description:\n{text}\nChange:\n{hint}', seed, helper, pictures=pictures, temperature=.4)
     return traditional(answer, text + hint)
 
 
-def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0, avoid='', own=False):
+def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=False, detail=None, number=0, avoid='', own=False, typed=''):
     """Call it while holding the graphics card. Returns the longer text, or raises Unchanged. more keeps even a short text as it is.
 
     number: which picture of a batch this text is for. From the second one on, what the request leaves open goes another way each time.
     own: the sentence of the person stands in front of the written text, or behind it only new details are added. Without it the writer
     says the whole of it anew, and the image model gets only that. A long request without a
     length in numbers stays all the same, because writing it anew would make it shorter.
-    avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that."""
+    avoid: what the person does not want to see. The image model gets it on its own. Here it keeps the writer from adding just that.
+    typed: the words of the person, when text is something else, such as a description that they want more of."""
     own = own or bool(PIC.search(text))  # The writer may leave out which picture is meant, and then the picture is of no use.
     shape = frame(aspect)
     note = ('\n' + NOTES[backdrop] if backdrop else '') + ('\n' + STYLED.format(_opening(style['text'])) if style else '') + ('\n' + AVOIDED.format(avoid) if avoid else '')
     way = direction(number, text, backdrop, style['text'] if style else None)
 
+    heard = {'backdrop': backdrop, 'request': typed or text, 'newer': more}  # Every further question hears of these.
+
     def further(done, place=None):  # The first answer took the direction. Later rounds only begin at another part of the picture.
-        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number)
+        return _more(done, f'Frame: {shape}{note}', seed, helper, again=True, style=style, place=None if place is None else place + 5 * number, **heard)
     if not is_short(text):
         _long_enough(text, detail, more)
     if more or not is_short(text) and (own or not span(detail)):
-        added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style)
+        added = _more(text, f'Frame: {shape}{note}{way}', seed, helper, detail=detail, again=more, style=style, **heard)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(SYSTEM, detail)
     # After the long way a small model forgets which kind of dog it was. The request at the end keeps that.
@@ -589,23 +636,24 @@ def expand(text, aspect, seed, helper=BUILT_IN, backdrop=None, style=None, more=
     return _full(_behind(text, answer), detail, further, text) if own else _full(answer, detail, further)
 
 
-def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False, number=0, avoid=''):
+def instruct(text, pictures, seed, helper=BUILT_IN, style=None, more=False, detail=None, part=False, own=False, number=0, avoid='', typed=''):
     """The same for an edit. The writer looks at the pictures, which are names in ComfyUI's input folder.
 
     number: which picture of a batch this text is for. From the second one on, the same change is said in another way.
 
     avoid: what the person does not want to see, in the picture now or added by the change.
 
-    style: another one than the picture has. In its own style the writer sees everything that there is to know."""
+    style: another one than the picture has. In its own style the writer sees everything that there is to know.
+    typed: as in expand()."""
     unwanted = '\n' + EDIT_AVOIDED.format(avoid) if avoid else ''
     note = MORE_EDIT.strip() + ((RESTYLED_PART if part else RESTYLED) if style else '') + unwanted
 
     def further(done, place=None):
-        return _more(done, note, seed, helper, pictures, again=True, style=style, place=place)
+        return _more(done, note, seed, helper, pictures, again=True, style=style, place=place, request=typed or text, newer=more)
     if not is_short(text, len(pictures) > 1):
         _long_enough(text, detail, more)
     if more or not is_short(text, len(pictures) > 1) and (own or not span(detail)):
-        added = _more(text, note, seed, helper, pictures, detail, again=more, style=style)
+        added = _more(text, note, seed, helper, pictures, detail, again=more, style=style, request=typed or text, newer=more)
         return _full(added, detail, further, added if more else text)
     system, reminder = _sized(EDIT_SYSTEM, detail)
     answer = _write(text, system, 'Edit request: ' + text + ((RESTYLED_PART if part else RESTYLED) if style else '') + unwanted + wording(number) + reminder, seed, helper, pictures=pictures, temperature=.4)
@@ -653,8 +701,10 @@ def point_out(text, points, seed, helper=BUILT_IN, pictures=(), typed=''):
     return joined
 
 
-def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
-    """Say how the things in this picture look in the style. For an edit that names a style and nothing else."""
+def restyle(style, pictures, seed, helper=BUILT_IN, detail=None, wants=''):
+    """Say how the things in this picture look in the style. For an edit that names a style and nothing else.
+
+    wants: what the person typed beside the style. It is part of the style text, and every further round hears of it too."""
     system, reminder = _sized(RESTYLE_SYSTEM, detail)
     answer = _write(style['text'], system, 'Art style: ' + style['text'] + reminder, seed, helper, pictures=pictures[:1], temperature=.4, quoted=False)
     answer = traditional(answer, style['text'])
@@ -663,5 +713,5 @@ def restyle(style, pictures, seed, helper=BUILT_IN, detail=None):
     note = MORE_EDIT.strip() + RESTYLED
 
     def further(done, place=None):
-        return _more(done, note, seed, helper, pictures[:1], again=True, style=style, place=place)
+        return _more(done, note, seed, helper, pictures[:1], again=True, style=style, place=place, request=wants)
     return _full(answer, detail, further)

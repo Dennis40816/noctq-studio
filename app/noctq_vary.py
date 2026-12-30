@@ -50,10 +50,12 @@ SAYS = {
 }
 BEGIN = ('\nSeveral pictures are drawn from this request, and each one has to look clearly different. This is number {}. What the request says is fixed: '
          'its subjects and what they look like, their counts, actions, place, time, light, weather, framing, colours and medium. '
-         'Only what is around the subjects and how they are seen goes this way:')
+         'Only what is around the subjects and how they are seen goes this way, and each line counts only where the request leaves it open:')
+# SAYS does not know every way of saying a thing, such as 天剛亮 for the time. So the writer, who reads the request, is told when a line counts.
+UNLESS = ' (only where the request says nothing about {})'
 # The writer gets the look of a breed wrong, and the image model knows it.
 KNOWN = ('An animal, a plant or a thing that the request names is known to the image model. Call it by the name in the request, and say where it is and what it does. '
-         'Do not describe its head, ears, coat, parts or colours')
+         'Do not describe its head, ears, coat, parts or colours beyond what the request says')
 END = '\nWrite about this one picture only. Do not mention the others or its number.'
 
 # The same change, asked for in another way. What an edit does not name stays as it is, so nothing is left open that could go another way.
@@ -107,15 +109,15 @@ def direction(number, request, backdrop=None, style=None):
     fixed = _fixed(request, style)
     lines = []
     if backdrop == 'tile':
-        lines.append('The motifs: ' + _pick(MOTIFS, number))
+        lines.append('The motifs: ' + _pick(MOTIFS, number) + UNLESS.format('their size and how they are arranged'))
     elif backdrop:
-        lines += [] if fixed['camera'] else ['The main subject is seen ' + _pick(VIEW, number)]
+        lines += [] if fixed['camera'] else ['The main subject is seen ' + _pick(VIEW, number) + UNLESS.format('the side that it is seen from')]
     else:
-        lines += [] if fixed['camera'] else ['The camera is ' + _pick(CAMERA, number)]
-        lines += [] if fixed['light'] else ['The light: ' + _pick(LIGHT, number)]
-        lines += [] if fixed['surroundings'] else ['The surroundings: ' + _pick(SURROUNDINGS, number)]
+        lines += [] if fixed['camera'] else ['The camera is ' + _pick(CAMERA, number) + UNLESS.format('the distance, the angle or the framing')]
+        lines += [] if fixed['light'] else ['The light: ' + _pick(LIGHT, number) + UNLESS.format('the light, the time of day or the weather')]
+        lines += [] if fixed['surroundings'] else ['The surroundings: ' + _pick(SURROUNDINGS, number) + UNLESS.format('the place, the background or what is around')]
     if style is None and not fixed['colours']:
-        lines.append((COLOURED.get(backdrop) or COLOURED[None]) + ' these colours: ' + _pick(COLOURS, number))
+        lines.append((COLOURED.get(backdrop) or COLOURED[None]) + ' these colours: ' + _pick(COLOURS, number) + UNLESS.format('their colours'))
     lines.append(('What people wear' if backdrop == 'none' else 'Small things nearby, and what people wear') + ' if the request does not say it: ' + _pick(OTHERS, number))
     if not backdrop:  # Alone on nothing, the subject is all that there is to describe.
         lines.append(KNOWN)

@@ -30,9 +30,9 @@
 .folder-dialog h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .folder-scope{flex:none}
 .folder-scope>button{flex:1}
-.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--s2);min-height:0;overflow:auto;scrollbar-width:thin}
+.folder-grid{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--s2);min-height:0;overflow:auto;scrollbar-width:thin}
 .folder-grid:empty{display:none}
-.folder-tile{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);align-content:start;padding:0;border:0;border-radius:16px;background:none;color:var(--text);text-align:left}
+.folder-tile{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);align-content:start;padding:0 0 var(--s1);border:0;border-radius:16px;background:none;color:var(--text);text-align:left}
 .folder-tile .folder-cover{width:100%;aspect-ratio:1;border-radius:14px}
 .folder-tile .folder-cover svg{width:34px;height:34px;stroke-width:1.3}
 .folder-tile>.folder-name,.folder-tile>.folder-count{padding:0 var(--s1)}

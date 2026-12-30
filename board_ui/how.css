@@ -67,7 +67,7 @@
 .column #setBox>.foot{margin-top:calc(-1*var(--s2))}
 
 /* ---- a sheet from below, on a window that stands: two cards, what is pressed and what opens */
-@media(max-width:959px) and (min-height:501px),(max-width:599px){
+@media(max-width:959px) and (min-height:561px),(max-width:599px){
  [data-sheet] #setBox:not([hidden]){--in-line:var(--s2);row-gap:0}
  [data-sheet] #setBox>:is(#setTitle,.foot){grid-area:1/1}
  [data-sheet] #setBox>#setTitle{display:flex;align-items:center;height:auto;min-height:calc(var(--control) + var(--s2));padding:var(--s2) 0 0;font-size:17px;color:var(--text)}
@@ -94,7 +94,7 @@
  [data-sheet] #setBox>#artRow{margin-top:var(--s2)}
 }
 /* ---- a computer and a turned phone: the name stands beside its cells, and each line that opens is a card */
-@media(min-width:960px),(min-width:600px) and (max-height:500px){
+@media(min-width:960px),(min-width:600px) and (max-height:560px){
  [data-sheet] #setBox:not([hidden]){--in-line:var(--s4);--label:96px;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
  [data-sheet] #setBox>:is(#setTitle,#shapeBox,#countMenu){grid-column:1/-1}
  [data-sheet] #shapeBox{grid-template-columns:var(--label) minmax(0,1fr)}
@@ -124,7 +124,7 @@
  [data-sheet] #setBox>.foot{position:sticky;z-index:2;bottom:0;grid-column:2;grid-row:5;justify-self:end;margin-top:var(--s2)}
 }
 /* A turned phone has width and no height: the four lines are one, and so are the steps, the way back and the button. */
-@media(min-width:600px) and (max-height:500px){
+@media(min-width:600px) and (max-height:500px),(min-width:600px) and (max-width:959px) and (max-height:560px){
  [data-sheet] #setBox:not([hidden]){--in-line:var(--s2);grid-template-columns:repeat(4,minmax(0,1fr))}
  [data-sheet] #setBox>:is(#artRow,#writeRow){margin-top:0!important}
  [data-sheet] #setBox>#placesRow[hidden]~#exampleMenu{grid-column:3/-1}

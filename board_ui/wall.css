@@ -186,6 +186,7 @@ button.cell{cursor:pointer}
 .shelf-signs{position:sticky;right:0;display:flex;flex:none;gap:var(--s2);margin-left:auto;background:var(--night)}
 .wall>#folderRow .shelf-signs{box-shadow:var(--side) 0 var(--night)} /* What scrolls past them does not show at the edge. */
 .shelf-signs>.shelf{justify-content:center;width:44px;padding:0}
+.shelf-signs::before{content:"";position:absolute;right:100%;top:0;bottom:0;width:var(--s5);background:linear-gradient(90deg,transparent,var(--night));pointer-events:none} /* a name fades out before the buttons: the row goes on */
 .stack-switch[aria-pressed=true]{color:var(--text);background:var(--hover)}
 .stack-switch[aria-pressed=false]{color:var(--dim);background:none}
 /* Several are chosen here: each picture has a ring, and the bar tells what can be done with them. */

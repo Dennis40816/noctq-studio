@@ -309,7 +309,7 @@ button.deed:hover:not(:disabled){background:var(--hover)}
 .tile-drop:hover{background:#4a2024}
 /* Not for a finger: a tap points at the tile first, so the bin would come up under it and take the tap. */
 @media(hover:hover){.tile-slot:hover .tile-drop{opacity:1;pointer-events:auto}}
-.tile-slot:has(:focus-visible) .tile-drop{opacity:1;pointer-events:auto}
+.tile-slot>:focus-visible~.tile-drop,.tile-slot>.tile-drop:focus-visible{opacity:1;pointer-events:auto} /* Without :has(), which makes a changed word cost the styles of the whole wall. */
 .by-finger .tile-drop{display:none} /* Some phones say that they have a mouse. The bin stands with the tools of the picture. */
 .tile.running{--done:0;opacity:1;display:grid;place-items:center;background:conic-gradient(var(--hue) calc(var(--done)*1turn),#ffffff1c 0)}
 .tile.running::after{content:"";position:absolute;inset:3px;border-radius:11px;background:var(--raised)}
@@ -489,7 +489,7 @@ body:has(#imagePreview[open]) #talk,#desktop:has(>#styleAnswer:not([hidden]))>#t
 .asked-pictures{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:var(--s2)}
 .asked-pictures>button{display:block;padding:0;border:0;border-radius:14px;overflow:hidden;background:var(--hover);cursor:zoom-in}
 .asked-pictures img{display:block;max-width:min(240px,60cqw);max-height:132px}
-.asked-pictures:has(>:nth-child(2)) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
+.asked-pictures>:nth-child(n+2) img,.asked-pictures>:where(:first-child):nth-last-child(n+2) img{width:88px;height:88px;object-fit:cover} /* Several large ones would push the answer out of view. */
 .answer{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 .answer :is(p,li,td,th){white-space:pre-wrap;font-weight:400} /* it is long, and what the model stresses has to stand out */
 .answer :is(h3,h4){color:var(--text);font:600 18px/1.5 var(--display);margin:0}
@@ -1038,7 +1038,8 @@ code{font:13px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--dim);overflow-
 #trainParts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 #trainParts [value=pics]{display:none}
 #trainDialog:not([data-part=learn]) #trainMore,#trainDialog[data-part=learn] #trainWriting{display:none}
-#trainNew{display:grid;gap:var(--s2);max-width:460px}
+#trainNew{display:grid;gap:var(--s2);width:100%;max-width:460px}
+@media(min-width:961px){#trainDialog[open]:has(#trainNew:not([hidden])){width:520px}} /* In the wide window a small form against the left edge looks forgotten. */
 #trainGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:var(--s4) var(--s2);align-items:start} /* Stretched to the height of the row, every card is laid out anew for each letter that somebody types: 0.1 seconds with 60 of them. */
 :is(.train-card,.train-desk){position:relative;display:grid;gap:var(--s2);align-content:start}
 /* One training picture in large. Its words and what can be done with it move here from its card, and back. */
@@ -1761,7 +1762,7 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
  /* Keep the remove target off the next picture and the switch above. */
  .ref:has(>.ref-remove:not([hidden])){padding-right:var(--s4)}
  .ref-remove{width:44px;height:44px;border:var(--s2) solid transparent;background-clip:padding-box}
- .attach:has(#thumb2:not([hidden])) .ref>button:first-child{max-width:60px;max-height:60px}
+ #refGrid.attach[data-two] .ref>button:first-child{max-width:60px;max-height:60px} /* A mark of the script: with :has() every changed word cost the styles of the whole wall on a phone. */
  #talkPictures{padding-top:var(--s4)}
  #talkPictures .ref-remove{top:calc(-1 * var(--s4))}
  .train-turn button{min-width:40px;min-height:40px}
@@ -1800,3 +1801,19 @@ body:has(#history:not([hidden])):not(:has(.batch-dialog[open]))>#toast{top:auto;
  :is(dialog,.sheet,.history)::-webkit-scrollbar-track{margin-block:var(--s5)}
  :is(dialog,.sheet,.history)::-webkit-scrollbar-button{display:none}
 }}
+/* With large letters the title of the style report stood one character to a line. */
+#styleAnswer>.answer-head{flex-wrap:wrap}
+#styleHeading{flex:1 1 8em}
+/* The form of a new style has no pictures to make room for, so its note is not cut. */
+#trainDialog:has(#trainNew:not([hidden])) #trainNote.quiet:not(.whole){display:block;-webkit-line-clamp:unset}
+/* A turned phone: the side column has room under its notes. */
+@media(min-width:560px) and (max-width:960px) and (max-height:500px){
+ #trainDialog #trainNote.quiet:not(.whole){-webkit-line-clamp:unset}
+ #trainDialog #trainNeeds:not([open])>summary{white-space:normal}
+}
+/* The last entry of a sheet menu on a low screen is not left alone and broken. */
+@media(min-width:700px) and (max-height:760px){.as-sheet>hr+.menu-row:last-child:not(.only-tells){grid-column:span 2}}
+/* The last line of the time that a training still takes is not one character. */
+#liveEnd{text-wrap:balance}
+/* A picture that did not arrive shows its empty place and not the broken sign of the browser. */
+img[data-lost]{visibility:hidden}

@@ -1097,6 +1097,24 @@ const flows = {
     // A new picture: its shape too, and the usual words to leave out stay in front.
     await ask('底圖：無\n設定：步數 加速，形狀 1:1，畫質 較快\n不要出現：招牌\n一條老街'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='一條老街'`);
     assert.deepEqual(await p.run(`[wantedAspect,pickedSteps(),negativeNow().startsWith(negativePrompt.trim()),negativeNow().endsWith('招牌'),wantedNegative]`), ['1:1', 'turbo', true, true, null]);
+    // The way of drawing is taken by its name, on an edit and on a new picture, and one press gives it back.
+    for (const [from, named, word] of [['第 1 張', '敢改', '把檯燈打開'], ['無', '難動作', '一個人跳起來']]) {
+      await ask('底圖：' + from + '\n設定：步數 完整、畫法 ' + named + '\n' + word); assert.deepEqual(await p.run(chips), ['步數 完整', '畫法 ' + named]);
+      await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value===${JSON.stringify(word)}`); await p.until(`noctqWays.odd()===${JSON.stringify(named)}`, named + ' is chosen');
+      assert.deepEqual(await p.run(`(({sampler,schedule})=>[sampler,schedule])(noctqWays.add({}))`), ['er_sde', 'simple'], 'and it is what is sent');
+      await p.click('#undoArchive'); await p.until(`noctqWays.odd()===''`, 'one press takes the way back too');
+    }
+    // The bold way and the fast steps cannot both be had. In either order, and with the way alone, the card and the message tell the steps that are drawn.
+    const fast = `[pickedSteps(),noctqWays.odd()]`, both = ['步數 完整', '畫法 敢改'];
+    for (const [lines, shownChips, told] of [['畫法 敢改', ['畫法 敢改（不用加速步數）'], '畫法 敢改、步數 完整'], ['步數 加速、畫法 敢改', both, '步數 完整、畫法 敢改'], ['畫法 敢改、步數 加速', [...both].reverse(), '步數 完整、畫法 敢改']]) {
+      await p.run(`editSteps='turbo';noctqWays.put();controls(true)`); await ask('底圖：第 1 張\n設定：' + lines + '\n把檯燈打開'); assert.deepEqual(await p.run(chips), shownChips, lines);
+      await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈打開'`); assert.deepEqual(await p.run(fast), ['all', '敢改'], lines);
+      assert.ok((await p.run(text('#toastText'))).includes('設定改了：' + told + '。'), lines + ': ' + await p.run(text('#toastText')));
+      await p.click('#undoArchive'); await p.until(`noctqWays.odd()===''&&pickedSteps()==='turbo'`, 'one press gives both back');
+    }
+    // Whoever is given the fast steps while the bold way is chosen is told that the way is the usual one again.
+    await p.run(`noctqWays.take({sampler:'er_sde'},'edit');controls(true)`); await ask('底圖：第 1 張\n設定：步數 加速\n把檯燈打開'); await p.click('.turn:last-child .next-step [data-do=next]'); await p.until(`prompt.value==='把檯燈打開'`);
+    assert.deepEqual(await p.run(fast), ['turbo', '']); assert.match(await p.run(text('#toastText')), /設定改了：步數 加速、畫法 標準。/); await p.click('#undoArchive'); await p.until(`noctqWays.odd()==='敢改'`); await p.run(`noctqWays.put();controls(true)`);
     for (const [w, h] of [[360, 640], [320, 568], [844, 390]]) { await p.phone(w, h); await ask('底圖：第 1 張\n設定：步數 完整、張數 4、種子 42、補寫 關\n不要出現：杯子、文字、招牌、電線桿、路邊停著的腳踏車\n把檯燈打開'); await calm(`the card at ${w}x${h}`); await look(`card-${w}`); }
   },
   async choosing() {
@@ -3149,7 +3167,8 @@ const flows = {
     await viewCurrent(); await p.key('Delete', 46); await p.click('#previewOnly'); await view('a tall tower'); await sleep(400); await p.key('ArrowRight', 39); await view('a yellow bus'); await p.key('Escape', 27); await p.until('!imagePreview.open'); await shows('a yellow bus', 'the page follows'); await p.click('#undoArchive'); await p.until('data.jobs.length===6&&!archiving'); await shows('at night', 'and undo brings it back');
     await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await shows('a tall tower', 'the other one of the group'); await undone(); await shows('at night', 'the changed one is back'); await p.until('data.jobs.length===6&&!archiving');
     // The last one of all: home, and back.
-    await p.run(`archiveNow(data.jobs.slice(1).map(j=>j.id),true)`); await p.until('data.jobs.length===1&&!archiving'); await p.run('hideToast()'); await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await p.until('data.jobs.length===0&&studio.home()', 'nothing is left'); await undone(); await p.until(`!studio.home()&&${text('#aboutWords')}==='at night'`, 'it comes back to where it was');
+    await p.run(`archiveNow(data.jobs.slice(1).map(j=>j.id),true)`); await p.until('data.jobs.length===1&&!archiving'); await p.run('hideToast()'); await rightMenu.on('#canvasSurface', '把這張移到垃圾桶'); await p.until('data.jobs.length===0&&studio.home()&&!archiving', 'nothing is left'); // A press on undo does nothing while the last one is still on its way.
+    await undone(); await p.until(`!studio.home()&&${text('#aboutWords')}==='at night'`, 'it comes back to where it was');
   },
   // Writing on a phone: every button stays on the screen, and what was wiped comes back.
   async desk() {
@@ -5265,6 +5284,20 @@ const flows = {
     fs.renameSync(path.join(folder, 'main', 'gone.cmd'), path.join(folder, 'main', 'tailscale.cmd')); await p.until(power, 'installed a moment ago');
     await p.run(`(()=>{const real=window.fetch;window.fetch=(u,...r)=>u==='/api/phone'?Promise.reject(new TypeError('gone')):real(u,...r)})()`); await p.click('#phoneOn'); await p.until(`/^連不上工作台。/.test(${state})&&!document.querySelector('#phoneOn').checked&&${shown('#phoneAgain')}`, 'no answer'); await tidy('no answer');
   },
+  // The network goes while the wall is looked at. When it is back, the small copies are fetched again, not the pictures in full.
+  async lostpictures() {
+    await p.size(412, 836); await p.send('Network.enable');
+    for (const words of ['a small wooden boat', 'a red kite', 'a quiet harbour']) await make(words);
+    const net = offline => p.send('Network.emulateNetworkConditions', {offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+    await p.send('Network.setCacheDisabled', {cacheDisabled: true}); await net(true); await p.until('!!pollingError', 'the network is gone', 40000);
+    await p.run(`for(const i of document.querySelectorAll('img[src*="/api/thumb/"]'))i.src=i.getAttribute('src');studio.toWall()`);
+    await p.until(`document.querySelectorAll('img[data-lost]').length>0`, 'pictures are missing'); await sleep(1500);
+    await p.run(`window.was=[...document.querySelectorAll('img[data-lost]')]`);
+    await net(false); await p.until('!pollingError', 'the network is back', 40000);
+    await p.until(`was.every(i=>!('lost' in i.dataset))&&was.some(i=>i.naturalWidth>0)`, 'the pictures are back');
+    assert.deepEqual(await p.run(`was.map(i=>i.getAttribute('src')).filter(s=>!s.includes('/api/thumb/'))`), [], 'the small copies');
+    p.problems.length = 0;
+  },
   // The whole page through the address of the private network, on a phone.
   async away() {
     const look = async name => { if (process.env.NOCTQ_PAGE_SHOTS) { await sleep(250); await p.shot(path.join(process.env.NOCTQ_PAGE_SHOTS, `away-${name}.png`)); } };
@@ -5547,6 +5580,23 @@ const flows = {
     // The second one is wrong as well: it has the button again, and so has the page of all that is known.
     await control({mode: 'same'}); await p.run(`studio.show(data.jobs.find(j=>j.id==='${bad}'))`); await p.click('#canvasRedraw'); await done(4); await p.until(shown('#canvasRedraw'), 'and once more'); assert.equal(await p.run('studio.current()===data.jobs[0].id'), true);
     await p.run(`document.querySelector('#canvasLarge').click()`); await previewAction('previewInfo'); await p.until(shown('#infoChecks .checks-head .button')); await tidy('all that is known'); await look('info'); await control({mode: 'ok'}); await p.click('#infoChecks .checks-head .button'); await done(5); await p.until(`!imagePreview.open&&studio.current()===data.jobs[0].id&&!(${shown('#canvasRedraw')})`, 'a good one');
+    // With the switch on, a change that did nothing is drawn in one way after the other. The line says which, and one press ends it.
+    const line = text('#repairSays'), tries = `data.jobs.filter(j=>j.options.ladder&&j.status==='done')`;
+    await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`); await control({mode: 'same', steps_delay: .3}); await p.click('#canvasEdit'); await send('make it red');
+    await p.until(`/^看不出有改動，(排隊換做法|正在換做法再畫)（第 1 次：把指令寫清楚）$/.test(${line})&&${text('#canvasRedraw')}==='不用了'`, 'the line says which try and which way', 40000); await tidy('another way'); await look('another-way');
+    for (const [w, h] of [[320, 568], [412, 836]]) { await p.phone(w, h); await sleep(120); assert.equal(await p.run(`(([s,b])=>{const a=s.getBoundingClientRect(),c=b.getBoundingClientRect();return s.scrollWidth<=s.clientWidth+1&&(a.right<=c.left+1||a.bottom<=c.top+1||c.bottom<=a.top+1);})([document.querySelector('#repairSays'),document.querySelector('#canvasRedraw')])`), true, 'the words do not run under the button ' + w); await look('another-way-' + w); }
+    await p.click('#canvasRedraw'); await control({steps_delay: .01}); await p.until(`!data.active&&!data.line.length&&!data.looking`, 'it ends'); assert.equal(await p.run(`${tries}.length`), 0);
+    // To the end: every way is used, none of the tries stands as the answer, and the line says so.
+    await send('make it green'); await p.until(`${tries}.length===3&&!data.active&&!data.line.length&&!data.looking`, 'every way was used', 90000);
+    await p.until(`${line}==='試了 3 種做法，都看不出有改動'&&${text('#canvasRedraw')}==='重畫修正'`, 'it says that nothing came of it');
+    assert.deepEqual(await p.run(`[${tries}.every(j=>j.result.behind),data.jobs.find(j=>j.id===studio.current()).options.ladder??null]`), [true, null]);
+    for (const [w, h] of [[320, 568], [412, 836], [844, 390], [1366, 768]]) { if (w < 1000) await p.phone(w, h); else { await p.touch(false); await p.size(w, h); } await sleep(150); await p.run(`document.querySelector('#canvasRedraw').scrollIntoView({block:'nearest'})`); await tidy('nothing came of it ' + w); await look(`spent-${w}x${h}`); }
+    // Switched off since: one more by hand is one picture, although the older one was sent with the switch on.
+    await p.phone(412, 836); const made = await p.run('data.jobs.length'); await p.run(`{const x=document.querySelector('#mendCheck');x.checked=false;x.onchange();}`); await p.click('#canvasRedraw');
+    await p.until(`data.jobs.length===${made + 1}&&!data.active&&!data.line.length&&!data.looking`, 'one more by hand'); await sleep(600);
+    assert.deepEqual(await p.run('[data.jobs.length,data.jobs[0].options.mend??null]'), [made + 1, null]); await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`);
+    await p.phone(412, 836); await control({mode: 'same but guided'}); await p.run('studio.show(data.jobs.at(-1))'); await p.click('#canvasEdit'); await send('make it black'); // The fox: what the fake engine draws for a change differs from it.
+     await p.until(`data.jobs.find(j=>j.id===studio.current())?.options.ladder?.way==='guidance'&&!data.active`, 'the try that changed it takes over', 90000); assert.equal(await p.run(shown('#canvasRedraw')), false); await control({mode: 'ok'});
   },
   // All conversations at once, and back.
   async cleared() {

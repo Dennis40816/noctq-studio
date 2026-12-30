@@ -58,9 +58,9 @@ function settingsText({quality=[],turbo=false,styles=[],ratios=[],pose=false}){
   turbo&&'- 步數：加速／完整／40 步。在「進階」裡。從一張圖改時，換動作或加東西用加速。只改顏色這類小地方，而加速動到了別處時，改用完整。圖完全沒有變時，換步數沒有用，換種子和寫法。不用底圖重新畫時用完整：加速比較快，但是東西的數量、困難的姿勢和手比較容易畫錯。',
   '- 種子：留白是每次隨機，填數字就固定。','- 畫風：不套用'+(styles.length?'，或 '+list(styles):'')+'。有 LoRA 的畫風可以在「編輯」裡調強度，0.2 到 1.6。',
   '- 不要出現：寫不要的東西。改圖時由補寫改成那裡應該是什麼樣子，所以補寫關著就沒有作用。','- 補寫：開或關。開的時候，模型會先把我寫的字寫得更詳細再送出。改圖平常是關的。','- 張數：1 到 100。一次畫好幾張時，每張種子不同。改圖平常還會每張換個說法，要改的事一樣，一種說法改不動時可以多畫幾張。畫新圖開著補寫時，每張補寫不同內容。',
-  '只有改圖時有：','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 只改一部分：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
+  '只有改圖時有：',turbo&&'- 畫法：標準／敢改。敢改每一步補一點新雜訊，變化較多。選它就不用加速步數，改用完整步數，時間較久；同樣是完整步數時，花的時間也比標準約多一半。圖的資料裡寫「畫法 er_sde · simple」的就是它。','- 底圖：可以換成這組的任何一張。','- 參考圖：再加一張圖，並寫明要從它拿什麼。','- 只改一部分：在底圖上塗出要改的範圍，只改那裡。',pose&&'- 照一張照片的姿勢：人物擺成照片裡的姿勢。',
   '- 畫面範圍：原圖比例，或延伸到 '+list(ratios)+'。','- 拿來：改這張／學畫風／寫成文字。',
-  '只有畫新圖時有：','- 形狀：'+list(ratios)+'。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
+  '只有畫新圖時有：',turbo&&'- 畫法：標準／難動作。難動作用在跳躍、樂器這類難畫的，比較不會畫歪。選它就不用加速步數，改用完整步數，時間較久；同樣是完整步數時，也比標準約多一半。','- 形狀：'+list(ratios)+'。','- 背景：一般／透明／無縫圖樣。','畫好之後可以做：放大精修、去背、延伸畫面。'].filter(Boolean).join('\n');
 }
 // How this model edits. docs/GUIDE.md says the same to the person.
 const EDITS=`- 每次改圖，它都看得到底圖，也會照著底圖畫。要求寫得含糊時，它就照抄底圖，看起來像沒有改。
@@ -87,7 +87,7 @@ const REPLY=`用「我最想改善的」那一行的語言回答。那一行沒�
 - 重新畫時：寫出整張圖完成後的樣子。
 - 每個還算數的要求都要寫進去，照我的意思，不減弱，也不加強。前後衝突時，以後面的為準。用我寫要求時用的語言。
 - 底圖優先選我比較喜歡的那張。選別張時，在第 4 點說明為什麼。
-- 要改設定時，在「底圖：」下面加一行「設定：」，寫名稱和新的值，用、分開，例如「設定：畫風強度 0.8、張數 4」。能寫的有：步數、畫質、畫風、畫風強度、種子、張數、補寫、形狀。種子要隨機就寫「種子 隨機」。只寫和現在不一樣的，都不用改就不要寫這一行。
+- 要改設定時，在「底圖：」下面加一行「設定：」，寫名稱和新的值，用、分開，例如「設定：畫風強度 0.8、張數 4」。能寫的有：步數、畫法、畫質、畫風、畫風強度、種子、張數、補寫、形狀。種子要隨機就寫「種子 隨機」。只寫和現在不一樣的，都不用改就不要寫這一行。
 - 圖上一直多出我沒要的東西，或原本的排除詞要改時，再加一行「不要出現：」和東西的名稱，用、分開。這一行會換掉原本的，所以還需要的也要寫進去。全部不要了就寫「不要出現：無」。不用改就不要寫這一行。
 - 這兩行的下一行才開始寫提示詞。
 整份回答只放一個這樣的區塊。之後我再問，要給新的提示詞時，也用同樣的寫法。`;
@@ -267,10 +267,11 @@ function onlyOut(blocks,at){
  return texts.some(labelOf)?null:some(texts.filter(t=>outHead(t)&&!explains(t)).flatMap(t=>promptParts(t).avoid??[]));
 }
 // The line with the settings to change. They come as [key, value], and what cannot be read comes back as it was written.
-const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
-const SET_NAMES=Object.fromEntries([...SET_KEYS].reverse().map(([name,key])=>[key,name])),SET_OLD='数画质风强种张补写状开关随机',SET_NEW='數畫質風強種張補寫狀開關隨機',setWords=text=>text.normalize('NFKC').replace(/[数画质风强种张补写状开关随机]/g,c=>SET_NEW[SET_OLD.indexOf(c)]);
+const SET_LINE=/^[\s>*_`#•-]*(?:設定|设定|設置|设置|settings?)[\s*_]*[:：][\s*_]*(.*)$/i,SET_KEYS=[['畫風強度','strength'],['風格強度','strength'],['步數','steps'],['畫法','way'],['畫質','quality'],['畫風','style'],['種子','seed'],['張數','count'],['補寫','write'],['形狀','shape']];
+const SET_NAMES=Object.fromEntries([...SET_KEYS].reverse().map(([name,key])=>[key,name])),SET_OLD='数画质风强种张补写状开关随机难动准标',SET_NEW='數畫質風強種張補寫狀開關隨機難動準標',setWords=text=>text.normalize('NFKC').replace(/[数画质风强种张补写状开关随机难动准标]/g,c=>SET_NEW[SET_OLD.indexOf(c)]);
 const SET_VALUES={
  steps:v=>/加速|turbo|^8\b/i.test(v)?'turbo':/完整|full|^25\b/i.test(v)?'all':/^40\b/.test(v)?'fine':'',
+ way:v=>/^敢改/.test(v)?'bold':/^難動作/.test(setWords(v))?'hard':/^(?:標準|standard)/i.test(setWords(v))?'usual':'',
  write:v=>/^(?:開|打開|on\b)/i.test(v)?'on':/^(?:關|off\b)/i.test(v)?'off':'',
  seed:v=>/隨機|留白|random/i.test(v)?null:/^\d+/.exec(v)?.[0]??'',
  count:v=>{const n=Number(/^\d+/.exec(v)?.[0]);return n>0&&n<=100?String(n):'';},
@@ -286,7 +287,7 @@ function settingsOf(said){
  }
  return {set,unread};
 }
-const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關',不指定:'不套用'}[value]??(value||'隨機'));
+const settingName=(key,value)=>key==='avoid'?'不要出現：'+(value||'清空'):key==='way'?'畫法 '+{bold:'敢改',hard:'難動作',usual:'標準'}[value]:SET_NAMES[key]+' '+({turbo:'加速',all:'完整',fine:'40 步',on:'開',off:'關',不指定:'不套用'}[value]??(value||'隨機'));
 // Both lines may stand in any order in front of the words.
 function advice(text){
  let set=[],unread=[],avoid;
@@ -294,6 +295,8 @@ function advice(text){
   const at=text.indexOf('\n'),line=at<0?'':SET_LINE.exec(text.slice(0,at));if(line&&!set.length&&!unread.length){({set,unread}=settingsOf(line[1]));text=text.slice(at+1).trim();}
   if(avoid===undefined){const told=avoidOf(text);text=told.text;avoid=told.avoid;}
  }
+ // The bold way draws with all steps, so the card does not offer the fast ones beside it.
+ if(set.some(([key,value])=>key==='way'&&value!=='usual'))set=set.map(x=>x[0]==='steps'&&x[1]==='turbo'?['steps','all']:x);
  return {text,...avoid?{avoid}:{},...set.length?{set}:{},...unread.length?{unread}:{}};
 }
 // Finds the new prompt in an answer: the last block that begins with the line about the base, or has that line above it, or else the last block.
@@ -325,7 +328,11 @@ function markNext(blocks,turn,ended){
  return blocks.map((b,at)=>at===next.at?{...next,family:turn.group?.family??'',kind:'next',src:b.src+'\n'+JSON.stringify(next)}:b);
 }
 function nextTree({name,text,note,id,of,family,avoid,set=[],unread}){
- const all=[...set,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
+ // A bold way that comes without steps of its own says what it does to them.
+ const stepless=(key,value)=>key==='way'&&value!=='usual'&&!set.some(x=>x[0]==='steps')?'（不用加速步數）':'';
+ // Both names are the same way of drawing; the page calls it 敢改 for an edit and 難動作 for a new picture.
+ const named=set.map(([key,value])=>[key,key==='way'&&value!=='usual'?name?'bold':'hard':value]);
+ const all=[...named,...avoid?[['avoid',avoid.join('、')]]:[]],chips=all.map(([key,value])=>['button',[settingName(key,value)+stepless(key,value)],{type:'button',class:'chip','data-do':'set','data-key':key,'data-value':value,'aria-pressed':'true',title:'再按一次就不套用這一項'}]);
  const button=(label,what,cls)=>['button',[label],{type:'button',class:cls,'data-do':what}],go=button('用這句'+(name?'改'+name:'畫新圖'),'next','primary');
  Object.assign(go[2],{'data-name':name,'data-id':id??'','data-of':of??'','data-family':family??''});
  return ['section',[['div',[['h3',['新提示詞 · '+(name?'從'+after(name)+'改':'畫新圖')]],...id?[['img',[],{src:'/api/thumb/'+id+(of==='result'?'':'?of='+of),alt:name}]]:[]],{class:'next-head'}],

@@ -26,7 +26,7 @@
 
 /* ---- The pictures */
 #askedList{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:var(--s2) var(--s5);align-items:start}
-.asked-item{display:flex;align-items:center;gap:var(--s4);width:100%;min-height:64px;padding:var(--s2);border:0;border-radius:12px;background:none;color:var(--text)}
+.asked-item{display:flex;align-items:flex-start;gap:var(--s4);width:100%;min-height:64px;padding:var(--s2);border:0;border-radius:12px;background:none;color:var(--text)}
 .asked-item>:is(img,i){flex:none;width:48px;height:48px;border-radius:var(--s2);object-fit:cover;background:var(--press)}
 .asked-item>i{display:grid;place-items:center;color:var(--dim)}
 .asked-item b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:24px}
@@ -104,3 +104,4 @@
  html:not(.motion-off) #askedFlow>.now>.asked-head>.asked-sign{animation:turn 1.1s linear infinite}
  html:not(.motion-off) .asked-part.live .words-text::after{animation:pulse 1.6s ease-in-out infinite}
 }
+@media(max-width:380px){.train-foot:has(>#trainCourse:not([hidden])):has(>#trainStop:not([hidden]))>.train-say{flex-basis:calc(100% - 48px)}.train-foot:has(>#trainStop:not([hidden]))>#trainCourse:not([hidden]){margin-left:auto}} /* the words have the whole row, and the two buttons stand together under them */

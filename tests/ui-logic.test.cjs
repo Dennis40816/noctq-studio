@@ -734,6 +734,9 @@ test('the text for the model has every part, and only settings that the page has
   for (const name of ['步數', '種子', '不要出現', '改這張', '學畫風', '寫成文字', '照一張照片的姿勢', '放大精修', '透明', '無縫圖樣']) { assert.ok(settings.includes(name), name); assert.ok(html.includes(name.replace('無縫圖樣', '無縫')), name + ' is on the page'); }
   // One name for one thing, as the page has it, and what several pictures really get.
   assert.match(settings, /\n- 只改一部分：/); assert.doesNotMatch(settings, /局部|只有種子不同/); assert.match(settings, /- 張數：.*改圖平常還會每張換個說法.*開著補寫時，每張補寫不同內容。/);
+  assert.match(settings, /只有改圖時有：\n- 畫法：標準／敢改。/); assert.match(settings, /只有畫新圖時有：\n- 畫法：標準／難動作。/); assert.match(html, /id="waysTitle">畫法</);
+  // Choosing the way changes the steps, so the text does not call it without effect at the fast ones.
+  for (const line of settings.split('\n').filter(l => l.startsWith('- 畫法'))) { assert.match(line, /選它就不用加速步數，改用完整步數，時間較久/); assert.doesNotMatch(line, /沒有差別/); }
   assert.match(settings, /\n- 畫風：不套用，或 水彩、我的。/); assert.match(html, /id="artLabel"[^>]*>不套用</); assert.match(html, /<summary[^>]*title="只改一部分"/); assert.match(html, /想保留原句，就在這一頁打開「原話也放進去」/); assert.doesNotMatch(html, /想保留原句，在「其他」/);
   assert.doesNotMatch(ui.settingsText({quality: ['草稿'], ratios: ['1:1']}), /步數|姿勢|false|undefined/);
   const jobs = [edited(1, 0, {options: {previous: undefined, style: {name: '我的', text: 'x'.repeat(300)}}}), edited(2, 1, {options: {expanded: true, typed: '短'}, prompt: '長'.repeat(300)}), edited(3, 2), edited(4, 3)];
@@ -1002,6 +1005,19 @@ test('a diagnosis can propose settings that go along with its words', () => {
   const cast = {1: {id: hex(1), of: 'result'}}, found = lines => plain(ui.nextOf(ui.blocksOf('```\n底圖：版本 1\n' + lines + '\n拿掉招牌\n```'), {cast, now: '1'}));
   const all = found('設定：步數 完整、畫質 最好、畫風 水彩、畫風強度 0.8、種子 隨機、張數 4、補寫 關、形狀 1:1');
   assert.deepEqual([all.text, all.set, all.unread], ['拿掉招牌', [['steps', 'all'], ['quality', '最好'], ['style', '水彩'], ['strength', '0.8'], ['seed', ''], ['count', '4'], ['write', 'off'], ['shape', '1:1']], undefined]);
+  // Either name of the way of drawing is read, and the card uses the one of the kind of picture: this one is an edit.
+  for (const [said, value, shown] of [['敢改', 'bold', '畫法 敢改'], ['難動作', 'hard', '畫法 敢改'], ['难动作', 'hard', '畫法 敢改'], ['标准', 'usual', '畫法 標準'], ['改成敢改', 'bold', '畫法 敢改']]) {
+    const one = found('設定：步數 完整、畫法 ' + said);
+    assert.deepEqual([one.set, one.unread], [[['steps', 'all'], ['way', value]], undefined], said);
+    assert.equal(ui.nextTree(one)[1].find(n => n?.[2]?.class === 'next-set')[1][1][1][0], shown, said);
+  }
+  // The bold way draws with all steps: the card never offers the fast ones beside it, in either order, and says so when no steps come with it.
+  const cards = lines => plain(ui.nextTree(found(lines))[1].find(n => n?.[2]?.class === 'next-set')[1].map(chip => chip[1][0]));
+  for (const lines of ['設定：步數 加速、畫法 敢改', '設定：畫法 敢改、步數 加速']) assert.deepEqual(cards(lines).sort(), ['步數 完整', '畫法 敢改'].sort(), lines);
+  assert.deepEqual(cards('設定：畫法 難動作'), ['畫法 敢改（不用加速步數）']);
+  assert.deepEqual(plain(ui.nextTree({...found('設定：畫法 敢改'), name: ''})[1].find(n => n?.[2]?.class === 'next-set')[1].map(chip => chip[1][0])), ['畫法 難動作（不用加速步數）'], 'a new picture');
+  assert.deepEqual(cards('設定：畫法 標準、步數 加速'), ['畫法 標準', '步數 加速']);
+  assert.deepEqual(found('設定：畫法 水墨').unread, ['畫法 水墨'], 'a way that the page does not have is left to the person');
   // As models write it: other marks, simplified letters, the old value too, and the two lines in either order.
   for (const line of ['設定：步數：加速 → 完整，張數=4', '**設定**：「步數」改成完整；張數 4 張。', '设定：步数 从加速改成完整、张数 4', '設定：步數 完整 25 步、張數: 4']) assert.deepEqual(found(line).set, [['steps', 'all'], ['count', '4']], line);
   for (const lines of ['設定：張數 2\n不要出現：文字', '不要出現：文字\n設定：張數 2']) { const both = found(lines); assert.deepEqual([both.text, both.set, both.avoid], ['拿掉招牌', [['count', '2']], ['文字']], lines); }
