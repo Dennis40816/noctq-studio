@@ -3667,6 +3667,50 @@ class TrainStyle(unittest.TestCase):
         """高舉握住雨傘的長手柄 under the label of the left hand stayed without it, and so was about nobody."""
         self.assertEqual(tool.told('畫面左側的手：高舉握住雨傘的長手柄'), ['畫面左側的手高舉握住雨傘的長手柄'])
         self.assertEqual(tool.told('畫面左側的手：手握長手柄'), ['手握長手柄'], 'its own words say which part of the body')
+        self.assertEqual(tool.told('畫面右側的手：緊握傘的手柄'), ['畫面右側的手緊握傘的手柄'])
+        for words in ('手柄為黑色木質', '手柄被緊緊握住', '傘的手柄呈彎勾狀', '黑色長手柄向上延伸', '提包的手柄呈黑色'):  # These are about the handle. 畫面左側的手手柄 is no sentence.
+            with self.subTest(words=words):
+                self.assertEqual(tool.told('畫面左側的手：' + words), [words])
+
+    def test_a_grip_told_without_a_side_may_be_of_the_other_hand(self):
+        words = '一位男子，站在街上，緊握著手柄，藍色外套，黑色長褲，畫面右側的手緊握著手柄，灰色地面，白色牆面，柔和光線，神情平靜，嘴巴緊閉，眉毛舒展，雙腳分開，黑色短髮，深色眼睛，全身鏡頭。'
+        with mock.patch.object(tool, 'extra', return_value=''):
+            self.assertEqual(tool.unrepeated(TINY, words, training.DEFAULTS, 2), words)
+
+    def test_a_fact_that_replaced_a_phrase_of_another_subject_does_not_go_to_its_place(self):
+        """短鬍鬚 had taken the place of 棕色短髮 among the facts, and came to stand between two phrases about the hair."""
+        said = ['一位廚師', '嘴巴緊閉', '短髮藏在帽內', '鬢角露出髮絲', '神情專注']
+        answer = '人物：一位廚師，嘴巴緊閉\n頭髮：短髮藏在帽內，鬢角露出髮絲\n表情：神情專注'
+        facts, drafts = ['一位廚師', '短鬍鬚', *said[1:]], ['棕色短髮，短髮藏在帽內，鬢角露出髮絲。']
+        note = {'answers': [answer], 'changes': [['棕色短髮', '短鬍鬚']]}
+        with mock.patch.object(tool, 'weighed', return_value={}), mock.patch.object(tool, 'extra', return_value='1'):
+            self.assertEqual(tool.proven(TINY, said, facts, {}, training.DEFAULTS, note, drafts), [said[0], '短鬍鬚', *said[1:]])
+
+    def test_a_replaced_phrase_of_the_same_subject_still_shows_the_place(self):
+        said = ['一位男子', '一位婦人', '男子穿綠色外套', '外套有尖領', '婦人穿紅色圍裙']
+        answer = '人物：一位男子，一位婦人\n衣服：男子穿綠色外套，外套有尖領\n細節：婦人穿紅色圍裙'
+        note = {'answers': [answer], 'changes': [['袖口有鈕扣', '袖口有銅鈕扣']]}
+        with mock.patch.object(tool, 'weighed', return_value={}), mock.patch.object(tool, 'extra', return_value='1'):
+            out = tool.proven(TINY, said, [*said, '袖口有銅鈕扣'], {}, training.DEFAULTS, note, ['男子穿綠色外套，外套有尖領，袖口有鈕扣。'])
+        self.assertEqual(out, [*said[:4], '袖口有銅鈕扣', said[4]])
+
+    def test_a_fact_that_came_back_takes_no_place_among_the_first_phrases(self):
+        """The first phrases are kept from the search for repetitions. A fact put back among them pushed out the one that tells the movement."""
+        said, leads = ['一位男子', '右手抓著灰色岩點', '雙腳踩穩', '身體向上伸展', '藍色背心'], []
+
+        def proven(*of):
+            of[5]['restored'] = [said[1]]
+            return said
+
+        def unrepeated(picture, words, chosen, lead):
+            leads.append(lead)
+            raise tool.Unclear('enough')
+        with mock.patch.object(tool, 'settled', return_value=(said, {})), mock.patch.object(tool, 'composed', return_value=(said, ['人物：一位男子，雙腳踩穩，身體向上伸展'])), \
+                mock.patch.object(tool, 'proven', proven), mock.patch.object(tool, 'obeyed', lambda picture, words, chosen: (words, [])), \
+                mock.patch.object(tool, 'undoubted', lambda picture, words, *of: words), mock.patch.object(tool, 'minded', lambda picture, words, chosen: (words, [], [])), \
+                mock.patch.object(tool, 'unmixed', lambda picture, words, *of: words), mock.patch.object(tool, 'unrepeated', unrepeated), self.assertRaises(tool.Unclear):
+            tool.merged(TINY, said, training.DEFAULTS)
+        self.assertEqual(leads, [4], 'the three of the first line, and the one that came back between them')
 
     def test_a_hand_is_in_the_air_or_on_the_ground(self):
         """One draft of three had the sides the wrong way round, and the description said both of the same hand."""
@@ -4925,6 +4969,9 @@ class Lines(unittest.TestCase):
         breaks = tool.laid(words, lines).split('\n')
         self.assertEqual(breaks[-1], '橘色背心，黑色長褲。')
         self.assertEqual(training.phrases('，'.join(breaks)), training.phrases(words), 'only the breaks are new')
+        lines = ['人物：一位男子，站在樹下', '衣服：藍色外套', '背景：灰色牆面，遠處有樹']
+        words = '一位男子，站在樹下，藍色外套，畫面左側的樹，灰色牆面，遠處有樹。'
+        self.assertEqual(tool.laid(words, lines), '一位男子，站在樹下。\n藍色外套。\n畫面左側的樹，灰色牆面，遠處有樹。', 'only words of a hand are looked for without the side: 樹 alone is in the first line too')
 
 
 class Plain(unittest.TestCase):
@@ -5070,6 +5117,7 @@ class TrainingPage(unittest.TestCase):
             self.addCleanup(self.send, name + '/forget')  # Another test compares the whole list.
 
     def test_how_far_it_is_can_be_asked_without_seeing_what_is_trained(self):
+        self.main.control('ollama_url', answer='')  # Another test of this class may have left one.
         self.style('只有我知道', 'ollama')
         self.send('只有我知道/run', {'step': 'describe'})
         self.wait('只有我知道')

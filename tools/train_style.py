@@ -903,6 +903,7 @@ def laid(words, lines):
 
     def row(p):
         bare = GIVEN.sub('', p)  # attached() puts the hand in front of a phrase that no line tells it of.
+        bare = bare if PART_OF_A_HAND.match(bare) else p  # Only there: the 樹 of 畫面左側的樹 is in many lines.
         for q in (p, bare):
             if found := [i for i, some in enumerate(rows) if q in some]:
                 return next((i for i in found if p[:len(p) - len(q)] in lines[i]), found[0])
@@ -1327,7 +1328,10 @@ def handed(label, line):
         return line if '別人' in first else re.sub('(?=手)', m[1], line, count=1) if '手' in first else m[1] + '手' + line
     if PART_OF_A_HAND.match(line):
         return m[1] + line
-    return line if OF_A_HAND.search(re.sub('(?:握|捏|攥)[^手臂]{0,8}拳頭?', '', first)) else m[1] + '手' + line  # 握成拳頭 does not say which hand.
+    does = re.sub('(?:握|捏|攥)[^手臂]{0,8}拳頭?', '', first)  # 握成拳頭 does not say which hand.
+    if HOLDS_A_HANDLE.match(does):
+        does = does.replace('手柄', '')
+    return line if OF_A_HAND.search(does) else m[1] + '手' + line
 
 
 def titled(label, line):
@@ -1354,7 +1358,9 @@ def lent(phrase, seen):
     return phrase
 
 
-OF_A_HAND = re.compile('(?<![把扶])手(?![把柄機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
+OF_A_HAND = re.compile('(?<![把扶])手(?![把機提錶表套環鍊鏈帕杖槍])|臂|指|掌|拳')
+# 高舉握住雨傘的長手柄 begins with what a hand does: the handle is no word of that hand. 手柄為黑色木質 is about the handle, and a hand put in front of it breaks the sentence.
+HOLDS_A_HANDLE = re.compile('^[^，的被所把]{0,4}?(?:握(?![把柄])|抓(?!痕)|持|攥|捏|舉|举|(?:提|拿|拎|扶|按|推|拉|撐|撑|托|扛)(?:[住著着起]|(?=手柄))).*手柄')
 PART_OF_A_HAND = re.compile('手[臂掌指腕背肘]|[五四三兩]指|拇指|大拇指|食指|指尖|掌心|前臂')
 HAND_IN_ENGLISH = re.compile(r'\b(?:hands?|palms?|fingers?|fists?|arms?|wrists?|thumbs?)\b', re.IGNORECASE)
 
@@ -1879,8 +1885,8 @@ def proven(picture, said, facts, votes, chosen, note, drafts=()):
     lost = note['restored'] = fitting(out, lost, limit)
     rows = [phrases(line) for draft in drafts for line in draft.split('\n')]
     sections = [some for line in (note.get('answers') or [''])[-1].splitlines() if (some := told(line))]
-    for f in lost:
-        at = its_place(out, {f, *(was for was, now in note.get('changes', ()) if was and now == f)}, rows, sections, plain)
+    for f in lost:  # The phrase that it replaced stands for it only where both are about the same: 短鬍鬚 that replaced 棕色短髮 is not to go to the hair.
+        at = its_place(out, {f, *(was for was, now in note.get('changes', ()) if was and now == f and near(was, f))}, rows, sections, plain)
         if at is None:  # Behind the one that comes before it among the facts.
             before = facts[:facts.index(f)]
             at = next((n for g in reversed(before) for n in reversed(range(len(out))) if out[n] == g or says(plain.get(out[n], out[n]), g)), -1) + 1
@@ -2057,7 +2063,10 @@ def merged(picture, drafts, chosen, points=(), seen=None, note=None):
     if after != words:
         after = filled(picture, after, words, chosen, check=True)
     after, note['lacks'], note['odd'] = minded(picture, after, chosen)
-    after = unrepeated(picture, unmixed(picture, '，'.join(lent(p, seen) for p in phrases(after)) + '。', seen, chosen), chosen, max(2, len(told(next(filter(str.strip, lines), ''), seen=seen))))
+    after = unmixed(picture, '，'.join(lent(p, seen) for p in phrases(after)) + '。', seen, chosen)
+    lead = max(2, len(told(next(filter(str.strip, lines), ''), seen=seen)))
+    there = [n for n, p in enumerate(phrases(after), 1) if p not in note.get('restored', ())]  # A fact that came back among the first ones takes no other one's place there.
+    after = unrepeated(picture, after, chosen, there[lead - 1] if len(there) >= lead else lead)
     after = attached(after, [*drafts, *lines], {*sum(fixed(wish), [])})
     done('wish')
     return '，'.join(within(addressed(phrases(after), drafts, chosen), votes, chosen)) + '。', lines
