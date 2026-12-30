@@ -410,6 +410,42 @@ TOTAL = re.compile(r'全身只有兩條手臂、兩隻手|two arms and two hands
 FREE = re.compile(r'鬆開|放開|張開|微張|空著|空無|\b(?:empty|lets? go|open)\b', re.I)
 
 
+MOVED = re.compile(r'移至|移到|移往|放置於|放置在|放在|放到|擱在|掛在|懸浮|飄在|拿在|握在')
+# Characters that stand with any thing, so two texts that share only these do not name the same thing.
+# The writer tells where the removed thing was or went.
+WENT = re.compile(r'原|不再|已經|消失|移除|畫面外|鏡頭外|不見')
+PUTS = re.compile(r'放(?![下鬆])|加|戴|掛|擺|擱|插|穿|改|換|添')
+CHANGED = re.compile(r'換成|換上|改放|改擺|改掛|改戴')
+PLAIN = re.compile(r'[的之一二兩三幾個隻本朵頂副件條張枝支塊把被給讓請幫我你在到上下中裡旁邊前後左右這那些了著過並再又也和與跟及等子兒色全部都現就]')
+
+
+def _named(words):
+    return set(PLAIN.sub('', ''.join(WIDE.findall(words))))
+
+
+def _about_the_new(request, part):
+    """去掉帽子，把花放在她耳邊: 一朵小花放在她耳邊 is about the flower, not about the hat, and stays. All of this has to hold:
+    the clause does not tell that something is gone, the request names a new thing behind the removal with a verb of
+    putting or changing, and the clause's subject shares a character with that and none with what is removed. A removal
+    that does not name its thing (把它移除, 全部移除, 拿掉) says nothing, and the clause is treated as before."""
+    verb = MOVED.search(part)
+    if not verb or WENT.search(part):
+        return False
+    removed, added = set(), ''
+    for piece in re.split(r'[，。；,.;！？!?\n]+|然後|並且|並|再', request):
+        if GONE.search(piece):
+            joined = CHANGED.search(piece)
+            thing = re.sub(r'[他她它牠]的', '', GONE.sub('', piece[:joined.start()] if joined else piece))
+            if re.search(r'[他她它牠]|這個|那個|這些|那些', thing) or not _named(thing):
+                return False
+            removed |= _named(thing)
+            added += piece[joined.end():] if joined else ''
+        elif removed and PUTS.search(piece):
+            added += piece
+    subject = _named(part[:verb.start()])
+    return bool(subject & _named(added)) and not subject & removed
+
+
 def _is_trace(text, part):
     """The flowerpot goes away and the hand still holds the bicycle: that is another thing, and it stays."""
     return bool(TRACE.search(part)) and bool(WHEELS.search(text) or not WHEELS.search(part))
@@ -425,7 +461,7 @@ def _no_trace(text, answer):
     for sentence in re.findall(r'[^。；]+[。；]?', answer):
         parts = re.split(r'(?<=[，,])', sentence)
         for n, part in enumerate(parts):
-            if PLACED.search(part) and not (n and part.startswith(('移', '放', '擱', '自然', '輕', '垂', '並', '分別')) and re.search(r'(?<![把扶])手(?![把提])|臂|腿|腳', parts[n - 1])):
+            if PLACED.search(part) and not _about_the_new(text, part) and not (n and part.startswith(('移', '放', '擱', '自然', '輕', '垂', '並', '分別')) and re.search(r'(?<![把扶])手(?![把提])|臂|腿|腳', parts[n - 1])):
                 parts = parts[:n] + (['。'] if n else [])  # What follows describes the thing at its new place.
                 if n:
                     parts = parts[:-2] + [parts[-2].rstrip('，,') + sentence[-1]]
