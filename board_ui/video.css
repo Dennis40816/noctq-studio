@@ -94,7 +94,7 @@ button.beat{cursor:pointer}
 #segments .more{display:flex;align-items:center;gap:var(--s1)}
 #watchSent{margin-top:var(--s4)}
 @media(min-width:821px){.wide{display:grid}.wide:disabled{opacity:.35;cursor:default}}
-@media(max-height:500px){.slide{height:72dvh}#planFoot{position:static}}
+@media(max-height:500px){.slide{height:72dvh}#planFoot{position:static}#planFoot:has(>#quick:not([hidden])){position:sticky;bottom:calc(-2*var(--tap) - 4*var(--s2))}#planFoot:has(>#quick:not([hidden]))>#planMake{order:-1}} /* The lower part is too high as a whole. The button that makes the film comes first and stays in sight, and the ways to change the plan follow below the edge. */
 /* The choices: at the lower edge of a phone, where the thumb is. */
 :is(#set,#cameraSet)[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 :is(#set,#cameraSet) header{justify-content:space-between}
