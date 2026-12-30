@@ -3052,6 +3052,37 @@ class TrainStyle(unittest.TestCase):
             self.assertEqual(tool.of_the_hand(said, name, True), now, said)
         self.assertEqual(tool.of_the_hand('left hand holding the scarf', "somebody else's hand", True), "somebody else's hand holding the scarf")
 
+    def test_styles_patterns_and_things_are_no_remarks_about_the_cut_or_the_hand(self):
+        real_things = ['裁切整齊的瀏海', '整齊裁切的髮尾', '髮夾上的局部圖案', 'black hair cropped at the sides', 'short hair cropped at the nape', 'holding the cup close up to the lips',
+                       'a hand on the edge of the picture frame', 'pinching the edge of the piece of cloth', 'pupils are enlarged', 'knuckles are enlarged']
+        self.assertEqual([p for p in real_things if tool.CUT_OUT.search(p)], [])
+        for said in ('扶手是棕色木頭', '拿鐵上有拉花', '拉花是愛心形狀', '遮陽傘是白色的', '握把是黑色的', '觸控筆是黑色的', '夾子是紅色的', '指揮棒是白色的', '提琴是棕色的', '掌機是白色的', '扣環是金色的', '紅色指示燈'):
+            self.assertEqual(tool.of_the_hand(said, '畫面左側的手'), said)
+        for said in ('握把手', '扶著扶手', '拿著拿鐵', '夾住紙張'):
+            self.assertEqual(tool.of_the_hand(said, '畫面左側的手'), '畫面左側的手' + said)
+        for said in ('wrist watch with a black strap', 'nail polish is dark red', 'thumb ring is silver', 'index finger ring is gold', 'palm-sized phone', 'playing cards are fanned out', 'wrapping paper is red'):
+            self.assertEqual(tool.of_the_hand(said, 'the hand on the left side of the picture', True), said)
+
+    def test_a_label_before_a_head_and_a_deed_of_a_hand_are_no_broken_or_lost_phrases(self):
+        seen, _ = self.looked_at(self.SMALL_AND_LARGE[:2], '1｜頭：閉著眼睛\n2｜無名指戴著銀色戒指，遮住嘴巴，手：握著筆，沒有戴戒指，被袖子遮住')
+        self.assertEqual(seen['細看'], ['閉著眼睛', '畫面左側的手無名指戴著銀色戒指', '畫面左側的手遮住嘴巴', '畫面左側的手握著筆'])
+        there = [('頭', 200, 200), ('頭', 700, 200)]
+        seen, _ = self.looked_at(there, '1｜左邊的人的頭：戴著眼鏡\n2｜頭部：短髮')
+        self.assertEqual(seen['細看'], ['左邊的人戴著眼鏡', '右邊的人的短髮'])
+        seen, _ = self.looked_at(self.SMALL_AND_LARGE[:2], '1｜head: short black hair\n2｜the hand on the left side of the picture: holding a cup', 指示語言='英文')
+        self.assertEqual(seen['細看'], ['short black hair', 'the hand on the left side of the picture holding a cup'])
+
+    def test_the_name_of_a_person_makes_no_two_things_alike(self):
+        two = {'人數': 2}
+        words, _ = self.closer_and_the_rest('左邊的人戴著帽子，右邊的人抬頭看著天空，左邊的人黑色上衣', ['左邊的人戴著眼鏡', '左邊的人黑色短髮', '左邊的人垂眼看著下方', '左邊的人戴著帽子'], True, **two)
+        self.assertEqual(words, ['左邊的人戴著帽子', '右邊的人抬頭看著天空', '左邊的人黑色上衣', '左邊的人戴著眼鏡', '左邊的人黑色短髮', '左邊的人垂眼看著下方'])
+        words, _ = self.closer_and_the_rest('the person on the left: blue shirt, two people in a street', ['the person on the left: blue eyes'], True, **two)
+        self.assertIn('the person on the left: blue eyes', words)
+        drafts = ['左邊的人抬頭看著天空，右邊的人垂眼看著下方', '左邊的人抬頭看著天空']
+        with mock.patch.object(tool, 'weighed', lambda picture, said, chosen: {p: .05 for p in said}), mock.patch.object(tool, 'named_apart', return_value=set()):
+            facts, _ = tool.settled(TINY, drafts, training.DEFAULTS, (), {}, ['右邊的人垂眼看著下方'])
+        self.assertEqual(facts, ['左邊的人抬頭看著天空', '右邊的人垂眼看著下方'], 'the closer look at one person is no word against the other')
+
     def test_behind_a_person_only_a_thing_takes_de(self):
         there = [('頭', 200, 200), ('頭', 700, 200)]
         seen, _ = self.looked_at(there, '1｜戴著眼鏡，閉著眼睛，看著右方，雙眼細長，銀色耳環，短髮')
