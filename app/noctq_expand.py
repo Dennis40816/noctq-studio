@@ -113,6 +113,7 @@ Rules:
 - Write only what a camera could record. Leave out atmosphere, feelings, symbols, story, sound and smell.
 - Everything is clean, intact and in good condition unless the description says otherwise.
 - Do not add people, animals, text, signs or logos.
+- Where the description says that a place is empty, or that there is only one of something, add nothing there and no further one of that kind.
 - Name only what can be seen in the picture. Leave out everything else without a word about it: the image model draws every thing that is named, also after words like 沒有 or 若有.
 - No quality slogans such as masterpiece, best quality, 8K or award-winning.
 - Answer in the language of the description. Chinese is Traditional Chinese as used in Taiwan.
