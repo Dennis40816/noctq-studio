@@ -16,14 +16,15 @@ const noctqChain=(()=>{
 
  // ---- a sentence that is sent while the change before it is still being drawn. It goes on with what that one brings, see noctq_onward.py.
  let split=null; // The change that the person does not want to go on with.
- function awaited(){ // The newest change of this base that has no picture yet.
+ function awaited(){ // The newest change of this base that has no picture yet. Another way for a base that changed nothing is one too, see noctq_ladder.py.
   if(intent!=='edit'||!slots[0]||pin===true)return null;
   const mine=sentWith.get(slots[0]),ids=[data.active,...lineNow().map(x=>x.id)].filter(Boolean).reverse();
-  return ids.find(id=>{const o=data.jobs.find(j=>j.id===id)?.options;return mine?.has(id)||!!previous&&!!o&&[o.previous,o.after].includes(previous.id);})??null;
+  return ids.find(id=>{const o=data.jobs.find(j=>j.id===id)?.options;return mine?.has(id)||!!previous&&!!o&&[o.previous,o.after,o.ladder?.root].includes(previous.id);})??null;
  }
- const after=()=>{const id=awaited();return id===split?null:id;};
+ const asked=id=>data.jobs.find(j=>j.id===id)?.options?.ladder?.root??id; // The ways follow one another, and a choice about the change is meant for all of them.
+ const after=()=>{const id=awaited();return asked(id)===split?null:id;};
  function drawAfter(){
-  const id=awaited(),row=by('afterRow'),on=id!==split;row.hidden=!id;if(!id)return;
+  const id=awaited(),row=by('afterRow'),on=asked(id)!==split;row.hidden=!id;if(!id)return;
   by('afterSays').textContent=on?'接在上一句後面':'和上一句分開改';by('afterFlip').textContent=on?'分開改':'接在後面';
  }
 
@@ -66,7 +67,7 @@ const noctqChain=(()=>{
  const borrow=on=>{lent=on;},lentNow=()=>lent;
  function spent(){if(!lent)return;lent=false;testSeed.value='';renderSeed();}
  function wire(){
-  by('afterFlip').onclick=()=>{const id=awaited();split=split===id?null:id;touchComposer();drawAfter();};
+  by('afterFlip').onclick=()=>{const id=asked(awaited());split=split===id?null:id;touchComposer();drawAfter();};
   by('regionAgain').onclick=()=>{by('regionPanel').open=false;sameSpot();};
   by('regionPanel').addEventListener('toggle',offer);
  }

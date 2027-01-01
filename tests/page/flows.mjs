@@ -2404,6 +2404,21 @@ const flows = {
     await p.click('#submit'); await p.until('lineNow().length===2'); await control({steps_delay: .01}); await p.until(finished(before + 3));
     assert.deepEqual(await p.run(`(()=>{const at=n=>data.jobs.findIndex(j=>j.id===data.jobs[n].options.previous);return [at(2),at(1),at(0)]})()`), [3, 2, 3], 'the hat is on the blue one, the scarf is not'); assert.equal(await p.run(shown('#afterRow')), false);
   },
+  // A change that did nothing is drawn again in other ways. The page has gone on to the first picture by then, and a sentence that is sent now still begins with the try that changes it.
+  async climbing() {
+    const row = `[${shown('#afterRow')},${text('#afterSays')}]`;
+    await p.run(`{const x=document.querySelector('#mendCheck');x.checked=true;x.onchange();}`); await p.file('#file1', [path.join(folder, 'base.png')]); await p.until(shown('#thumb1'));
+    await control({mode: 'same but guided', steps_delay: .3}); await send('make it blue'); await p.until(`data.active&&data.jobs[0].step>=1`); const first = await p.run('data.active');
+    // No try can end before the sentence is sent: somebody else uses ComfyUI until then.
+    await control({others: true}); await p.until(`previous?.id==='${first}'&&data.jobs.some(j=>j.id===data.active&&j.options.ladder?.root==='${first}')`, 'the page stands on the first one, and another way has begun');
+    await p.click('#canvasEdit'); await p.type('#prompt', 'make it red'); assert.deepEqual(await p.run(row), [true, '接在上一句後面']); await tidy('a sentence while another way is tried');
+    // Whoever wants it apart has it apart, also when the next way begins meanwhile.
+    await p.click('#afterFlip'); const way = `data.jobs.find(j=>j.id===data.active)?.options.ladder?.way`, now = await p.run(way); await control({others: false}); await p.until(`(w=>!!w&&w!=='${now}')(${way})`, 'the next way'); await control({others: true});
+    assert.deepEqual(await p.run(row), [true, '和上一句分開改'], 'the choice stays'); await p.click('#afterFlip'); assert.deepEqual(await p.run(row), [true, '接在上一句後面']);
+    await p.click('#submit'); await p.until(`lineNow().length===1&&prompt.value===''`); const later = await p.run('lineNow()[0].id'); await control({others: false, steps_delay: .01});
+    await p.until(`data.jobs.find(j=>j.id==='${later}')?.status==='done'&&!data.active`, 'the later one is there', 90000);
+    assert.equal(await p.run(`data.jobs.find(j=>j.id===data.jobs.find(j=>j.id==='${later}').options.previous)?.options.ladder?.way`), 'guidance', 'it begins with the try that changed the picture');
+  },
   // Every picture keeps its own sentence, and so does a new one.
   async ownwords() {
     const ids = () => p.run('data.jobs.map(j=>j.id)'), look = id => p.run(`studio.show(data.jobs.find(j=>j.id==='${id}'))`), bar = `[${text('#barWords')},${shown('#barOn')}]`, row = `[${shown('#apartRow')},${text('#apartSays')},${shown('#apartHere')},${shown('#apartBack')}]`;
