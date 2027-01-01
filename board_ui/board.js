@@ -60,6 +60,8 @@ const writtenFirst=()=>varies()&&reviewed()&&!rewords();
 const sameWords=()=>countNow()>1&&!(varies()&&varyWords.checked)&&(usesText()||writeKind()==='look'&&!extendTo()&&!backdropNow()||rewords())&&canWrite();
 const ownWordsEach=()=>{varyWords.checked=true;noctqPaper.anew();if(!varies()){const box=el('writeDetails');box.checked=true;box.onchange();}varyWords.dispatchEvent(new Event('change'));};
 varyWords.onchange=()=>{touchDrawing();save();setButton();planAhead();};
+const varyChoices=[...el('varyRow').querySelectorAll('[data-vary]')];
+for(const x of varyChoices)x.onclick=()=>{const each=x.dataset.vary==='each';if(varyWords.checked!==each){varyWords.checked=each;varyWords.dispatchEvent(new Event('change'));}};
 let candidates=null;
 // How many are drawn: what the sentence says, or what was chosen. NaN while the field holds no number.
 const countNow=()=>noctqPlan.now('count')??(quantity.validity.valid?quantity.valueAsNumber:NaN);
@@ -73,7 +75,7 @@ function candidateNotice(){
  // The picture of the moment has its own countdown. The whole batch follows it, so both numbers go down together.
  if(b)batchCountdown=each?steadyLeft(batchCountdown,'batch',restSeconds(pace,b,isLarge(job.options?.helper??'builtin'),!!job.options?.expand||furtherWords(job),plainWriting(job.options?.detail),countdown?.id===b.current&&!!job.way)+(countdown?.id===b.current?countdown.left:job.options?.expand?each:pace.draw.new),Date.now()):batchCountdown;
  else batchCountdown=null;
- const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'每張換個說法':'每張補寫不同內容',name=varyWords.labels[0];if(name.textContent!==said){name.textContent=said;el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：第 1 張照你寫的字改。其他每張請模型換個說法，要改的事都一樣，一種說法改不動時，另一種可能有用。\n取消：每張都用你寫的字，只換種子。':VARY_TIP);}}
+ const ownWords=planned&&varies();el('varyRow').hidden=!ownWords;{const edits=rewords(),said=edits?'改圖說法':'補寫內容',name=el('varyTitle');if(name.textContent!==said){name.textContent=said;varyChoices[0].textContent=edits?'每張換個說法':'每張不同';varyChoices[1].textContent=edits?'全部同一句':'全部同一份';el('varyRow').querySelector('.tip').setAttribute('aria-label',edits?'說明：每張換個說法：第 1 張照你寫的字改，其他每張請模型換個說法，要改的事都一樣。一種說法改不動時，另一種可能有用。\n全部同一句：每張都用你寫的字，只換種子。':VARY_TIP);}for(const x of varyChoices)x.setAttribute('aria-pressed',String(varyWords.checked===(x.dataset.vary==='each')));}
  el('candidateNote').hidden=!planned;queue.draw();
  const p=noctqPaper.version(),anew=!!p?.kept&&p.texts.slice(0,countNow()).some((t,n)=>!t&&p.v.texts[n]); // Because of what must not appear or other settings, words that a model wrote are written again, see goes() in paper.js.
  const value=planned?(whole?'整批'+taskSteps.about(whole)+'。':'')+(ownWords&&varyWords.checked?(anew?'你改過的張照你的字畫，其他張重寫。':noctqPaper.brings()?'已經寫好的張照寫好的字畫，其他輪到時另外寫。':rewords()?(writesDetails()?'每張換個說法再寫，要改的事一樣。':'第 1 張照你寫的字，其他每張換個說法，要改的事一樣。'):writtenFirst()?'第 1 張用框裡的字，其他每張另外寫一份。':'每張補寫不同內容，畫面比較不像。'):sameWords()?reviewed()?'每張都用框裡這一份字，只有種子不同。':'每張都用同一份字，只有種子不同。':'依序生成，每張種子不同。')+'送出後可以關閉分頁。':'';

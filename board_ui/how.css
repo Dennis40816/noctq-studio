@@ -17,7 +17,7 @@
 #shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
 #shapes.nine{grid-template-columns:repeat(5,minmax(0,1fr))}
 #shapeQuick:not([hidden])~#shapes,#shapeBox>#ownRow{margin-top:var(--s2)}
-#shapeQuick>button,#countMenu .switch>button{min-width:0;min-height:var(--control);padding:0;border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shapeQuick>button,#countMenu>.switch>button{min-width:0;min-height:var(--control);padding:0;border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shape{display:grid;justify-items:center;align-content:end;gap:var(--s1);min-width:0;min-height:54px;padding:var(--s1) 0;border:0;border-radius:12px;background:none;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .shape i{border:1.6px solid currentColor;border-radius:3px}
 .shape:hover:not(:disabled){background:var(--hover)}
@@ -32,12 +32,13 @@
 #countMenu>label{position:relative;display:grid;grid-column:5;align-items:center;font-size:15px;color:var(--dim)}
 #countMenu>label>span{position:absolute;clip-path:inset(50%)}
 #candidateCount{width:100%;height:var(--control);padding-inline:var(--s1);border-radius:12px;text-align:center}
-#countMenu:not(:has(.switch>[aria-pressed=true])) #candidateCount:not(:focus,[aria-invalid=true],:invalid){border-color:transparent;background:var(--press);box-shadow:inset 0 0 0 1.5px var(--text)}
-#countMenu:has(.switch>[aria-pressed=true])>label:not(:focus-within)>#candidateCount{border-color:transparent;color:transparent;background:none;cursor:pointer}
-#countMenu:has(.switch>[aria-pressed=true])>label:not(:focus-within):hover>#candidateCount{background:var(--hover)}
-#countMenu:has(.switch>[aria-pressed=true])>label:not(:focus-within)::after{content:"自訂";position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+#countMenu:not(:has(>.switch>[aria-pressed=true])) #candidateCount:not(:focus,[aria-invalid=true],:invalid){border-color:transparent;background:var(--press);box-shadow:inset 0 0 0 1.5px var(--text)}
+#countMenu:has(>.switch>[aria-pressed=true])>label:not(:focus-within)>#candidateCount{border-color:transparent;color:transparent;background:none;cursor:pointer}
+#countMenu:has(>.switch>[aria-pressed=true])>label:not(:focus-within):hover>#candidateCount{background:var(--hover)}
+#countMenu:has(>.switch>[aria-pressed=true])>label:not(:focus-within)::after{content:"自訂";position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 #countMenu>.on-off{font-size:14px;font-weight:450}
-#countMenu>.on-off label{font-weight:450}
+#varyRow{cursor:default}
+#varyTitle{color:var(--dim)}
 
 /* ---- the lines. The name lies on the line, so all of the line can be pressed. */
 .picks{display:grid;min-width:0}

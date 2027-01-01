@@ -276,7 +276,7 @@
    </section>
    <section id="countMenu"><div class="with-tip"><strong>張數</strong><button type="button" class="tip" aria-label="說明：每張用不同的種子，所以構圖不同，畫完再挑。&#10;一次畫多張時，不會自動補畫漏掉的東西。"></button></div><div class="switch" role="group" aria-label="常用張數"><button type="button" data-count="1">1</button><button type="button" data-count="2">2</button><button type="button" data-count="4">4</button><button type="button" data-count="8">8</button></div>
      <label><span>其他張數</span> <input type="number" min="1" max="100" step="1" required value="{{pictures-at-once}}" autocomplete="off" id="candidateCount" aria-describedby="candidateState"></label>
-     <div class="on-off" id="varyRow" hidden><div><label for="varyWords">每張補寫不同內容</label><button type="button" class="tip" aria-label="說明：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;取消：整批用同一份補寫，只換種子。"></button></div><input type="checkbox" role="switch" class="toggle" id="varyWords" checked></div>
+     <div class="on-off" id="varyRow" role="group" aria-labelledby="varyTitle" hidden><div><span id="varyTitle">補寫內容</span><button type="button" class="tip" aria-label="說明：每張不同：你寫到的內容和選的畫風每張都一樣。沒寫到的鏡頭、光線、背景和顏色，每張各寫一種，畫出來才不會太像。&#10;全部同一份：只補寫一次，每張都用這一份，只換種子。"></button></div><div class="switch"><button type="button" data-vary="each">每張不同</button><button type="button" data-vary="same">全部同一份</button></div><input type="checkbox" id="varyWords" checked hidden></div>
    </section>
    <section id="artRow"><div class="with-tip"><strong>畫風</strong></div><div class="picks">
    <details id="artMenu" class="pop"><summary class="ghost" title="畫風"><span id="artLabel" class="visually-hidden">不套用</span></summary>

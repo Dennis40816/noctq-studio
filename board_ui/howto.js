@@ -156,7 +156,7 @@ const noctqHow=(()=>{
  const PLACES=[
   ['畫質','品質優先 較快 草稿 標準 2K 解析度 大小',page('qualityBox'),'這一頁'],['步數','加速 完整 40 步 turbo steps 快 精細',page('stepsBox'),'這一頁'],['畫法','取樣器 排程 sampler scheduler euler er_sde beta karras 雜訊',page('samplingBox'),'這一頁'],['不要出現','排除詞 反向提示詞 負面 negative 避開',Object.assign(away(()=>noctqPaper.avoid(true)),{gone:()=>!!by('negativeBox').dataset.off}),'句子下面'],
   ['種子','seed 固定 隨機 42 用多久',page('seedBox'),'這一頁'],['背景','透明 去背 無縫圖樣 平鋪 PNG 用多久',page('backdropBox'),'這一頁'],['範例','寫實範例 帶入 試試看',page('exampleBox'),'這一頁'],
-  ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 每張補寫不同內容 幾張',sheet('countMenu'),'怎麼畫'],
+  ['形狀','比例 尺寸 自訂 寬 高 直式 橫式 方形 手機 延伸 範圍 820 1200',sheet('shapeBox'),'怎麼畫'],['張數','批次 候選 補寫內容 每張補寫不同內容 每張不同 全部同一份 同一份補寫 共用 統一 幾張',sheet('countMenu'),'怎麼畫'],
   ['畫風','風格 style LoRA 新增 匯入 編輯 內建 參考圖',sheet('artRow','artMenu'),'怎麼畫'],['補寫','細節 長度 字數 幾個字 寫的模型 思考 不補寫',sheet('writeRow','writeMenu'),'怎麼畫'],
   ['前後','遮住 遮擋 擋住 重疊 誰在前面 後面 裡面 順序',sheet('placesRow'),'怎麼畫'],
   ['訓練畫風','LoRA 訓練 試畫',away(()=>by('wayTrain').click()),'選單'],['對話','問模型 聊天',away(()=>by('talkOpen').click()),'選單'],['圖庫','歷史 記錄 搜尋 收藏 資料夾 垃圾桶',away(()=>by('historyToggle').click()),'選單'],['多選','長按 勾選 一次刪除 一起移動 好幾張',away(()=>by('wayPick').click()),'選單'],['同一組放在一起','疊起來 分開 每張一格 group',away(()=>by('historyToggle').click()),'圖庫，搜尋旁邊'],['影片','做影片 動起來 H3 首圖 聲音',Object.assign(away(()=>location.assign('/video')),{gone:()=>!document.documentElement.dataset.video}),'選單'],['排隊清單','佇列 等待 取消',away(()=>by('lineOpen').click()),'選單'],
