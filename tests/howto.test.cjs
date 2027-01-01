@@ -26,6 +26,14 @@ test('old names find the place', () => {
   assert.deepEqual([how.finds(list, ''), how.finds(list, 'seed 排除詞')], [[], []]);
 });
 
+test('the comparison is found by its name, and its switch says when it runs and where its changes are', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '../board_ui', name), 'utf8'), page = read('index.html'), set = page.slice(page.indexOf('<section id="drawBox"'), page.indexOf('<section id="modelBox"'));
+  const list = [...read('howto.js').matchAll(/\['([^']+)','([^']*)',away\(\(\)=>openSettings\('drawBox'\)\)/g)].map(([, name, also]) => ({name, also})), names = [...set.matchAll(/<label for="\w+">([^<]+)<\/label>/g)].map(m => m[1]);
+  assert.ok(names.includes('補寫後先校對')); assert.deepEqual(how.finds(list, '補寫後先校對').map(x => x.name), ['補寫後先校對']);
+  for (const word of ['校對', '比對', '寫錯']) assert.ok(how.finds(list, word).some(x => x.name === '補寫後先校對'), word);
+  const part = set.split('<div class="layer-part"').find(x => x.includes('id="proofCheck"')); assert.match(part, /<h4 [^>]*>開始畫之前<\/h4>/, 'it runs after a press of the arrow too, not only while he types'); assert.match(part, /在「過程」的「照校對的結果換字」看得到/);
+});
+
 test('the time gets shorter where there is no room, and its unit is always there', () => {
   const steps = (text, all = true) => [0, 1, 2, 3].map(n => how.timeWords(text, all, n));
   assert.deepEqual(steps('約 3.5 分'), ['全部約 3.5 分', '約 3.5 分', '3.5 分', '3.5 分']);
