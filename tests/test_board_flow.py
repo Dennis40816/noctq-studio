@@ -2343,6 +2343,39 @@ class Followed(unittest.TestCase):
         self.assertNotEqual(tried, winner['id'])
         self.assertEqual(done['options']['previous'], winner['id'])
 
+    def test_a_change_of_one_of_two_pictures_begins_with_that_one_although_its_tries_changed_nothing(self):
+        self.addCleanup(self.main.control, mode='ok', steps_delay=.01, others=False)
+        start = self.main.wait(self.main.submit())['id']
+        for second in ('unchanged', 'changed'):
+            # Whoever stands on the first picture goes on from it. Whoever still stands on the one before both goes on from the newest.
+            for stands in ('first', 'start'):
+                with self.subTest(second=second, stands=stands):
+                    self.main.control(mode='same' if second == 'unchanged' else 'same once', steps_delay=.1, others=False)
+                    first = self.main.submit(prompt='make it blue', previous=start, mend=True, count=2)
+                    self.main.wait(first)
+                    other = self.found(lambda j: j['options'].get('series') == first)
+                    self.main.wait(other, ('running',), where=lambda j: j['step'] >= 1)
+                    self.main.control(others=True)  # No try can end before the change is sent.
+                    self.main.wait(other)
+                    self.main.control(mode='same')
+                    tried = self.found(lambda j: j['options'].get('redraw_of') == first)
+                    later = self.main.submit(prompt='add a hat', previous={'first': first, 'start': start}[stands], after=tried, mend=False)
+                    self.assertEqual(self.main.job(later)['status'], 'waiting')
+                    self.main.control(others=False, steps_delay=.01)
+                    done = self.main.wait(later, seconds=90)
+                    names = {start: 'start', first: 'first', other: 'second'}
+                    self.assertEqual(names.get(done['options']['previous'], 'a try'), {'first': 'first', 'start': 'second'}[stands])
+                    self.looking(lambda now: not self.main.call('/api/jobs')[1]['active'], 60)
+
+    def found(self, test, seconds=20):
+        """The id of the newest job like this, as soon as there is one."""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if jid := next((j['id'] for j in self.main.call('/api/jobs')[1]['jobs'] if test(j)), None):
+                return jid
+            time.sleep(.02)
+        self.fail('there is no such job')
+
     def test_wider_cut_out_and_enlarged_pictures_are_not_counted_as_unchanged(self):
         self.addCleanup(self.main.control, mode='ok')
         first = self.main.wait(self.main.submit())

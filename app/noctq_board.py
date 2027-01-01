@@ -1655,6 +1655,8 @@ async def build_on(jid, prompt, opts, fixed=False):
             if (front := better_of(root)) != root:
                 return front
             if (row := get(root)) and not row['archived_at'] and result_file(row):
+                if root == opts.get('previous'):
+                    return root  # The person chose this one of the series, so no other one takes its place.
                 j = root
         newest = onward.newest_of(db, lambda i: result_file(get(i)), j, stored_options(j))
         return newest and better_of(newest)
