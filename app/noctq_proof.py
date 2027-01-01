@@ -9,7 +9,7 @@ import re
 import noctq_record
 import noctq_steps
 import noctq_stop
-from noctq_expand import CLOSE, END, LONGEST, OPEN, QUOTED, WORD, Unchanged, tidy, written
+from noctq_expand import END, LONGEST, WORD, Unchanged, tidy
 from noctq_helper import BASALT, NoObject, current, structured
 from noctq_live import hears
 from noctq_prompt import PromptRefused, _screen
@@ -31,6 +31,15 @@ PROBLEMS = {'type': 'object', 'additionalProperties': False, 'required': ['probl
     'type': 'object', 'additionalProperties': False, 'required': ['quote', 'why', 'instead'], 'properties': {'quote': TEXT, 'why': TEXT, 'instead': TEXT}}}}}
 THINKS, SEED, AGAIN = 'low', 11, .2  # As it was measured. AGAIN: how warm the second try is, for an answer that nobody can read.
 CHINESE, OTHERS = re.compile('[\u3400-\u9fff]'), re.compile('[\u3040-\u30ff\uac00-\ud7af]')
+# Letters in marks, of any length. The first four are how a writer marks the letters in a picture. A person may take the others too, and only what the person wrote is looked for in all of them.
+SIGNS = [re.compile(mark) for mark in ('「([^「」]+)」', '『([^『』]+)』', '“([^“”]+)”', '"([^"\n]+)"')]
+MARKS = SIGNS + [re.compile(mark) for mark in ('《([^《》]+)》', '〈([^〈〉]+)〉', "‘((?:[^‘’]|(?<=[A-Za-z])’(?=[A-Za-z]))+)’", "(?<![A-Za-z0-9])'((?:[^'\n]|(?<=[A-Za-z])'(?=[A-Za-z]))+)'(?![A-Za-z0-9])")]
+TAKES = '(?:去掉|去除|移除|刪除|刪掉|擦掉|拿掉)'
+NOT = '(?:不要|不用|不能|不可|不會|別|勿)'
+# What stands before or behind letters that the person does not want to see, or wants to see replaced by others.
+AWAY = re.compile(f'(?<!不要)(?<!不用)(?<!不能)(?<!不可)(?<!別)(?<!勿){TAKES}[^，。；,.;「『“"]{{0,8}}$|(?:不要|不用)再?(?:出現|寫著|寫上|寫|放|印|有)?$|(?<!not )(?<!n\'t )(?<!n’t )(?<!never )\\b(?:remove|erase|delete)\\b[^,.;“"]{{0,30}}$', re.I)
+GOES = re.compile(f'(?:(?!{NOT})[^，。；,.;「『“"]){{0,8}}?(?:{TAKES}|消失|(?:改|換|變)(?!用)[^，。；,.;「『“"]{{0,6}}[「『“"])', re.I)
+CHANGE, INTO = re.compile(r'\b(?:change|replace|turn)\b[^,.;“"]{0,30}$', re.I), re.compile(r'[^,.;“"]{0,10}\b(?:to|with|by|into)\b[^,.;“"]{0,20}[“"]', re.I)
 
 
 def suits(opts, edit=False):
@@ -59,15 +68,27 @@ def _clean(piece, request):
     return _screen(piece if ended else piece[:-1])
 
 
-def _lettering(text):
-    return {next(filter(None, found)) for found in QUOTED.findall(text)}
+def _plain(text):
+    return re.sub(r'\s+', '', text)
+
+
+def _lettering(text, marks=MARKS):
+    """The letters that stand in marks, as often as they do."""
+    return [_plain(found) for mark in marks for found in mark.findall(text)]
+
+
+def _goes(before, behind):
+    return AWAY.search(before) or GOES.match(behind) or CHANGE.search(before) and INTO.match(behind)
+
+
+def _wanted(request):
+    """The letters in marks that the picture has to show. They are wanted unless every place in the request says clearly that they go. written() in noctq_expand.py lets more of them go, and that is for a picture that is changed."""
+    return {_plain(found[1]) for mark in MARKS for found in mark.finditer(request) if not _goes(request[:found.start()], request[found.end():])}
 
 
 def _loses(word, text, new):
     """Whether these letters stood in the text and do not any more, or stand there less often."""
-    def often(where):
-        return len(re.findall(OPEN + re.escape(word) + CLOSE, where))
-    return often(new) < often(text) or word in text and word not in new
+    return _lettering(new).count(word) < _lettering(text).count(word) or word in _plain(text) and word not in _plain(new)
 
 
 def _put_in(text, row, request):
@@ -88,9 +109,9 @@ def _put_in(text, row, request):
     new = text[:at] + piece + text[at + len(quote):]
     if new == text:
         return None, '換了也一樣', None
-    if any(_loses(word, text, new) for word in written(request)):
+    if any(_loses(word, text, new) for word in _wanted(request)):
         return None, '會改到你要寫在圖上的字', None
-    if _lettering(new) - _lettering(text) - _lettering(request):
+    if any(word not in _plain(request) and word not in _plain(text) for word in _lettering(new, SIGNS)):  # He may have written them without marks.
         return None, '會多出你沒有要的字', None
     if not new.strip():
         return None, '換了就沒有字了', None

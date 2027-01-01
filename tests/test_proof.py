@@ -72,6 +72,35 @@ class Corrections(unittest.TestCase):
         self.assertEqual(self.one(text, '玻璃門上貼著「OPEN」', '玻璃門上什麼都沒有', asked)[1], '', 'nobody asked for these')
         self.assertEqual(self.one('麵包店有木頭招牌。', '木頭招牌', '寫著「晨光」的木頭招牌', asked)[1], '', 'the letters that were forgotten come back')
 
+    def test_letters_of_every_length_and_in_every_mark_stay(self):
+        menu, welcome = '早餐店今日特價：蔥抓餅加蛋四十五元、鮮奶茶三十元、蘿蔔糕二十五元、飯糰四十元，賣完為止，謝謝光臨', 'Welcome to the Grand Opening of Our New Bakery'
+        for asked, text, quote, instead in (
+                (f'一塊黑板，寫著「{menu}」', f'黑板上寫著「{menu}」，粉筆字很工整。', '四十五元', '五十五元'),
+                (f'布條寫著「{welcome}」', f'白色布條上寫著「{welcome}」，兩邊有花。', f'寫著「{welcome}」', '沒有字'),
+                ('布條寫著「早安\n晨光」', '白色布條上寫著「早安晨光」，兩邊有花。', '早安', '晚安'),
+                ('封面寫著《小王子》的書', '書的封面寫著《小王子》，旁邊有一杯茶。', '小王子', '小公主'),
+                ("牌子寫著'OPEN'", "門上的牌子寫著'OPEN'，旁邊有一盆花。", 'OPEN', 'CLOSED'),
+                ("牌子寫著'Joe's Diner'", "門上的牌子寫著「Joe's Diner」，旁邊有一盆花。", "Joe's", "Jim's"),
+                ('牌子寫著‘OPEN’', '門上的牌子寫著‘OPEN’，旁邊有一盆花。', 'OPEN', 'CLOSED')):
+            self.assertEqual(self.one(text, quote, instead, asked), (text, '會改到你要寫在圖上的字'), asked)
+        self.assertEqual(self.one('桌上有一本書。', '一本書', f'一本寫著「{welcome}」的書'), ('桌上有一本書。', '會多出你沒有要的字'), 'new letters may be long too')
+        self.assertEqual(self.one('狗的碗在地上，旁邊有貓。', '有貓', '有狗', "the dog's bowl and the cat's toy")[1], '', 'these marks are no letters')
+
+    def test_only_letters_that_he_does_not_want_may_go(self):
+        text = '木頭招牌上寫著「晨光」，金色的字很亮。'
+        for asked in ('招牌寫著「晨光」改用金色', '招牌寫「晨光」，不要漏掉「晨光」', '招牌寫著「晨光」，不要去掉', '不要去掉「晨光」', '不要霓虹燈的「晨光」招牌', 'a sign "晨光" with "OPEN" below it', '''don't remove the "晨光"''', '寫著「晨光」的字變成一群鳥', '招牌寫著「晨光」，字換成紅色'):
+            self.assertEqual(self.one(text, '寫著「晨光」，金色的字很亮', '有金色的花紋', asked), (text, '會改到你要寫在圖上的字'), asked)
+        for asked in ('去掉招牌上的「晨光」', '招牌上不要「晨光」', '招牌不要寫「晨光」', '把「晨光」拿掉', 'remove the "晨光" from the sign'):
+            self.assertEqual(self.one(text, '寫著「晨光」，金色的字很亮', '有金色的花紋', asked)[1], '', asked)
+        for asked in ('把「晨光」改成「星光」', '招牌的「晨光」換成「星光」', 'change "晨光" to "星光"'):
+            self.assertEqual(self.one(text, '「晨光」', '「星光」', asked)[1], '', asked)
+
+    def test_letters_that_he_wrote_without_marks(self):
+        asked, text = '麵包店的招牌寫著晨光', '麵包店的招牌上寫著「星光」，門口有一盆花。'
+        self.assertEqual(self.one(text, '寫著「星光」', '寫著「晨光」', asked)[1], '')
+        self.assertEqual(self.one('麵包店有木頭招牌。', '木頭招牌', '寫著「晨光」的木頭招牌', asked)[1], '', 'also when there were none')
+        self.assertEqual(self.one(text, '寫著「星光」', '寫著「月光」', asked), (text, '會多出你沒有要的字'))
+
     def test_only_the_new_piece_is_cleaned(self):
         self.assertEqual(self.one(TEXT, '藍色的杯子', '红色的杯子')[0], TEXT.replace('藍色', '紅色'), 'it is written as in Taiwan')
         self.assertEqual(self.one(TEXT, '藍色的杯子，', '紅色的\n杯子，')[0], TEXT.replace('藍色', '紅色'))
