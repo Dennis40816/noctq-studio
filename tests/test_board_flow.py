@@ -2322,15 +2322,22 @@ class Followed(unittest.TestCase):
         self.assertEqual((done['options']['previous'], winner['options']['ladder']['name']), (winner['id'], '加強指令'))
 
     def test_a_change_sent_after_a_try_that_changed_nothing_begins_with_the_one_that_did(self):
-        self.addCleanup(self.main.control, mode='ok', steps_delay=.01)
+        self.addCleanup(self.main.control, mode='ok', steps_delay=.01, others=False)
         self.main.control(mode='same but guided', steps_delay=.1)
         first = self.change()
-        until, tried = time.monotonic() + 40, None
+        self.main.wait(first, ('running',), where=lambda j: j['step'] >= 1)
+        # A try stands in the line for a tenth of a second only, and a slow look misses it. While somebody else uses ComfyUI, the first one cannot end.
+        self.main.control(others=True)
+        self.main.wait(first)
+        until, tried = time.monotonic() + 20, None
         while time.monotonic() < until and not tried:
-            tried = next((j['id'] for j in self.main.call('/api/jobs')[1]['line'] if (j.get('again') or {}).get('of') == first), None)
+            tried = next((j['id'] for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('redraw_of') == first), None)
             time.sleep(.02)
+        self.assertTrue(tried, 'no other way was tried')
         # The page may name a try that still waits, because it goes on from the same picture.
         later = self.main.submit(prompt='make it red', previous=first, after=tried, mend=False)
+        self.assertEqual(self.main.job(later)['status'], 'waiting')
+        self.main.control(others=False)
         done = self.main.wait(later, seconds=90)
         winner = next(j for j in self.main.call('/api/jobs')[1]['jobs'] if j['options'].get('redraw_of') == first and not j['result']['behind'])
         self.assertNotEqual(tried, winner['id'])
