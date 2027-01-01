@@ -228,7 +228,7 @@ def last_object(answer, key):
     while (at := answer.find('{', at)) >= 0:
         try:
             value, end = json.JSONDecoder(strict=False).raw_decode(answer, at)
-        except ValueError:
+        except (ValueError, RecursionError):  # The second one: a row of opening brackets without an end.
             at += 1
             continue
         if key in value:

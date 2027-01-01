@@ -1206,8 +1206,8 @@ class LeftForTheNext(unittest.TestCase):
         """A model that thinks is told the shape in words, because the engine would hold its thought to it too."""
         for said, found in (('{"rows": [1]}', [1]), ('I think {"rows": [1]} is wrong.\n```json\n{"rows": [2]}\n```\nDone {so}', [2]), ('{"rows": ["a\nb"]} {"other": 1}', ['a\nb']), ('{"in": {"rows": [3]}} {"rows": []}', [])):
             self.assertEqual(helper.last_object(said, 'rows'), {'rows': found}, said)
-        for said in ('', 'none', '{"rows": [1', '{"in": {"rows": [1]}}', '[{"other": 1}]'):
-            with self.subTest(said), self.assertRaises(ValueError):
+        for said in ('', 'none', '{"rows": [1', '{"in": {"rows": [1]}}', '[{"other": 1}]', '{"rows":' + '[' * 3000):  # The last one is too deep to be read at all.
+            with self.subTest(said[:30]), self.assertRaises(helper.NoObject):
                 helper.last_object(said, 'rows')
         asked, live = [], mock.Mock()
         self.addCleanup(noctq_live.hears.reset, noctq_live.hears.set(live))
