@@ -25,6 +25,10 @@ test('the card and everything that shows a picture have the same words for the s
   // The picture was sent while the card wrote: it says what the card says, and why it waits as long as that one waits.
   const sent = heard => plain(doingOf('等補寫寫完', {heard, many: 3}));
   assert.deepEqual([sent({state: 'write', n: 1}), sent({state: 'load', model: 'Qwen4', n: 0}).slice(0, 1), sent({state: 'wait', why: '顯示卡正在畫圖'}), sent(null)], [['補寫第 2 份，共 3 份', '補寫第 2 份', '共 3 份', 1, ''], ['載入 Qwen4'], ['等補寫寫完', '等補寫寫完', '', -1, '顯示卡正在畫圖'], ['等補寫寫完', '等補寫寫完', '', -1, '']]);
+  // The comparison with the request has a name of its own, beside the words that are there.
+  assert.deepEqual([plain(doingOf('校對描述')), plain(doingOf('校對描述，第 2 份，共 4 份')), plain(writerDoes({state: 'proof', n: 1}, 4))], [['校對描述', '校對描述', '', 0, ''], ...Array(2).fill(['校對描述，第 2 份，共 4 份', '校對描述', '共 4 份', 1, ''])]);
+  assert.deepEqual([['校對描述，第 1 份，共 4 份', {n: 1, state: 'write'}], ['補寫第 1 份，共 4 份', {n: 1, state: 'proof'}], ['校對描述，第 2 份，共 4 份', {n: 1, state: 'think'}]].map(([stage, heard]) => doingOf(stage, {heard}).says), ['補寫第 2 份，共 4 份', '校對描述，第 2 份，共 4 份', '校對描述，第 2 份，共 4 份'], 'its letters may be ahead of the stage');
+  assert.deepEqual([paper.stateOf({state: 'proof'}, 1280), paper.stateOf({state: 'proof', at: 1, many: 3}, 67, 5000), paper.stateOf({state: 'proof'}, 0), paper.roundOf({state: 'proof', round: 3, why: 'more'})], ['校對描述 · 1,280 字', '校對描述，第 2 份，共 3 份 · 67 字', '校對描述', '']);
   // Nothing else is called writing, and a wait has its reason beside it.
   assert.deepEqual(['等待顯卡：另一個環境正在訓練', '取樣中', '檢查顯卡與工作佇列', '載入 Qwen4 · Basalt', '解碼中'].map(stage => plain(doingOf(stage)).filter(x => x !== '')), [['等待顯卡', '等待顯卡', -1, '另一個環境正在訓練'], ['繪製中', '繪製中', -1], ['準備中', '準備中', -1], ['載入 Qwen4 · Basalt', '載入 Qwen4', -1], ['解碼中', '解碼中', -1]]);
 });

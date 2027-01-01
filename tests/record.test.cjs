@@ -35,6 +35,15 @@ test('the rows of a picture stand in the order of time', () => {
   assert.equal(new Set(rows.map(r => r.key)).size, rows.length); assert.deepEqual(plain(ui.wayRows([])), []);
 });
 
+test('the comparison with the request says what it changed, what not, and why', () => {
+  const asked = [{system: {id: 9, name: '校對描述的規則', chars: 1583}, user: 'Request: 杯子', answer: '{"problems": []}', end: 'ok', used: true, model: 'Qwen4', seconds: 4}], step = more => plain(ui.wayRows([{kind: 'words', for: 'write', made: 'a', asked: []}, {kind: 'words', for: 'proof', typed: 'a', made: 'b', asked, ...more}]));
+  const [question, own] = step({used: [{quote: '藍色的杯子', why: '杯子是紅色', instead: '紅色的杯子'}], unused: [{quote: '三隻貓', why: 'x', instead: '', because: '描述裡沒有這句'}]});
+  assert.deepEqual([question.name, question.rule.id, question.parts.map(p => p[0]), own.name, own.sum], ['校對描述', 9, ['給它的內容', '它的回答'], '照校對的結果換字', '換了 1 處，1 處沒有換']);
+  assert.deepEqual(own.parts, [['換了的', '「藍色的杯子」\n換成「紅色的杯子」\n原因：杯子是紅色'], ['沒有換的', '「三隻貓」\n拿掉\n原因：x\n沒有換：描述裡沒有這句']]);
+  assert.equal(step({used: [], unused: []})[1].sum, '沒有要改的');
+  assert.deepEqual(step({failed: true, asked: [{...asked[0], used: false}, {...asked[0], used: false}]}).map(r => [r.name, r.sum]), [['校對描述', 'Qwen4，4 秒，沒有採用'], ['再問一次', 'Qwen4，4 秒，沒有採用']]);
+});
+
 test('a row says what the picture model got, what a failed look left, and why a picture was drawn again', () => {
   const sums = list => plain(ui.wayRows(list)).map(r => [r.name, r.sum]);
   assert.deepEqual(sums([{kind: 'sent', cfg: 4, denoise: .55, pictures: 1, more: ['ModelSamplingAuraFlow']}]), [['送進繪圖模型', 'CFG 4，重畫強度 0.55，附 1 張圖，加上 ModelSamplingAuraFlow']]);

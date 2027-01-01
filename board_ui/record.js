@@ -1,7 +1,7 @@
 'use strict';
 // How a picture came about: what the workbench kept while it was drawn, see app/noctq_record.py. The reader shows it, and a diagnosis takes it along.
 // BEGIN PURE
-const RECORD_FOR={write:'補寫',missed:'補上漏掉的東西',gaps:'補畫風的空格'},RECORD_MORE={再補細節的規則:'再補一段',照意見改寫的規則:'照意見改寫',換畫風的規則:'寫換畫風後的樣子',讀出圖上文字的規則:'讀圖上的字'},RECORD_BROKEN={black:'上一張幾乎全黑',flat:'上一張只有一片單色',noise:'上一張像雜訊',unchanged:'圖看不出有改動'};
+const RECORD_FOR={write:'補寫',missed:'補上漏掉的東西',gaps:'補畫風的空格',proof:'校對描述'},RECORD_MORE={再補細節的規則:'再補一段',照意見改寫的規則:'照意見改寫',換畫風的規則:'寫換畫風後的樣子',讀出圖上文字的規則:'讀圖上的字'},RECORD_BROKEN={black:'上一張幾乎全黑',flat:'上一張只有一片單色',noise:'上一張像雜訊',unchanged:'圖看不出有改動'};
 const saysNumber=n=>Number(n).toLocaleString('en-US'),saysSeconds=n=>Number.isFinite(n)?(n<10?Math.round(n*10)/10:Math.round(n))+' 秒':'';
 const recordPart=text=>String(text??'').split(/[，,。；;！？!?\n]+/).map(c=>c.trim()).filter(Boolean);
 // What stands in the words that were sent and not in those that were written: whole lines first, and only when a line is a mix its parts.
@@ -45,6 +45,10 @@ function wayRows(steps,shown=''){
   if(step.kind==='words'){
    if(step.again)row(at+'.again','再寫一份',[steps.slice(0,at).findLast(s=>s.kind==='words')?.made?'前一份和同一批的另一張太像':'前一份不能用']);
    questions(step,at,RECORD_FOR[step.for]??'補寫');
+   if(step.for==='proof'&&!step.failed){
+    const used=step.used??[],unused=step.unused??[],pair=c=>'「'+(c.quote??'')+'」\n'+(c.instead?'換成「'+c.instead+'」':'拿掉')+(c.why?'\n原因：'+c.why:'');
+    if(used.length||unused.length||step.asked?.some(q=>q.end==='ok'))row(at+'.own','照校對的結果換字',[used.length&&'換了 '+used.length+' 處',unused.length&&unused.length+' 處沒有換',!used.length&&!unused.length&&'沒有要改的'],[['換了的',used.map(pair).join('\n\n')],['沒有換的',unused.map(c=>pair(c)+'\n沒有換：'+c.because).join('\n\n')]]);
+   }
    const taken=step.taken??[],added=step.added??[];
    if(taken.length||added.length)row(at+'.own','工作台整理補寫的字',[taken.length&&'拿掉 '+taken.length+' 處',added.length&&'加上 '+added.length+' 處'],[['拿掉的',taken.join('\n')],['加上的',added.join('\n')]]);
   }else if(step.kind==='places')questions(step,at,'找誰在前面');

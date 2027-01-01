@@ -17,15 +17,15 @@ const noctqPaper=(()=>{
  const differs=(text,old)=>{const had=new Set(clauses(old??'').map(bare));return (clauses(text).find(c=>bare(c)&&!had.has(bare(c)))??text).trim().replace(/[，；,;]$/,'');};
  const letters=n=>n.toLocaleString('en-US')+' 字';
  // How far a text is: its letters, or what the writer does before the first one. quiet: how long no letter came, in ms.
- const farOf=(state,n,quiet=0)=>state==='look'?'正在看底圖':state!=='think'&&state!=='write'?'':!n?'正在想':quiet>900?'整理一下':letters(n);
+ const farOf=(state,n,quiet=0)=>state==='look'?'正在看底圖':state==='proof'?n?letters(n):'':state!=='think'&&state!=='write'?'':!n?'正在想':quiet>900?'整理一下':letters(n);
  // What the head says while something is on its way. at, many: which text of a set.
  function stateOf({state,text='',model='',seconds=0,at=0,many=1},n,quiet=0){
   if(state==='wait')return '排隊中'+(text?' · '+text:'');
   if(state==='load')return '載入'+(model?' '+model:'模型')+(seconds?' · 約 '+seconds+' 秒':'');
-  return penName(at,many)+' · '+farOf(state,n,quiet);
+  return [(state==='proof'?proofName:penName)(at,many),farOf(state,n,quiet)].filter(Boolean).join(' · ');
  }
  // Why there is one more round, for the one who waits.
- const roundOf=({round=1,why='',like})=>round<2?'':why==='again'?'第 '+round+' 次，前一次'+(like?'和另一張太像':'不能用'):'接著寫第 '+round+' 段';
+ const roundOf=({state,round=1,why='',like})=>round<2||state==='proof'?'':why==='again'?'第 '+round+' 次，前一次'+(like?'和另一張太像':'不能用'):'接著寫第 '+round+' 段';
  // How a version was made: who wrote it, how long that took, and what it did not reach.
  const numbers=list=>'第 '+list.map(n=>Number(n)+1).join('、');
  const madeParts=(v,model='')=>[v.stayed?.length?numbers(v.stayed)+' 張沒改到':'',Object.keys(v.alike??{}).length?numbers(Object.keys(v.alike))+' 張太像':'',...(v.how==='hand'?[]:[model,v.seconds?v.seconds+' 秒':'',v.rounds>v.texts.filter(Boolean).length?'寫了 '+v.rounds+' 輪':''])].filter(Boolean),madeOf=(v,model)=>madeParts(v,model).join(' · ');
@@ -177,7 +177,7 @@ const noctqPaper=(()=>{
    const m=mark(),v=m?.at?rowOf(m.at):null,had=v&&wants(v)&&(how.hint||how.more)?v.texts:null,sheet=need(),many=usesText()&&varied()&&!how.hint&&!how.more?countNow():1;
    r={id:newId(),sheet,asks:asks(),avoid:avoids(),made:toldNow(),typed:prompt.value.trim(),how,state:{state:'wait'},texts:[],sure:[],watch:true,at:Date.now(),last:Date.now(),old:v?.id??null,many:had?had.filter(Boolean).length:many,kind:studio.kind(),guests,begun:new Promise(f=>{told=f;})};
    runs.set(sheet,r);set({run:r.id,going:goingOf(r),nth:undefined});if(size==='line')size='some';dropAhead();after();el('paperText').scrollTop=0;
-   const body=await draftBody(effectiveEdit(),false),full=withHelper({...body,typed:r.typed,expand:true,...(many>1?{count:many,vary:true}:{}),id:r.id,sheet,...(v?{from:v.id}:{}),...(baseNow()?{base:baseNow()}:{}),...(had?{texts:had}:{}),...how});
+   const body=await draftBody(effectiveEdit(),false),full=withProof(withHelper({...body,typed:r.typed,expand:true,...(many>1?{count:many,vary:true}:{}),id:r.id,sheet,...(v?{from:v.id}:{}),...(baseNow()?{base:baseNow()}:{}),...(had?{texts:had}:{}),...how}));
    const answer=await fetch('/api/writing',{method:'POST',headers:HEAD,signal:AbortSignal.timeout(60000),body:JSON.stringify(how.hint?full:withLength(full))});
    if(!answer.ok)throw Error((await answer.json().catch(()=>({}))).error||'工作台沒有接受，請再試一次。');
    void follow(r);
@@ -360,7 +360,7 @@ const noctqPaper=(()=>{
   if(r&&r.watch&&(p?.run||!p)){const n=along(r),text=r.texts[n]??'',at=r.now??0,done=r.texts[at]?.length??0,ran=r.began?Math.floor((Date.now()-r.began)/1000):0,old=!text&&r.old?rowOf(r.old)?.texts[n]??rowOf(r.old)?.texts[0]:'';
    const secs=read(LOADS,{})[r.state.helper??''];return {kind:'live',run:r,n,text,old,says:r.stopping?'正在停…':r.off?'連線中斷，電腦會繼續寫':stateOf({...r.state,model:names(r.state.helper),seconds:secs,at,many:r.many},done,Date.now()-r.last),note:r.stopping||r.off?'':[p?'':r.asks===asks()?'給改之前的設定':'給改之前的句子',roundOf(r.state),ran>0?ran+' 秒':'']};}
   if(aheadHere()){const t=ahead.texts?.[n]??(n?'':ahead.text);return {kind:'ahead',text:t,says:'先寫好了'+(size==='line'?'':' · '+letters(t.length))};}
-  if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.live?'先寫著…':'先寫著 · '+(farOf(ahead.state.state,0)||stateOf({...ahead.state,model:names(ahead.state.helper)},0))};
+  if(aheadGoes())return {kind:'coming',text:ahead.live,says:ahead.state.state==='proof'?'先寫著 · '+proofName():ahead.live?'先寫著…':'先寫著 · '+(farOf(ahead.state.state,0)||stateOf({...ahead.state,model:names(ahead.state.helper)},0))};
   if(m?.at===0)return {kind:'plain',text:asks(),says:'照你寫的畫'};
   const v=m?.at?rowOf(m.at):null;
   const instead=!usesText()?'改':'畫',again=writesDetails()?'送出時會再寫一次':'送出時照原句'+instead;
@@ -467,7 +467,7 @@ const noctqPaper=(()=>{
  // The words of a picture that writes for itself, below the place where it will be. Of a set it writes those of the other pictures too. n: whose words came last. state: what the writer tells of itself, see app/noctq_live.py.
  let job=null;
  function watch(j){
-  const id=j?.status==='running'&&(j.options?.expand||/^補寫/.test(j.stage??''))?j.id:'';if(j?.step>0){if(job)job.text='';return '';} // It is being drawn, and the words are done.
+  const id=j?.status==='running'&&(j.options?.expand||/^(補寫|校對)/.test(j.stage??''))?j.id:'';if(j?.step>0){if(job)job.text='';return '';} // It is being drawn, and the words are done.
   if(!id){if(job&&job.id!==j?.id){job.cut?.abort();job=null;}return job?.text??'';}
   if(job?.id!==id){
    job?.cut?.abort();const mine=job={id,text:'',cut:null,texts:[],n:0,state:{},last:Date.now(),began:0};

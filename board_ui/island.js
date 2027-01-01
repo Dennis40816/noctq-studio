@@ -9,7 +9,7 @@ const isleView=(()=>{
  const STAGES=[
   ['wait','等待顯卡',/^(已送出|排隊中|檢查顯卡|等待顯卡|ComfyUI 沒有回應)/],
   ['load','載入模型',/^(載入模型與準備|接回)/],
-  ['write','補寫細節',/^(補寫|補上|等補寫|載入 )/],
+  ['write','補寫細節',/^(補寫|校對|補上|等補寫|載入 )/],
   ['draw','繪製',/^(載入生圖模型|取樣中|生成中)/],
   ['end','收尾',/^(解碼中|處理與儲存|貼回選區|檢查成品)/],
  ];
@@ -63,8 +63,8 @@ const isleView=(()=>{
    if(!ended&&i===at){
     const row={...s,state:'now',time:gone>=1?rowTime(gone):''};
     if(s.key==='draw'&&job.stage==='取樣中'&&job.total>0){const share=Math.min(1,job.step/job.total);return {...row,share,count:job.step+' / '+job.total+' 步',percent:Math.round(share*100)+'%'};}
-    const goes=does??doingOf(job.stage),ahead=/^補寫第 (\d+) 件（排隊中）/.exec(job.stage); // ahead: a large model writes for the line too before it leaves the card.
-    return {...row,note:goes.of?'第 '+(goes.pen+1)+' 份，'+goes.of:ahead?'也寫排隊中的，第 '+ahead[1]+' 件':s.key==='write'?goes.pen<0?goes.says:'':s.key==='draw'?/^生成中/.test(job.stage)?'收不到進度，圖照樣在畫':'載入生圖模型':s.key==='end'?{解碼中:'解碼',處理與儲存:'存檔',貼回選區:'貼回選區',檢查成品:'檢查成品'}[job.stage]:reason(job.stage)};
+    const goes=does??doingOf(job.stage),ahead=/^(?:補寫|校對描述，)第 (\d+) 件（排隊中）/.exec(job.stage),checks=goes.pen>=0&&goes.short==='校對描述'; // ahead: a large model writes for the line too before it leaves the card.
+    return {...row,note:checks?goes.says:goes.of?'第 '+(goes.pen+1)+' 份，'+goes.of:ahead?'也寫排隊中的，第 '+ahead[1]+' 件':s.key==='write'?goes.pen<0?goes.says:'':s.key==='draw'?/^生成中/.test(job.stage)?'收不到進度，圖照樣在畫':'載入生圖模型':s.key==='end'?{解碼中:'解碼',處理與儲存:'存檔',貼回選區:'貼回選區',檢查成品:'檢查成品'}[job.stage]:reason(job.stage)};
    }
    if(broken&&i===broke)return {...s,state:halted(job)?'halt':'bad',time:'',note:s.key==='draw'&&log.step?'停在第 '+log.step[0]+' / '+log.step[1]+' 步':''};
    const done=broken?i<broke:ended||i<at,took=known?known[s.key]:gone;

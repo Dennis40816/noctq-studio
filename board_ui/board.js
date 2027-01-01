@@ -368,6 +368,10 @@ el('negativeReset').onclick=()=>{touchComposer();guests=NO_GUESTS;if(usesText())
 const keepWarm=el('keepWarm');
 try{const v=localStorage.getItem('noctq.keepWarm');if([...keepWarm.options].some(o=>o.value===v))keepWarm.value=v;}catch{}
 keepWarm.onchange=()=>{try{localStorage.setItem('noctq.keepWarm',keepWarm.value)}catch{}};
+// The large writer compares a new description with the request before anything is drawn, see app/noctq_proof.py. The server knows which writers do that. Pictures that lend their style are only known here.
+const proofCheck=el('proofCheck'),proofs=()=>proofCheck.checked&&usesText()&&!sentPictures().length,withProof=body=>proofs()?{...body,proof:true}:body;
+try{proofCheck.checked=localStorage.getItem('noctq.proof')!=='0';}catch{}
+proofCheck.onchange=()=>{try{localStorage.setItem('noctq.proof',proofCheck.checked?'1':'0')}catch{}planAhead();taskSteps.changed();};
 const followCheck=el('followCheck');
 try{followCheck.checked=localStorage.getItem('noctq.follow')!=='0';}catch{}
 const redrawCheck=el('redrawCheck');
@@ -800,7 +804,7 @@ const knownLength=detail=>typeof detail==='string'&&(Object.hasOwn(WRITING,detai
 // Every round adds about a hundred characters.
 // Seconds that a text takes. A large model and the one that draws take turns on the card, and that is most of its time.
 const writingTime=(detail,who=helper.value)=>{const span=spanOf(detail);return (isLarge(who)?SWAP:0)+(span?WRITING.usual+Math.max(0,Math.ceil((span[0]-180)/SPAN_ROUND.text))*SPAN_ROUND.seconds:WRITING[detail]??WRITING.usual);};
-const SPAN_ROUND={text:100,seconds:3},SWAP=35;
+const SPAN_ROUND={text:100,seconds:3},SWAP=35,PROOF_TIME=6;
 // A new picture, a new look and an edit each keep their own length, as they keep their own switch. typedSpan: the two boxes stay open, also when they say what the list has.
 // The owner wants at least 400 characters for a new picture. A page that was saved before that has no `defaults` and gets the new ones once.
 const DEFAULTS=2;
@@ -892,7 +896,7 @@ function planAhead(wait=1200,tries=6){
   const revision=composerRevision;let ready=false;
   if(document.hidden||sending||assisting||isBusy()||data.writing){planAhead(4000,tries);return;}
   try{
-   const words=effectiveEdit(),count=aheadCount(),sent=JSON.stringify(withKeepWarm(withLength(withHelper({...await draftBody(words,false),expand:true,...(count>1?{count,vary:true}:{})})),Number(keepWarm.value)));
+   const words=effectiveEdit(),count=aheadCount(),sent=JSON.stringify(withKeepWarm(withLength(withProof(withHelper({...await draftBody(words,false),expand:true,...(count>1?{count,vary:true}:{})}))),Number(keepWarm.value)));
    if(sent===ahead.sent&&aheadReady())return;
    ahead.going=true;ahead.live=ahead.state='';noctqPaper.draw();
    const r=await fetch('/api/write-ahead',{method:'POST',signal:patience(90000),headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({...JSON.parse(sent),live:true})});
@@ -1745,7 +1749,7 @@ async function drawAgain(j,route='/api/redraw'){
  if(sending||restoring||pollingError)return;
  sending=true;setButton();
  try{
-  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id,mend:!!noctqRepair.ask({}).mend})});
+  const r=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-NoctQ-Board':'1'},body:JSON.stringify({id:j.id,mend:!!noctqRepair.ask({}).mend,proof:proofCheck.checked})});
   const made=await r.json();if(!r.ok)throw Error(made.error||'沒有開始。');
   accepted(made);if(made.status==='waiting')linedUp();else studio?.show(made);
   draw();
@@ -1756,15 +1760,17 @@ async function drawAgain(j,route='/api/redraw'){
 const wasStopped=j=>j.status==='failed'&&/^(已停止|停止後)/.test(j.stage||'');
 // What goes on is said in the same words everywhere: in the cell of the picture, in the line below it, on the island, on the card with the words and in the large view.
 const penName=(at=0,many=1)=>many>1?'補寫第 '+(at+1)+' 份，共 '+many+' 份':'補寫中'; // Which text is written.
+const proofName=(at=0,many=1)=>'校對描述'+(many>1?'，第 '+(at+1)+' 份，共 '+many+' 份':''); // Which one is compared with the request.
 // says: all of it. short: its beginning, for a place with little room. of: how many texts there are. pen: whose words are written, -1 while none are. why: what it waits for.
 const doingAs=(says,pen=-1,why='')=>({says,short:says.split(/，|（| · /)[0],of:/共 \d+ 份$/.exec(says)?.[0]??'',pen,why});
 // What a writer tells of itself. n: whose words came last. many: how many texts there will be. Nothing while it only waits.
-const writerDoes=({state,model='',n=0},many=1)=>state==='load'?doingAs(model?'載入 '+model:'載入模型'):['look','think','write'].includes(state)?doingAs(penName(n,many),n):null;
+const writerDoes=({state,model='',n=0},many=1)=>state==='load'?doingAs(model?'載入 '+model:'載入模型'):state==='proof'?doingAs(proofName(n,many),n):['look','think','write'].includes(state)?doingAs(penName(n,many),n):null;
 // A stage of the server, in those words. heard: what its writer tells, see watch() in paper.js. nth: which picture of its set the job is.
 function doingOf(stage,{heard=null,nth=0,many=1}={}){
- const set=/^補寫第 (\d+) 份，共 (\d+) 份/.exec(stage),wait=/^等待顯卡：([\s\S]+)$/.exec(stage);
- if(set){const at=Math.max(set[1]-1,heard?.n??0);return doingAs(penName(at,+set[2]),at);} // The words know of the next text before the next look at the workbench does.
+ const set=/^(補寫|校對描述，)第 (\d+) 份，共 (\d+) 份/.exec(stage),wait=/^等待顯卡：([\s\S]+)$/.exec(stage);
+ if(set){const was=set[2]-1,at=Math.max(was,heard?.n??0),checks=at>was?heard.state==='proof':set[1]!=='補寫';return doingAs((checks?proofName:penName)(at,+set[3]),at);} // The words know of the next text before the next look at the workbench does.
  if(stage==='補寫畫面細節')return doingAs(penName(),nth);
+ if(stage==='校對描述')return doingAs(proofName(),nth);
  if(stage==='等補寫寫完')return heard&&writerDoes(heard,many)||doingAs(stage,-1,heard?.why);
  return wait?doingAs('等待顯卡',-1,wait[1]):doingAs({取樣中:'繪製中',檢查顯卡與工作佇列:'準備中'}[stage]??stage);
 }
@@ -2605,14 +2611,14 @@ function usualSeconds(){
 const showPace=()=>{const s=taskSteps.expected(),lease=hardware?.lease,waits=lease?.state==='busy'&&(!lease.mine||lease.task==='chat');noctqHow.pace(waits?'等待顯卡':s?taskSteps.about(s):'',!waits&&!!s&&taskSteps.many()>1);}; // Nobody knows how long the work of another program takes.
 function plannedJob(){
  const edit=!usesText();
- return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
+ return {reference_url:edit,helpers:edit&&slots[1]?[slots[1]]:[],options:{helper_size:edit&&slots[1]?'original':undefined,region_mask:edit&&!!regionFile,pose:edit&&!!regionFile?.pose,preset:preset.value,extend:extendTo(),backdrop:backdropNow(),aspect:edit?null:aspectNow(),expanded:willWrite(),helper:otherHelper()?helper.value:undefined,think:helperThinks(),detail:lengthNow()==='usual'?undefined:lengthNow(),turbo:turboNow(),...(proofs()&&engineOf(helper.value)==='basalt'&&!backdropNow()?{proof:true}:{}),...(fineNow()?{fine:true}:{}),...noctqWays.add({}),style_ref:sentPictures().length>0,style_ref2:sentPictures().length>1}};
 }
 function paceOf(job){
  const kind=kindOf(job);
  const same=data.jobs.filter(j=>j.status==='done'&&j.result?.seconds>0&&kindOf(j)===kind);
  return jobPace(same.slice(0,5),same);
 }
-const furtherWords=job=>!!job.options?.expanded&&/^補寫第/.test(job.stage||'');
+const furtherWords=job=>!!job.options?.expanded&&/^(補寫|校對描述，)第/.test(job.stage||'');
 const plainWriting=detail=>writingTime(detail,'builtin');
 let countdown=null,startedAt=null,batchCountdown=null;
 // For the first job of a kind: the times of another card, better than no number. drawnFor: without the writing.
@@ -2625,7 +2631,7 @@ function drawnFor(job){
 }
 function measuredFor(job){
  const drawn=drawnFor(job),o=job.options??{};
- return drawn==null||wrote(job)&&o.helper==='clip'?null:drawn+(wrote(job)?writingTime(o.detail,o.helper??'builtin'):0);
+ return drawn==null||wrote(job)&&o.helper==='clip'?null:drawn+(wrote(job)?writingTime(o.detail,o.helper??'builtin')+(o.proof?PROOF_TIME:0):0);
 }
 // Seconds until the picture is there, or null when nothing is known yet. The list of the steps shows the same work, so its time counts wherever there is one.
 function secondsLeft(job,now){
@@ -3001,7 +3007,7 @@ el('form').onsubmit=async e=>{
   const own=!wish||wish===raw,wants=!look?'':each?lookWishes():paper?.own;
   let body=await draftBody(look?'':paper?.look?paper.texts[0]:own?text:noctqPlaces.sent(wish));
   if(look)delete body.look;else if(paper?.look)body.look=true;
-  if(details)body=withLength(withHelper({...body,expand:true}));
+  if(details)body=withLength(withProof(withHelper({...body,expand:true})));
   if(wants)body.wants=wants;
   if(given&&!(paper.look&&!look)){if(paper.texts)body.texts=paper.texts;if(paper.writing)body.writing=paper.writing;}
   if(paper){body.sheet=paper.sheet;if(paper.version)body.version=paper.version;}

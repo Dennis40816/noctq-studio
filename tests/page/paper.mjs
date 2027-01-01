@@ -11,7 +11,7 @@ const NIGHT = '夜裡的湖面停著一艘深綠色的小木船，船頭掛著�
 const FOG = '濃霧蓋住整個湖面，小木船只露出船頭和半支木槳。前景是圓潤的鵝卵石，杉樹林在白霧裡一層比一層淡，光線柔和而沒有方向，水面平得像一面鏡子。';
 const text = q => `document.querySelector('${q}').textContent`, shown = q => `!!document.querySelector('${q}')?.checkVisibility()`;
 
-export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'stays', 'base', 'wide', 'told', 'fits', 'stale', 'coming', 'seen', 'quick'];
+export const FLOWS = ['states', 'beside', 'versions', 'sets', 'place', 'away', 'kept', 'sent', 'gone', 'says', 'broke', 'turned', 'stays', 'base', 'wide', 'told', 'fits', 'stale', 'coming', 'seen', 'quick', 'proof'];
 export function paper({p, home, finished, folder, tidy, person, browser, control}) {
   const shots = process.env.NOCTQ_PAGE_SHOTS, look = async name => { if (shots) { await sleep(200); await p.shot(path.join(shots, name + '.png')); } };
   const engine = async (values, tries = 40) => { for (;;) { try { return await (await fetch(`http://127.0.0.1:${process.env.NOCTQ_BASALT}/control`, {method: 'POST', body: JSON.stringify(values)})).json(); } catch (e) { if (!tries--) throw e; await sleep(250); } } };
@@ -45,6 +45,39 @@ export function paper({p, home, finished, folder, tidy, person, browser, control
   };
 
   return {
+    // The large writer compares its text with the sentence before anything is drawn. Everybody sees that step, and the switch turns it off.
+    async proof() {
+      const WRONG = NIGHT.replace('深綠色', '深紅色'), problems = JSON.stringify({problems: [{quote: '深紅色的小木船', why: '小木船是深綠色', instead: '深綠色的小木船'}, {quote: '三隻鴨子', why: '多了', instead: ''}]}), asked = async () => (await engine({})).texts.map(q => JSON.stringify(q).includes('Compare the two before anything is drawn') ? 'proof' : 'write'), fresh = more => engine({answer: WRONG, proof: problems, texts: [], delay: 0, pace: 0, ...more}), chosen = () => p.run('[proofCheck.checked,localStorage.getItem("noctq.proof")]'), row = name => `[...document.querySelectorAll('#readWay .way-row')].find(r=>r.querySelector('b').textContent==='${name}')`;
+      await begin('湖面的一艘深綠色小木船'); await p.phone(390, 844); assert.deepEqual(await chosen(), [true, null], 'on, as long as nobody chose');
+      // In the writing box: its words stand there, the head says what goes on, and then the right words.
+      await fresh({delay: 1.5}); await p.click('#writeFirst'); await until(`/^校對描述 · [0-9]+ 字$/.test(${says})&&${words}===${JSON.stringify(WRONG)}`, 'the step in the box', 30000);
+      await fresh({delay: 9}); await p.click('#paperStop'); await until(`/^停在這裡/.test(${says})`, 'a stop leaves the whole text'); assert.equal(await p.run(words), WRONG);
+      for (const [as, w, h] of [['phone', 390, 844], ['small', 360, 740], ['desktop', 1440, 900]]) {
+        if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+        await fresh({delay: 2.5}); await p.click('#paperAgain'); await until(`/^校對描述/.test(${says})`, 'the step at ' + as, 30000); await sleep(200); await look('proof-box-' + as); await calm('the step at ' + as, w < 1000); await fresh(); await until(`/^寫好了/.test(${says})&&${words}===${JSON.stringify(NIGHT)}`, 'the corrected words', 30000);
+      }
+      await p.phone(390, 844); await fresh(); await p.click('#submit'); await until(finished(1)); assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], [NIGHT, []], 'it is drawn from what he read');
+      // Under the picture, and in the record of it.
+      await p.click('#newPicture').catch(() => {}); await p.type('#prompt', '湖面的一艘深綠色小木船，很安靜'); await fresh({delay: 2}); await p.click('#submit'); await until(`doing(data.jobs[0]).says==='校對描述'&&/^校對描述 · [0-9]+ 字/.test(${text('#aboutFacts')})`, 'the step under the picture', 40000); await look('proof-picture'); await until(finished(2), 'the picture', 40000); assert.deepEqual([await p.run('data.jobs[0].prompt'), await p.run('data.jobs[0].options.proof'), await asked()], [NIGHT, true, ['write', 'proof']]);
+      for (const [as, w, h] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+        if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+        await p.run('noctqRead.from(data.jobs[0])'); await until(`readDialog.open&&!!${row('照校對的結果換字')}`, 'the record'); assert.match(await p.run(`${row('照校對的結果換字')}.textContent`), /換了 1 處，1 處沒有換/);
+        await p.run(`${row('校對描述')}.open=true;${row('照校對的結果換字')}.open=true`); await until(`/Description:/.test(${row('校對描述')}.textContent)&&/problems/.test(${row('校對描述')}.textContent)&&/描述裡沒有這句/.test(${row('照校對的結果換字')}.textContent)`, 'its question and its answer'); await p.run(`${row('校對描述')}.scrollIntoView()`); await look('proof-record-' + as); await tidy('the record at ' + as); await p.run('readDialog.close()');
+      }
+      // The switch, at both widths, among the things that are done by themselves.
+      for (const [as, w, h] of [['desktop', 1440, 900], ['phone', 390, 844], ['small', 360, 740]]) {
+        if (w > 1000) { await p.touch(false); await p.size(w, h); } else await p.phone(w, h);
+        await p.click('#settingsOpen'); await until('settingsDialog.open'); await p.run(`document.querySelector('[aria-controls=drawBox]').checkVisibility()&&document.querySelector('[aria-controls=drawBox]').click()`); await until(`${shown('#proofCheck')}&&document.querySelector('label[for=proofCheck]').textContent==='補寫後先校對'`); await p.run('proofCheck.scrollIntoView({block:"center"})'); await sleep(250); await look('proof-switch-' + as);
+        assert.deepEqual([...await p.run(OVERLAPS), ...(w < 1000 ? await p.run(SMALL) : [])], [], 'the switch at ' + as); const was = (await chosen())[0]; await p.click('#proofCheck'); assert.deepEqual(await chosen(), [!was, was ? '0' : '1']); await p.key('Escape', 27); await until('!settingsDialog.open||true'); await p.run('settingsDialog.open&&settingsDialog.close()');
+      }
+      await p.go(home); await until('!!studio&&lastBoardRead>0'); assert.deepEqual(await chosen(), [false, '0'], 'it is kept');
+      // Off: nobody is asked, in the box, ahead and with the picture. Words that were written ahead with it are not taken without it.
+      await p.type('#prompt', '湖面的一艘深綠色小木船，有霧'); await fresh(); await p.click('#writeFirst'); await until(`/^寫好了/.test(${says})&&${words}===${JSON.stringify(WRONG)}`, 'as it was written'); await p.click('#submit'); await until(finished(3)); assert.deepEqual([await asked(), await p.run('data.jobs[0].options.proof??null')], [['write'], null]);
+      const on = value => p.run(`proofCheck.checked=${value};proofCheck.onchange()`); await p.click('#newPicture').catch(() => {}); await on(true); await fresh(); await p.run(`aheadCheck.checked=true;aheadCheck.onchange()`); await p.type('#prompt', '湖面的一艘深綠色小木船，有月亮'); await p.run('prompt.blur()'); await until(`/^先寫好了/.test(${says})`, 'ahead, and compared', 40000); assert.ok(NIGHT.startsWith(await p.run(`${text('#paperNote')}`)), 'the line shows the corrected words'); await p.click('#writeFirst'); await until(`${words}===${JSON.stringify(NIGHT)}`, 'the card with them'); assert.deepEqual(await asked(), ['write', 'proof']);
+      await fresh(); await on(false); await until(`/^先寫好了/.test(${says})&&${words}===${JSON.stringify(WRONG)}`, 'written again without it', 40000); assert.deepEqual(await asked(), ['write']); await p.click('#submit'); await until(finished(4)); assert.deepEqual([await p.run('data.jobs[0].prompt'), await asked()], [WRONG, ['write']]); await on(true);
+      // Once more goes by the switch of this moment.
+      await fresh(); await on(false); await p.run(`(()=>{const real=window.fetch;window.fetch=(u,o)=>{if(u==='/api/again'||u==='/api/redraw')window.sentAgain=JSON.parse(o.body);return real(u,o);};})()`); await p.run(`drawAgain(data.jobs[0],'/api/again')`); await until(finished(5)); assert.equal(await p.run('sentAgain.proof'), false); await on(true);
+    },
     // Every state, as it looks on every size.
     async states() {
       await begin(); await p.phone(412, 836); await until(shown('#writeFirst'), 'the pen');
