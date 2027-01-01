@@ -42,6 +42,7 @@ import noctq_followed as followed
 import noctq_gpu as gpu
 import noctq_helper as helper
 import noctq_ladder as ladder
+import noctq_live
 import noctq_memory
 import noctq_ollama as ollama
 import noctq_redraw as redraw
@@ -1200,6 +1201,29 @@ class LeftForTheNext(unittest.TestCase):
             self.assertEqual((helper.LEASE.kept('model'), ollama.unload.call_count), ('big:35b', 2), 'it stays for the next question')
             helper.LEASE.cool()
             self.assertEqual(ollama.unload.call_count, 3)
+
+    def test_an_answer_of_one_shape_is_read_from_its_end(self):
+        """A model that thinks is told the shape in words, because the engine would hold its thought to it too."""
+        for said, found in (('{"rows": [1]}', [1]), ('I think {"rows": [1]} is wrong.\n```json\n{"rows": [2]}\n```\nDone {so}', [2]), ('{"rows": ["a\nb"]} {"other": 1}', ['a\nb']), ('{"in": {"rows": [3]}} {"rows": []}', [])):
+            self.assertEqual(helper.last_object(said, 'rows'), {'rows': found}, said)
+        for said in ('', 'none', '{"rows": [1', '{"in": {"rows": [1]}}', '[{"other": 1}]'):
+            with self.subTest(said), self.assertRaises(ValueError):
+                helper.last_object(said, 'rows')
+        asked, live = [], mock.Mock()
+        self.addCleanup(noctq_live.hears.reset, noctq_live.hears.set(live))
+
+        async def chat(system, text, **how):
+            asked.append((text, how.get('schema'), how['think'], 'heard' in how))
+            return '{"rows": []}', True
+        shape = {'type': 'object', 'required': ['rows'], 'properties': {'rows': {'type': 'array'}}}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(helper, LEASE=Lease(folder, 'test'), admit_gpu=mock.Mock(), release_memory=mock.Mock()), \
+                mock.patch.multiple(ollama, MODELS={'ollama': 'big:35b'}, there=mock.Mock(return_value=False), chat=chat, unload=mock.Mock()), \
+                mock.patch.object(effort, 'usable', lambda model, level: level):
+            for think in ('low', None):
+                self.assertEqual(helper.structured('rules', 'text', shape, helper='ollama', think=think), {'rows': []})
+            helper.ask_during_job('rules', 'text', helper='ollama', seed=1, temperature=0, tokens=9, look=1)
+        self.assertEqual(asked, [('text' + helper.SHAPED.format(json.dumps(shape)), None, 'low', False), ('text', shape, None, False), ('text', None, None, True)])
+        self.assertEqual([call[0] for call in live.method_calls], ['asks', 'tell'], 'whoever hears the words of a picture hears nothing of the others')
 
     def test_places_where_things_overlap(self):
         def place(*names, **more):

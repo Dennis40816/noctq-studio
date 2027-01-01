@@ -192,10 +192,47 @@ def shown_text(helper, wait=IMAGE_WAIT):
                 held.keep(NEXT_ROUND, lambda: noctq_ollama.unload(there[0]), there[0])
 
 
-def ask_during_job(system, text, *, helper, pictures=(), **how):
-    """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder."""
+def ask_during_job(system, text, *, helper, pictures=(), schema=None, **how):
+    """For a picture job, in its own thread. The job already holds the card. pictures are names in ComfyUI's input folder.
+    schema: only a large model is held to it, see structured()."""
     with LEASE.using(noctq_names.helper(current(helper), bool(pictures))), noted(system, text, helper, len(pictures), **how) as q:
-        return q.answered(*_ask_during_job(q, system, text, helper=helper, pictures=pictures, **how))
+        return q.answered(*_ask_during_job(q, system, text, helper=helper, pictures=pictures, schema=schema, **how))
+
+
+SHAPED = '\n\nThink first. Then finish with one JSON object of this JSON schema and nothing after it:\n{}'
+
+
+def structured(system, text, shape, *, helper, think=None, pictures=(), seed=SEED, temperature=0, tokens=6000, look=1.0):
+    """ask_during_job() for a large model, whose answer is a JSON object of this shape. Returns it, or raises ValueError when there is none to read.
+
+    think: as much as thinking() says it for other questions. A model that thinks first is told the shape in words, because the engine would hold its thought to it too.
+    Nobody who listens to the words of a picture hears this answer. It is no text."""
+    model = noctq_ollama.MODELS.get(current(helper))
+    level, quiet = noctq_effort.usable(model, think), hears.set(None)
+    try:
+        with thinking(level):
+            answer = ask_during_job(system, text + SHAPED.format(json.dumps(shape, ensure_ascii=False)) if level else text, helper=helper, pictures=pictures, schema=None if level else shape,
+                                    seed=seed, temperature=temperature, tokens=tokens, look=look)
+    finally:
+        hears.reset(quiet)
+    return last_object(answer, shape['required'][0])
+
+
+def last_object(answer, key):
+    """The last JSON object of an answer that has this key. A model that thinks aloud may write one twice, or add a word after it."""
+    found, at = None, 0
+    while (at := answer.find('{', at)) >= 0:
+        try:
+            value, end = json.JSONDecoder(strict=False).raw_decode(answer, at)
+        except ValueError:
+            at += 1
+            continue
+        if key in value:
+            found = value
+        at = end
+    if found is None:
+        raise ValueError(f'no JSON object with {key}')
+    return found
 
 
 def noted(system, text, helper, pictures, *, seed, temperature, tokens, look=None):
@@ -203,7 +240,7 @@ def noted(system, text, helper, pictures, *, seed, temperature, tokens, look=Non
     return noctq_record.question(system, text, noctq_names.HELPERS.get(current(helper) or BUILT_IN, helper), pictures, temperature=temperature, seed=seed, tokens=tokens, look=look if pictures else None)
 
 
-def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tokens, look):
+def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tokens, look, schema=None):
     """(answer, whether it is whole). ComfyUI does not say when an answer was cut off."""
     if live := hears.get():
         live.asks(bool(pictures))
@@ -233,7 +270,7 @@ def _ask_during_job(q, system, text, *, helper, seed, pictures, temperature, tok
         if live:
             live.ready()
     try:
-        answer, done = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=begun, **({'heard': live.heard} if live else {}))))
+        answer, done = asyncio.run(stoppable(noctq_ollama.chat(system, text, model=model, pictures=shown, temperature=temperature, seed=seed, tokens=tokens, context=room(think), keep=there is not None, think=think, begun=begun, **({'schema': schema} if schema else {}), **({'heard': live.heard} if live else {}))))
     except noctq_effort.TooLong:
         if there is not None:
             there[:] = [model]
