@@ -36,7 +36,7 @@ class Live:
         self.turn = 0  # Grows with every change.
         self.end = None  # The last thing that a page hears.
         self.since = None  # When its turn came.
-        self.fresh = 0  # When a text was begun anew.
+        self.fresh = 0  # When a text was begun anew, or when its comparison with the request began.
         self._like = None  # Why, until the next question: whether the one before was nearly that of another picture.
         self.whole = {}  # {number: (a whole text that was nearly another one, how often it had been written again by then)}. A stop falls back on it.
         self._lock, self._news, self._also = threading.RLock(), {}, []
@@ -55,6 +55,8 @@ class Live:
         with self._lock:
             now = {'state': state, **({'text': text} if text else {}), **more, **self.round}
             self.since = self.since or (time.monotonic() if state != 'wait' else None)
+            if state == 'proof':  # It has a time of its own, however long the text took.
+                self.fresh = time.monotonic()
             if now != self.state:
                 self.state = now
                 self._changed()

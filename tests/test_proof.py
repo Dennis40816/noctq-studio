@@ -207,13 +207,19 @@ class Asking(unittest.TestCase):
             self.assertEqual(self.ask(text=text), (text, [], []))
 
 
-class Workbench(unittest.TestCase):
+class Bench(unittest.TestCase):
     GROUP = 20
+
+    @classmethod
+    def begin(cls):
+        pass
 
     @classmethod
     def setUpClass(cls):
         cls.folder = own_folder(Together())
-        cls.env = Environment(cls.folder.__enter__(), basalt=True).start()
+        cls.env = Environment(cls.folder.__enter__(), basalt=True)
+        cls.begin()
+        cls.env.start()
         cls.env.call('/api/write-preview', {'prompt': '一扇門', 'expand': True, 'helper': FAST})  # Now the stand-in is there.
 
     @classmethod
@@ -254,6 +260,8 @@ class Workbench(unittest.TestCase):
     def boxes(self, jid):
         return [s for s in self.env.call(f'/api/jobs/{jid}/record')[1]['steps'] if s['kind'] == 'words']
 
+
+class Workbench(Bench):
     def test_a_picture_is_drawn_from_the_corrected_text(self):
         self.engine(proof=said(*RIGHT, row('不在裡面', 'x')))
         job = self.env.wait(self.env.submit(prompt=ASKED, expand=True, helper=FAST, proof=True))
@@ -405,6 +413,38 @@ class Workbench(unittest.TestCase):
         second = self.env.submit(prompt=ASKED, expand=True, helper=FAST, proof=True)
         self.env.wait(first), self.env.wait(second)
         self.assertEqual((self.env.job(first)['prompt'], self.env.job(second)['prompt'], self.asked()[0]), (TEXT, DRAWN, ['write', 'write', 'proof']))
+
+
+# The real workbench with short limits: the writer has 8 s, and 6 s for one question. One question of the comparison has 11 s, and all of it has 13 s on the page.
+SHORT = '''import runpy, sys
+sys.path.insert(0, {app!r})
+import noctq_effort, noctq_ollama, noctq_writing
+noctq_effort.TIME, noctq_writing.SECONDS, noctq_writing.LOADS, noctq_ollama.PATIENCE = 5, 4, 4, 6
+noctq_ollama.chat.__kwdefaults__['timeout'] = 6
+sys.argv[0] = {app!r} + '/noctq_board.py'
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+
+
+class Late(Bench):
+    """A comparison without an end costs the page no text. The writer has taken most of its own time by then."""
+
+    @classmethod
+    def begin(cls):
+        wrapper = Path(cls.env.folder) / 'short.py'
+        wrapper.write_text(SHORT.format(app=str(Path(proof.__file__).parent)), encoding='utf-8')
+        cls.env.board.command = [*cls.env.python, str(wrapper)]
+
+    def test_its_time_counts_from_its_own_start(self):
+        endless = 'x' * 6000
+        for answers, states in (([endless], 1), (['x' * 60, endless], 2)):
+            with self.subTest(tries=states):
+                self.engine(pace=.07, proof=answers)
+                done, heard, id, sheet = self.written(proof=True)
+                self.assertEqual((done['texts'], done['how'], done.get('failed')), ([TEXT], 'first', None))
+                self.assertEqual([part['state'] for part in heard if 'state' in part][-1], 'proof')
+                self.assertEqual(self.env.call('/api/words/' + sheet)[1]['versions'][0]['texts'], [TEXT])
+                self.assertEqual(self.asked()[0], ['write'] + ['proof'] * states)
 
 
 if __name__ == '__main__':

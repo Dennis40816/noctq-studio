@@ -337,7 +337,7 @@ def mount_writing(app, board):
                     await board.clear_way(key=None)  # What the workbench does by itself makes way. A picture that somebody asked for does not, so this one stands in the line.
                     work = asyncio.ensure_future(asyncio.to_thread(write, w, opts, prompts, sources, prompt))
                     while not (await asyncio.wait({work}, timeout=.5))[0]:
-                        more = noctq_effort.TIME if w.live.state['state'] == 'proof' else 0  # It thinks first, whatever the writer does.
+                        more = noctq_effort.TIME if w.live.state['state'] == 'proof' else 0  # It thinks first, whatever the writer does. Its time counts from its own start.
                         if w.since and time.monotonic() - max(w.since, w.live.fresh) > limit + more and not failed:  # For every try of a text.
                             failed = LATE
                             w.handle.request()
@@ -345,8 +345,11 @@ def mount_writing(app, board):
             finally:
                 turn.release()
         except noctq_stop.Stopped:
-            if not failed:
+            if failed and w.live.state['state'] == 'proof':  # The text is whole. Only the comparison took too long.
+                failed = None
+            elif not failed:
                 how = 'half'
+            if not failed:
                 w.texts = [t or p and cut_off(w, n, p, opts, prompt) for n, (t, p) in enumerate(zip(w.texts, prompts))]
         except noctq_stop.Detached:
             return
