@@ -168,7 +168,7 @@ def kind_of(opts, edit):
 
 
 def written_as(opts, edit):
-    return 'write', opts.get('helper') or BUILT_IN, opts.get('think') or '', opts.get('detail') or 'usual', edit
+    return 'write', opts.get('helper') or BUILT_IN, opts.get('think') or '', opts.get('detail') or 'usual', edit, *(['proof'] if opts.get('proof') else [])  # Only then, so that times learned before stay.
 
 
 class Times:
@@ -225,6 +225,7 @@ class Times:
 
 
 TIMES = Times()
+PROOF = 6  # Seconds more when the same model compares the text with the request.
 WRITING = {'brief': 5, 'usual': 6, 'rich': 12}  # Until there is a text of this length: seconds, as WRITING in board.js.
 
 
@@ -232,6 +233,7 @@ def _writing(task):
     known, detail = TIMES.of(task['words']), task['words'][3]
     if known is None:
         known = WRITING.get(detail) or 6 + 3 * max(0, math.ceil((int(detail.partition('-')[0]) - 180) / 100))
+        known += PROOF if 'proof' in task['words'] else 0
     return known
 
 

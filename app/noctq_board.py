@@ -57,6 +57,7 @@ import noctq_ollama
 import noctq_onward as onward
 import noctq_owned_png as owned_png
 import noctq_pose as posing
+import noctq_proof
 import noctq_record
 import noctq_redraw as redraw
 import noctq_shared as shared
@@ -535,14 +536,32 @@ def composite(jid, reference, opts, res):
     return save_locked_region(INBOX / reference, INBOX / opts['region_mask'], res, feather=opts.get('region_feather', 0), exact=bool(opts.get('region_exact')))
 
 
-def details_for(opts, prompt, pictures, number=0, again=False):
+def details_for(opts, prompt, pictures, number=0, again=False, check=True):
     """The longer text for these options. For a style without words it says how the things in the picture look then.
 
-    number: which picture of a batch it is for, when each one gets a text of its own. again: the text before it was no good, or nearly that of another picture."""
-    with one_text(), thinking(opts.get('think')), recorded(opts, prompt) as written:
-        if again:
-            written.about['again'] = True
-        return written.became(_details_for(opts, prompt, pictures, number))
+    number: which picture of a batch it is for, when each one gets a text of its own. again: the text before it was no good, or nearly that of another picture.
+    check: compare it with the request at once, see noctq_proof. Only what a model wrote now: other words were compared when they were written, or the person has read them."""
+    with one_text():
+        with thinking(opts.get('think')), recorded(opts, prompt) as written:
+            if again:
+                written.about['again'] = True
+            text = written.became(_details_for(opts, prompt, pictures, number))
+        return proofed(opts, prompt, text, pictures) if check and written.asked else text
+
+
+def proofed(opts, prompt, text, pictures):
+    """A new text after the comparison with the request, when that is on for it."""
+    if not noctq_proof.fits(opts, pictures):
+        return text
+    jid = noctq_stop.job_id()
+    stage = live.get(jid, {}).get('stage')
+    if stage:
+        progress(jid, stage='校對描述' + ('，' + stage.removeprefix('補寫') if stage.startswith('補寫第') else ''))
+    try:
+        return noctq_proof.proofread(text, prompt, opts['helper'], opts.get('typed') or prompt)
+    finally:
+        if stage:
+            progress(jid, stage=stage)
 
 
 def recorded(opts, prompt):
@@ -601,9 +620,11 @@ def own_details(opts, prompt, pictures=(), number=0, others=(), asked=None):
         if turn != number and (live_words := hears.get()):
             live_words.anew(like=whole)
         whole = ''
-        whole = details_for({**opts, 'seed': seed}, prompt, pictures, 0 if change else turn, turn != number)
+        whole = details_for({**opts, 'seed': seed}, prompt, pictures, 0 if change else turn, turn != number, check=False)
         return whole
-    return noctq_each.of_its_own(write, opts['seed'], number, () if read else others, fixed_words(opts, asked if change else prompt), Unchanged)
+    with one_text():
+        text, tries, same = noctq_each.of_its_own(write, opts['seed'], number, () if read else others, fixed_words(opts, asked if change else prompt), Unchanged)
+        return text if read or change else proofed(opts, prompt, text, pictures), tries, same  # Once, and not for every try.
 
 
 def shown_as(opts, prompt, number, tries, same, pictures=()):
@@ -996,7 +1017,7 @@ def follow_steps(jid, opts, reference, prompt=''):
             before = stage
             progress(jid, stage='載入 ' + noctq_names.HELPERS[name], step=0, total=0)
         elif name in CONFIG.large and stage.startswith('載入 '):
-            progress(jid, stage=before if before.startswith('補寫') else '補寫畫面細節')
+            progress(jid, stage=before if before.startswith(('補寫', '校對')) else '補寫畫面細節')
     return way, told
 
 
@@ -1418,11 +1439,11 @@ def keep_order(jid, behind, c):
         c.execute('UPDATE jobs SET created=? WHERE id=?', ((anchor + datetime.timedelta(microseconds=n)).isoformat(), later))
 
 
-async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None, drawn=None, at=None, after_picture=None, mends=None):
+async def repeat(row, token, points=None, waits=False, instead=False, by_itself=None, drawn=None, at=None, after_picture=None, mends=None, proofs=None):
     """One more picture for the request of an older job, with a new seed. Points that it missed get more weight. instead: it takes the place of that one, which failed. by_itself: options of one that nobody asked for.
 
     drawn: its options, when another way was chosen for it. at: its place in the line, else the end. after_picture: the one that it follows, for the record.
-    mends: whether 壞掉的圖馬上重畫 is on now, or None to keep what the older job had."""
+    mends: whether 壞掉的圖馬上重畫 is on now, or None to keep what the older job had. proofs: the same for 補寫後先校對."""
     global active, redrawing
     made = []
     try:
@@ -1439,6 +1460,10 @@ async def repeat(row, token, points=None, waits=False, instead=False, by_itself=
             opts.pop('mend', None)
             if mends and (row['reference'] or opts.get('needs') or count == 1):  # As in check_request().
                 opts['mend'] = True
+        if proofs is not None:
+            opts.pop('proof', None)
+            if proofs and opts.get('expand') and noctq_proof.suits(opts, bool(row['reference'])):  # It may have words of its own to write.
+                opts['proof'] = True
         if not fixed:
             opts['seed'] = clear_of(secrets.randbelow(2**32), {*opts.get('base_seeds', ()), opts.get('seed'), *(seed for _, seed in of_brothers(row['id']))})
         reference = row['reference'] and reference_names(token)['reference']
@@ -3121,7 +3146,7 @@ async def write_preview(req):
     if not await clear_way(key=key):
         return error(409, BUSY)
     take_seed(key, opts, fixed)
-    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150, {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'), opts.get('think'))
+    return await assist(write_draft(opts, opts.get('style_details') or prompt, sources), 150 + (noctq_effort.TIME if opts.get('proof') else 0), {'stage': 'prompt', 'task': 'write'}, '補寫逾時，你的提示詞沒有變更。', opts.get('helper'), opts.get('think'))
 
 
 def key_for(prompt, opts):
@@ -3284,8 +3309,8 @@ def check_request(b):
     prompt = prompt.strip() if isinstance(prompt, str) else ''
     refining, extend, backdrop = b.get('refine') is True, b.get('extend') or None, b.get('backdrop') or None
     style, helpers = styles.checked(b.get('style')), beside.asked(b)
-    given = b.get('style_pictures')
-    if given is not None and (not isinstance(given, list) or len(given) > len(STYLE_FILES) or not all(isinstance(x, str) for x in given)):
+    given_pictures = b.get('style_pictures')
+    if given_pictures is not None and (not isinstance(given_pictures, list) or len(given_pictures) > len(STYLE_FILES) or not all(isinstance(x, str) for x in given_pictures)):
         raise ValueError('一個畫風最多附兩張參考圖。')
     if extend is not None and extend not in sizes.ASPECTS:
         raise ValueError('不支援的畫面比例。')
@@ -3388,6 +3413,8 @@ def check_request(b):
         **({**({'helper': helper} if helper != BUILT_IN else {}), **({'think': think} if (think := thinks(b, helper)) else {}), **({'detail': detail} if detail != 'usual' else {})}
            if has_first and writes and b.get('expand') not in (True, 'now') and (follow and wish and count == 1 or mends) else {}),
         **({'own_words': True} if b.get('own_words') is True and (writes or wish) else {}),
+        # The writer compares its text with the request before anything is drawn. Without the field nothing of that is asked.
+        **({'proof': True} if b.get('proof') is True and expands and noctq_proof.suits({'helper': helper, 'helpers': helpers or given_pictures, 'style_only': style_only, 'backdrop': backdrop}, has_first) else {}),
         # Every picture of an edit shows the same change, each from another wording of it. With a style alone each one gets another description of how things look in it.
         **({'vary': True, **({'given': given} if given else {}), **({'wants': wants.strip()} if style_only and isinstance(wants := b.get('wants'), str) and wants.strip() else {})} if each else {}),
         **({'first': first} if first and (each or read and read[0]) else {}), **({'texts': read[1:]} if any(read[1:]) else {}),
@@ -3432,7 +3459,7 @@ async def draw_again(req):
     try:
         b = await body(req)
         jid, instead = b.get('id'), b.get('instead') is True
-        mends = b['mend'] if isinstance(b.get('mend'), bool) else None
+        mends, proofs = (b[k] if isinstance(b.get(k), bool) else None for k in ('mend', 'proof'))
     except (ValueError, TypeError, AttributeError):
         return error(400, '無法辨識要再畫的圖。')
     row = get(jid) if isinstance(jid, str) and ID.fullmatch(jid) else None
@@ -3451,7 +3478,7 @@ async def draw_again(req):
     waits = bool((stored_options(jid) or {}).get('needs')) or not await free_now()
     token = uuid.uuid4().hex if waits else reserve()
     try:
-        await repeat(row, token, points, waits, instead and row['status'] == 'failed', mends=mends)
+        await repeat(row, token, points, waits, instead and row['status'] == 'failed', mends=mends, proofs=proofs)
     except (ValueError, KeyError) as exc:
         return error(400, str(exc)[:300])
     return reply(state(get(token)), 202)

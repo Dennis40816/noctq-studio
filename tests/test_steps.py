@@ -76,6 +76,15 @@ class ForetellingTest(unittest.TestCase):
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True)), '', 'the words are ready')
         self.assertEqual(loads(self.plan(expand=True, helper='ollama', ready=True, vary=True, count=2)), '', 'also those of the second picture')
 
+    def test_the_comparison_with_the_request_has_times_of_its_own(self):
+        def takes(**more):
+            return next(r['usual'] for r in self.plan(expand=True, helper='basalt:fast', **more) if r['key'] == 'write')
+        self.assertEqual(takes(proof=True) - takes(), steps.PROOF)
+        steps.TIMES.add(steps.written_as({'helper': 'basalt:fast'}, False), 20)
+        self.assertEqual((takes(), takes(proof=True)), (20, steps.WRITING['usual'] + steps.PROOF), 'one is not learned from the other')
+        steps.TIMES.add(steps.written_as({'helper': 'basalt:fast', 'proof': True}, False), 31)
+        self.assertEqual((takes(), takes(proof=True), loads(self.plan(expand=True, helper='basalt:fast', proof=True))), (20, 31, 'Q BUV'), 'and nothing more is loaded')
+
     def test_the_time_is_that_of_the_whole_set(self):
         one, four = (sum(r['usual'] or 0 for r in steps.answer({'options': {}, 'draw': 60, 'count': n}, self.there(), [])['steps']) for n in (1, 4))
         self.assertGreater(four, one * 3, 'four pictures take about four times as long')

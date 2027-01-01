@@ -203,7 +203,7 @@ SHAPED = '\n\nThink first. Then finish with one JSON object of this JSON schema 
 
 
 def structured(system, text, shape, *, helper, think=None, pictures=(), seed=SEED, temperature=0, tokens=6000, look=1.0):
-    """ask_during_job() for a large model, whose answer is a JSON object of this shape. Returns it, or raises ValueError when there is none to read.
+    """ask_during_job() for a large model, whose answer is a JSON object of this shape. Returns it, or raises NoObject when there is none to read.
 
     think: as much as thinking() says it for other questions. A model that thinks first is told the shape in words, because the engine would hold its thought to it too.
     Nobody who listens to the words of a picture hears this answer. It is no text."""
@@ -216,6 +216,10 @@ def structured(system, text, shape, *, helper, think=None, pictures=(), seed=SEE
     finally:
         hears.reset(quiet)
     return last_object(answer, shape['required'][0])
+
+
+class NoObject(ValueError):
+    """The answer came, and nobody can read it. Another try may bring a better one."""
 
 
 def last_object(answer, key):
@@ -231,7 +235,7 @@ def last_object(answer, key):
             found = value
         at = end
     if found is None:
-        raise ValueError(f'no JSON object with {key}')
+        raise NoObject(f'no JSON object with {key}')
     return found
 
 

@@ -50,6 +50,7 @@ RULES = {
     ('noctq_expand', 'MORE_SYSTEM'): ('再補細節的規則', '在寫好的字後面加新的細節'),
     ('noctq_expand', 'REVISE_SYSTEM'): ('照意見改寫的規則', '照你的意見改寫現有的字'),
     ('noctq_expand', 'POINT_SYSTEM'): ('補上漏掉東西的規則', '寫出漏掉的東西在哪裡、長什麼樣子'),
+    ('noctq_proof', 'PROOF'): ('校對描述的規則', '比對描述和你的句子，找出不一樣的地方'),
     ('noctq_expand', 'RESTYLE_SYSTEM'): ('換畫風的規則', '寫出畫面裡的東西換畫風後的樣子'),
     ('noctq_followed', 'PICTURE'): ('核對新圖的規則', '逐項看圖裡有沒有'),
     ('noctq_followed', 'EDIT'): ('核對改圖的規則', '比較改之前和改之後'),
@@ -590,6 +591,8 @@ def _stored(c, box, jid=None):
             about['before'] = before
         if box.kind == 'places':
             about['typed'] = box.typed
+        elif box.about.get('for') == 'proof':  # Its answers are corrections and no text, see noctq_proof.
+            about.update(typed=box.typed, made=box.made)
         elif box.kind == 'words':
             used, taken, added = why.compared([traditional(q['answer'], box.typed) if q.get('answer') else '' for q in box.asked], box.made or '', box.typed)
             about.update(typed=box.typed, made=box.made, asked=[{**q, 'used': u} for q, u in zip(box.asked, used)], taken=taken, added=added)

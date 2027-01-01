@@ -337,7 +337,8 @@ def mount_writing(app, board):
                     await board.clear_way(key=None)  # What the workbench does by itself makes way. A picture that somebody asked for does not, so this one stands in the line.
                     work = asyncio.ensure_future(asyncio.to_thread(write, w, opts, prompts, sources, prompt))
                     while not (await asyncio.wait({work}, timeout=.5))[0]:
-                        if w.since and time.monotonic() - max(w.since, w.live.fresh) > limit and not failed:  # For every try of a text.
+                        more = noctq_effort.TIME if w.live.state['state'] == 'proof' else 0  # It thinks first, whatever the writer does.
+                        if w.since and time.monotonic() - max(w.since, w.live.fresh) > limit + more and not failed:  # For every try of a text.
                             failed = LATE
                             w.handle.request()
                     work.result()

@@ -1,7 +1,8 @@
 """A tiny stand-in for Basalt, started like the real one: python fake_basalt.py serve --config FILE --api-key-file FILE
 
-POST /control accepts {"answer", "thought", "delay", "pace", "fail", "why", "stuck", "starting", "loading", "slow", "slots"} and returns what the workbench asked for last.
+POST /control accepts {"answer", "thought", "delay", "pace", "fail", "why", "stuck", "starting", "loading", "slow", "slots", "proof", "texts"} and returns what the workbench asked for last.
 slots: so many questions at the same time find room, although the settings ask for more.
+proof: what it answers when it shall compare a description with the request, or a list of such answers, one after the other. Such a question is not in asked and chats, which are about the texts. texts: the last questions without a picture, the oldest first.
 fail: the status of an error, and why its words. pace: seconds between two letters. Without it an answer comes line by line. thought: what a model that shall think writes before its answer.
 """
 import asyncio
@@ -28,7 +29,7 @@ assert set(config['engine']) <= {'gpu', 'kv', 'max-context', 'max-running', 'vis
 EFFORTS = 'xhigh', 'high', 'low', 'none'  # What Qwen4-35B-A3B has.
 ALWAYS = 'Muse'  # A model with such a name always thinks, so it has no level "none".
 efforts = lambda name: ('xhigh', 'high', 'medium', 'low') if name.startswith(ALWAYS) else EFFORTS
-state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'why': 'D:/a/private/path does not fit', 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config,
+state = {'answer': '人物：一位少年，站著', 'thought': '', 'delay': 0, 'pace': 0, 'fail': 0, 'why': 'D:/a/private/path does not fit', 'stuck': False, 'starting': False, 'loading': False, 'slow': 0, 'loaded': None, 'busy': 0, 'asked': None, 'unloads': 0, 'loads': 0, 'chats': 0, 'config': config, 'proof': '{"problems": []}', 'texts': [],
          'most': 0, 'seats': [], 'loaded_at': []}  # most: questions that were there at the same time. seats: [(who asked, whether that one keeps its place)]
 
 
@@ -79,11 +80,18 @@ async def chat(request):
         return web.json_response({'error': {'message': state['why']}}, status=state['fail'])
     if state['loaded'] != body['model']:
         state['loaded_at'].append(time.time())
-    state.update(asked=body, chats=state['chats'] + 1, loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
+    compares = 'Compare the two before anything is drawn' in str(body.get('messages'))
+    if not compares:
+        state.update(asked=body, chats=state['chats'] + 1)
+    state.update(loads=state['loads'] + (state['loaded'] != body['model']), loaded=body['model'], busy=state['busy'] + 1)
     state.update(most=max(state['most'], state['busy']), seats=[*state['seats'], (request.headers.get('x-session-id'), request.headers.get('x-session-conversations'))])
     try:
         asked = str(body.get('messages'))
         answer = '\n'.join(f'{n}｜對' for n in range(1, 1 + len(re.findall(r'\d+\. ', asked)))) if 'You compare a description' in asked or '你要比對描述和圖片' in asked else scenes.told(state['answer'], asked)
+        if len(asked) < 60000:  # Not one with a picture.
+            state['texts'] = [*state['texts'], body][-20:]
+        if compares:
+            answer = state['proof'] if isinstance(state['proof'], str) else state['proof'].pop(0)
         if not body.get('stream'):
             await asyncio.sleep(state['delay'])
             return web.json_response({'choices': [{'message': {'content': answer}, 'finish_reason': 'stop'}]})

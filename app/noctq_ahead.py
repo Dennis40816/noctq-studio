@@ -29,7 +29,7 @@ log = logging.getLogger('noctq-board.ahead')
 
 def key_of(prompt, opts):
     """Everything that the writer is told about a picture that begins with words, apart from the seed."""
-    return json.dumps([prompt, frame(opts['aspect']), *(opts.get(k) for k in ('helper', 'think', 'backdrop', 'style', 'detail')), bool(opts.get('more')), bool(opts.get('own_words')), to_avoid(opts.get('negative'))],
+    return json.dumps([prompt, frame(opts['aspect']), *(opts.get(k) for k in ('helper', 'think', 'backdrop', 'style', 'detail')), bool(opts.get('more')), bool(opts.get('own_words')), bool(opts.get('proof')), to_avoid(opts.get('negative'))],
                       ensure_ascii=False, sort_keys=True) if opts.get('aspect') else None
 
 
