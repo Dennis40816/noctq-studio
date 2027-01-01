@@ -162,7 +162,7 @@ def brief(steps):
     of = {}
     for step in steps:
         of.setdefault(step['kind'], []).append(step)
-    texts, sent = of.get('words', []), (of.get('sent') or [None])[-1]
+    texts, checks, sent = [t for t in of.get('words', []) if t.get('for') != 'proof'], [t for t in of.get('words', []) if t.get('for') == 'proof'], (of.get('sent') or [None])[-1]
     out = {}
     if texts:
         asked = [q for t in texts for q in t.get('asked', ())]
@@ -171,11 +171,13 @@ def brief(steps):
         for key in ('taken', 'added'):
             if found := list(dict.fromkeys(x for t in texts for x in t.get(key, ()))):
                 out[key] = found
+    if checks:  # The comparison with the request is no try of the writer, see noctq_proof.
+        out['proofed'] = {'changed': [[c.get('quote', ''), c.get('instead', '')] for t in checks for c in t.get('used', ())], **({'failed': True} if any(t.get('failed') for t in checks) else {})}
     if picks := [c for s in of.get('choices', ()) for c in s['list']]:
         out['choices'] = [f"{c['name']}：{c['is']}" + (f"（{c['why']}）" if c['why'] else '') for c in picks if c['what'] not in ('batch', 'sampler')]
     if sent and texts:
         style = next((s['style'].get('text', '') for s in of.get('typed', ()) if s.get('style')), '')
-        known = {x for t in texts for x in clauses(t.get('made'))} | {x for s in of.get('typed', ()) for x in clauses(s.get('typed'))} | set(clauses(style)) | {'整張畫面的畫風：' + x for x in clauses(style)[:1]}
+        known = {x for t in texts + checks for x in clauses(t.get('made'))} | {x for s in of.get('typed', ()) for x in clauses(s.get('typed'))} | set(clauses(style)) | {'整張畫面的畫風：' + x for x in clauses(style)[:1]}
         if extra := [x for x in clauses(sent['text']) if x not in known]:
             out['extra'] = extra
     points = next((s['points'] for s in reversed(of.get('looked', ())) if s.get('points')), None)

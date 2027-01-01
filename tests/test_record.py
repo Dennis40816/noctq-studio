@@ -484,6 +484,15 @@ class Why(unittest.TestCase):
                                             'choices': ['步數：完整 25 步（平常）'], 'extra': ['必須做到：風箏'], 'missed': [['風箏', 'yes']]})
         self.assertEqual(why.brief([]), {})
 
+    def test_the_comparison_with_the_request_is_no_try_of_the_writer(self):
+        wrote = {'kind': 'words', 'for': 'write', 'made': '一艘深紅色的船，水很靜。', 'asked': [{'model': 'W', 'end': 'ok', 'used': True}]}
+        unread = {'kind': 'words', 'for': 'proof', 'typed': wrote['made'], 'made': wrote['made'], 'failed': 'unread', 'asked': [{'model': 'W', 'end': 'ok', 'used': False}] * 2}
+        good = {**unread, 'made': '一艘深綠色的船，水很靜。', 'used': [{'quote': '深紅色', 'why': 'x', 'instead': '深綠色'}], 'unused': [{'quote': '貓', 'because': 'y'}]}
+        del good['failed']
+        for check, told in ((unread, {'changed': [], 'failed': True}), (good, {'changed': [['深紅色', '深綠色']]}), ({**good, 'used': [], 'unused': []}, {'changed': []})):
+            found = why.brief([wrote, check, {'kind': 'sent', 'text': check['made']}])
+            self.assertEqual(found, {'written': {'by': 'W', 'asked': 1, 'unused': 0, 'lost': False, 'edited': False}, 'proofed': told})
+
     def test_the_own_words_of_the_person_are_nothing_that_was_added(self):
         """The writer gave no answer of use, so the sentence went out as it was typed."""
         steps = [{'kind': 'typed', 'typed': '一隻灰狐狸'}, {'kind': 'words', 'made': None, 'asked': [{'model': 'W', 'end': 'ok', 'used': False}]}, {'kind': 'sent', 'text': '一隻灰狐狸'}]

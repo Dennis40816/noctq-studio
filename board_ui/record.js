@@ -15,8 +15,8 @@ const writtenFor=steps=>steps.findLast(s=>s.kind==='words'&&s.for!=='gaps'&&(s.m
 // The small line below the written words: who wrote them, how long it took, and whose they are. shared: how many other pictures have them.
 function saysWritten(steps){
  const step=writtenFor(steps);if(!step)return '';
- const later=(lastOf(steps,'typed')?.batch?.[0]??1)>1,asked=steps.filter(s=>s.kind==='words'&&s.for!=='gaps').flatMap(s=>s.asked??[]),took=asked.reduce((sum,q)=>sum+(q.seconds||0),0),names=[...new Set(asked.map(q=>q.model).filter(Boolean))];
- return [names.join('、'),took?saysSeconds(took):'',asked.length>1?'問了 '+asked.length+' 次':'',!step.ahead?'':!later?'先寫好了，直接拿來用':step.shared>0?'':'和前面的圖一起寫的',step.shared>0?'和另外 '+step.shared+' 張共用':'',step.edited?'補寫之後你又改過':'',step.lost?'這段補寫的過程沒有留下':''].filter(Boolean).join('，');
+ const later=(lastOf(steps,'typed')?.batch?.[0]??1)>1,askedFor=of=>steps.filter(s=>s.kind==='words'&&of(s.for)).flatMap(s=>s.asked??[]),timeOf=all=>all.reduce((sum,q)=>sum+(q.seconds||0),0),asked=askedFor(what=>what!=='gaps'&&what!=='proof'),took=timeOf(asked),checked=timeOf(askedFor(what=>what==='proof')),names=[...new Set(asked.map(q=>q.model).filter(Boolean))];
+ return [names.join('、'),took?saysSeconds(took):'',asked.length>1?'問了 '+asked.length+' 次':'',checked?'校對 '+saysSeconds(checked):'',!step.ahead?'':!later?'先寫好了，直接拿來用':step.shared>0?'':'和前面的圖一起寫的',step.shared>0?'和另外 '+step.shared+' 張共用':'',step.edited?'補寫之後你又改過':'',step.lost?'這段補寫的過程沒有留下':''].filter(Boolean).join('，');
 }
 // The size of the drawing, and that of the finished picture where it is another one. fresh: nothing of an older picture is in it, so it was only made larger.
 function saysSize(drawn,done,fresh=false){
@@ -45,9 +45,10 @@ function wayRows(steps,shown=''){
   if(step.kind==='words'){
    if(step.again)row(at+'.again','再寫一份',[steps.slice(0,at).findLast(s=>s.kind==='words')?.made?'前一份和同一批的另一張太像':'前一份不能用']);
    questions(step,at,RECORD_FOR[step.for]??'補寫');
-   if(step.for==='proof'&&!step.failed){
-    const used=step.used??[],unused=step.unused??[],pair=c=>'「'+(c.quote??'')+'」\n'+(c.instead?'換成「'+c.instead+'」':'拿掉')+(c.why?'\n原因：'+c.why:'');
-    if(used.length||unused.length||step.asked?.some(q=>q.end==='ok'))row(at+'.own','照校對的結果換字',[used.length&&'換了 '+used.length+' 處',unused.length&&unused.length+' 處沒有換',!used.length&&!unused.length&&'沒有要改的'],[['換了的',used.map(pair).join('\n\n')],['沒有換的',unused.map(c=>pair(c)+'\n沒有換：'+c.because).join('\n\n')]]);
+   if(step.failed)row(at+'.own','照校對的結果換字',[step.failed==='unread'?'回答讀不懂':'校對沒有完成','描述維持原樣']);
+   else if(step.for==='proof'&&step.used){ // Without it somebody stopped the comparison. A correction can come without the words that it wants.
+    const {used,unused=[]}=step,pair=c=>[c.quote&&'「'+c.quote+'」',c.instead?'換成「'+c.instead+'」':c.instead===''&&'拿掉',c.why&&'原因：'+c.why,c.because&&'沒有換：'+c.because].filter(Boolean).join('\n');
+    row(at+'.own','照校對的結果換字',[used.length&&'換了 '+used.length+' 處',unused.length&&unused.length+' 處沒有換',!used.length&&!unused.length&&'沒有要改的'],[['換了的',used.map(pair).join('\n\n')],['沒有換的',unused.map(pair).join('\n\n')]]);
    }
    const taken=step.taken??[],added=step.added??[];
    if(taken.length||added.length)row(at+'.own','工作台整理補寫的字',[taken.length&&'拿掉 '+taken.length+' 處',added.length&&'加上 '+added.length+' 處'],[['拿掉的',taken.join('\n')],['加上的',added.join('\n')]]);
@@ -66,8 +67,9 @@ function wayRows(steps,shown=''){
 // ---- what a diagnosis takes along. The question that is kept has only this mark, because conversations are in the backup and the record is not.
 const ORIGIN_MARK='【怎麼來的】\n（工作台的過程紀錄，送出時才放進來。）';
 function originOf(b){
- const w=b.written;return [
+ const w=b.written,c=b.proofed;return [
   w&&'補寫：'+(w.lost?'過程沒有留下':[w.by,w.asked>1?'問了 '+w.asked+' 次':'',w.unused?'其中 '+w.unused+' 次沒有採用':''].filter(Boolean).join('，')||'有')+(w.edited?'，之後我又改過':'')+'。',
+  c&&(c.failed?'補寫之後要和我寫的句子比對，沒有成功，所以沒有換字。':'補寫之後和我寫的句子比過，'+(c.changed?.length?'換掉的：'+c.changed.map(([was,now])=>'「'+was+'」'+(now?'換成「'+now+'」':'拿掉')).join('；')+'。':'沒有換字。')),
   b.taken?.length&&'工作台從補寫拿掉的：'+b.taken.map(t=>'「'+t+'」').join(''),
   b.added?.length&&'工作台加進補寫的：'+b.added.map(t=>'「'+t+'」').join(''),
   b.extra?.length&&'送出時多加的：'+b.extra.map(t=>'「'+t+'」').join(''),

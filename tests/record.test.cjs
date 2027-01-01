@@ -41,7 +41,19 @@ test('the comparison with the request says what it changed, what not, and why', 
   assert.deepEqual([question.name, question.rule.id, question.parts.map(p => p[0]), own.name, own.sum], ['校對描述', 9, ['給它的內容', '它的回答'], '照校對的結果換字', '換了 1 處，1 處沒有換']);
   assert.deepEqual(own.parts, [['換了的', '「藍色的杯子」\n換成「紅色的杯子」\n原因：杯子是紅色'], ['沒有換的', '「三隻貓」\n拿掉\n原因：x\n沒有換：描述裡沒有這句']]);
   assert.equal(step({used: [], unused: []})[1].sum, '沒有要改的');
-  assert.deepEqual(step({failed: true, asked: [{...asked[0], used: false}, {...asked[0], used: false}]}).map(r => [r.name, r.sum]), [['校對描述', 'Qwen4，4 秒，沒有採用'], ['再問一次', 'Qwen4，4 秒，沒有採用']]);
+  const twice = [{...asked[0], used: false}, {...asked[0], used: false}], failed = [['校對描述', 'Qwen4，4 秒，沒有採用'], ['再問一次', 'Qwen4，4 秒，沒有採用']];
+  assert.deepEqual(step({failed: 'unread', asked: twice}).map(r => [r.name, r.sum]), [...failed, ['照校對的結果換字', '回答讀不懂，描述維持原樣']]);
+  assert.deepEqual(step({failed: 'ended', asked: [{...twice[0], end: 'failed'}]}).map(r => [r.name, r.sum]), [['校對描述', 'Qwen4，4 秒，沒有問成'], ['照校對的結果換字', '校對沒有完成，描述維持原樣']]);
+  assert.deepEqual(step({asked: [twice[0], {...twice[1], end: 'stopped'}]}).map(r => r.name), ['校對描述', '再問一次'], 'somebody stopped it, so nothing was found out');
+  assert.deepEqual(step({used: [], unused: [{quote: '三隻貓', why: 'x', because: '回答裡少了要換的句子'}, {because: '回答裡少了要換的句子'}]})[1].parts, [['沒有換的', '「三隻貓」\n原因：x\n沒有換：回答裡少了要換的句子\n\n沒有換：回答裡少了要換的句子']], 'nobody wanted this one to go');
+});
+
+test('the comparison is no try of the writer', () => {
+  const q = (seconds, more) => ({model: 'Qwen4', seconds, end: 'ok', used: true, ...more}), write = {kind: 'words', for: 'write', made: 'a', asked: [q(10)]}, proof = {kind: 'words', for: 'proof', typed: 'a', made: 'b', asked: [q(4, {used: false}), q(3)], used: [], unused: []};
+  assert.equal(ui.saysWritten([write, proof]), 'Qwen4，10 秒，校對 7 秒'); assert.equal(ui.saysWritten([{...write, asked: [q(10), q(5)]}, proof]), 'Qwen4，15 秒，問了 2 次，校對 7 秒');
+  const told = more => ui.originText({records: {a: {written: {by: 'Qwen4', asked: 1, unused: 0}, proofed: more}}}, [{id: 'a', tag: 1}]).split('\n').slice(-1)[0];
+  assert.equal(told({changed: [['深紅色', '深綠色'], ['三隻貓', '']]}), '補寫之後和我寫的句子比過，換掉的：「深紅色」換成「深綠色」；「三隻貓」拿掉。');
+  assert.equal(told({changed: []}), '補寫之後和我寫的句子比過，沒有換字。'); assert.equal(told({failed: true}), '補寫之後要和我寫的句子比對，沒有成功，所以沒有換字。');
 });
 
 test('a row says what the picture model got, what a failed look left, and why a picture was drawn again', () => {

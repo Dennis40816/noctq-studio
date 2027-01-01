@@ -176,14 +176,14 @@ class Asking(unittest.TestCase):
             new, asked, _ = self.ask(broken, said(RIGHT[1]))
             self.assertEqual((new, [a[2:4] for a in asked]), (TEXT.replace('藍色', '紅色'), [(11, 0), (12, .2)]))
             new, asked, (box,) = self.ask(broken, broken)
-            self.assertEqual((new, len(asked), box.made, box.about), (TEXT, 2, TEXT, {'for': 'proof', 'failed': True}))
+            self.assertEqual((new, len(asked), box.made, box.about), (TEXT, 2, TEXT, {'for': 'proof', 'failed': 'unread'}))
         new, asked, (box,) = self.ask(said(row('不在裡面', 'x')))
         self.assertEqual((new, len(asked), box.about['unused'][0]['because']), (TEXT, 1, '描述裡沒有這句'), 'it was read, so it is not asked again')
 
     def test_every_failure_leaves_the_text(self):
         for wrong in (asyncio.TimeoutError(), OSError('x'), RuntimeError('x'), helper.noctq_effort.TooLong(), ValueError('x'), KeyError('x'), TypeError('x'), Exception('x')):
             new, asked, (box,) = self.ask(wrong)
-            self.assertEqual((new, len(asked), box.made, box.about['failed']), (TEXT, 1, TEXT, True), repr(wrong))
+            self.assertEqual((new, len(asked), box.made, box.about['failed']), (TEXT, 1, TEXT, 'ended'), repr(wrong))
 
     def test_a_stop_passes_through(self):
         class Dropped(Exception):

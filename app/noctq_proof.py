@@ -169,9 +169,9 @@ def proofread(text, request, helper, said=None, avoid='', most=LONGEST):
             read = noted.asked[-1:]
         except (noctq_stop.Stopped, noctq_stop.Detached):
             raise
-        except Exception:
+        except Exception as exc:
             noctq_stop.check()  # Nobody may want the picture any more, and that is no failure either.
-            noted.about['failed'] = True  # The record has the question and how it ended.
+            noted.about['failed'] = 'unread' if isinstance(exc, NoObject) else 'ended'  # The record has the question and how it ended.
         for question in noted.asked:
             question['used'] = question in read
         noted.became(new)
