@@ -53,6 +53,8 @@ class Corrections(unittest.TestCase):
             new, _, (unused,) = proof.corrected(TEXT, [broken], ASKED)
             self.assertEqual((new, unused['because']), (TEXT, '回答裡少了要換的句子'))
         self.assertEqual(self.one(TEXT, '，木紋很清楚', ''), (TEXT.replace('，木紋很清楚', ''), ''), 'something that was added can go')
+        pattern = '牆上的花紋是紅白紅白紅，地上鋪著磚。'
+        self.assertEqual(self.one(pattern, '紅白紅', '藍白藍'), (pattern, '這句在描述裡有 2 處，分不出是哪一處'), 'also where the two share a letter')
 
     def test_what_the_person_wrote_stays(self):
         text = ASKED + '。木架是淺色的松木，紅色的木箱在旁邊。'
@@ -75,6 +77,13 @@ class Corrections(unittest.TestCase):
         self.assertEqual(self.one(TEXT, '藍色的杯子，', '紅色的\n杯子，')[0], TEXT.replace('藍色', '紅色'))
         for bad in ('抱歉，我無法協助', 'a\x07b'):
             self.assertEqual(self.one(TEXT, '藍色的杯子', bad), (TEXT, '換上的字不能用'))
+        half = json.loads(r'"紅色\ud83d的杯子"')  # JSON lets a model write half of a character, and nobody can store that.
+        self.assertEqual(self.one(TEXT, '藍色的杯子', half), (TEXT, '換上的字不能用'))
+        _, used, unused = proof.corrected(TEXT, [row(half, half), {**row('藍色的杯子', '紅色的杯子'), 'why': half}], ASKED)
+        self.assertEqual((used, unused), ([{**RIGHT[1], 'why': '紅色?的杯子'}], [{**row('紅色?的杯子', '紅色?的杯子'), 'because': '描述裡沒有這句'}]))
+        self.assertEqual(self.one(TEXT, '藍色的杯子', '紅色的😀杯子')[1], '', 'a whole one is a letter like any other')
+        _, (used,), _ = proof.corrected(TEXT, [row('藍色的杯子', '红色的\n杯子')], ASKED)
+        self.assertEqual(used['instead'], '紅色的杯子', 'the record has the words that were really put in')
         with mock.patch.object(proof, '_screen', side_effect=proof.PromptRefused('x')) as screen:
             self.assertEqual(self.one(TEXT, '藍色的杯子', '紅色的杯子'), (TEXT, '換上的字不能用'))
             screen.assert_called_once_with('紅色的杯子')
@@ -299,6 +308,10 @@ class Workbench(unittest.TestCase):
             self.assertEqual((job['status'], job['prompt'], len(self.asked()[0]), job['options'].keys() & {'write_note', 'same_note'}), ('done', TEXT, asked, set()))
             self.assertFalse(any(s.get('bad') for s in job['result']['way']))
             self.assertEqual([q['used'] for q in self.boxes(job['id'])[-1]['asked']], [False, True] if isinstance(broken, list) else [True] if asked == 2 else [False] * 2)
+        for half in r'{"problems": [{"quote": "藍色的杯子", "why": "x", "instead": "紅色\ud83d的杯子"}]}', r'{"problems": [{"quote": "沒有\ud83d的字", "why": "x", "instead": "x"}]}':
+            self.engine(proof=half)
+            job = self.env.wait(self.env.submit(prompt=ASKED, expand=True, helper=FAST, proof=True))
+            self.assertEqual((job['status'], job['prompt'], [(b['for'], len(b.get('unused', ()))) for b in self.boxes(job['id'])]), ('done', TEXT, [('write', 0), ('proof', 1)]))
 
     def test_what_is_written_while_he_types(self):
         draft = {'prompt': ASKED, 'expand': True, 'helper': FAST, 'preset': 'draft'}

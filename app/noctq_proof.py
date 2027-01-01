@@ -71,44 +71,45 @@ def _loses(word, text, new):
 
 
 def _put_in(text, row, request):
-    """(the text with this correction, '') or (None, why it is not used)."""
+    """(the text with this correction, '', the words that were put in) or (None, why it is not used, None)."""
     quote, instead = (row.get(k) if isinstance(row, dict) else None for k in ('quote', 'instead'))
     if not isinstance(quote, str) or not isinstance(instead, str) or not quote.strip():
-        return None, '回答裡少了要換的句子'
-    if (often := text.count(quote)) != 1:
-        return None, f'這句在描述裡有 {often} 處，分不出是哪一處' if often else '描述裡沒有這句'
+        return None, '回答裡少了要換的句子', None
+    if (often := len(re.findall(f'(?={re.escape(quote)})', text))) != 1:  # Two that share letters are two places.
+        return None, f'這句在描述裡有 {often} 處，分不出是哪一處' if often else '描述裡沒有這句', None
     at, own = text.index(quote), len(request.rstrip()) if text.startswith(request.rstrip()) else 0
     if at < own:
-        return None, '這是你寫的字'
+        return None, '這是你寫的字', None
     try:
         piece = _clean(instead, request)
-    except (Unchanged, PromptRefused):
-        return None, '換上的字不能用'
+        piece.encode()  # JSON lets a model write half of a character. The picture could not be stored with it.
+    except (Unchanged, PromptRefused, UnicodeEncodeError):
+        return None, '換上的字不能用', None
     new = text[:at] + piece + text[at + len(quote):]
     if new == text:
-        return None, '換了也一樣'
+        return None, '換了也一樣', None
     if any(_loses(word, text, new) for word in written(request)):
-        return None, '會改到你要寫在圖上的字'
+        return None, '會改到你要寫在圖上的字', None
     if _lettering(new) - _lettering(text) - _lettering(request):
-        return None, '會多出你沒有要的字'
+        return None, '會多出你沒有要的字', None
     if not new.strip():
-        return None, '換了就沒有字了'
+        return None, '換了就沒有字了', None
     if len(new) > max(LONGEST, len(text)):
-        return None, f'換了會超過 {LONGEST:,} 字'
-    return new, ''
+        return None, f'換了會超過 {LONGEST:,} 字', None
+    return new, '', piece
 
 
 def corrected(text, problems, request):
     """(the text, [correction that was used], [correction that was not, with because]). One after the other, each in the text that the one before it left."""
     used, unused = [], []
     for row in problems:
-        new, because = _put_in(text, row, request)
-        said = {k: row[k] for k in ('quote', 'why', 'instead') if isinstance(row.get(k), str)} if isinstance(row, dict) else {}
+        new, because, piece = _put_in(text, row, request)
+        said = {k: row[k].encode(errors='replace').decode() for k in ('quote', 'why', 'instead') if isinstance(row.get(k), str)} if isinstance(row, dict) else {}
         if because:
             unused.append({**said, 'because': because})
         else:
             text = new
-            used.append(said)
+            used.append({**said, 'instead': piece})
     return text, used, unused
 
 
