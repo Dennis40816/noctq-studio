@@ -89,7 +89,7 @@ class Corrections(unittest.TestCase):
 
     def test_only_letters_that_he_does_not_want_may_go(self):
         text = '木頭招牌上寫著「晨光」，金色的字很亮。'
-        for asked in ('招牌寫著「晨光」改用金色', '招牌寫「晨光」，不要漏掉「晨光」', '招牌寫著「晨光」，不要去掉', '不要去掉「晨光」', '不要霓虹燈的「晨光」招牌', 'a sign "晨光" with "OPEN" below it', '''don't remove the "晨光"''', '寫著「晨光」的字變成一群鳥', '招牌寫著「晨光」，字換成紅色'):
+        for asked in ('招牌寫著「晨光」改用金色', '招牌寫「晨光」，不要漏掉「晨光」', '招牌寫著「晨光」，不要去掉', '不要去掉「晨光」', '不要霓虹燈的「晨光」招牌', '招牌上不要有「晨光」以外的字', '去掉「晨光」之外的字', 'a sign "晨光" with "OPEN" below it', '''don't remove the "晨光"''', '寫著「晨光」的字變成一群鳥', '招牌寫著「晨光」，字換成紅色'):
             self.assertEqual(self.one(text, '寫著「晨光」，金色的字很亮', '有金色的花紋', asked), (text, '會改到你要寫在圖上的字'), asked)
         for asked in ('去掉招牌上的「晨光」', '招牌上不要「晨光」', '招牌不要寫「晨光」', '把「晨光」拿掉', 'remove the "晨光" from the sign'):
             self.assertEqual(self.one(text, '寫著「晨光」，金色的字很亮', '有金色的花紋', asked)[1], '', asked)

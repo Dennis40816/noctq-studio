@@ -78,6 +78,8 @@ def _lettering(text, marks=MARKS):
 
 
 def _goes(before, behind):
+    if behind.startswith(('以外', '之外')):  # Nothing but these letters.
+        return False
     return AWAY.search(before) or GOES.match(behind) or CHANGE.search(before) and INTO.match(behind)
 
 
