@@ -16,6 +16,7 @@ import noctq_proof as proof
 import noctq_record
 import noctq_stop
 from lab import Environment, picture, png
+from noctq_graph import NEGATIVE
 from noctq_live import Live, hears
 from programs import Together, own_folder
 from scenes import fill
@@ -123,6 +124,12 @@ class Corrections(unittest.TestCase):
         self.assertEqual(self.one(full, '藍色的杯子', '紅色的杯子')[1], '')
         self.assertEqual(self.one(full, '藍色的杯子', '紅色的杯子和一隻貓'), (full, '換了會超過 4,000 字'))
 
+    def test_the_length_that_he_wants_stays(self):
+        longer, same, shorter = row('藍色的杯子', '又高又大的紅色杯子'), row('藍色的杯子', '紅色的杯子'), row('，木紋很清楚', '')
+        for most, rows, because in ((len(TEXT), [longer], [f'換了會超過你要的 {len(TEXT)} 字']), (len(TEXT) + 4, [longer], []), (len(TEXT), [same], []), (len(TEXT), [shorter, longer], []), (len(TEXT) - 9, [same], []), (len(TEXT) - 9, [longer], [f'換了會超過你要的 {len(TEXT) - 9} 字'])):
+            _, used, unused = proof.corrected(TEXT, rows, ASKED, most)
+            self.assertEqual(([u['because'] for u in unused], len(used)), (because, len(rows) - len(because)), (most, rows))
+
     def test_for_whom(self):
         on = {'proof': True, 'helper': FAST}
         self.assertTrue(proof.fits(on))
@@ -135,7 +142,7 @@ class Corrections(unittest.TestCase):
 
 
 class Asking(unittest.TestCase):
-    def ask(self, *answers, text=TEXT, live=None):
+    def ask(self, *answers, text=TEXT, live=None, **more):
         """(the text, the questions, what was kept of it)."""
         asked, kept, left = [], [], list(answers)
 
@@ -148,7 +155,7 @@ class Asking(unittest.TestCase):
         token = hears.set(live)
         try:
             with mock.patch.object(helper, 'ask_during_job', answer), mock.patch.object(helper.noctq_effort, 'usable', lambda model, level: level), mock.patch.object(noctq_record, '_close', kept.append):
-                return proof.proofread(text, ASKED, FAST), asked, kept
+                return proof.proofread(text, ASKED, FAST, **more), asked, kept
         finally:
             hears.reset(token)
 
@@ -158,6 +165,11 @@ class Asking(unittest.TestCase):
         self.assertEqual(asked, [(proof.PROOF, f'Request: {ASKED}\n\nDescription:\n{TEXT}' + helper.SHAPED.format(json.dumps(proof.PROBLEMS)), 11, 0, None, 'low', None)])
         self.assertEqual((box.kind, box.typed, box.said, box.made, box.about), ('words', TEXT, ASKED, DRAWN, {'for': 'proof', 'used': RIGHT, 'unused': []}))
         self.assertEqual((len(proof.PROOF), proof.PROOF[:29], proof.PROOF[-27:]), (1583, 'A person asked for a picture.', 'No problem: an empty list.'.rjust(27)))
+
+    def test_what_must_not_appear_goes_along(self):
+        _, ((system, *_),), _ = self.ask(said(), avoid='植物、貓')
+        self.assertEqual(system, proof.PROOF + '\nThe user does not want to see this in the picture: 植物、貓\nAdd none of it. Do not mention it either, not even to say that it is missing. What the request itself asks for stays.')
+        self.assertEqual(noctq_record.rule_name(system)[0], '校對描述的規則')
 
     def test_an_answer_that_nobody_can_read_is_asked_for_once_more(self):
         for broken in ('{"problems": [{"quote": ', '', 'all is well', '{"problems": "none"}'):
@@ -280,6 +292,18 @@ class Workbench(unittest.TestCase):
         first, *others = [ways[k] for k in ways]
         self.assertEqual(others[:2], [first, first])
         self.assertEqual(others[2][::2], first, 'the writer is asked the same with it')
+
+    def test_what_he_does_not_want_and_the_length_that_he_wants_count(self):
+        ask = lambda **more: self.env.wait(self.env.submit(prompt=ASKED, expand=True, helper=FAST, proof=True, **more))
+        ask(negative=NEGATIVE + ", 植物"), ask(negative=NEGATIVE), ask()
+        systems = [q['messages'][0]['content'] for q in self.engine()['texts'] if proof.PROOF[:60] in json.dumps(q)]
+        self.assertEqual(['植物' in json.dumps(s, ensure_ascii=False) for s in systems], [True, False, False])
+        self.assertEqual(systems[1:], [systems[2]] * 2, 'the usual ones are no news')
+        long = said(row('上層放著一盆小植物', '上層空著，' + '左邊的木板是淺色的，' * 5 + '右邊也是'))
+        self.engine(proof=long)
+        job = ask(detail='50-70')
+        self.assertEqual((job['prompt'], [u['because'] for u in self.boxes(job['id'])[-1]['unused']]), (TEXT, ['換了會超過你要的 70 字']))
+        self.assertGreater(len(ask()['prompt']), 70, 'without a length in numbers it may')
 
     def test_every_picture_of_a_batch(self):
         self.engine(answer=MANY, proof=[said(row('主要顏色是褐色和米色', f'主要顏色是第 {n} 種綠色')) for n in (1, 2, 3)])

@@ -558,7 +558,7 @@ def proofed(opts, prompt, text, pictures):
     if stage:
         progress(jid, stage='校對描述' + ('，' + stage.removeprefix('補寫') if stage.startswith('補寫第') else ''))
     try:
-        return noctq_proof.proofread(text, prompt, opts['helper'], opts.get('typed') or prompt)
+        return noctq_proof.proofread(text, prompt, opts['helper'], opts.get('typed') or prompt, noctq_graph.to_avoid(opts.get('negative')), (span(opts.get('detail')) or (0, LONGEST))[1])
     finally:
         if stage:
             progress(jid, stage=stage)

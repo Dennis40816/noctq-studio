@@ -9,7 +9,7 @@ import re
 import noctq_record
 import noctq_steps
 import noctq_stop
-from noctq_expand import END, LONGEST, WORD, Unchanged, tidy
+from noctq_expand import AVOIDED, END, LONGEST, WORD, Unchanged, tidy
 from noctq_helper import BASALT, NoObject, current, structured
 from noctq_live import hears
 from noctq_prompt import PromptRefused, _screen
@@ -91,7 +91,7 @@ def _loses(word, text, new):
     return _lettering(new).count(word) < _lettering(text).count(word) or word in _plain(text) and word not in _plain(new)
 
 
-def _put_in(text, row, request):
+def _put_in(text, row, request, most):
     """(the text with this correction, '', the words that were put in) or (None, why it is not used, None)."""
     quote, instead = (row.get(k) if isinstance(row, dict) else None for k in ('quote', 'instead'))
     if not isinstance(quote, str) or not isinstance(instead, str) or not quote.strip():
@@ -115,16 +115,18 @@ def _put_in(text, row, request):
         return None, '會多出你沒有要的字', None
     if not new.strip():
         return None, '換了就沒有字了', None
-    if len(new) > max(LONGEST, len(text)):
-        return None, f'換了會超過 {LONGEST:,} 字', None
+    if len(new) > max(most, len(text)):
+        return None, f'換了會超過{"你要的" if most < LONGEST else ""} {most:,} 字', None
     return new, '', piece
 
 
-def corrected(text, problems, request):
-    """(the text, [correction that was used], [correction that was not, with because]). One after the other, each in the text that the one before it left."""
+def corrected(text, problems, request, most=LONGEST):
+    """(the text, [correction that was used], [correction that was not, with because]). One after the other, each in the text that the one before it left.
+
+    most: so many characters the person wants at most, as the writer was told. A text that is longer already does not grow."""
     used, unused = [], []
     for row in problems:
-        new, because, piece = _put_in(text, row, request)
+        new, because, piece = _put_in(text, row, request, most)
         said = {k: row[k].encode(errors='replace').decode() for k in ('quote', 'why', 'instead') if isinstance(row.get(k), str)} if isinstance(row, dict) else {}
         if because:
             unused.append({**said, 'because': because})
@@ -134,11 +136,12 @@ def corrected(text, problems, request):
     return text, used, unused
 
 
-def _asked(text, request, helper):
-    """The problems that the model found."""
+def _asked(text, request, helper, avoid):
+    """The problems that the model found. avoid: what the writer was told to keep out of the text. Without that the comparison could bring it back."""
+    system = PROOF + ('\n' + AVOIDED.format(avoid) if avoid else '')
     for turn in range(2):
         try:
-            found = structured(PROOF, f'Request: {request}\n\nDescription:\n{text}', PROBLEMS, helper=helper, think=THINKS, seed=SEED + turn, temperature=AGAIN if turn else 0)['problems']
+            found = structured(system, f'Request: {request}\n\nDescription:\n{text}', PROBLEMS, helper=helper, think=THINKS, seed=SEED + turn, temperature=AGAIN if turn else 0)['problems']
             if isinstance(found, list):
                 return found
             raise NoObject('problems is no list')
@@ -147,10 +150,11 @@ def _asked(text, request, helper):
                 raise
 
 
-def proofread(text, request, helper, said=None):
+def proofread(text, request, helper, said=None, avoid='', most=LONGEST):
     """Call it while the writer is still loaded, inside one_text(). The text with its corrections, or as it was. Only a stop passes through.
 
-    request: what the description was written from. said: what the person typed, when the request is more than that."""
+    request: what the description was written from. said: what the person typed, when the request is more than that.
+    avoid: what the person does not want to see. most: see corrected()."""
     if not text.strip() or not readable(text):
         return text
     live = hears.get()
@@ -160,7 +164,7 @@ def proofread(text, request, helper, said=None):
     new, read = text, []
     with noctq_steps.for_others(), noctq_record.writing(text, 'proof', request if said is None else said) as noted:
         try:
-            new, used, unused = corrected(text, _asked(text, request, helper), request)
+            new, used, unused = corrected(text, _asked(text, request, helper, avoid), request, most)
             noted.about.update(used=used, unused=unused)
             read = noted.asked[-1:]
         except (noctq_stop.Stopped, noctq_stop.Detached):
